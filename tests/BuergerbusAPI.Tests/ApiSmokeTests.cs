@@ -1,0 +1,79 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuergerbusAPI.DTOs;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+public sealed class ApiSmokeTests
+{
+    [Fact]
+    public async Task DevelopmentServesOpenApiAndSwaggerUi()
+    {
+        await using var host = new ApiTestHost();
+        using var client = host.CreateApiClient();
+
+        using var documentResponse = await client.GetAsync("/swagger/v1/swagger.json");
+        Assert.Equal(HttpStatusCode.OK, documentResponse.StatusCode);
+        Assert.Equal("application/json", documentResponse.Content.Headers.ContentType?.MediaType);
+        using var document = JsonDocument.Parse(await documentResponse.Content.ReadAsStringAsync());
+
+        var root = document.RootElement;
+        var paths = root.GetProperty("paths");
+        Assert.True(paths.GetProperty("/api/v1/auth/login").TryGetProperty("post", out _));
+        var rides = paths.GetProperty("/api/v1/rides");
+        Assert.True(rides.TryGetProperty("get", out var getRides));
+        Assert.True(rides.TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/v1/rides/{id}").TryGetProperty("put", out _));
+        var security = getRides.TryGetProperty("security", out var operationSecurity)
+            ? operationSecurity
+            : root.GetProperty("security");
+        Assert.Contains(security.EnumerateArray(), requirement => requirement.TryGetProperty("Bearer", out _));
+
+        var bearer = root.GetProperty("components").GetProperty("securitySchemes").GetProperty("Bearer");
+        Assert.Equal("http", bearer.GetProperty("type").GetString());
+        Assert.Equal("bearer", bearer.GetProperty("scheme").GetString(), ignoreCase: true);
+
+        using var uiResponse = await client.GetAsync("/swagger/index.html");
+        Assert.Equal(HttpStatusCode.OK, uiResponse.StatusCode);
+        Assert.Contains("Swagger UI", await uiResponse.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("/swagger/v1/swagger.json")]
+    [InlineData("/swagger/index.html")]
+    public async Task ProductionDoesNotServeApiDocumentation(string path)
+    {
+        await using var host = new ApiTestHost(Environments.Production);
+        using var client = host.CreateApiClient();
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RideListRequiresAuthentication()
+    {
+        await using var host = new ApiTestHost();
+        using var client = host.CreateApiClient();
+
+        using var response = await client.GetAsync("/api/v1/rides");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains(response.Headers.WwwAuthenticate, challenge => challenge.Scheme == "Bearer");
+    }
+
+    [Fact]
+    public async Task LoginRejectsEmptyCredentials()
+    {
+        await using var host = new ApiTestHost();
+        using var client = host.CreateApiClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest("", ""));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+}

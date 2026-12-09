@@ -87,9 +87,9 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 
 ### Backend
 
-* ASP.NET Core
+* ASP.NET Core auf .NET 10 LTS
 * REST API
-* Entity Framework Core
+* Entity Framework Core 10 mit dem MariaDB-Provider von Microting
 
 ### Datenbank
 
@@ -201,8 +201,10 @@ Für den Betrieb mit Docker werden benötigt:
 Optional für lokale Entwicklung ohne Docker:
 
 * Node.js
-* .NET SDK
-* MariaDB oder eine kompatible Datenbank
+* .NET 10 SDK
+* MariaDB 11.4
+
+Build, Tests und die Datenbankprüfung zur Umstellung sind in der [Migrationsanleitung für .NET 10](docs/net10-migration.md) beschrieben.
 
 ---
 
@@ -942,6 +944,8 @@ dotnet run
 # API
 
 Die Kommunikation erfolgt über eine REST-API.
+
+Bei `ASPNETCORE_ENVIRONMENT=Development` sind die Swagger UI unter `http://localhost:5000/swagger` und das OpenAPI-Dokument unter `http://localhost:5000/swagger/v1/swagger.json` verfügbar.
 
 Beispiel:
 
