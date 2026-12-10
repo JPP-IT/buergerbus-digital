@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
@@ -18,6 +19,13 @@ using System.Text.Json.Serialization;
 /// Konfiguriert Services, Middleware, CORS, Swagger, registriert alle API-Endpunkte
 /// und führt das initiale Datenbank-Seeding aus.
 /// </summary>
+
+const string readinessPath = "/health/ready";
+
+if (args is ["--healthcheck"])
+{
+    return await RunContainerHealthCheckAsync(readinessPath);
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -33,6 +41,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         connectionString,
         serverVersion
     ));
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(2));
 
 builder.Services.AddScoped<IPasswordHasher<Benutzer>, PasswordHasher<Benutzer>>();
 builder.Services.AddScoped<JwtService>();
@@ -195,6 +205,9 @@ builder.Services.AddHostedService<FahrgastCleanupService>();
 
 var app = builder.Build();
 
+// The container checks readiness over local HTTP, including in Production.
+app.UseHealthChecks(readinessPath);
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -260,7 +273,31 @@ catch (Exception ex)
     throw;
 }
 
-app.Run();
+await app.RunAsync();
+return 0;
+
+static async Task<int> RunContainerHealthCheckAsync(string path)
+{
+    using var client = new HttpClient(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(3)
+    };
+
+    try
+    {
+        using var response = await client.GetAsync(
+            $"http://127.0.0.1:8080{path}", HttpCompletionOption.ResponseHeadersRead);
+        return response.StatusCode == HttpStatusCode.OK ? 0 : 1;
+    }
+    catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+    {
+        return 1;
+    }
+}
 
 static void ValidateJwtConfiguration(WebApplicationBuilder builder)
 {

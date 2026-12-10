@@ -10,6 +10,19 @@ namespace BuergerbusAPI.Tests;
 public sealed class ApiSmokeTests
 {
     [Fact]
+    public async Task ReadinessOverHttpReturnsServiceUnavailableWithoutDatabase()
+    {
+        await using var host = new ApiTestHost(Environments.Production);
+        using var client = host.CreateApiClient();
+        client.BaseAddress = new Uri("http://localhost");
+
+        using var response = await client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("Unhealthy", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task DevelopmentServesOpenApiAndSwaggerUi()
     {
         await using var host = new ApiTestHost();

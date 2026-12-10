@@ -10,6 +10,12 @@ x-backend-common: &backend-common
   depends_on:
     db:
       condition: service_healthy
+  healthcheck:
+    test: ["CMD", "dotnet", "BuergerbusAPI.dll", "--healthcheck"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 90s
   environment:
     ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
     ASPNETCORE_URLS: http://+:8080
@@ -57,7 +63,22 @@ services:
       - /app/node_modules
     command: npm run dev -- --host 0.0.0.0
     depends_on:
-      - backend-dev
+      backend-dev:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:5173/').then(
+            response => process.exit(response.ok ? 0 : 1),
+            () => process.exit(1)
+          )
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
 
   # ==========================================================
   # Frontend Production / Staging
@@ -74,7 +95,14 @@ services:
     expose:
       - "80"
     depends_on:
-      - backend-prod
+      backend-prod:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "busybox", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
 
   # ==========================================================
   # Backend Development
@@ -103,7 +131,7 @@ services:
   # MariaDB
   # ==========================================================
   db:
-    image: mariadb:11.4.5
+    image: mariadb:11.4.14@sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
     container_name: buergerbus_db
     restart: always
     environment:
@@ -112,11 +140,7 @@ services:
       MYSQL_USER: ${DB_USER}
       MYSQL_PASSWORD: ${DB_PASSWORD}
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "mariadb-admin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD} --silent",
-        ]
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -132,7 +156,7 @@ services:
   # - nur Development
   # ==========================================================
   mailpit:
-    image: axllent/mailpit:v1.27.4
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     container_name: buergerbus_mailpit
     profiles: ["dev"]
     restart: unless-stopped
@@ -146,7 +170,7 @@ services:
   # - Development/Staging
   # ==========================================================
   phpmyadmin:
-    image: phpmyadmin:5.2.2
+    image: phpmyadmin:5.2.3-apache@sha256:fdc649bd0f1aeef696807e6fe26fb727ccb82aea8505cf2740719b0132ab4fcd
     container_name: buergerbus_phpmyadmin
     profiles: ["dev", "staging"]
     restart: unless-stopped
@@ -157,16 +181,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "--noproxy", "*", "--output", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
 
   # ==========================================================
   # Nginx Proxy Manager
   # - Staging/Production
   # ==========================================================
   nginx:
-    image: jc21/nginx-proxy-manager:latest
+    image: jc21/nginx-proxy-manager:2.17.1@sha256:04a9d0835560b9719ab577275f84fe1f713298a1c1e2bdefa034b87f10e062e1
     container_name: nginx_proxy_manager
     profiles: ["staging", "prod"]
     restart: always
+    healthcheck:
+      test: ["CMD", "/usr/bin/check-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
     ports:
       - "80:80"
       - "127.0.0.1:81:81"

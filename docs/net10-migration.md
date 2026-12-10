@@ -1,6 +1,6 @@
 # Umstieg auf .NET 10
 
-Die API verwendet .NET 10 LTS und EF Core 10.0.16. Der Provider `Microting.EntityFrameworkCore.MySql` 10.0.14 bindet MariaDB an. Das Compose-Setup verwendet `mariadb:11.4.5`. Bei konfigurierter Datenbankverbindung prüft EF beim Backendstart die Migrationshistorie und führt ausstehende Migrationen aus. [ASP.NET-Core-Migrationsanleitung](https://learn.microsoft.com/en-us/aspnet/core/migration/90-to-100?view=aspnetcore-10.0) · [NuGet-Paket des Providers](https://www.nuget.org/packages/Microting.EntityFrameworkCore.MySql/10.0.14)
+Die API verwendet .NET 10 LTS und EF Core 10.0.16. Der Provider `Microting.EntityFrameworkCore.MySql` 10.0.14 bindet MariaDB an. Das Compose-Setup verwendet `mariadb:11.4.14`. Bei konfigurierter Datenbankverbindung prüft EF beim Backendstart die Migrationshistorie und führt ausstehende Migrationen aus. [ASP.NET-Core-Migrationsanleitung](https://learn.microsoft.com/en-us/aspnet/core/migration/90-to-100?view=aspnetcore-10.0) · [NuGet-Paket des Providers](https://www.nuget.org/packages/Microting.EntityFrameworkCore.MySql/10.0.14)
 
 ## Build und automatisierte Tests
 
@@ -13,12 +13,12 @@ dotnet build .\backend\BuergerbusAPI.sln -c Release --no-restore
 dotnet test .\backend\BuergerbusAPI.sln -c Release --no-build
 ```
 
-Für die Frontend-Prüfung in `frontend` Node.js 24.24.0 LTS verwenden und `npm ci`, `npm run lint`, `npm run test:ride-time` sowie `npm run build` ausführen. Für einen Browserlauf muss `VITE_API_BASE_URL` beim Build auf die Adresse des Test-Backends oder Test-Proxys zeigen. Beide Frontend-Images binden Node 24.24.0 fest ein und installieren die Versionen aus `package-lock.json`. Der Patch enthält die Sicherheitskorrekturen vom 09.12.2026. [Node.js-Sicherheitsmeldung](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases) · [Offizielle Node-Docker-Images](https://hub.docker.com/_/node)
+Für die Frontend-Prüfung in `frontend` Node.js 24.24.0 LTS verwenden und `npm ci`, `npm run lint`, `npm run test:ride-time` sowie `npm run build` ausführen. `npm audit --audit-level=high` prüft die Abnahmegrenze für hohe und kritische Befunde. Für einen Browserlauf muss `VITE_API_BASE_URL` beim Build auf die Adresse des Test-Backends oder Test-Proxys zeigen. Beide Frontend-Images binden Node 24.24.0 fest ein und installieren die Versionen aus `package-lock.json`. Der Patch enthält die Sicherheitskorrekturen vom 09.12.2026. [Node.js-Sicherheitsmeldung](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases) · [Offizielle Node-Docker-Images](https://hub.docker.com/_/node)
 
 Für den MariaDB-Lauf wird ein separater lokaler Datenbankserver benötigt. Die Suite legt pro Test ein eigenes Schema mit künstlichen Daten an und räumt es wieder auf. Die Verbindung muss deshalb eine Anmeldung mit Rechten zum Erstellen und Löschen dieser Schemas erlauben. Das Beispiel startet dafür einen kurzlebigen Docker-Container auf Port 3307. [MariaDB-Container-Healthcheck](https://mariadb.com/kb/en/using-healthcheck-sh/)
 
 ```powershell
-docker run --rm -d --name buergerbus-p6-db -e MARIADB_ROOT_PASSWORD=p6-test-only -p 127.0.0.1:3307:3306 mariadb:11.4.5
+docker run --rm -d --name buergerbus-p6-db -e MARIADB_ROOT_PASSWORD=p6-test-only -p 127.0.0.1:3307:3306 mariadb:11.4.14
 docker exec buergerbus-p6-db healthcheck.sh --connect --innodb_initialized
 ```
 
@@ -57,23 +57,35 @@ SELECT MigrationId, ProductVersion FROM __EFMigrationsHistory ORDER BY Migration
 
 ## Manueller Smoke-Test
 
-Eine lokale `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../README.md#development-starten) vorbereiten. Für einen vollständigen Lauf zwei Testinitiativen und Konten für Admin, Disposition, Fahrer und Gast anlegen.
+Auf dem Linux-Docker-Testhost mit separaten Test-Volumes eine `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../README.md#development-starten) vorbereiten. Für den vollständigen Lauf zwei Testinitiativen und Konten für Admin, Disposition, Fahrer und Gast anlegen. Die Compose-Datei verwendet feste Containernamen. Den Teststack auf einem Host ohne laufende Instanz mit denselben Namen starten.
 
-```powershell
+```bash
 docker compose --profile dev config --quiet
 docker compose --profile dev build --pull backend-dev frontend-dev
-docker compose --profile dev up -d backend-dev mailpit
-docker compose --profile dev up -d --no-deps --force-recreate --renew-anon-volumes frontend-dev
+docker compose --profile dev up -d --wait --wait-timeout 240 backend-dev mailpit phpmyadmin
+docker compose --profile dev up -d --wait --wait-timeout 120 --no-deps --force-recreate --renew-anon-volumes frontend-dev
+docker compose --profile dev ps
+docker compose --profile dev exec backend-dev dotnet --list-runtimes
+docker compose --profile dev exec backend-dev dotnet BuergerbusAPI.dll --healthcheck
 docker compose --profile dev exec frontend-dev node --version
+docker compose --profile dev exec frontend-dev npm ls vite
 docker compose --profile dev logs --tail 100 backend-dev
-Invoke-RestMethod 'http://localhost:5000/swagger/v1/swagger.json' | Select-Object openapi, info
+curl -fsS http://localhost:5000/swagger/v1/swagger.json
 ```
 
-`--renew-anon-volumes` erneuert beim Umstieg das anonyme `node_modules`-Volume des Dev-Frontends. Für den Produktionsbuild mit der Staging-Konfiguration `docker compose --progress plain --profile staging build --pull --no-cache frontend-prod` ausführen und die im Build-Log ausgegebene Node-Version kontrollieren.
+`--renew-anon-volumes` erneuert das anonyme `node_modules`-Volume des Dev-Frontends, damit der Container die aktualisierten npm-Abhängigkeiten lädt. In Staging mit der dafür vorgesehenen Testumgebung `docker compose --profile staging build --pull backend-prod frontend-prod`, anschließend `docker compose --profile staging up -d --wait --wait-timeout 240` und `docker compose --profile staging ps` ausführen. Über die Staging-Adresse nach dem Login die Sitzung erneuern, die Kernabläufe prüfen und für `/swagger` sowie `/swagger/v1/swagger.json` HTTP 404 erwarten.
 
 - Unter `/swagger` das API-Dokument und die JWT-Autorisierung prüfen. Eine geschützte Anfrage an `GET /api/v1/rides` ohne Token erhält HTTP 401. [ASP.NET-Core-OpenAPI-Dokumentation](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/using-openapi-documents?view=aspnetcore-10.0)
 - Mit dem Admin Initiativen und Rollen abrufen. Als Disposition eine Fahrt anlegen und bearbeiten. Bei einem direkten API-Aufruf für eine fremde Initiative prüfen, dass der Zugriff abgewiesen wird.
 - Als Fahrer die zugewiesene Fahrt öffnen und als Gast die Kalenderübersicht prüfen. Die Gastansicht enthält ausschließlich die für diese Rolle vorgesehenen Angaben.
+
+## Image-Updates und Dependabot
+
+Die Dockerfiles und Compose binden alle neun referenzierten Images an exakte Tags und Multi-Arch-Digests. Auch mit `--pull` wird der festgelegte Digest geladen. Neue Versionen oder Digests werden über einen geprüften PR freigegeben und anschließend bewusst ausgerollt. Vor der Aktualisierung einer bestehenden Installation die MariaDB-Daten sowie die Nginx-Proxy-Manager-Daten und -Zertifikate sichern und in Staging testen. [Docker zu Image-Digests](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions)
+
+Das Backend prüft unter `/health/ready` die Erreichbarkeit von MariaDB und antwortet mit HTTP 200 oder 503. Compose prüft die Bereitschaft des Backends per lokalem .NET-Aufruf. Beide Frontends warten beim Start auf diesen Status. MariaDB verwendet den Healthcheck des offiziellen Images. Bei übernommenen Docker-Datenverzeichnissen prüfen, ob der vom Image eingerichtete Healthcheck-Zugang vorhanden ist. Mailpit verwendet seinen eingebauten Healthcheck. [MariaDB-Healthcheck](https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/using-healthcheck-sh)
+
+Die [Dependabot-Konfiguration](../.github/dependabot.yml) sieht wöchentliche Versions-PRs nach `dev` vor. GitHub liest die Konfiguration aus dem Standardbranch und erstellt Sicherheits-PRs gegen diesen Branch. Freigabe, Merge und Rollout erfolgen manuell. [GitHub zum Zielbranch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#target-branch)
 
 ## Prüfstand vom 09.12.2026
 
@@ -89,7 +101,7 @@ Invoke-RestMethod 'http://localhost:5000/swagger/v1/swagger.json' | Select-Objec
 
 Der [Testprotokoll-Entwurf](testprotokoll.md) liefert ein Format für weitere Abnahmeläufe.
 
-## Gemeinsamer Prüfstand vom 10.12.2026
+## Gemeinsamer Prüfstand vom 10.12.2026 vor P6.4
 
 | Prüfung | Ergebnis |
 | --- | --- |
@@ -100,6 +112,18 @@ Der [Testprotokoll-Entwurf](testprotokoll.md) liefert ein Format für weitere Ab
 | Compose-Konfiguration | `config --quiet` für Dev, Staging und Prod mit den jeweiligen Beispiel-Umgebungsdateien bestanden. |
 | npm-Audit | `cross-spawn` wurde im Lockfile von 7.0.6 auf 7.1.2 aktualisiert. Der erneute Audit meldete 0 kritische, 9 hohe und 10 mittlere Befunde. Bei `--omit=dev` meldete er 7 hohe Befunde. [Advisory zu cross-spawn](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) |
 | Linux-Container-Build und Compose-Start | Auf dem Prüfhost fehlt eine Docker-Engine. Der Lauf auf dem Docker-Testhost steht aus. |
+
+## P6.4-Prüfstand vom 10.12.2026
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Frontend | Vite 8.4.2, React Router 7.18.7 und Zod 4.6.7. Installation, Lint, Zeittests, Produktionsbuild und HTTP-Healthcheck des Vite-Dev-Servers unter Node.js 24.24.0 bestanden. |
+| npm-Audit | 0 kritische und 0 hohe Befunde. Der vollständige Audit meldet 9 mittlere Befunde in der Entwicklungs-Toolchain. `npm audit --omit=dev` meldet 0 Befunde. |
+| Backend und Datenbank | SDK 10.0.405, Runtime 10.0.16, MariaDB 11.4.14. Release-Build mit 0 Warnungen, Publish und 8 von 8 Tests bestanden. |
+| Backend-Healthcheck | Die API liefert HTTP 503 ohne Datenbank und 200 mit MariaDB. Der lokale CLI-Aufruf lieferte Exitcode 1 ohne laufendes Backend und Exitcode 0 bei erreichbarem Backend und Datenbank. |
+| Browser und SMTP | Login, Dashboard, Sitzungserneuerung, Logout und Versand der Passwort-Reset-Mail lokal mit künstlichen Daten bestanden. |
+| Images, Compose und Dependabot | Alle neun Digests in den Registries verifiziert. Compose-Konfigurationen für Dev, Staging und Prod und Dependabot-YAML validiert. |
+| Linux-Docker-Lauf | Auf dem Docker-Testhost vor dem Merge in `dev` durchführen. Die Prüfung mit der freigegebenen anonymisierten Demo-Kopie gehört zur Datenbankabnahme. |
 
 ## Rückkehr zur vorherigen Version
 

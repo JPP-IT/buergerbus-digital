@@ -44,6 +44,9 @@ public sealed class MariaDbSmokeTests
 
             await using var host = new ApiTestHost(connectionString: connectionString);
             using var dispatcherClient = host.CreateApiClient();
+            using var readinessResponse = await dispatcherClient.GetAsync("/health/ready");
+            Assert.Equal(HttpStatusCode.OK, readinessResponse.StatusCode);
+            Assert.Equal("Healthy", await readinessResponse.Content.ReadAsStringAsync());
             Assert.Equal(database.Database.GetMigrations(), await database.Database.GetAppliedMigrationsAsync());
 
             using var scope = host.Services.CreateScope();
