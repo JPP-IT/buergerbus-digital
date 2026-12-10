@@ -32,6 +32,27 @@ internal static class TestDatabase
         connection.Pooling = false;
         return connection.ConnectionString;
     }
+
+    // Cleanup after a failed start: removes the test database if it exists, without starting the API.
+    internal static async Task DropQuietlyAsync(string connectionString)
+    {
+        var connection = new MySqlConnectionStringBuilder(connectionString);
+        var database = connection.Database;
+        connection.Database = string.Empty;
+        connection.ConnectionTimeout = 5;
+        try
+        {
+            await using var server = new MySqlConnection(connection.ConnectionString);
+            await server.OpenAsync();
+            await using var command = server.CreateCommand();
+            command.CommandText = $"DROP DATABASE IF EXISTS `{database}`";
+            await command.ExecuteNonQueryAsync();
+        }
+        catch (MySqlException)
+        {
+            // The start failure is the error worth reporting, not the cleanup.
+        }
+    }
 }
 
 public sealed class MariaDbFactAttribute : FactAttribute
