@@ -283,6 +283,8 @@ Die gewünschte Vorlage wird nach `.env` kopiert und anschließend mit echten Zu
 
 Für Development wird das Frontend über den Vite Dev Server gestartet.
 
+Mit der lokalen `.env.example` öffnet man das Frontend unter `http://localhost:5173`. Es verwendet die API unter `http://localhost:5000`. Für Login und Sitzungserneuerung muss die genaue Frontend-Adresse inklusive Protokoll und Port in `CORS_ALLOWED_ORIGINS` stehen. Das Sitzungscookie setzt voraus, dass beide Adressen denselben Hostnamen verwenden.
+
 Beispiel `.env` für Development über Server-IP:
 
 ```env

@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '../config/apiConfig'
+
 let accessToken: string | null = null
 let refreshInFlight: Promise<string | null> | null = null
 
@@ -17,6 +19,9 @@ export async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit & { auth?: boolean } = {},
 ): Promise<Response> {
+  const request = typeof input === 'string' && input.startsWith('/api/')
+    ? `${API_BASE_URL}${input}`
+    : input
   const authEnabled = init.auth !== false
   const token = authEnabled ? getStoredToken() : null
 
@@ -26,21 +31,21 @@ export async function apiFetch(
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  let response = await fetch(input, {
+  let response = await fetch(request, {
     ...init,
     headers,
     credentials: 'include',
   })
 
   if (response.status === 401 && authEnabled) {
-    refreshInFlight ??= fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' })
+    refreshInFlight ??= fetch(`${API_BASE_URL}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
       .then(async refreshResponse => refreshResponse.ok ? (await refreshResponse.json() as { token?: string }).token ?? null : null)
       .finally(() => { refreshInFlight = null })
     const refreshedToken = await refreshInFlight
     if (refreshedToken) {
       setStoredToken(refreshedToken)
       headers.set('Authorization', `Bearer ${refreshedToken}`)
-      response = await fetch(input, { ...init, headers, credentials: 'include' })
+      response = await fetch(request, { ...init, headers, credentials: 'include' })
       if (response.status !== 401) return response
     }
     clearStoredAuth()

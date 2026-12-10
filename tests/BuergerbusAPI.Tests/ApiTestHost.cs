@@ -25,6 +25,7 @@ internal sealed class ApiTestHost(
                     ["JWT_ISSUER"] = "buergerbus-test",
                     ["JWT_AUDIENCE"] = "buergerbus-test",
                     ["JWT_EXPIRES_MINUTES"] = "30",
+                    ["CORS_ALLOWED_ORIGINS"] = "http://localhost:5173",
                     ["EMAIL_SMTP_HOST"] = "localhost",
                     ["EMAIL_SMTP_PORT"] = "1",
                     ["EMAIL_FROM_ADDRESS"] = "buergerbus@example.invalid",

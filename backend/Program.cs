@@ -106,7 +106,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendCors", policy =>
     {
-        var allowedOriginsRaw = Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS");
+        var allowedOriginsRaw = builder.Configuration["CORS_ALLOWED_ORIGINS"];
         if (!builder.Environment.IsDevelopment()
             && string.Equals(allowedOriginsRaw?.Trim(), "*", StringComparison.Ordinal))
         {
@@ -139,7 +139,8 @@ builder.Services.AddCors(options =>
         policy
             .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
