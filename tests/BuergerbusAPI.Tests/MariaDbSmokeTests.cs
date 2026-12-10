@@ -10,7 +10,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using MySqlConnector;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -20,14 +19,13 @@ public sealed class MariaDbSmokeTests
     private const string LegacyMigration = "20260717123812_AddEmailTemplates";
     private const string LegacyInitiative = "Bestehende Testinitiative";
     private const string Password = "Synthetic local test password 1!";
-    internal const string ConnectionVariable = "BUERGERBUS_TEST_MARIADB";
 
     [MariaDbTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StartupMigratesSchemaAndSupportsAllFourRoles(bool withLegacySchema)
     {
-        var connectionString = GetIsolatedConnectionString();
+        var connectionString = TestDatabase.CreateIsolatedConnectionString();
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseMySql(connectionString, ServerVersion.Parse("11.0.0-mariadb"))
             .Options;
@@ -167,27 +165,5 @@ public sealed class MariaDbSmokeTests
         Assert.Equal(user.AktiveRolle, login.User.ActiveRole);
         Assert.False(string.IsNullOrWhiteSpace(login.Token));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Token);
-    }
-
-    private static string GetIsolatedConnectionString()
-    {
-        var configured = Environment.GetEnvironmentVariable(ConnectionVariable)
-            ?? throw new InvalidOperationException($"{ConnectionVariable} ist nicht gesetzt.");
-        var connection = new MySqlConnectionStringBuilder(configured);
-        if (connection.Server is not ("localhost" or "127.0.0.1" or "::1"))
-            throw new InvalidOperationException($"{ConnectionVariable} muss auf eine lokale MariaDB zeigen.");
-
-        connection.Database = $"buergerbus_test_{Guid.NewGuid():N}";
-        connection.Pooling = false;
-        return connection.ConnectionString;
-    }
-}
-
-public sealed class MariaDbTheoryAttribute : TheoryAttribute
-{
-    public MariaDbTheoryAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MariaDbSmokeTests.ConnectionVariable)))
-            Skip = $"{MariaDbSmokeTests.ConnectionVariable} ist nicht gesetzt.";
     }
 }
