@@ -200,7 +200,7 @@ Für den Betrieb mit Docker werden benötigt:
 
 Optional für lokale Entwicklung ohne Docker:
 
-* Node.js
+* Node.js 24 LTS
 * .NET 10 SDK
 * MariaDB 11.4
 
@@ -927,7 +927,7 @@ Die folgenden Schritte sind nur erforderlich, wenn Frontend und Backend getrennt
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 

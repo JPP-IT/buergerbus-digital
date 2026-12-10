@@ -13,6 +13,8 @@ dotnet build .\backend\BuergerbusAPI.sln -c Release --no-restore
 dotnet test .\backend\BuergerbusAPI.sln -c Release --no-build
 ```
 
+Für die Frontend-Prüfung in `frontend` Node.js 24.24.0 LTS verwenden und `npm ci`, `npm run lint`, `npm run test:ride-time` sowie `npm run build` ausführen. Für einen Browserlauf muss `VITE_API_BASE_URL` beim Build auf die Adresse des Test-Backends oder Test-Proxys zeigen. Beide Frontend-Images binden Node 24.24.0 fest ein und installieren die Versionen aus `package-lock.json`. Der Patch enthält die Sicherheitskorrekturen vom 09.12.2026. [Node.js-Sicherheitsmeldung](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases) · [Offizielle Node-Docker-Images](https://hub.docker.com/_/node)
+
 Für den MariaDB-Lauf wird ein separater lokaler Datenbankserver benötigt. Die Suite legt pro Test ein eigenes Schema mit künstlichen Daten an und räumt es wieder auf. Die Verbindung muss deshalb eine Anmeldung mit Rechten zum Erstellen und Löschen dieser Schemas erlauben. Das Beispiel startet dafür einen kurzlebigen Docker-Container auf Port 3307. [MariaDB-Container-Healthcheck](https://mariadb.com/kb/en/using-healthcheck-sh/)
 
 ```powershell
@@ -59,10 +61,15 @@ Eine lokale `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../
 
 ```powershell
 docker compose --profile dev config --quiet
-docker compose --profile dev up -d --build backend-dev frontend-dev mailpit
+docker compose --profile dev build --pull backend-dev frontend-dev
+docker compose --profile dev up -d backend-dev mailpit
+docker compose --profile dev up -d --no-deps --force-recreate --renew-anon-volumes frontend-dev
+docker compose --profile dev exec frontend-dev node --version
 docker compose --profile dev logs --tail 100 backend-dev
 Invoke-RestMethod 'http://localhost:5000/swagger/v1/swagger.json' | Select-Object openapi, info
 ```
+
+`--renew-anon-volumes` erneuert beim Umstieg das anonyme `node_modules`-Volume des Dev-Frontends. Für den Produktionsbuild mit der Staging-Konfiguration `docker compose --progress plain --profile staging build --pull --no-cache frontend-prod` ausführen und die im Build-Log ausgegebene Node-Version kontrollieren.
 
 - Unter `/swagger` das API-Dokument und die JWT-Autorisierung prüfen. Eine geschützte Anfrage an `GET /api/v1/rides` ohne Token erhält HTTP 401. [ASP.NET-Core-OpenAPI-Dokumentation](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/using-openapi-documents?view=aspnetcore-10.0)
 - Mit dem Admin Initiativen und Rollen abrufen. Als Disposition eine Fahrt anlegen und bearbeiten. Bei einem direkten API-Aufruf für eine fremde Initiative prüfen, dass der Zugriff abgewiesen wird.
@@ -81,6 +88,18 @@ Invoke-RestMethod 'http://localhost:5000/swagger/v1/swagger.json' | Select-Objec
 | Container-Build und Browser-Smoke-Test | Auf dem Prüfhost stand keine Docker-Engine zur Verfügung. |
 
 Der [Testprotokoll-Entwurf](testprotokoll.md) liefert ein Format für weitere Abnahmeläufe.
+
+## Gemeinsamer Prüfstand vom 10.12.2026
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Frontend unter Node.js 24.24.0 | `npm ci`, Lint, Zeittests und Produktionsbuild bestanden. Nach der Lockfile-Korrektur stimmten alle 64 Build-Dateien per SHA-256 mit dem im Browser geprüften Build überein. |
+| Backend unter .NET 10 | Release-Build und Publish erfolgreich, 7 von 7 API- und MariaDB-Tests bestanden. |
+| Browser und SMTP | Edge prüfte Login, Zugriff auf das Dashboard, Sitzungserneuerung mit Cookie-Rotation und Logout. Der Passwort-Reset erreichte den lokalen SMTP-Testserver. Die Outbox in MariaDB meldete `Sent`. |
+| Offizielle Node-Images | Die Registry lieferte `node:24.24.0` und `node:24.24.0-alpine` für den Abruf. |
+| Compose-Konfiguration | `config --quiet` für Dev, Staging und Prod mit den jeweiligen Beispiel-Umgebungsdateien bestanden. |
+| npm-Audit | `cross-spawn` wurde im Lockfile von 7.0.6 auf 7.1.2 aktualisiert. Der erneute Audit meldete 0 kritische, 9 hohe und 10 mittlere Befunde. Bei `--omit=dev` meldete er 7 hohe Befunde. [Advisory zu cross-spawn](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) |
+| Linux-Container-Build und Compose-Start | Auf dem Prüfhost fehlt eine Docker-Engine. Der Lauf auf dem Docker-Testhost steht aus. |
 
 ## Rückkehr zur vorherigen Version
 
