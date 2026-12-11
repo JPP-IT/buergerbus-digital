@@ -87,9 +87,9 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 
 ### Backend
 
-* ASP.NET Core
+* ASP.NET Core auf .NET 10 LTS
 * REST API
-* Entity Framework Core
+* Entity Framework Core 10 mit dem MariaDB-Provider von Microting
 
 ### Datenbank
 
@@ -200,9 +200,11 @@ Für den Betrieb mit Docker werden benötigt:
 
 Optional für lokale Entwicklung ohne Docker:
 
-* Node.js
-* .NET SDK
-* MariaDB oder eine kompatible Datenbank
+* Node.js 24 LTS
+* .NET 10 SDK
+* MariaDB 11.4
+
+Build, Tests und die Datenbankprüfung zur Umstellung sind in der [Migrationsanleitung für .NET 10](docs/net10-migration.md) beschrieben.
 
 ---
 
@@ -280,6 +282,8 @@ Die gewünschte Vorlage wird nach `.env` kopiert und anschließend mit echten Zu
 ## Development starten
 
 Für Development wird das Frontend über den Vite Dev Server gestartet.
+
+Mit der lokalen `.env.example` öffnet man das Frontend unter `http://localhost:5173`. Es verwendet die API unter `http://localhost:5000`. Für Login und Sitzungserneuerung muss die genaue Frontend-Adresse inklusive Protokoll und Port in `CORS_ALLOWED_ORIGINS` stehen. Das Sitzungscookie setzt voraus, dass beide Adressen denselben Hostnamen verwenden.
 
 Beispiel `.env` für Development über Server-IP:
 
@@ -925,7 +929,7 @@ Die folgenden Schritte sind nur erforderlich, wenn Frontend und Backend getrennt
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -942,6 +946,8 @@ dotnet run
 # API
 
 Die Kommunikation erfolgt über eine REST-API.
+
+Bei `ASPNETCORE_ENVIRONMENT=Development` sind die Swagger UI unter `http://localhost:5000/swagger` und das OpenAPI-Dokument unter `http://localhost:5000/swagger/v1/swagger.json` verfügbar.
 
 Beispiel:
 

@@ -38,6 +38,9 @@ backend/out/
 
 backend/*.user
 backend/*.suo
+tests/**/bin/
+tests/**/obj/
+tests/**/TestResults/
 
 # =========================
 

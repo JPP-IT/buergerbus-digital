@@ -5,7 +5,7 @@ import path from 'node:path'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  const repoRoot = path.resolve(__dirname, '..')
+  const repoRoot = path.resolve(import.meta.dirname, '..')
 
   const env = loadEnv(mode, repoRoot, 'VITE_')
   for (const [key, value] of Object.entries(env)) {

@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using System.Net;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
 using System.Text;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
@@ -17,6 +19,13 @@ using System.Text.Json.Serialization;
 /// Konfiguriert Services, Middleware, CORS, Swagger, registriert alle API-Endpunkte
 /// und führt das initiale Datenbank-Seeding aus.
 /// </summary>
+
+const string readinessPath = "/health/ready";
+
+if (args is ["--healthcheck"])
+{
+    return await RunContainerHealthCheckAsync(readinessPath);
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -32,6 +41,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         connectionString,
         serverVersion
     ));
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(2));
 
 builder.Services.AddScoped<IPasswordHasher<Benutzer>, PasswordHasher<Benutzer>>();
 builder.Services.AddScoped<JwtService>();
@@ -68,34 +79,26 @@ builder.Services.AddControllers();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-builder.Services.AddEndpointsApiExplorer();
-
-builder.Services.AddSwaggerGen(c =>
+builder.Services.AddOpenApi(options =>
 {
-    c.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_0;
+    options.AddDocumentTransformer((document, _, _) =>
     {
-        Name = "Authorization",
-        Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http,
-        Scheme = "bearer",
-        BearerFormat = "JWT",
-        In = Microsoft.OpenApi.Models.ParameterLocation.Header,
-        Description = "JWT Authorization: Bearer {token}"
-    });
-
-    c.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
-    {
+        document.Info.Title = "BuergerbusAPI";
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes[JwtBearerDefaults.AuthenticationScheme] = new OpenApiSecurityScheme
         {
-            new Microsoft.OpenApi.Models.OpenApiSecurityScheme
-            {
-                Reference = new Microsoft.OpenApi.Models.OpenApiReference
-                {
-                    Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
-            },
-            new string[] {}
-        }
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT"
+        };
+        document.Security ??= [];
+        document.Security.Add(new OpenApiSecurityRequirement
+        {
+            [new OpenApiSecuritySchemeReference(JwtBearerDefaults.AuthenticationScheme, document)] = []
+        });
+        return Task.CompletedTask;
     });
 });
 
@@ -103,7 +106,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendCors", policy =>
     {
-        var allowedOriginsRaw = Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS");
+        var allowedOriginsRaw = builder.Configuration["CORS_ALLOWED_ORIGINS"];
         if (!builder.Environment.IsDevelopment()
             && string.Equals(allowedOriginsRaw?.Trim(), "*", StringComparison.Ordinal))
         {
@@ -136,7 +139,8 @@ builder.Services.AddCors(options =>
         policy
             .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
@@ -202,11 +206,14 @@ builder.Services.AddHostedService<FahrgastCleanupService>();
 
 var app = builder.Build();
 
+// The container checks readiness over local HTTP, including in Production.
+app.UseHealthChecks(readinessPath);
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    app.MapOpenApi("/swagger/{documentName}/swagger.json");
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("v1/swagger.json", "BuergerbusAPI v1"));
 }
 
 if (!app.Environment.IsDevelopment())
@@ -267,7 +274,31 @@ catch (Exception ex)
     throw;
 }
 
-app.Run();
+await app.RunAsync();
+return 0;
+
+static async Task<int> RunContainerHealthCheckAsync(string path)
+{
+    using var client = new HttpClient(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(3)
+    };
+
+    try
+    {
+        using var response = await client.GetAsync(
+            $"http://127.0.0.1:8080{path}", HttpCompletionOption.ResponseHeadersRead);
+        return response.StatusCode == HttpStatusCode.OK ? 0 : 1;
+    }
+    catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+    {
+        return 1;
+    }
+}
 
 static void ValidateJwtConfiguration(WebApplicationBuilder builder)
 {
@@ -323,7 +354,7 @@ static string ExpandEnvPlaceholders(string? value)
 
 static ServerVersion ResolveMySqlServerVersion()
 {
-    // Pomelo expects strings like "11.0.0-mariadb" or "8.0.36-mysql".
+    // Include the database engine in configured versions, e.g. "11.4.5-mariadb".
     var configured = Environment.GetEnvironmentVariable("DB_SERVER_VERSION");
     if (!string.IsNullOrWhiteSpace(configured))
     {
