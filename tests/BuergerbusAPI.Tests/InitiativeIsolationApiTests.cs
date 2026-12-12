@@ -1,0 +1,232 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+[Trait("Bereich", "Initiativen")]
+public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
+{
+    [MariaDbTheory]
+    [InlineData("/api/v1/rides")]
+    [InlineData("/api/v1/passengers")]
+    [InlineData("/api/v1/users?page=1&pageSize=100")]
+    [InlineData("/api/v1/vehicles")]
+    [InlineData("/api/v1/drivers")]
+    public async Task DispatcherListsContainOnlyOwnInitiative(string path)
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+
+        using var response = await dispatcher.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var initiatives = await ReadInitiativeIdsAsync(response);
+        Assert.NotEmpty(initiatives);
+        Assert.All(initiatives, initiativeId => Assert.Equal(api.Data.InitiativeA, initiativeId));
+    }
+
+    [MariaDbTheory]
+    [InlineData("/api/v1/rides")]
+    [InlineData("/api/v1/passengers")]
+    [InlineData("/api/v1/users?page=1&pageSize=100")]
+    [InlineData("/api/v1/drivers")]
+    public async Task FilterForOtherInitiativeRevealsNoForeignData(string path)
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var separator = path.Contains('?') ? '&' : '?';
+
+        using var response = await dispatcher.GetAsync($"{path}{separator}initiativeId={api.Data.InitiativeB}");
+
+        // Refusing the filter and ignoring it are both safe; foreign data is not.
+        if (IsDenied(response.StatusCode))
+            return;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain(api.Data.InitiativeB, await ReadInitiativeIdsAsync(response));
+    }
+
+    [MariaDbFact]
+    public async Task RideOfOtherInitiativeCannotBeReadChangedOrDeleted()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var driver = await api.ClientAsync(TestAccounts.FahrerA);
+        var path = $"/api/v1/rides/{api.Data.RideB1}";
+        var change = TestData.RideRequest("Fremd geändert", new DateTime(2030, 7, 15, 9, 0, 0), "Offen");
+        var before = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(item => item.Id == api.Data.RideB1));
+
+        await AssertDeniedAsync(dispatcher.GetAsync(path));
+        await AssertDeniedAsync(driver.GetAsync(path));
+        await AssertDeniedAsync(dispatcher.PutAsJsonAsync(path, new UpdateFahrtRequest(change.Fahrt, change.Teilnehmer)));
+        await AssertDeniedAsync(dispatcher.DeleteAsync(path));
+
+        var after = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(item => item.Id == api.Data.RideB1));
+        Assert.Equal("Testfahrt B1", after.Titel);
+        Assert.Equal(before.Status, after.Status);
+        Assert.Equal(before.Startzeit, after.Startzeit);
+    }
+
+    [MariaDbFact]
+    public async Task PassengerOfOtherInitiativeCannotBeReadChangedOrDeleted()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var path = $"/api/v1/passengers/{api.Data.PassengerB}";
+        var change = new CreateFahrgastDto("Fremd", "Geändert", "Teststraße 9, 00000 Testort", null, null, null, null, true, null);
+
+        await AssertDeniedAsync(dispatcher.GetAsync(path));
+        await AssertDeniedAsync(dispatcher.PutAsJsonAsync(path, change));
+        await AssertDeniedAsync(dispatcher.DeleteAsync(path));
+
+        var passenger = await api.WithDbAsync(db => db.Fahrgaeste.AsNoTracking().SingleAsync(item => item.Id == api.Data.PassengerB));
+        Assert.Equal("Initiative B", passenger.Nachname);
+        Assert.True(passenger.Aktiv);
+    }
+
+    [MariaDbFact]
+    public async Task NewRideIsStoredInDispatchersInitiative()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var request = OwnRideRequest("Testfahrt mit Angabe B", new DateTime(2030, 8, 1, 9, 0, 0),
+            initiativeId: api.Data.InitiativeB);
+
+        using var response = await dispatcher.PostAsJsonAsync("/api/v1/rides", request);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var ride = await response.Content.ReadFromJsonAsync<FahrtenDto>();
+        Assert.NotNull(ride);
+        Assert.Equal(api.Data.InitiativeA, ride.InitiativeId);
+    }
+
+    [MariaDbTheory]
+    [InlineData("driver", 2, "Offen")]
+    [InlineData("vehicle", 3, "Offen")]
+    [InlineData("passenger", 4, "Offen")]
+    [InlineData("driver", 5, "Gespeichert")]
+    [InlineData("vehicle", 6, "Gespeichert")]
+    [InlineData("passenger", 7, "Gespeichert")]
+    public async Task NewRideRejectsDriverVehicleOrPassengerOfOtherInitiative(string reference, int day, string status)
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var start = new DateTime(2030, 8, day, 9, 0, 0);
+        // The same request with own references is accepted, so the route and the other fields are valid.
+        using (var control = await dispatcher.PostAsJsonAsync("/api/v1/rides",
+                   OwnRideRequest($"Testfahrt Kontrolle {reference} {status}", start, status: status)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, control);
+
+        var title = $"Testfahrt mit fremdem Bezug {reference} {status}";
+        var foreign = OwnRideRequest(title, start.AddHours(3), status: status);
+        var request = reference switch
+        {
+            "driver" => foreign with { Fahrt = foreign.Fahrt with { FahrerId = api.Data.DriverIds[TestAccounts.FahrerB.Key] } },
+            "vehicle" => foreign with { Fahrt = foreign.Fahrt with { FahrzeugId = api.Data.VehicleB } },
+            _ => OwnRideRequest(title, start.AddHours(3), status: status, passengerId: api.Data.PassengerB)
+        };
+
+        using var response = await dispatcher.PostAsJsonAsync("/api/v1/rides", request);
+
+        AssertRejected(response);
+        Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.Titel == title)));
+    }
+
+    [MariaDbTheory]
+    [InlineData("driver", 8)]
+    [InlineData("vehicle", 9)]
+    public async Task ExistingRideCannotGetDriverOrVehicleOfOtherInitiative(string reference, int day)
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var ownDriver = api.Data.DriverIds[TestAccounts.FahrerA.Key];
+        int rideId;
+        using (var created = await dispatcher.PostAsJsonAsync("/api/v1/rides",
+                   OwnRideRequest($"Testfahrt Zuweisung {reference}", new DateTime(2030, 8, day, 9, 0, 0))))
+        {
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
+            rideId = (await created.Content.ReadFromJsonAsync<FahrtenDto>())!.Id;
+        }
+
+        var (ownPath, foreignPath) = reference == "driver"
+            ? ($"/api/v1/rides/{rideId}/driver/{ownDriver}",
+               $"/api/v1/rides/{rideId}/driver/{api.Data.DriverIds[TestAccounts.FahrerB.Key]}")
+            : ($"/api/v1/rides/{rideId}/vehicle/{api.Data.VehicleA}",
+               $"/api/v1/rides/{rideId}/vehicle/{api.Data.VehicleB}");
+        // Assigning the own driver or vehicle works, so the route exists and the ride may be changed.
+        using (var control = await dispatcher.PatchAsync(ownPath, content: null))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, control);
+
+        using var response = await dispatcher.PatchAsync(foreignPath, content: null);
+
+        AssertRejected(response);
+        var ride = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(item => item.Id == rideId));
+        Assert.Equal(ownDriver, ride.FahrerId);
+        Assert.Equal(api.Data.VehicleA, ride.FahrzeugId);
+    }
+
+    [MariaDbFact]
+    public async Task AdminSeesAllInitiativesAndCanFilterByOne()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        var all = await admin.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var onlyB = await admin.GetFromJsonAsync<FahrtenDto[]>($"/api/v1/rides?initiativeId={api.Data.InitiativeB}");
+        var initiatives = await admin.GetFromJsonAsync<InitiativeDetailsDto[]>("/api/v1/admin/initiatives");
+
+        Assert.NotNull(all);
+        Assert.Contains(all, ride => ride.Id == api.Data.RideA1);
+        Assert.Contains(all, ride => ride.Id == api.Data.RideB1);
+        Assert.NotNull(onlyB);
+        Assert.Contains(onlyB, ride => ride.Id == api.Data.RideB1);
+        Assert.Contains(onlyB, ride => ride.Id == api.Data.RideB2Draft);
+        Assert.All(onlyB, ride => Assert.Equal(api.Data.InitiativeB, ride.InitiativeId));
+        Assert.NotNull(initiatives);
+        Assert.Contains(initiatives, initiative => initiative.Id == api.Data.InitiativeA);
+        Assert.Contains(initiatives, initiative => initiative.Id == api.Data.InitiativeB);
+    }
+
+    private CreateFahrtRequest OwnRideRequest(
+        string title, DateTime start, int? initiativeId = null, string status = "Offen", int? passengerId = null)
+        => TestData.RideRequest(title, start, status,
+            api.Data.DriverIds[TestAccounts.FahrerA.Key], api.Data.VehicleA, initiativeId, passengerId);
+
+    // A foreign reference is refused as invalid input or as forbidden, not by a conflict or a crash.
+    private static void AssertRejected(HttpResponseMessage response)
+        => Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden,
+            $"Erwartet: 400 oder 403, erhalten: {(int)response.StatusCode}");
+
+    private static bool IsDenied(HttpStatusCode status)
+        => status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+
+    private static async Task AssertDeniedAsync(Task<HttpResponseMessage> request)
+    {
+        using var response = await request;
+        Assert.True(IsDenied(response.StatusCode), $"Erwartet: 403 oder 404, erhalten: {(int)response.StatusCode}");
+    }
+
+    // Reads the initiative of every item, whatever shape the list has.
+    private async Task<int[]> ReadInitiativeIdsAsync(HttpResponseMessage response)
+    {
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var items = document.RootElement.ValueKind == JsonValueKind.Array
+            ? document.RootElement
+            : document.RootElement.GetProperty("items");
+        var initiativeIds = new List<int>();
+        var userIds = new List<int>();
+        foreach (var item in items.EnumerateArray())
+        {
+            if (item.TryGetProperty("initiativeId", out var initiativeId))
+                initiativeIds.Add(initiativeId.GetInt32());
+            else if (item.TryGetProperty("initiative", out var initiative))
+                initiativeIds.Add(initiative.GetProperty("id").GetInt32());
+            else
+                userIds.Add(item.GetProperty("benutzerId").GetInt32());
+        }
+
+        if (userIds.Count > 0)
+            initiativeIds.AddRange(await api.WithDbAsync(db => db.Benutzer
+                .Where(user => userIds.Contains(user.Id))
+                .Select(user => user.InitiativeId)
+                .ToListAsync()));
+
+        return [.. initiativeIds];
+    }
+}
