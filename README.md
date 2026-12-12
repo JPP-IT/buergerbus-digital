@@ -41,6 +41,7 @@ Die Anwendung ermöglicht:
 * [E-Mail- und SMTP-Konfiguration](#e-mail--und-smtp-konfiguration)
 * [Passwort-Zurücksetzen](#passwort-zurücksetzen)
 * [Häufige Fehler](#häufige-fehler)
+* [Tests](#tests)
 * [API](#api)
 * [Rollenmodell](#rollenmodell)
 * [Lizenz](#lizenz)
@@ -939,6 +940,34 @@ npm run dev
 cd backend
 dotnet restore
 dotnet run
+```
+
+---
+
+# Tests
+
+Die Tests liegen in `tests/BuergerbusAPI.Tests` und nutzen nur künstliche Testdaten. Ist `BUERGERBUS_TEST_MARIADB` nicht gesetzt, laufen nur die Tests ohne Datenbank; die Datenbanktests werden übersprungen.
+
+Für alle Tests eine leere MariaDB 11.4 starten:
+
+```bash
+docker run -d --name buergerbus-test-db -p 127.0.0.1:3307:3306 -e MARIADB_ROOT_PASSWORD=nur-lokal-test mariadb:11.4.14
+```
+
+Dann die Tests ab dem Repository-Stamm starten:
+
+```bash
+export BUERGERBUS_TEST_MARIADB="Server=127.0.0.1;Port=3307;User ID=root;Password=nur-lokal-test"
+export BUERGERBUS_TEST_MARIADB_REQUIRED=true
+dotnet test backend/BuergerbusAPI.sln -c Release
+```
+
+Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`.
+
+Zum Schluss die Testdatenbank entfernen:
+
+```bash
+docker rm -f buergerbus-test-db
 ```
 
 ---

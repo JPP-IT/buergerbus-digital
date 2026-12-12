@@ -1,9 +1,12 @@
+using System.Net;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.Services;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace BuergerbusAPI.Tests;
@@ -13,6 +16,10 @@ internal sealed class ApiTestHost(
     string connectionString = "Server=127.0.0.1;Port=1;Database=${not-configured};User ID=test;Password=test")
     : WebApplicationFactory<AppDbContext>
 {
+    // TestServer sets no client address. Tests that log in several times use one
+    // address per client, so each client gets its own rate-limit partition.
+    internal const string ClientAddressHeader = "X-Test-Client-Address";
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         // Host configuration reaches the entry point before it validates settings.
@@ -48,12 +55,36 @@ internal sealed class ApiTestHost(
 
             foreach (var worker in workers.ToArray())
                 services.Remove(worker);
+
+            services.AddTransient<IStartupFilter, ClientAddressStartupFilter>();
         });
     }
 
-    public HttpClient CreateApiClient() => CreateClient(new WebApplicationFactoryClientOptions
+    public HttpClient CreateApiClient(IPAddress? clientAddress = null)
     {
-        BaseAddress = new Uri("https://localhost"),
-        AllowAutoRedirect = false
-    });
+        var client = CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
+        });
+        if (clientAddress is not null)
+            client.DefaultRequestHeaders.Add(ClientAddressHeader, clientAddress.ToString());
+
+        return client;
+    }
+
+    private sealed class ClientAddressStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                if (IPAddress.TryParse(context.Request.Headers[ClientAddressHeader], out var address))
+                    context.Connection.RemoteIpAddress = address;
+
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
+    }
 }
