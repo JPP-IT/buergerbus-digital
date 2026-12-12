@@ -89,6 +89,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Fahrt bearbeiten         | Änderungen werden gespeichert              | ⬜       |           |
 | Fahrt löschen/stornieren | Fahrt wird entfernt oder Status geändert   | ⬜       |           |
 | Fahrzeugauswahl          | Nur passende Fahrzeuge auswählbar          | ⬜       |           |
+| Fahrzeug nach regulärer Fahrt ohne Endzeit | Dasselbe Fahrzeug ist ab Startzeit plus Standarddauer wieder planbar | ⬜ | F05.1 |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 
