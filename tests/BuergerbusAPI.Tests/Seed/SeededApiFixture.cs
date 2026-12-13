@@ -102,8 +102,8 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return (id, account.Email);
     }
 
-    // New account in initiative A that was invited but not activated yet.
-    internal async Task<(int Id, string Email, string Token)> InviteAsync()
+    // New account that was invited but not activated yet.
+    internal async Task<(int Id, string Email, string Token)> InviteAsync(string initiativeKey = TestAccounts.InitiativeA)
     {
         var admin = await ClientAsync(TestAccounts.AdminA);
         var suffix = Guid.NewGuid().ToString("N")[..12];
@@ -113,7 +113,7 @@ public sealed class SeededApiFixture : IAsyncLifetime
             Name = $"Test Eingeladen {suffix}",
             Email = email,
             RoleId = Data.RoleIds[AuthUtils.FahrerRole],
-            InitiativeId = Data.InitiativeA
+            InitiativeId = Data.InitiativeId(initiativeKey)
         });
         await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
         var user = await created.Content.ReadFromJsonAsync<UserProfileDto>();

@@ -102,6 +102,31 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         Assert.False(await HasMailAsync(email));
     }
 
+    [MariaDbFact]
+    public async Task DeactivatedInvitedAccountGetsNoFurtherInvitation()
+    {
+        var (id, email, _) = await api.InviteAsync();
+        await SetActiveAsync(id, false);
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        using var response = await admin.PostAsync(InvitationPath(id), null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal(1, await api.WithDbAsync(db => db.EmailOutbox.CountAsync(item => item.Recipient == email)));
+    }
+
+    [MariaDbFact]
+    public async Task AdminSendsInvitationsAgainInOtherInitiatives()
+    {
+        var (id, email, _) = await api.InviteAsync(TestAccounts.InitiativeB);
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        using var response = await admin.PostAsync(InvitationPath(id), null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, response);
+        Assert.Equal(2, await api.WithDbAsync(db => db.EmailOutbox.CountAsync(item => item.Recipient == email)));
+    }
+
     // An older release running against this database sets passwords without an activation date.
     [MariaDbFact]
     public async Task AccountWithPasswordIsActiveEvenWithoutActivationDate()
@@ -151,6 +176,29 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
 
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
         Assert.Contains("Einladung erneut senden", await response.Content.ReadAsStringAsync());
+    }
+
+    [MariaDbFact]
+    public async Task OtherFailedMailsCanStillBeSentAgain()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        using (var client = api.CreateAnonymousClient())
+        using (var requested = await client.PostAsJsonAsync(ForgotPasswordPath, new ForgotPasswordRequest(email)))
+            Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
+        var mailId = await api.WithDbAsync(async db =>
+        {
+            var mail = await db.EmailOutbox.SingleAsync(item => item.Recipient == email);
+            mail.Status = "Failed";
+            await db.SaveChangesAsync();
+            return mail.Id;
+        });
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        using var response = await admin.PostAsync($"/api/v1/admin/email/outbox/{mailId}/retry", null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        Assert.Equal("Pending", await api.WithDbAsync(db =>
+            db.EmailOutbox.Where(item => item.Id == mailId).Select(item => item.Status).SingleAsync()));
     }
 
     [MariaDbFact]
