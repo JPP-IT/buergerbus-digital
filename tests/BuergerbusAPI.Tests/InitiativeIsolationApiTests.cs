@@ -280,20 +280,15 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var guest = await api.ClientAsync(TestAccounts.GastB);
         var title = $"Testhinweis {Guid.NewGuid():N}";
-        var initiativeId = await api.WithDbAsync(async db =>
+        var initiativeId = await AddDeletableInitiativeAsync();
+        await api.WithDbAsync(db =>
         {
-            if (!await db.Initiativen.AnyAsync(item => item.Name == "Default"))
-                db.Initiativen.Add(new Initiativen { Name = "Default", AngelegtAm = DateTime.UtcNow });
-            var initiative = new Initiativen { Name = $"Test Löschen {Guid.NewGuid():N}", AngelegtAm = DateTime.UtcNow };
-            db.Initiativen.Add(initiative);
-            await db.SaveChangesAsync();
             db.AdminNotifications.Add(new AdminNotification
             {
-                Id = Guid.NewGuid(), Title = title, Message = "Nur für eine Initiative", InitiativeId = initiative.Id,
+                Id = Guid.NewGuid(), Title = title, Message = "Nur für eine Initiative", InitiativeId = initiativeId,
                 Audience = AdminNotificationAudience.All, IsActive = true, ValidFromUtc = DateTime.UtcNow.AddDays(-1)
             });
-            await db.SaveChangesAsync();
-            return initiative.Id;
+            return db.SaveChangesAsync();
         });
 
         using var deleted = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
@@ -374,6 +369,61 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         await ApiAssert.StatusAsync(HttpStatusCode.OK, passengers);
         Assert.All(await ReadInitiativeIdsAsync(passengers), initiativeId => Assert.Equal(api.Data.InitiativeB, initiativeId));
     }
+
+    [MariaDbFact]
+    public async Task AccountOfADeletedInitiativeHasToLogInAgain()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await AddDeletableInitiativeAsync();
+        var (id, email) = await api.CreateExtraAccountAsync();
+        await MoveAccountAsync(id, initiativeId);
+        using var formerLogin = await api.LoginAsync(email, SeededApiFixture.Password);
+
+        using var deleted = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
+        using (var rejected = await formerLogin.GetAsync("/api/v1/users/me"))
+            await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, rejected);
+        using var newLogin = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var profile = await newLogin.GetAsync("/api/v1/users/me");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, profile);
+    }
+
+    [MariaDbFact]
+    public async Task RidesStayWhenAnAdminOfAnotherInitiativeDeletesTheirCreator()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
+        var (id, email) = await api.CreateExtraAccountAsync();
+        await MoveAccountAsync(id, api.Data.InitiativeB);
+        using var creator = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var created = await creator.PostAsJsonAsync("/api/v1/rides", TestData.RideRequest(
+            "Testfahrt eines gelöschten Kontos", new DateTime(2030, 8, 11, 9, 0, 0), "Offen",
+            api.Data.DriverIds[TestAccounts.FahrerB.Key], api.Data.VehicleB));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
+        var rideId = (await created.Content.ReadFromJsonAsync<FahrtenDto>())!.Id;
+
+        using var deleted = await admin.DeleteAsync($"/api/v1/users/{id}");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
+        using var ride = await dispatcher.GetAsync($"/api/v1/rides/{rideId}");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, ride);
+    }
+
+    private Task<int> MoveAccountAsync(int id, int initiativeId) => api.WithDbAsync(db => db.Benutzer
+        .Where(user => user.Id == id)
+        .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.InitiativeId, initiativeId)));
+
+    // Deleting an initiative moves its accounts to the initiative "Default".
+    private Task<int> AddDeletableInitiativeAsync() => api.WithDbAsync(async db =>
+    {
+        if (!await db.Initiativen.AnyAsync(item => item.Name == "Default"))
+            db.Initiativen.Add(new Initiativen { Name = "Default", AngelegtAm = DateTime.UtcNow });
+        var initiative = new Initiativen { Name = $"Test Löschen {Guid.NewGuid():N}", AngelegtAm = DateTime.UtcNow };
+        db.Initiativen.Add(initiative);
+        await db.SaveChangesAsync();
+        return initiative.Id;
+    });
 
     private CreateFahrtRequest OwnRideRequest(
         string title, DateTime start, int? initiativeId = null, string status = "Offen", int? passengerId = null)

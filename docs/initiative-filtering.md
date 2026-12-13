@@ -42,4 +42,4 @@ The separation no longer depends on each endpoint. `AppDbContext` adds a named q
 - Login, refresh, logout and the links from mails are marked with `WorksAcrossInitiatives()`, because the initiative is not known there yet. A test lists these endpoints.
 - Single queries use `AcrossInitiatives()` where they need more: login names are unique across all initiatives, rides show the name of an admin of another initiative who planned them, and deleting a passenger also clears former rides. Use it only if the response does not reveal data of other initiatives.
 - Do not add an `Include` of `Fahrten.AngelegtVonUser`. The relation is required, so the filter would hide the whole ride if the creator belongs to another initiative.
-- Moving an account to another initiative ends its open logins. Moving a vehicle takes its maintenance and damages along.
+- Moving an account to another initiative ends its open logins, also when its initiative is deleted. Moving a vehicle takes its maintenance and damages along.
