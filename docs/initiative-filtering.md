@@ -25,3 +25,21 @@ The driver autocomplete now closes immediately after click or Enter selection, u
 - `dotnet build backend/BuergerbusAPI.sln`
 - `npm run build` in `frontend`
 - `git diff --check`
+
+## Central filter in the database context
+
+The separation no longer depends on each endpoint. `AppDbContext` adds a named query filter (`AppDbContext.Initiatives.cs`) and `InitiativeScope` decides for every request whether it applies:
+
+| Request | Visible data |
+|---|---|
+| `Admin`, background services, start-up | all initiatives |
+| `Disponent`, `Fahrer`, `Gast` | only the initiative in the signed `initiativeId` claim |
+| without login or without an initiative | nothing |
+
+- Every table with an `InitiativeId` column gets the filter automatically. Tables without the column belong to the initiative of their user or ride. `InitiativeFilterTests` fails as soon as a table has neither a filter nor an entry in the short list of shared tables.
+- A record of another initiative therefore answers `404`, as if it did not exist.
+- `SaveChanges` refuses new, changed and deleted rows of another initiative. `ExecuteUpdate` and `ExecuteDelete` respect the query filter.
+- Login, refresh, logout and the links from mails are marked with `WorksAcrossInitiatives()`, because the initiative is not known there yet. A test lists these endpoints.
+- Single queries use `AcrossInitiatives()` where they need more: login names are unique across all initiatives, rides show the name of an admin of another initiative who planned them, and deleting a passenger also clears former rides. Use it only if the response does not reveal data of other initiatives.
+- Do not add an `Include` of `Fahrten.AngelegtVonUser`. The relation is required, so the filter would hide the whole ride if the creator belongs to another initiative.
+- Moving an account to another initiative ends its open logins. Moving a vehicle takes its maintenance and damages along.

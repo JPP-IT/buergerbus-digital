@@ -103,6 +103,11 @@ public class InitiativeDeletionService
                     cancellationToken
                 );
 
+            // Without its initiative a notice would be shown to everybody.
+            await db.AdminNotifications
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteDeleteAsync(cancellationToken);
+
             await db.Wartungen
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);

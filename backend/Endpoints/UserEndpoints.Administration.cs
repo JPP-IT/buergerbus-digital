@@ -67,15 +67,13 @@ public static partial class UserEndpoints
             var normalizedEmail = email.ToLowerInvariant();
             var normalizedUsername = name.ToLowerInvariant();
 
-            var emailExists = await db.Benutzer
-                .AnyAsync(u => u.Email.ToLower() == normalizedEmail);
+            var emailExists = await IsLoginNameInUseAsync(db, normalizedEmail);
             if (emailExists)
             {
                 return Results.BadRequest("E-Mail ist bereits vergeben.");
             }
 
-            var usernameExists = await db.Benutzer
-                .AnyAsync(u => u.Nutzername.ToLower() == normalizedUsername);
+            var usernameExists = await IsLoginNameInUseAsync(db, normalizedUsername);
             if (usernameExists)
             {
                 return Results.BadRequest("Name ist bereits vergeben.");
@@ -187,6 +185,11 @@ public static partial class UserEndpoints
         .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
     }
+
+    // The login accepts e-mail or name, so neither may occur in another account of any initiative.
+    private static Task<bool> IsLoginNameInUseAsync(AppDbContext db, string normalizedName, int? exceptUserId = null)
+        => db.Benutzer.AcrossInitiatives().AnyAsync(u => u.Id != exceptUserId
+            && (u.Email.ToLower() == normalizedName || u.Nutzername.ToLower() == normalizedName));
 
     private static void MapSendInvitationAgainEndpoint(IEndpointRouteBuilder app)
     {
@@ -340,8 +343,7 @@ public static partial class UserEndpoints
 
             var normalizedUsername = request.Username.Trim().ToLowerInvariant();
 
-            var usernameExists = await db.Benutzer.AnyAsync(b =>
-                b.Id != id && b.Nutzername.ToLower() == normalizedUsername);
+            var usernameExists = await IsLoginNameInUseAsync(db, normalizedUsername, exceptUserId: id);
 
             if (usernameExists)
             {

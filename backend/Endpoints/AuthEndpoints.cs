@@ -114,7 +114,7 @@ public static class AuthEndpoints
                 "Login erfolgreich.",
                 token,
                 UserMapper.CreateUserProfile(user)));
-        }).RequireRateLimiting("auth-login").WithMetadata(SmallRequest);
+        }).RequireRateLimiting("auth-login").WithMetadata(SmallRequest).WorksAcrossInitiatives();
 
         app.MapPost("/api/v1/auth/refresh", async (HttpContext context, JwtService jwtService, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
@@ -123,11 +123,11 @@ public static class AuthEndpoints
             refreshSessions.WriteCookie(context.Response, rotated.Value.Token, rotated.Value.New.ExpiresAtUtc);
             await audit.WriteAsync("RefreshSessionRotated", "RefreshSession", "success", rotated.Value.User.Id, rotated.Value.New.Id.ToString(), rotated.Value.User.InitiativeId, new { sessionId = rotated.Value.New.Id });
             return Results.Ok(new RefreshTokenResponseDto(await jwtService.CreateTokenAsync(rotated.Value.User.Id, ct)));
-        });
+        }).WorksAcrossInitiatives();
         app.MapPost("/api/v1/auth/logout", async (HttpContext context, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
             var token=RefreshSessionService.ReadCookie(context.Request); await refreshSessions.RevokeAsync(token,"logout",ct); refreshSessions.DeleteCookie(context.Response); var userId=AuthUtils.GetUserId(context.User); if(userId.HasValue) await audit.WriteAsync("Logout","RefreshSession","success",userId.Value); return Results.NoContent();
-        });
+        }).WorksAcrossInitiatives();
 
         app.MapPost("/api/v1/auth/forgot-password", async (
             ForgotPasswordRequest request,
@@ -207,7 +207,7 @@ public static class AuthEndpoints
             }
 
             return Results.Ok(new { message = neutralResponse });
-        }).RequireRateLimiting("auth-forgot-password").WithMetadata(SmallRequest);
+        }).RequireRateLimiting("auth-forgot-password").WithMetadata(SmallRequest).WorksAcrossInitiatives();
 
         app.MapPost("/api/v1/auth/reset-password", async (
             ResetPasswordRequest request,
@@ -264,7 +264,7 @@ public static class AuthEndpoints
             await audit.WriteAsync("password_reset", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
 
             return Results.Ok(new { message = "Passwort wurde erfolgreich zurückgesetzt." });
-        }).RequireRateLimiting("auth-reset-password").WithMetadata(SmallRequest);
+        }).RequireRateLimiting("auth-reset-password").WithMetadata(SmallRequest).WorksAcrossInitiatives();
 
         app.MapPost("/api/v1/auth/change-password", async (
             ChangePasswordRequest request,

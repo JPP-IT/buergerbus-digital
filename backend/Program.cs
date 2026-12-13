@@ -54,6 +54,7 @@ builder.Services.AddScoped<SystemSettingsService>();
 builder.Services.AddScoped<RideTimeValidationService>();
 builder.Services.AddScoped<RideConflictService>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<InitiativeScope>();
 builder.Services.AddSingleton(new EmailSettings
 {
     SmtpHost = GetRequiredSetting(builder, "EMAIL_SMTP_HOST"),
@@ -174,7 +175,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var user = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
+                // Nobody is logged in yet at this point, so the filter for the initiative would hide the account.
+                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
                 if (user is null || !user.Aktiv || user.AuthVersion != version)
                     context.Fail("Sitzung ist nicht mehr gültig.");
             }

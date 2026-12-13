@@ -1,4 +1,5 @@
 using BuergerbusAPI.Data;
+using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
@@ -33,16 +34,15 @@ public static partial class FahrtenEndpoints
 
             // A guest needs only the calendar overview. Do not leak passengers,
             // remarks, creator information, or other protected ride details.
-            var result = AuthUtils.IsGast(user)
-                ? fahrten.Select(f => FahrtenMapper.ToDto(f) with
+            var result = await ToDtosAsync(db, fahrten);
+            return Results.Ok(AuthUtils.IsGast(user)
+                ? result.Select(ride => ride with
                 {
                     Bemerkung = null,
                     AngelegtVonUserName = string.Empty,
                     Teilnehmer = []
                 })
-                : fahrten.Select(FahrtenMapper.ToDto);
-
-            return Results.Ok(result);
+                : result);
         })
         .RequireAuthorization();
 
@@ -53,7 +53,6 @@ public static partial class FahrtenEndpoints
         ) =>
         {
             var ride = await db.Fahrten
-                .Include(f => f.AngelegtVonUser)
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Fahrgast)
                 .Include(f => f.Teilnehmer)
@@ -75,9 +74,22 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
-            return Results.Ok(FahrtenMapper.ToDto(ride));
+            return Results.Ok((await ToDtosAsync(db, [ride])).Single());
         })
         .RequireAuthorization();
+    }
+
+    // Admins plan rides for every initiative, so the creator may belong to another one. As part of the
+    // ride query the filter for the initiative would then hide the whole ride; only the name is read here.
+    private static async Task<List<FahrtenDto>> ToDtosAsync(AppDbContext db, IReadOnlyCollection<Fahrten> rides)
+    {
+        var creatorIds = rides.Select(ride => ride.AngelegtVonUserId).Distinct().ToList();
+        var names = await db.Benutzer.AcrossInitiatives()
+            .Where(user => creatorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Nutzername })
+            .ToDictionaryAsync(user => user.Id, user => user.Nutzername);
+
+        return rides.Select(ride => FahrtenMapper.ToDto(ride, names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty))).ToList();
     }
 
     private static bool IsPublished(string? status)
@@ -177,7 +189,6 @@ public static partial class FahrtenEndpoints
         var isGuest = AuthUtils.IsGast(principal);
 
         var query = db.Fahrten
-            .Include(f => f.AngelegtVonUser)
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Fahrgast)
             .Include(f => f.Teilnehmer)

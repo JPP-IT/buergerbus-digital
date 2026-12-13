@@ -145,7 +145,7 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
     [MariaDbTheory]
     [InlineData("admin.a", HttpStatusCode.NoContent)]
     [InlineData("disponent.a", HttpStatusCode.NoContent)]
-    [InlineData("disponent.b", HttpStatusCode.Forbidden)]
+    [InlineData("disponent.b", HttpStatusCode.NotFound)]
     [InlineData("fahrer.a", HttpStatusCode.Forbidden)]
     [InlineData("gast.a", HttpStatusCode.Forbidden)]
     public async Task OnlyAdminsAndTheOwnDispatcherSendInvitationsAgain(string accountKey, HttpStatusCode expected)

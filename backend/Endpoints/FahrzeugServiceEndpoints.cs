@@ -233,6 +233,15 @@ public static class FahrzeugServiceEndpoints
                 : request.Status.Trim();
             fahrzeug.InitiativeId = request.InitiativeId;
 
+            if (previous.InitiativeId != fahrzeug.InitiativeId)
+            {
+                // Maintenance and damages belong to the vehicle and move with it.
+                foreach (var wartung in await db.Wartungen.Where(w => w.FahrzeugId == id).ToListAsync())
+                    wartung.InitiativeId = fahrzeug.InitiativeId;
+                foreach (var schaden in await db.Schaeden.Where(s => s.FahrzeugId == id).ToListAsync())
+                    schaden.InitiativeId = fahrzeug.InitiativeId;
+            }
+
             await db.SaveChangesAsync();
             var changes = new List<string>();
             if (!string.Equals(previous.Kennzeichen, fahrzeug.Kennzeichen, StringComparison.Ordinal)) changes.Add("Kennzeichen");

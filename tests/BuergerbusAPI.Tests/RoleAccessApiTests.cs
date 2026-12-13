@@ -47,7 +47,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     [MariaDbTheory]
     [InlineData(AuthUtils.FahrerRole, "A", HttpStatusCode.Created)]
     [InlineData(AuthUtils.AdminRole, "A", HttpStatusCode.Forbidden)]
-    [InlineData(AuthUtils.FahrerRole, "B", HttpStatusCode.Forbidden)]
+    [InlineData(AuthUtils.FahrerRole, "B", HttpStatusCode.NotFound)]
     public async Task DispatcherCreatesAccountsOnlyWithoutAdminRightsInOwnInitiative(
         string role, string initiativeKey, HttpStatusCode expected)
     {
