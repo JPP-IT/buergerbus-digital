@@ -141,7 +141,7 @@ public sealed class SeededApiFixture : IAsyncLifetime
 
     internal static string ReadLinkToken(string mailText)
     {
-        var match = Regex.Match(mailText, @"reset-password\?token=([A-Za-z0-9_%-]+)");
+        var match = Regex.Match(mailText, @"(?:reset-password|konto-aktivieren)\?token=([A-Za-z0-9_%-]+)");
         Assert.True(match.Success, "Die Mail enthält keinen Link mit Token.");
         return Uri.UnescapeDataString(match.Groups[1].Value);
     }

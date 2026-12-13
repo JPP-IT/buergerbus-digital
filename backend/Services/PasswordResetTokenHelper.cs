@@ -23,9 +23,9 @@ public static class PasswordResetTokenHelper
         return Convert.ToHexString(hashBytes);
     }
 
-    public static string BuildResetLink(string frontendUrl, string token)
+    public static string BuildInvitationLink(string frontendUrl, string token)
     {
         var baseUrl = frontendUrl.TrimEnd('/');
-        return $"{baseUrl}/reset-password?token={Uri.EscapeDataString(token)}";
+        return $"{baseUrl}/konto-aktivieren?token={Uri.EscapeDataString(token)}";
     }
 }

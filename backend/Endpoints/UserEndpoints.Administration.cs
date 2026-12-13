@@ -152,9 +152,11 @@ public static partial class UserEndpoints
                 });
             }
 
-            var inviteToken = AddInvitation(db, user.Id);
+            if (!await TryInviteAsync(db, notificationService, logger, user))
+            {
+                return Results.Problem("Die Einladung konnte nicht erzeugt werden. Das Konto wurde nicht angelegt.");
+            }
 
-            await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
             var loadedUser = await db.Benutzer
@@ -176,21 +178,13 @@ public static partial class UserEndpoints
                 driverProfileCreated = loadedUser.Fahrer is not null
             });
 
-            try
-            {
-                await notificationService.SendUserCreatedEmailAsync(loadedUser, inviteToken);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Einladungs-E-Mail für Benutzer {UserId} konnte nicht versendet werden.", loadedUser.Id);
-            }
-
             return Results.Created($"/api/v1/users/{loadedUser.Id}", UserMapper.CreateUserProfile(loadedUser));
         })
         .Accepts<CreateBenutzerRequest>("application/json")
         .Produces<UserProfileDto>(StatusCodes.Status201Created)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
     }
 
@@ -201,6 +195,7 @@ public static partial class UserEndpoints
             HttpContext httpContext,
             AppDbContext db,
             INotificationService notificationService,
+            ILoggerFactory loggerFactory,
             AuditService audit
         ) =>
         {
@@ -226,16 +221,20 @@ public static partial class UserEndpoints
                 return Results.BadRequest("Das Konto ist deaktiviert.");
             }
 
-            if (user.AktiviertAm is not null)
+            if (!UserMapper.IsInvited(user))
             {
                 return Results.BadRequest("Das Konto ist bereits aktiviert.");
             }
 
             // Earlier invitations stay valid until they expire or the account becomes active,
             // so it does not matter which of the mails is opened.
-            var inviteToken = AddInvitation(db, user.Id);
-            await db.SaveChangesAsync();
-            await notificationService.SendUserCreatedEmailAsync(user, inviteToken);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            if (!await TryInviteAsync(db, notificationService, loggerFactory.CreateLogger("UserEndpoints"), user))
+            {
+                return Results.Problem("Die Einladung konnte nicht erzeugt werden.");
+            }
+
+            await transaction.CommitAsync();
             await audit.WriteAsync("InvitationSentAgain", "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername });
 
             return Results.NoContent();
@@ -243,21 +242,34 @@ public static partial class UserEndpoints
         .Produces(StatusCodes.Status204NoContent)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
     }
 
-    private static string AddInvitation(AppDbContext db, int userId)
+    // Runs inside the caller's transaction: link and mail are saved together or not at all.
+    private static async Task<bool> TryInviteAsync(AppDbContext db, INotificationService notificationService, ILogger logger, Benutzer user)
     {
         var token = PasswordResetTokenHelper.GenerateToken();
         db.PasswordResetTokens.Add(new PasswordResetToken
         {
-            UserId = userId,
+            UserId = user.Id,
             TokenHash = PasswordResetTokenHelper.HashToken(token),
             Purpose = PasswordResetTokenPurpose.Invitation,
             ExpiresAt = DateTime.UtcNow.AddDays(PasswordResetTokenHelper.InvitationLifetimeDays),
             CreatedAt = DateTime.UtcNow,
         });
-        return token;
+
+        try
+        {
+            await db.SaveChangesAsync();
+            await notificationService.SendUserCreatedEmailAsync(user, token);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Einladung für Benutzer {UserId} konnte nicht erzeugt werden.", user.Id);
+            return false;
+        }
     }
 
     private static void MapUpdateAndDeleteUserEndpoints(IEndpointRouteBuilder app)

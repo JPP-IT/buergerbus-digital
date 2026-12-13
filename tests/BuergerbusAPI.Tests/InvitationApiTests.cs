@@ -174,14 +174,14 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     }
 
     [MariaDbTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task MailContainsAClickableLink(bool invited)
+    [InlineData(true, "konto-aktivieren")]
+    [InlineData(false, "reset-password")]
+    public async Task MailContainsAClickableLink(bool invited, string page)
     {
         using var client = api.CreateAnonymousClient();
         var email = await SendLinkAsync(client, invited);
 
-        var link = $"https://example.invalid/reset-password?token={await api.ReadLatestLinkTokenAsync(email)}";
+        var link = $"https://example.invalid/{page}?token={await api.ReadLatestLinkTokenAsync(email)}";
 
         // The address stays visible, so it can still be copied.
         Assert.Contains($"<a href='{link}'>{link}</a>", await api.ReadLatestMailAsync(email));

@@ -129,7 +129,7 @@ public static class AdminNotificationEndpoints
             if (item is null) return Results.NotFound();
             if (item.Status != "Failed") return Results.BadRequest("Nur fehlgeschlagene E-Mails können erneut versendet werden.");
             // The stored mail carries the old link; its deadline keeps running from the first attempt.
-            if (item.EmailType == "UserCreated") return Results.BadRequest("Bitte in der Benutzerverwaltung „Einladung erneut senden“ verwenden.");
+            if (item.EmailType == "UserCreated") return Results.BadRequest("Bitte unter „Rollenverteilung“ auf „Einladung erneut senden“ klicken.");
             item.Status = "Pending"; item.Attempts = 0; item.NextAttemptUtc = DateTime.UtcNow; item.LastError = null; item.ProcessingStartedAtUtc = null;
             await db.SaveChangesAsync(ct);
             var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : (int?)null;

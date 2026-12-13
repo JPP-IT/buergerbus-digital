@@ -17,8 +17,8 @@ namespace BuergerbusAPI.Migrations
                 type: "datetime(6)",
                 nullable: true);
 
-            // Accounts created before this migration already have a password and count as active.
-            migrationBuilder.Sql("UPDATE Benutzer SET AktiviertAm = AngelegtAm;");
+            // Accounts that already have a password count as active; open invitations stay open.
+            migrationBuilder.Sql("UPDATE Benutzer SET AktiviertAm = AngelegtAm WHERE PasswortHash <> '';");
         }
 
         /// <inheritdoc />

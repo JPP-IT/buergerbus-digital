@@ -100,18 +100,18 @@ public class NotificationService : INotificationService
         return new NotificationResultDto(notification.Id, 0, 0, notification.Status);
     }
 
-    public async Task SendUserCreatedEmailAsync(Benutzer user, string inviteOrResetToken)
+    public async Task SendUserCreatedEmailAsync(Benutzer user, string inviteToken)
     {
         var creatorId = GetCurrentUserId();
-        var resetLink = PasswordResetTokenHelper.BuildResetLink(_emailSettings.FrontendUrl, inviteOrResetToken);
-        var rendered = await _templates.RenderAsync("UserCreated", new InvitationTemplateContext(user.Nutzername, resetLink, PasswordResetTokenHelper.InvitationLifetimeDays.ToString()));
+        var invitationLink = PasswordResetTokenHelper.BuildInvitationLink(_emailSettings.FrontendUrl, inviteToken);
+        var rendered = await _templates.RenderAsync("UserCreated", new InvitationTemplateContext(user.Nutzername, invitationLink, PasswordResetTokenHelper.InvitationLifetimeDays.ToString()));
         var notification = new Notification
         {
             Id = Guid.NewGuid(),
             Type = "UserCreated",
             Subject = rendered.Subject,
             // The personal link belongs into the mail only.
-            Message = rendered.PlainText.Replace(resetLink, "[persönlicher Link]"),
+            Message = rendered.PlainText.Replace(invitationLink, "[persönlicher Link]"),
             CreatedByUserId = creatorId,
             CreatedAt = DateTime.UtcNow,
             Status = StatusSending,

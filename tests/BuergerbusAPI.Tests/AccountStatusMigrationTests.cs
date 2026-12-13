@@ -12,7 +12,7 @@ public sealed class AccountStatusMigrationTests
     private const string PreviousMigration = "20261213025224_AddPasswordResetTokenPurpose";
 
     [MariaDbFact]
-    public async Task ExistingAccountsStayActive()
+    public async Task OnlyExistingAccountsWithPasswordCountAsActive()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseMySql(TestDatabase.CreateIsolatedConnectionString(), ServerVersion.Parse("11.0.0-mariadb"))
@@ -26,13 +26,15 @@ public sealed class AccountStatusMigrationTests
             await database.Database.ExecuteSqlAsync($"INSERT INTO Initiativen (Name, AngelegtAm) VALUES ('Testinitiative', {created})");
             await database.Database.ExecuteSqlAsync(
                 $"INSERT INTO Benutzer (Nutzername, Email, PasswortHash, AngelegtAm, Aktiv, AuthVersion, InitiativeId) SELECT 'Test Bestand', 'bestand@example.invalid', 'x', {created}, 1, 1, Id FROM Initiativen");
+            await database.Database.ExecuteSqlAsync(
+                $"INSERT INTO Benutzer (Nutzername, Email, PasswortHash, AngelegtAm, Aktiv, AuthVersion, InitiativeId) SELECT 'Test Eingeladen', 'eingeladen@example.invalid', '', {created}, 1, 1, Id FROM Initiativen");
 
             await database.Database.MigrateAsync();
 
             var activated = await database.Database
-                .SqlQuery<DateTime?>($"SELECT AktiviertAm AS Value FROM Benutzer")
-                .SingleAsync();
-            Assert.Equal(created, activated);
+                .SqlQuery<DateTime?>($"SELECT AktiviertAm AS Value FROM Benutzer ORDER BY Id")
+                .ToListAsync();
+            Assert.Equal([created, null], activated);
         }
         finally
         {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -101,6 +102,20 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         Assert.False(await HasMailAsync(email));
     }
 
+    // An older release running against this database sets passwords without an activation date.
+    [MariaDbFact]
+    public async Task AccountWithPasswordIsActiveEvenWithoutActivationDate()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AktiviertAm, (DateTime?)null)));
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        Assert.Equal("active", await ReadStatusAsync(email));
+        using var response = await admin.PostAsync(InvitationPath(id), null);
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+    }
+
     [MariaDbTheory]
     [InlineData("admin.a", HttpStatusCode.NoContent)]
     [InlineData("disponent.a", HttpStatusCode.NoContent)]
@@ -164,6 +179,39 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         // Same neutral answer as for every other address.
         Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
         Assert.False(await HasMailAsync(account.Email));
+    }
+
+    // A name longer than the recipient column makes the mail fail while everything else could be saved.
+    private static readonly string NameThatBreaksTheMail = new('x', 201);
+
+    [MariaDbFact]
+    public async Task NoAccountIsCreatedWithoutItsInvitation()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        const string email = "ohne-einladung@example.invalid";
+
+        using var response = await admin.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
+            NameThatBreaksTheMail, email, api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.InternalServerError, response);
+        Assert.Contains("nicht angelegt", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.False(await api.WithDbAsync(db => db.Benutzer.AnyAsync(item => item.Email == email)));
+    }
+
+    [MariaDbFact]
+    public async Task FailedInvitationLeavesNothingBehind()
+    {
+        var (id, _, _) = await api.InviteAsync();
+        await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Nutzername, NameThatBreaksTheMail)));
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        using var response = await admin.PostAsync(InvitationPath(id), null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.InternalServerError, response);
+        Assert.Contains("nicht erzeugt", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Equal(1, await api.WithDbAsync(db => db.PasswordResetTokens.CountAsync(item => item.UserId == id)));
+        Assert.Equal(1, await api.WithDbAsync(db => db.NotificationRecipients.CountAsync(item => item.UserId == id)));
     }
 
     private static string InvitationPath(int id) => $"/api/v1/users/{id}/invitation";
