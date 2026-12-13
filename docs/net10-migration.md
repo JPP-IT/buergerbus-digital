@@ -73,7 +73,7 @@ docker compose --profile dev logs --tail 100 backend-dev
 curl -fsS http://localhost:5000/swagger/v1/swagger.json
 ```
 
-`--renew-anon-volumes` erneuert das anonyme `node_modules`-Volume des Dev-Frontends, damit der Container die aktualisierten npm-Abhängigkeiten lädt. In Staging mit der dafür vorgesehenen Testumgebung `docker compose --profile staging build --pull backend-prod frontend-prod`, anschließend `docker compose --profile staging up -d --wait --wait-timeout 240` und `docker compose --profile staging ps` ausführen. Über die Staging-Adresse nach dem Login die Sitzung erneuern, die Kernabläufe prüfen und für `/swagger` sowie `/swagger/v1/swagger.json` HTTP 404 erwarten.
+`--renew-anon-volumes` erneuert das anonyme `node_modules`-Volume des Dev-Frontends, damit der Container die aktualisierten npm-Abhängigkeiten lädt. Starte die [Staging-Umgebung](../README.md#staging-und-production) mit `./start.sh` und ihrer eigenen `.env`. Über die Staging-Adresse nach dem Login die Sitzung erneuern, die Kernabläufe prüfen und für `/swagger` sowie `/swagger/v1/swagger.json` HTTP 404 erwarten.
 
 - Unter `/swagger` das API-Dokument und die JWT-Autorisierung prüfen. Eine geschützte Anfrage an `GET /api/v1/rides` ohne Token erhält HTTP 401. [ASP.NET-Core-OpenAPI-Dokumentation](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/using-openapi-documents?view=aspnetcore-10.0)
 - Mit dem Admin Initiativen und Rollen abrufen. Als Disposition eine Fahrt anlegen und bearbeiten. Bei einem direkten API-Aufruf für eine fremde Initiative prüfen, dass der Zugriff abgewiesen wird.
@@ -81,7 +81,7 @@ curl -fsS http://localhost:5000/swagger/v1/swagger.json
 
 ## Image-Updates und Dependabot
 
-Die Dockerfiles und Compose binden alle neun referenzierten Images an exakte Tags und Multi-Arch-Digests. Auch mit `--pull` wird der festgelegte Digest geladen. Neue Versionen oder Digests werden über einen geprüften PR freigegeben und anschließend bewusst ausgerollt. Vor der Aktualisierung einer bestehenden Installation die MariaDB-Daten sowie die Nginx-Proxy-Manager-Daten und -Zertifikate sichern und in Staging testen. [Docker zu Image-Digests](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions)
+Die Dockerfiles und Compose binden alle neun referenzierten Images an exakte Tags und Multi-Arch-Digests. Auch mit `--pull` wird der festgelegte Digest geladen. Neue Versionen oder Digests werden über einen geprüften PR freigegeben und anschließend bewusst ausgerollt. Sichere vor der Aktualisierung MariaDB, die `.env` und gegebenenfalls das Caddy-Datenvolume. Teste das Update in Staging. [Docker zu Image-Digests](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions)
 
 Das Backend prüft unter `/health/ready` die Erreichbarkeit von MariaDB und antwortet mit HTTP 200 oder 503. Compose prüft die Bereitschaft des Backends per lokalem .NET-Aufruf. Beide Frontends warten beim Start auf diesen Status. MariaDB verwendet den Healthcheck des offiziellen Images. Bei übernommenen Docker-Datenverzeichnissen prüfen, ob der vom Image eingerichtete Healthcheck-Zugang vorhanden ist. Mailpit verwendet seinen eingebauten Healthcheck. [MariaDB-Healthcheck](https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/using-healthcheck-sh)
 

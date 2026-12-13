@@ -21,8 +21,8 @@
 | Frontend Build            | `npm run build`                               | ⬜       |           |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
-| Production Compose Config | `COMPOSE_PROFILES=prod docker compose config` | ⬜       |           |
-| Production Docker Build   | `COMPOSE_PROFILES=prod docker compose build`  | ⬜       |           |
+| Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
+| Production Docker Build   | `./start.sh` in der isolierten Testinstallation | ⬜       |           |
 
 Legende:
 
@@ -159,6 +159,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Admin-Benachrichtigungen öffnen | Seite lädt korrekt                 | ⬜       |           |
 | Benachrichtigung senden         | Empfänger werden korrekt ermittelt | ⬜       |           |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
+| Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |
 | Öffentliche Seiten              | Seiten sind ohne Login erreichbar  | ⬜       |           |
 
@@ -173,11 +174,29 @@ SHOW INDEX FROM NotificationRecipients;
 | `CORS_ALLOWED_ORIGINS` korrekt      | Keine Wildcard `*` in Production    | ⬜       |           |
 | `JWT_SECRET` stark gesetzt          | Kein Testwert                       | ⬜       |           |
 | `SEED_ADMIN_PASSWORD` stark gesetzt | Kein Standardpasswort               | ⬜       |           |
-| Nginx Proxy Manager erreichbar      | Nur per SSH-Tunnel/Admin-Port lokal | ⬜       |           |
+| Integrierter Caddy                  | Nur TCP 80/443 veröffentlicht und HTTP auf HTTPS umgeleitet | ⬜ | |
+| Externer Reverse Proxy             | Ein privater App-Zugang für den konfigurierten Proxy | ⬜ | |
+| Erneuter Aufruf von `start.sh`     | Bestehende `.env` und Daten im Projekt bleiben erhalten | ⬜ | |
 | Webseite über HTTPS erreichbar      | Domain lädt korrekt                 | ⬜       |           |
 | API über `/api` erreichbar          | Backend antwortet korrekt           | ⬜       |           |
 | Passwort-Reset-Link Production      | Link zeigt auf richtige Domain      | ⬜       |           |
 | Backup-Konzept dokumentiert         | VM-Backup oder DB-Dump vorhanden    | ⬜       |           |
+
+### Lokale Abnahme des Caddy-Deployments am 13.12.2026
+
+Alle Testläufe verwendeten separate Compose-Projekte und synthetische Daten.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| .NET-Release mit `-warnaserror` und MariaDB 11.4.14 | 74 Tests bestanden, keiner übersprungen |
+| Development auf Docker Desktop | Neuinstallation ohne `.env`, Login und Sitzungserneuerung in Edge bestanden. Authentifizierter API-Aufruf und Vite Hot Reload auf dem unveränderten `dev`-Stand bestätigt. |
+| Bestehende Installation | Wiederanlauf erhält `.env` unverändert. Teilweise Konfiguration wird nach Zustimmung ergänzt. Bei vorhandenem Datenbank-Volume ohne `.env` bricht der Installer ab. |
+| Integrierter Caddy in Staging und Production | HTTP 308, verifizierte lokale Test-CA, SPA- und API-Routing, Login, Sitzungswechsel, Profilzugriff und Logout. Zertifikatsvolume und MariaDB-Daten blieben bei Neuerstellung der Container erhalten. |
+| Externer Reverse Proxy in Production | Lokaler TLS-Testproxy erreichte die Anwendung, der direkte Zugriff vom unzulässigen Peer erhielt 403. Browser-Login, Profilzugriff und Sitzungswechsel bestanden. |
+| Mailpit in Staging | Die Passwort-Reset-Anfrage über Caddy erzeugte eine Testmail. Der Outbox-Eintrag war `Sent`, die Mail erschien im Postfach auf localhost:8026, und SMTP blieb im Docker-Netz. |
+| Linux | Git-Ausführungsrecht, LF-Zeilenenden und Bash-Syntax geprüft. |
+
+Die Vollinstallation auf einem eigenständigen Linux-Host und öffentliches HTTPS mit echter DNS-Domain und Let’s Encrypt stehen für die Serverabnahme aus. Der externe Proxy wurde lokal nachgebildet. Der Netzwerkpfad zur zentralen Proxy-VM gehört ebenfalls zur Serverabnahme.
 
 ---
 

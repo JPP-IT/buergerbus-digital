@@ -13,7 +13,8 @@ namespace BuergerbusAPI.Tests;
 
 internal sealed class ApiTestHost(
     string? environment = null,
-    string connectionString = "Server=127.0.0.1;Port=1;Database=${not-configured};User ID=test;Password=test")
+    string connectionString = "Server=127.0.0.1;Port=1;Database=${not-configured};User ID=test;Password=test",
+    string? knownProxy = null)
     : WebApplicationFactory<AppDbContext>
 {
     // TestServer sets no client address. Tests that log in several times use one
@@ -40,6 +41,16 @@ internal sealed class ApiTestHost(
                     ["EMAIL_USE_SSL"] = "false",
                     ["FRONTEND_URL"] = "https://example.invalid"
                 }));
+
+        if (knownProxy is not null)
+        {
+            builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ReverseProxy:KnownProxy"] = knownProxy,
+                    ["HTTPS_PORT"] = "443"
+                }));
+        }
 
         return base.CreateHost(builder);
     }

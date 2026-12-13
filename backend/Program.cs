@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -185,9 +186,6 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
 
-// Intentionally partitions by the address ASP.NET receives. Forwarded-header
-// handling is deliberately not changed here; production proxies must therefore
-// be configured outside this application if client IPs are to be distinguished.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -205,6 +203,23 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddHostedService<FahrgastCleanupService>();
 
 var app = builder.Build();
+
+if (builder.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 } proxyAddress)
+{
+    if (!IPAddress.TryParse(proxyAddress, out var proxyIp))
+        throw new InvalidOperationException("ReverseProxy:KnownProxy muss eine einzelne IP-Adresse sein.");
+
+    var forwardedHeaders = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+        ForwardLimit = 1,
+        RequireHeaderSymmetry = true
+    };
+    forwardedHeaders.KnownIPNetworks.Clear();
+    forwardedHeaders.KnownProxies.Clear();
+    forwardedHeaders.KnownProxies.Add(proxyIp);
+    app.UseForwardedHeaders(forwardedHeaders);
+}
 
 // The container checks readiness over local HTTP, including in Production.
 app.UseHealthChecks(readinessPath);
