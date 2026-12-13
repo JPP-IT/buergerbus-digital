@@ -5,10 +5,13 @@
 Die Anwendung verwendet kurzlebige signierte JWTs als Bearer-Token ausschließlich im
 Arbeitsspeicher des Browsers. Nach Ablauf oder nach einem Neuladen der Seite holt ein
 Refresh-Cookie (14 Tage, HttpOnly, Secure, SameSite=Strict, nur für `/api/v1/auth`) ein neues
-Token; das Cookie wird dabei jedes Mal ausgetauscht. Abmelden beendet die Sitzung auf diesem
-Gerät. Ein neues Passwort beendet alle Sitzungen des Kontos: Eine serverseitig geprüfte
-`AuthVersion` macht bereits ausgegebene Tokens ungültig. Auch deaktivierte Konten haben
-sofort keinen Zugriff mehr.
+Token; das Cookie wird dabei jedes Mal ausgetauscht. Das vorige Cookie gilt noch eine Minute,
+falls eine Antwort verloren geht oder zwei Tabs gleichzeitig laden. Danach beendet seine
+Verwendung alle Sitzungen des Kontos.
+
+Abmelden beendet die Sitzung auf diesem Gerät. Ein neues Passwort beendet alle Sitzungen des
+Kontos: Eine serverseitig geprüfte `AuthVersion` macht bereits ausgegebene Tokens ungültig.
+Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
 
 Login, Passwort-vergessen und Reset sind serverseitig begrenzt, streng je Konto oder Link und
 großzügig je Client-Adresse, weil sich Schulungsräume und Büros eine Adresse teilen:
