@@ -138,8 +138,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('bb:auth:unauthorized', handleUnauthorized)
   }, [])
 
+  // isLoading stays off: it replaces the whole page and would empty the login form.
   const login = useCallback(async (credentials: LoginCredentials) => {
-    setIsLoading(true)
     setError(null)
 
     try {
@@ -161,8 +161,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCurrentUser(null)
       setError(err instanceof Error ? err.message : 'Login fehlgeschlagen.')
       throw err
-    } finally {
-      setIsLoading(false)
     }
   }, [resetIdleTimeout])
 
