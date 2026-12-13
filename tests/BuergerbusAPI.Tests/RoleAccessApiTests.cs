@@ -32,7 +32,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
         using var response = (method, path) switch
         {
             ("POST", "/api/v1/users") => await client.PostAsJsonAsync(path, new CreateBenutzerRequest(
-                $"Test {marker}", $"{marker}@example.invalid", "Initial password 1!",
+                $"Test {marker}", $"{marker}@example.invalid",
                 api.Data.RoleIds[AuthUtils.GastRole], api.Data.InitiativeA)),
             ("POST", "/api/v1/rides") => await client.PostAsJsonAsync(path,
                 TestData.RideRequest(marker, new DateTime(2030, 9, 1, 9, 0, 0), "Offen")),
@@ -56,7 +56,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
         var email = $"neu-{suffix}@example.invalid";
 
         using var response = await dispatcher.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
-            $"Test Neu {suffix}", email, "Initial password 1!", api.Data.RoleIds[role], api.Data.InitiativeId(initiativeKey)));
+            $"Test Neu {suffix}", email, api.Data.RoleIds[role], api.Data.InitiativeId(initiativeKey)));
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(expected == HttpStatusCode.Created,

@@ -229,6 +229,7 @@ public sealed class MariaDbSmokeTests
             AktiveRolle = role.Rollenname,
             Aktiv = true,
             AngelegtAm = DateTime.UtcNow,
+            AktiviertAm = DateTime.UtcNow,
             Initiative = initiative,
             BenutzerRollen = [new BenutzerRolle { Rolle = role }]
         };

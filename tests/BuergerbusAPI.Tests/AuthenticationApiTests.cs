@@ -58,27 +58,6 @@ public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
-    public async Task InvitedAccountSetsOwnPasswordThroughMailLink()
-    {
-        var admin = await api.ClientAsync(TestAccounts.AdminA);
-        var suffix = Guid.NewGuid().ToString("N")[..12];
-        var email = $"eingeladen-{suffix}@example.invalid";
-        var request = new CreateBenutzerRequest($"Test Eingeladen {suffix}", email, "Initial password 1!",
-            api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA);
-
-        using (var created = await admin.PostAsJsonAsync("/api/v1/users", request))
-            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-
-        var token = await api.ReadLatestLinkTokenAsync(email);
-        using var client = api.CreateAnonymousClient();
-        using (var reset = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(token, "Own new password 1!")))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
-
-        using var login = await client.PostAsJsonAsync(LoginPath, new LoginRequest(email, "Own new password 1!"));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-    }
-
-    [MariaDbFact]
     public async Task ResetLinkWorksOnceAndNotAfterExpiry()
     {
         var account = await api.CreateExtraAccountAsync();

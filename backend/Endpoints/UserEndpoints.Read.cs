@@ -157,7 +157,8 @@ public static partial class UserEndpoints
                     roles,
                     RolePriorityResolver.ResolveHighestRole(roles),
                     u.Fahrer == null ? null : u.Fahrer.Id,
-                    u.Fahrer == null || u.Fahrer.Aktiv
+                    u.Fahrer == null || u.Fahrer.Aktiv,
+                    UserMapper.GetAccountStatus(u)
                 );
             }).ToList();
 

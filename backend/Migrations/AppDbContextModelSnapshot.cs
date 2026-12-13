@@ -149,6 +149,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("AktiveRolle")
                         .HasColumnType("longtext");
 
+                    b.Property<DateTime?>("AktiviertAm")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime>("AngelegtAm")
                         .HasColumnType("datetime(6)");
 

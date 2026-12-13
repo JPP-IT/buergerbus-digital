@@ -15,13 +15,12 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     private const string LoginPath = "/api/v1/auth/login";
     private const string ForgotPasswordPath = "/api/v1/auth/forgot-password";
     private const string ResetPasswordPath = "/api/v1/auth/reset-password";
-    private const string InitialPassword = "Initial password 1!";
     private const string OwnPassword = "Own new password 1!";
 
     [MariaDbFact]
     public async Task InvitationStillWorksAfterPasswordResetRequest()
     {
-        var (email, invitation) = await InviteAsync();
+        var (_, email, invitation) = await api.InviteAsync();
         using var client = api.CreateAnonymousClient();
         using (var requested = await client.PostAsJsonAsync(ForgotPasswordPath, new ForgotPasswordRequest(email)))
             Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
@@ -38,7 +37,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     [InlineData(7 * 24 + 1, HttpStatusCode.BadRequest)]
     public async Task InvitationIsValidForSevenDays(int hoursLater, HttpStatusCode expected)
     {
-        var (email, invitation) = await InviteAsync();
+        var (_, email, invitation) = await api.InviteAsync();
         await LetTimePassAsync(email, TimeSpan.FromHours(hoursLater));
         using var client = api.CreateAnonymousClient();
 
@@ -50,7 +49,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     [MariaDbFact]
     public async Task OpenInvitationEndsOnceThePasswordWasReset()
     {
-        var (email, invitation) = await InviteAsync();
+        var (_, email, invitation) = await api.InviteAsync();
         using var client = api.CreateAnonymousClient();
         var resetToken = await RequestResetAsync(client, email);
         using (var reset = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(resetToken, OwnPassword)))
@@ -62,15 +61,16 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     }
 
     [MariaDbFact]
-    public async Task OpenInvitationEndsOnceThePasswordWasChanged()
+    public async Task OpenLinkEndsOnceThePasswordWasChanged()
     {
-        var (email, invitation) = await InviteAsync();
-        using (var loggedIn = await api.LoginAsync(email, InitialPassword))
-        using (var changed = await loggedIn.PostAsJsonAsync("/api/v1/auth/change-password", new ChangePasswordRequest(InitialPassword, OwnPassword)))
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        var account = await api.CreateExtraAccountAsync();
         using var client = api.CreateAnonymousClient();
+        var openLink = await RequestResetAsync(client, account.Email);
+        using (var loggedIn = await api.LoginAsync(account.Email, SeededApiFixture.Password))
+        using (var changed = await loggedIn.PostAsJsonAsync("/api/v1/auth/change-password", new ChangePasswordRequest(SeededApiFixture.Password, OwnPassword)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
 
-        using var rejected = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, "Other new password 1!"));
+        using var rejected = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(openLink, "Other new password 1!"));
 
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
     }
@@ -78,7 +78,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     [MariaDbFact]
     public async Task InvitationMailNamesTheDeadline()
     {
-        var (email, _) = await InviteAsync();
+        var (_, email, _) = await api.InviteAsync();
 
         Assert.Contains("7 Tage", await api.ReadLatestMailAsync(email));
     }
@@ -116,7 +116,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     [MariaDbFact]
     public async Task PasswordOfOneAccountLeavesLinksOfOtherAccountsOpen()
     {
-        var (_, invitation) = await InviteAsync();
+        var (_, _, invitation) = await api.InviteAsync();
         var other = await api.CreateExtraAccountAsync();
         var account = await api.CreateExtraAccountAsync();
         using var client = api.CreateAnonymousClient();
@@ -144,7 +144,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     [MariaDbFact]
     public async Task MailHistoryDoesNotKeepThePersonalLink()
     {
-        var (email, invitation) = await InviteAsync();
+        var (_, email, invitation) = await api.InviteAsync();
 
         var stored = await api.WithDbAsync(db => db.Notifications
             .Where(item => item.Recipients.Any(recipient => recipient.Email == email))
@@ -190,23 +190,11 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     private async Task<string> SendLinkAsync(HttpClient client, bool invited)
     {
         if (invited)
-            return (await InviteAsync()).Email;
+            return (await api.InviteAsync()).Email;
 
         var account = await api.CreateExtraAccountAsync();
         await RequestResetAsync(client, account.Email);
         return account.Email;
-    }
-
-    private async Task<(string Email, string Token)> InviteAsync()
-    {
-        var admin = await api.ClientAsync(TestAccounts.AdminA);
-        var suffix = Guid.NewGuid().ToString("N")[..12];
-        var email = $"eingeladen-{suffix}@example.invalid";
-        var request = new CreateBenutzerRequest($"Test Eingeladen {suffix}", email, InitialPassword,
-            api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA);
-        using var created = await admin.PostAsJsonAsync("/api/v1/users", request);
-        await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
-        return (email, await api.ReadLatestLinkTokenAsync(email));
     }
 
     private async Task<string> RequestResetAsync(HttpClient client, string email)

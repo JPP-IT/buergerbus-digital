@@ -11,6 +11,7 @@ public static partial class UserEndpoints
     public static IEndpointRouteBuilder MapUserEndpoints(this IEndpointRouteBuilder app)
     {
         MapCreateUserEndpoint(app);
+        MapSendInvitationAgainEndpoint(app);
         MapUserReadEndpoints(app);
         MapUpdateAndDeleteUserEndpoints(app);
         MapUserRoleEndpoints(app);

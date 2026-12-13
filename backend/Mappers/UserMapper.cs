@@ -15,6 +15,9 @@ public static class UserMapper
         return RolePriorityResolver.ResolveHighestRole(roles);
     }
 
+    public static string GetAccountStatus(Benutzer user)
+        => !user.Aktiv ? "inactive" : user.AktiviertAm is null ? "invited" : "active";
+
     public static UserProfileDto CreateUserProfile(Benutzer user)
     {
         var roles = user.BenutzerRollen

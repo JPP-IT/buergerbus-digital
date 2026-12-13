@@ -24,6 +24,8 @@ namespace BuergerbusAPI.Models
         public DateTime AngelegtAm { get; set; }
         public DateTime? GeaendertAm { get; set; }
         public bool Aktiv { get; set; }
+        // Set once the person has chosen an own password through a mailed link; null means "invited".
+        public DateTime? AktiviertAm { get; set; }
         // Incremented whenever all previously issued access tokens must become invalid.
         public int AuthVersion { get; set; } = 1;
 

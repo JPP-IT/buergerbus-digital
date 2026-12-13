@@ -140,7 +140,7 @@ public static class AuthEndpoints
                 var normalizedEmail = email.ToLowerInvariant();
                 var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
 
-                if (user is not null)
+                if (user is { Aktiv: true })
                 {
                     var token = CreatePasswordResetToken();
                     var tokenHash = HashToken(token);
@@ -217,7 +217,10 @@ public static class AuthEndpoints
             var user = resetToken.Benutzer;
             if (user is null)
                 return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Passwort-Reset-Datensatz");
+            if (!user.Aktiv)
+                return Results.BadRequest("Token ist ungültig oder abgelaufen.");
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
+            user.AktiviertAm ??= DateTime.UtcNow;
             user.AuthVersion++;
             await CloseOpenTokensAsync(db, user.Id);
             await refreshSessions.RevokeAllAsync(user.Id, "password_reset");

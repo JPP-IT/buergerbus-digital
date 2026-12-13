@@ -3,7 +3,6 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
 
@@ -17,7 +16,6 @@ public static partial class UserEndpoints
             CreateBenutzerRequest request,
             HttpContext httpContext,
             AppDbContext db,
-            IPasswordHasher<Benutzer> passwordHasher,
             INotificationService notificationService,
             ILoggerFactory loggerFactory,
             AuditService audit
@@ -44,11 +42,6 @@ public static partial class UserEndpoints
                 return Results.BadRequest("E-Mail ist erforderlich.");
             }
 
-            if (string.IsNullOrWhiteSpace(request.Password))
-            {
-                return Results.BadRequest("Passwort ist erforderlich.");
-            }
-
             if (request.RoleId <= 0)
             {
                 return Results.BadRequest("Rolle ist erforderlich.");
@@ -69,11 +62,6 @@ public static partial class UserEndpoints
             catch
             {
                 return Results.BadRequest("E-Mail ist ungültig.");
-            }
-
-            if (request.Password.Trim().Length < 6)
-            {
-                return Results.BadRequest("Passwort muss mindestens 6 Zeichen lang sein.");
             }
 
             var normalizedEmail = email.ToLowerInvariant();
@@ -138,13 +126,12 @@ public static partial class UserEndpoints
                 Nutzername = name,
                 Email = email,
                 InitiativeId = initiative.Id,
+                // No login until the person sets a password through the invitation.
                 PasswortHash = "",
                 Aktiv = true,
                 AngelegtAm = DateTime.UtcNow,
                 AktiveRolle = normalizedRole,
             };
-
-            user.PasswortHash = passwordHasher.HashPassword(user, request.Password);
 
             db.Benutzer.Add(user);
             await db.SaveChangesAsync();
@@ -165,15 +152,7 @@ public static partial class UserEndpoints
                 });
             }
 
-            var inviteToken = PasswordResetTokenHelper.GenerateToken();
-            db.PasswordResetTokens.Add(new PasswordResetToken
-            {
-                UserId = user.Id,
-                TokenHash = PasswordResetTokenHelper.HashToken(inviteToken),
-                Purpose = PasswordResetTokenPurpose.Invitation,
-                ExpiresAt = DateTime.UtcNow.AddDays(PasswordResetTokenHelper.InvitationLifetimeDays),
-                CreatedAt = DateTime.UtcNow,
-            });
+            var inviteToken = AddInvitation(db, user.Id);
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -213,6 +192,72 @@ public static partial class UserEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound)
         .RequireAuthorization();
+    }
+
+    private static void MapSendInvitationAgainEndpoint(IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/users/{id:int}/invitation", async (
+            int id,
+            HttpContext httpContext,
+            AppDbContext db,
+            INotificationService notificationService,
+            AuditService audit
+        ) =>
+        {
+            var principal = httpContext.User;
+            if (!AuthUtils.CanManageUsers(principal))
+            {
+                return Results.Forbid();
+            }
+
+            var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
+            if (user is null)
+            {
+                return Results.NotFound("Benutzer wurde nicht gefunden.");
+            }
+
+            if (!AuthUtils.IsAdmin(principal) && AuthUtils.GetInitiativeId(principal) != user.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            if (!user.Aktiv)
+            {
+                return Results.BadRequest("Das Konto ist deaktiviert.");
+            }
+
+            if (user.AktiviertAm is not null)
+            {
+                return Results.BadRequest("Das Konto ist bereits aktiviert.");
+            }
+
+            // Earlier invitations stay valid until they expire or the account becomes active,
+            // so it does not matter which of the mails is opened.
+            var inviteToken = AddInvitation(db, user.Id);
+            await db.SaveChangesAsync();
+            await notificationService.SendUserCreatedEmailAsync(user, inviteToken);
+            await audit.WriteAsync("InvitationSentAgain", "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername });
+
+            return Results.NoContent();
+        })
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound)
+        .RequireAuthorization();
+    }
+
+    private static string AddInvitation(AppDbContext db, int userId)
+    {
+        var token = PasswordResetTokenHelper.GenerateToken();
+        db.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            UserId = userId,
+            TokenHash = PasswordResetTokenHelper.HashToken(token),
+            Purpose = PasswordResetTokenPurpose.Invitation,
+            ExpiresAt = DateTime.UtcNow.AddDays(PasswordResetTokenHelper.InvitationLifetimeDays),
+            CreatedAt = DateTime.UtcNow,
+        });
+        return token;
     }
 
     private static void MapUpdateAndDeleteUserEndpoints(IEndpointRouteBuilder app)

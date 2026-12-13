@@ -102,6 +102,25 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return (id, account.Email);
     }
 
+    // New account in initiative A that was invited but not activated yet.
+    internal async Task<(int Id, string Email, string Token)> InviteAsync()
+    {
+        var admin = await ClientAsync(TestAccounts.AdminA);
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        var email = $"eingeladen-{suffix}@example.invalid";
+        using var created = await admin.PostAsJsonAsync("/api/v1/users", new
+        {
+            Name = $"Test Eingeladen {suffix}",
+            Email = email,
+            RoleId = Data.RoleIds[AuthUtils.FahrerRole],
+            InitiativeId = Data.InitiativeA
+        });
+        await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
+        var user = await created.Content.ReadFromJsonAsync<UserProfileDto>();
+        Assert.NotNull(user);
+        return (user.Id, email, await ReadLatestLinkTokenAsync(email));
+    }
+
     // Mails are only queued in the outbox during tests; nothing is sent.
     internal async Task<string> ReadLatestMailAsync(string recipient)
     {
