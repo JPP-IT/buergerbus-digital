@@ -3,7 +3,6 @@ namespace BuergerbusAPI.Services;
 public sealed class RefreshSessionService(AppDbContext db)
 {
  private const string CookieName="buergerbus_refresh"; private static readonly TimeSpan Lifetime=TimeSpan.FromDays(14);
-    private const string ReplacedReason = "rotated";
     private static readonly TimeSpan ReplacementOverlap = TimeSpan.FromMinutes(1);
  public async Task<(RefreshSession Session,string Token)> CreateAsync(Benutzer user,HttpContext context,CancellationToken ct=default){var token=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+','-').Replace('/','_').TrimEnd('=');var session=new RefreshSession{Id=Guid.NewGuid(),UserId=user.Id,TokenHash=Hash(token),CreatedAtUtc=DateTime.UtcNow,ExpiresAtUtc=DateTime.UtcNow.Add(Lifetime),AuthVersion=user.AuthVersion,UserAgentHash=HashOptional(context.Request.Headers.UserAgent),IpAddressHash=HashOptional(context.Connection.RemoteIpAddress?.ToString())};db.RefreshSessions.Add(session);await db.SaveChangesAsync(ct);return(session,token);}
 
@@ -17,7 +16,8 @@ public sealed class RefreshSessionService(AppDbContext db)
         if (old.RevokedAtUtc.HasValue)
         {
             // A device still sends its old cookie after a logout elsewhere or a new password. That is no copy.
-            if (old.RevokedReason != ReplacedReason) return null;
+            // The stored reason does not tell: a logout at the same moment may overwrite it.
+            if (old.ReplacedBySessionId is null) return null;
 
             if (old.RevokedAtUtc <= DateTime.UtcNow - ReplacementOverlap)
             {
@@ -47,7 +47,7 @@ public sealed class RefreshSessionService(AppDbContext db)
         old.RevokedAtUtc ??= DateTime.UtcNow;
         old.LastUsedAtUtc = DateTime.UtcNow;
         old.ReplacedBySessionId = created.Session.Id;
-        old.RevokedReason = ReplacedReason;
+        old.RevokedReason = "rotated";
         await db.SaveChangesAsync(ct);
         return (user, old, created.Token, created.Session);
     }

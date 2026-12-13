@@ -53,6 +53,27 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.Null(await RenewAsync(phone));
     }
 
+    // If a logout arrives at the same moment as a renewal, the replaced session may end up marked as logged out.
+    [MariaDbFact]
+    public async Task PreviousCookieEndsAllSessionsEvenIfMarkedAsLoggedOut()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        var renewed = await RenewAsync(laptop);
+        Assert.NotNull(renewed);
+        await api.WithDbAsync(async db =>
+        {
+            var replaced = await db.RefreshSessions.SingleAsync(item => item.UserId == id && item.RevokedAtUtc != null);
+            replaced.RevokedReason = "logout";
+            return await db.SaveChangesAsync();
+        });
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        Assert.Null(await RenewAsync(laptop));
+
+        Assert.Null(await RenewAsync(renewed));
+    }
+
     [MariaDbFact]
     public async Task UsingThePreviousCookieDoesNotExtendTheMinute()
     {
@@ -106,10 +127,11 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
     public async Task AfterANewPasswordBothDevicesStayLoggedIn()
     {
         const string password = "Own new password 1!";
-        var (_, email) = await api.CreateExtraAccountAsync();
+        var (id, email) = await api.CreateExtraAccountAsync();
         var oldLaptop = await LoginAsync(email);
         var oldPhone = await LoginAsync(email);
         await ResetPasswordAsync(email, password);
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
 
         var phone = await LoginAsync(email, password);
         Assert.Null(await RenewAsync(oldLaptop));
@@ -130,6 +152,7 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.NotNull(oldLaptop);
         await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
         Assert.Null(await RenewAsync(copied));
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
 
         var phone = await LoginAsync(email);
         Assert.Null(await RenewAsync(oldLaptop));
