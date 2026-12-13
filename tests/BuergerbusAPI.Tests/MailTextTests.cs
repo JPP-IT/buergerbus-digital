@@ -4,6 +4,7 @@ using Xunit;
 namespace BuergerbusAPI.Tests;
 
 [Trait("Bereich", "Mail")]
+[Trait("Anforderung", "F01")]
 public sealed class MailTextTests
 {
     [Theory]

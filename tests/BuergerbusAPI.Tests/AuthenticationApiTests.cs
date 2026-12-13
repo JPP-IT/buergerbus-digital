@@ -131,6 +131,18 @@ public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
+    public async Task PasswordChangeNeedsTheCurrentPassword()
+    {
+        var account = await api.CreateExtraAccountAsync();
+        using var client = await api.LoginAsync(account.Email, SeededApiFixture.Password);
+
+        using var changed = await client.PostAsJsonAsync("/api/v1/auth/change-password",
+            new ChangePasswordRequest("Wrong password 1!", "Changed password 1!"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, changed.StatusCode);
+    }
+
+    [MariaDbFact]
     public async Task RefreshCookieRenewsAccessUntilLogout()
     {
         using var client = api.CreateAnonymousClient();

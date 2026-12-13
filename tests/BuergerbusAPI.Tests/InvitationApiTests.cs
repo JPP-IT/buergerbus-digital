@@ -84,6 +84,30 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
         Assert.Contains("7 Tage", await api.ReadLatestMailAsync(email));
     }
 
+    [MariaDbFact]
+    public async Task ResetMailNamesTheDeadline()
+    {
+        var account = await api.CreateExtraAccountAsync();
+        using var client = api.CreateAnonymousClient();
+
+        await RequestResetAsync(client, account.Email);
+
+        Assert.Contains("60 Minuten", await api.ReadLatestMailAsync(account.Email));
+    }
+
+    [MariaDbFact]
+    public async Task LinkStaysOpenAfterATooShortPassword()
+    {
+        var (_, _, invitation) = await api.InviteAsync();
+        using var client = api.CreateAnonymousClient();
+
+        using (var tooShort = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, "12345")))
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, tooShort);
+
+        using var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, OwnPassword));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+    }
+
     [MariaDbTheory]
     [InlineData(59, HttpStatusCode.OK)]
     [InlineData(61, HttpStatusCode.BadRequest)]
