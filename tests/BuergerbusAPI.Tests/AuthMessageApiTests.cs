@@ -12,6 +12,7 @@ namespace BuergerbusAPI.Tests;
 
 // The messages are shown to people as they are, so they have to say what to do next.
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AuthMessageApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     private const string LoginPath = "/api/v1/auth/login";

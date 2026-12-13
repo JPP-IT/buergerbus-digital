@@ -439,6 +439,12 @@ dotnet test backend/BuergerbusAPI.sln -c Release
 
 Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`.
 
+Neue Tests tragen die Nummer ihrer Anforderung. Alle Tests zu einer Anforderung, hier F01 (Einladung und Anmeldung):
+
+```bash
+dotnet test backend/BuergerbusAPI.sln -c Release --filter "Anforderung=F01"
+```
+
 Zum Schluss die Testdatenbank entfernen:
 
 ```bash

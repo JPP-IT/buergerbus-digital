@@ -57,8 +57,8 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         "TripDriverAssigned" => new DriverAssignmentTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),
         "TripUpdated" => new TripUpdatedTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt", "Datum: 16.07.2026 → 17.07.2026\nStartzeit: 12:30 → 13:30"),
         "TripSelfRegistered" => new SelfRegistrationTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),
-        "UserCreated" => new InvitationTemplateContext("Max Mustermann", "https://example.invalid/reset-password?token=test-token", PasswordResetTokenHelper.InvitationLifetimeDays.ToString()),
-        "PasswordReset" => new PasswordResetTemplateContext("Max Mustermann", "https://example.invalid/reset-password?token=test-token", "60", "Bürgerbus Musterstadt", "Bürgerbus-Team"),
+        "UserCreated" => new InvitationTemplateContext("Max Mustermann", PasswordResetTokenHelper.BuildInvitationLink("https://example.invalid", "test-token"), PasswordResetTokenHelper.InvitationLifetimeDays.ToString()),
+        "PasswordReset" => new PasswordResetTemplateContext("Max Mustermann", PasswordResetTokenHelper.BuildResetLink("https://example.invalid", "test-token"), PasswordResetTokenHelper.ResetLifetimeMinutes.ToString(), "Bürgerbus Musterstadt", "Bürgerbus-Team"),
         _ => throw new InvalidOperationException("Unbekannter Template-Typ.")
     };
 

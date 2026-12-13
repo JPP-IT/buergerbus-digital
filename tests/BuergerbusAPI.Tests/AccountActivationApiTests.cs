@@ -10,6 +10,7 @@ using Xunit;
 namespace BuergerbusAPI.Tests;
 
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     private const string LoginPath = "/api/v1/auth/login";

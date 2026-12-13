@@ -5,6 +5,7 @@ using Xunit;
 namespace BuergerbusAPI.Tests;
 
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AuthAttemptLimiterTests
 {
     // Reaching the limits per account changes no answer, so a wrong number there would go unnoticed.

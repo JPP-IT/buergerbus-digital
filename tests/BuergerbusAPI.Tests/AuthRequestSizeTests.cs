@@ -6,6 +6,7 @@ namespace BuergerbusAPI.Tests;
 
 // Runs on Kestrel, because the in-memory test server ignores size limits.
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AuthRequestSizeTests
 {
     [Theory]

@@ -7,8 +7,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
-using System.Security.Cryptography;
-using System.Text;
 /// <summary>
 /// Enthält API-Endpunkte für Authentifizierung.
 /// Aktuell wird hier der Login-Prozess implementiert.
@@ -24,7 +22,6 @@ public static class AuthEndpoints
 
     // The same answer for unknown, deactivated and not yet activated accounts.
     private const string LoginRejectedMessage = "Anmeldung nicht möglich. Bitte prüfe E-Mail-Adresse und Passwort.";
-    private const string InvalidLinkMessage = "Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail.";
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -173,8 +170,8 @@ public static class AuthEndpoints
 
                 if (user is { Aktiv: true } && attempts.IsAllowed(AuthAttempt.ResetRequestAccount, user.Id))
                 {
-                    var token = CreatePasswordResetToken();
-                    var tokenHash = HashToken(token);
+                    var token = PasswordResetTokenHelper.GenerateToken();
+                    var tokenHash = PasswordResetTokenHelper.HashToken(token);
 
                     // An open invitation stays valid; only earlier reset links are replaced.
                     var existingTokens = await db.PasswordResetTokens
@@ -192,14 +189,14 @@ public static class AuthEndpoints
                         UserId = user.Id,
                         TokenHash = tokenHash,
                         Purpose = PasswordResetTokenPurpose.PasswordReset,
-                        ExpiresAt = DateTime.UtcNow.AddMinutes(60),
+                        ExpiresAt = DateTime.UtcNow.AddMinutes(PasswordResetTokenHelper.ResetLifetimeMinutes),
                         CreatedAt = DateTime.UtcNow,
                     });
 
                     await db.SaveChangesAsync();
 
-                    var resetLink = BuildResetLink(emailSettings.FrontendUrl, token);
-                    var rendered = await templates.RenderAsync("PasswordReset", new PasswordResetTemplateContext(user.Nutzername, resetLink, "60", user.Initiative?.Name ?? "Bürgerbus", "Bürgerbus-Team"));
+                    var resetLink = PasswordResetTokenHelper.BuildResetLink(emailSettings.FrontendUrl, token);
+                    var rendered = await templates.RenderAsync("PasswordReset", new PasswordResetTemplateContext(user.Nutzername, resetLink, PasswordResetTokenHelper.ResetLifetimeMinutes.ToString(), user.Initiative?.Name ?? "Bürgerbus", "Bürgerbus-Team"));
                     await outbox.EnqueueAsync("PasswordReset", user.Email, user.Nutzername, rendered.Subject, rendered.Html, initiativeId: user.InitiativeId);
                     await audit.WriteAsync("password_reset_requested", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
                 }
@@ -222,7 +219,7 @@ public static class AuthEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.Token))
             {
-                return Results.BadRequest(InvalidLinkMessage);
+                return Results.BadRequest(PasswordResetTokenHelper.InvalidLinkMessage);
             }
 
             if (string.IsNullOrWhiteSpace(request.NewPassword))
@@ -236,7 +233,7 @@ public static class AuthEndpoints
                 return Results.BadRequest("Passwort muss mindestens 6 Zeichen lang sein.");
             }
 
-            var tokenHash = HashToken(request.Token.Trim());
+            var tokenHash = PasswordResetTokenHelper.HashToken(request.Token.Trim());
 
             if (attempts.Reject(AuthAttempt.Link, tokenHash) is { } tooManyAttempts)
             {
@@ -247,28 +244,16 @@ public static class AuthEndpoints
                 .Include(t => t.Benutzer)
                 .FirstOrDefaultAsync(t => t.TokenHash == tokenHash);
 
-            if (resetToken is null)
+            if (PasswordResetTokenHelper.GetRejection(resetToken, DateTime.UtcNow) is { } rejection)
             {
-                return Results.BadRequest(InvalidLinkMessage);
+                return Results.BadRequest(rejection);
             }
 
-            if (resetToken.UsedAt is not null)
-            {
-                return Results.BadRequest("Das Passwort wurde schon gesetzt, der Link gilt nicht mehr. Bitte melde dich an oder nutze „Passwort vergessen“.");
-            }
-
-            if (resetToken.ExpiresAt <= DateTime.UtcNow)
-            {
-                return Results.BadRequest(resetToken.Purpose == PasswordResetTokenPurpose.Invitation
-                    ? "Die Einladung ist abgelaufen. Bitte lass dir eine neue schicken oder nutze „Passwort vergessen“."
-                    : "Der Link ist abgelaufen. Bitte fordere über „Passwort vergessen“ einen neuen an.");
-            }
-
-            var user = resetToken.Benutzer;
+            var user = resetToken!.Benutzer;
             if (user is null)
                 return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Passwort-Reset-Datensatz");
             if (!user.Aktiv)
-                return Results.BadRequest(InvalidLinkMessage);
+                return Results.BadRequest(PasswordResetTokenHelper.InvalidLinkMessage);
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
             user.AktiviertAm ??= DateTime.UtcNow;
             user.AuthVersion++;
@@ -374,27 +359,5 @@ public static class AuthEndpoints
             .Where(t => t.UserId == userId && t.UsedAt == null)
             .ToListAsync();
         openTokens.ForEach(t => t.UsedAt = now);
-    }
-
-    private static string CreatePasswordResetToken()
-    {
-        var bytes = RandomNumberGenerator.GetBytes(32);
-        return Convert.ToBase64String(bytes)
-            .Replace('+', '-')
-            .Replace('/', '_')
-            .TrimEnd('=');
-    }
-
-    private static string HashToken(string token)
-    {
-        var tokenBytes = Encoding.UTF8.GetBytes(token);
-        var hashBytes = SHA256.HashData(tokenBytes);
-        return Convert.ToHexString(hashBytes);
-    }
-
-    private static string BuildResetLink(string frontendUrl, string token)
-    {
-        var baseUrl = frontendUrl.TrimEnd('/');
-        return $"{baseUrl}/reset-password?token={Uri.EscapeDataString(token)}";
     }
 }

@@ -103,12 +103,13 @@ public sealed class SeededApiFixture : IAsyncLifetime
     }
 
     // New account that was invited but not activated yet.
-    internal async Task<(int Id, string Email, string Token)> InviteAsync(string initiativeKey = TestAccounts.InitiativeA)
+    internal async Task<(int Id, string Email, string Token)> InviteAsync(
+        string initiativeKey = TestAccounts.InitiativeA, TestAccount? invitedBy = null)
     {
-        var admin = await ClientAsync(TestAccounts.AdminA);
+        var sender = await ClientAsync(invitedBy ?? TestAccounts.AdminA);
         var suffix = Guid.NewGuid().ToString("N")[..12];
         var email = $"eingeladen-{suffix}@example.invalid";
-        using var created = await admin.PostAsJsonAsync("/api/v1/users", new
+        using var created = await sender.PostAsJsonAsync("/api/v1/users", new
         {
             Name = $"Test Eingeladen {suffix}",
             Email = email,

@@ -7,6 +7,7 @@ using Xunit;
 namespace BuergerbusAPI.Tests;
 
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AccountStatusMigrationTests
 {
     private const string PreviousMigration = "20261213025224_AddPasswordResetTokenPurpose";

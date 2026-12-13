@@ -11,6 +11,7 @@ namespace BuergerbusAPI.Tests;
 // Strict per account and per link, generous per client address, because a training room
 // or an office shares one address.
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AuthLimitApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     private const string LoginPath = "/api/v1/auth/login";
