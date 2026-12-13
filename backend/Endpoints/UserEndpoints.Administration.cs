@@ -319,7 +319,7 @@ public static partial class UserEndpoints
             if (isOwnProfile && request.Aktiv.HasValue && request.Aktiv.Value != user.Aktiv)
             {
                 return Results.BadRequest(request.Aktiv.Value
-                    ? "Der Status des eigenen Kontos kann nicht geÃ¤ndert werden."
+                    ? "Der Status des eigenen Kontos kann nicht geändert werden."
                     : "Das eigene Konto kann nicht deaktiviert werden.");
             }
 
@@ -329,7 +329,7 @@ public static partial class UserEndpoints
                 && request.Fahrer.Aktiv.Value != user.Fahrer.Aktiv)
             {
                 return Results.BadRequest(request.Fahrer.Aktiv.Value
-                    ? "Der Status des eigenen Fahrerprofils kann nicht geÃ¤ndert werden."
+                    ? "Der Status des eigenen Fahrerprofils kann nicht geändert werden."
                     : "Das eigene Fahrerprofil kann nicht deaktiviert werden.");
             }
 

@@ -18,6 +18,10 @@ public static class AuthEndpoints
 {
     private const int MinPasswordLength = 6;
 
+    // The same answer for unknown, deactivated and not yet activated accounts.
+    private const string LoginRejectedMessage = "Anmeldung nicht möglich. Bitte prüfe E-Mail-Adresse und Passwort.";
+    private const string InvalidLinkMessage = "Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail.";
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/v1/auth/login", async (
@@ -51,7 +55,7 @@ public static class AuthEndpoints
             {
                 await audit.WriteAsync("login", "Benutzer", "failed", metadata: new { reason = "invalid_credentials" });
                 return Results.Text(
-                    "Ungültige Zugangsdaten.",
+                    LoginRejectedMessage,
                     statusCode: StatusCodes.Status401Unauthorized
                 );
             }
@@ -60,7 +64,7 @@ public static class AuthEndpoints
             {
                 await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
                 return Results.Text(
-                    "UngÃ¼ltige Zugangsdaten.",
+                    LoginRejectedMessage,
                     statusCode: StatusCodes.Status401Unauthorized
                 );
             }
@@ -71,7 +75,7 @@ public static class AuthEndpoints
             {
                 await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
                 return Results.Text(
-                    "Ungültige Zugangsdaten.",
+                    LoginRejectedMessage,
                     statusCode: StatusCodes.Status401Unauthorized
                 );
             }
@@ -190,7 +194,7 @@ public static class AuthEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.Token))
             {
-                return Results.BadRequest("Token ist erforderlich.");
+                return Results.BadRequest(InvalidLinkMessage);
             }
 
             if (string.IsNullOrWhiteSpace(request.NewPassword))
@@ -209,16 +213,28 @@ public static class AuthEndpoints
                 .Include(t => t.Benutzer)
                 .FirstOrDefaultAsync(t => t.TokenHash == tokenHash);
 
-            if (resetToken is null || resetToken.UsedAt is not null || resetToken.ExpiresAt <= DateTime.UtcNow)
+            if (resetToken is null)
             {
-                return Results.BadRequest("Token ist ungültig oder abgelaufen.");
+                return Results.BadRequest(InvalidLinkMessage);
+            }
+
+            if (resetToken.UsedAt is not null)
+            {
+                return Results.BadRequest("Das Passwort wurde schon gesetzt, der Link gilt nicht mehr. Bitte melde dich an oder nutze „Passwort vergessen“.");
+            }
+
+            if (resetToken.ExpiresAt <= DateTime.UtcNow)
+            {
+                return Results.BadRequest(resetToken.Purpose == PasswordResetTokenPurpose.Invitation
+                    ? "Die Einladung ist abgelaufen. Bitte lass dir eine neue schicken oder nutze „Passwort vergessen“."
+                    : "Der Link ist abgelaufen. Bitte fordere über „Passwort vergessen“ einen neuen an.");
             }
 
             var user = resetToken.Benutzer;
             if (user is null)
                 return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Passwort-Reset-Datensatz");
             if (!user.Aktiv)
-                return Results.BadRequest("Token ist ungültig oder abgelaufen.");
+                return Results.BadRequest(InvalidLinkMessage);
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
             user.AktiviertAm ??= DateTime.UtcNow;
             user.AuthVersion++;
