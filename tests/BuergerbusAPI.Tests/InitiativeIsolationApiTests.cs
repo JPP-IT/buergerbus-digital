@@ -241,26 +241,34 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         Assert.Contains("bereits vergeben", await response.Content.ReadAsStringAsync());
     }
 
-    [MariaDbFact]
-    public async Task NameCannotBeTheEmailOfAnotherPerson()
+    [MariaDbTheory]
+    [InlineData("@")]
+    // Other forms of the sign that the database treats as the same.
+    [InlineData("\uFF20")]
+    [InlineData("\uFE6B")]
+    public async Task NameCannotBeTheEmailOfAnotherPerson(string at)
     {
         // Both work at login, so the same text for two accounts would leave open who logs in.
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
         var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.GastRole);
         using var client = await api.LoginAsync(email, SeededApiFixture.Password);
+        var inUse = TestAccounts.FahrerB.Email.ToUpperInvariant().Replace("@", at);
+        var free = $"frei-{Guid.NewGuid():N}{at}example.invalid";
 
-        using var inUse = await client.PutAsJsonAsync($"/api/v1/users/{id}", new { Username = TestAccounts.FahrerB.Email.ToUpperInvariant() });
-        using var free = await client.PutAsJsonAsync($"/api/v1/users/{id}", new { Username = $"frei-{Guid.NewGuid():N}@example.invalid" });
-        using var created = await dispatcher.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
-            TestAccounts.FahrerB.Email, $"neu-{Guid.NewGuid():N}@example.invalid", api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA));
-        using var ownEmail = await client.PutAsJsonAsync($"/api/v1/users/{id}", new { Username = email });
+        HttpResponseMessage[] answers =
+        [
+            await RenameAsync(inUse), await RenameAsync(free), await InviteAsync(inUse), await InviteAsync(free)
+        ];
 
-        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, inUse);
-        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, free);
-        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, created);
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, ownEmail);
+        foreach (var answer in answers)
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, answer);
         // The answer must not tell whether the address has an account.
-        Assert.Equal(await inUse.Content.ReadAsStringAsync(), await free.Content.ReadAsStringAsync());
+        Assert.Single((await Task.WhenAll(answers.Select(answer => answer.Content.ReadAsStringAsync()))).Distinct());
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await RenameAsync(email));
+
+        Task<HttpResponseMessage> RenameAsync(string name) => client.PutAsJsonAsync($"/api/v1/users/{id}", new { Username = name });
+        Task<HttpResponseMessage> InviteAsync(string name) => dispatcher.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
+            name, $"neu-{Guid.NewGuid():N}@example.invalid", api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA));
     }
 
     [MariaDbFact]
@@ -387,8 +395,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, moved);
         // The login still names the former initiative and would open its data.
-        using (var rejected = await formerLogin.GetAsync("/api/v1/passengers"))
-            await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, rejected);
+        await AssertLoginEndedAsync(formerLogin);
         using var newLogin = await api.LoginAsync(email, SeededApiFixture.Password);
         using var passengers = await newLogin.GetAsync("/api/v1/passengers");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, passengers);
@@ -437,8 +444,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         using var deleted = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
 
         await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
-        using (var rejected = await formerLogin.GetAsync("/api/v1/users/me"))
-            await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, rejected);
+        await AssertLoginEndedAsync(formerLogin);
         using var newLogin = await api.LoginAsync(email, SeededApiFixture.Password);
         using var profile = await newLogin.GetAsync("/api/v1/users/me");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, profile);
@@ -493,6 +499,15 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     private static void AssertRejected(HttpResponseMessage response)
         => Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound,
             $"Erwartet: 400 oder 404, erhalten: {(int)response.StatusCode}");
+
+    // Neither the access token nor the cookie may go on.
+    private static async Task AssertLoginEndedAsync(HttpClient client)
+    {
+        using var request = await client.GetAsync("/api/v1/users/me");
+        await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, request);
+        using var renewal = await client.PostAsync("/api/v1/auth/refresh", null);
+        await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, renewal);
+    }
 
     private static bool IsDenied(HttpStatusCode status)
         => status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;

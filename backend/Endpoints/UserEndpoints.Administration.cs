@@ -5,6 +5,7 @@ using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
+using System.Text;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -196,11 +197,12 @@ public static partial class UserEndpoints
         => db.Benutzer.AcrossInitiatives().AnyAsync(u => u.Id != exceptUserId
             && (u.Email.ToLower() == normalizedName || u.Nutzername.ToLower() == normalizedName));
 
-    private const string NameIsOtherEmailMessage = "Als Name ist nur die eigene E-Mail-Adresse möglich, keine andere.";
+    private const string NameIsOtherEmailMessage = "Der Name darf kein @ enthalten, außer er ist die E-Mail-Adresse dieses Kontos.";
 
     // Refused before the search, so that the answer does not tell whether the address has an account.
+    // Normalized, because the database treats other forms of the @ sign as the same.
     private static bool IsEmailOfAnotherPerson(string name, string ownEmail)
-        => name.Contains('@') && !string.Equals(name, ownEmail, StringComparison.OrdinalIgnoreCase);
+        => name.Normalize(NormalizationForm.FormKC).Contains('@') && !string.Equals(name, ownEmail, StringComparison.OrdinalIgnoreCase);
 
     private static void MapSendInvitationAgainEndpoint(IEndpointRouteBuilder app)
     {
