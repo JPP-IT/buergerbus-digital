@@ -403,7 +403,7 @@ public static partial class UserEndpoints
                 await db.SaveChangesAsync();
             }
 
-            if (request.Aktiv.HasValue)
+            if (previousActive != user.Aktiv)
             {
                 await refreshSessions.RevokeAllAsync(user.Id, "user_status_changed");
             }

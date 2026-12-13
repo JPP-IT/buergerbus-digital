@@ -9,9 +9,10 @@ Token; das Cookie wird dabei jedes Mal ausgetauscht. Das vorige Cookie gilt noch
 falls eine Antwort verloren geht oder zwei Tabs gleichzeitig laden. Danach beendet seine
 Verwendung alle Sitzungen des Kontos.
 
-Abmelden beendet die Sitzung auf diesem Gerät. Ein neues Passwort beendet alle Sitzungen des
-Kontos: Eine serverseitig geprüfte `AuthVersion` macht bereits ausgegebene Tokens ungültig.
-Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
+Abmelden verwirft das Token in diesem Tab und sperrt das Refresh-Cookie in diesem Browser. Ein
+neues Passwort beendet alle Sitzungen des Kontos: Eine serverseitig geprüfte `AuthVersion`
+macht bereits ausgegebene Tokens ungültig. Auch deaktivierte Konten haben sofort keinen
+Zugriff mehr.
 
 Login, Passwort-vergessen und Reset sind serverseitig begrenzt, streng je Konto oder Link und
 großzügig je Client-Adresse, weil sich Schulungsräume und Büros eine Adresse teilen:
