@@ -20,9 +20,17 @@ Danach antwortet die API mit 429, der Wartezeit im Text und `Retry-After`. Unbek
 zählen genauso wie vorhandene. Die Zähler liegen im Arbeitsspeicher (`AuthAttemptLimiter`,
 `Program.cs`): Sie beginnen nach einem Neustart von vorn und gelten je Instanz des Backends.
 
-Als Client-Adresse dient die IP-Adresse der Gegenstelle. Hinter einem Reverse Proxy akzeptiert ASP.NET
-`X-Forwarded-For` und `X-Forwarded-Proto` von genau der in `ReverseProxy:KnownProxy`
-konfigurierten Gegenstelle. Die Middleware verarbeitet die Header vor der HTTPS-Umleitung
+Bei Login und Passwort vergessen zählt die eingegebene Adresse oder der Benutzername. Zusätzlich
+gilt je Konto die doppelte Anzahl, weil sich ein Konto über Benutzername, E-Mail und mehrere
+Schreibweisen (é wie e) ansprechen lässt. Darüber kommt absichtlich die übliche Antwort statt 429,
+damit sie nicht zeigt, ob es das Konto gibt. Beim Login steht dann im Audit-Log der Grund
+`too_many_attempts`, bei Passwort vergessen geht keine Mail hinaus.
+
+Diese drei Endpunkte nehmen Anfragen bis 16 KB an, größere beantwortet die API mit 413.
+
+Als Client-Adresse dient die IP-Adresse der Gegenstelle. Hinter einem Reverse Proxy
+akzeptiert ASP.NET `X-Forwarded-For` und `X-Forwarded-Proto` von genau der in
+`ReverseProxy:KnownProxy` konfigurierten Gegenstelle. Die Middleware verarbeitet die Header vor der HTTPS-Umleitung
 und dem Rate-Limit. Im externen Modus nimmt der Frontend-Nginx Anfragen vom konfigurierten
 zentralen Proxy entgegen. Die [Deployment-Anleitung](../README.md#staging-und-production)
 beschreibt die Kette und den privaten App-Zugang.

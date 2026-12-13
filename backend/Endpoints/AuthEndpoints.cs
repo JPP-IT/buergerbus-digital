@@ -4,6 +4,7 @@ using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
 using System.Security.Cryptography;
@@ -17,6 +18,9 @@ namespace BuergerbusAPI.Endpoints;
 public static class AuthEndpoints
 {
     private const int MinPasswordLength = 6;
+
+    // Anybody can call these endpoints, and the body is read before any limit per account applies.
+    private static readonly RequestSizeLimitAttribute SmallRequest = new(16 * 1024);
 
     // The same answer for unknown, deactivated and not yet activated accounts.
     private const string LoginRejectedMessage = "Anmeldung nicht möglich. Bitte prüfe E-Mail-Adresse und Passwort.";
@@ -113,7 +117,7 @@ public static class AuthEndpoints
                 "Login erfolgreich.",
                 token,
                 UserMapper.CreateUserProfile(user)));
-        }).RequireRateLimiting("auth-login");
+        }).RequireRateLimiting("auth-login").WithMetadata(SmallRequest);
 
         app.MapPost("/api/v1/auth/refresh", async (HttpContext context, JwtService jwtService, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
@@ -206,7 +210,7 @@ public static class AuthEndpoints
             }
 
             return Results.Ok(new { message = neutralResponse });
-        }).RequireRateLimiting("auth-forgot-password");
+        }).RequireRateLimiting("auth-forgot-password").WithMetadata(SmallRequest);
 
         app.MapPost("/api/v1/auth/reset-password", async (
             ResetPasswordRequest request,
@@ -275,7 +279,7 @@ public static class AuthEndpoints
             await audit.WriteAsync("password_reset", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
 
             return Results.Ok(new { message = "Passwort wurde erfolgreich zurückgesetzt." });
-        }).RequireRateLimiting("auth-reset-password");
+        }).RequireRateLimiting("auth-reset-password").WithMetadata(SmallRequest);
 
         app.MapPost("/api/v1/auth/change-password", async (
             ChangePasswordRequest request,
