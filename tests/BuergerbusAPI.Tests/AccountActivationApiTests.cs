@@ -290,6 +290,11 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
         var page = await dispatcher.GetFromJsonAsync<JsonElement>($"/api/v1/users?page=1&pageSize=25&search={email}");
         var user = Assert.Single(page.GetProperty("items").EnumerateArray());
-        return user.GetProperty("accountStatus").GetString();
+        var status = user.GetProperty("accountStatus").GetString();
+
+        // List and profile have to agree.
+        var profile = await dispatcher.GetFromJsonAsync<JsonElement>($"/api/v1/users/{user.GetProperty("id").GetInt32()}");
+        Assert.Equal(status, profile.TryGetProperty("accountStatus", out var shown) ? shown.GetString() : null);
+        return status;
     }
 }

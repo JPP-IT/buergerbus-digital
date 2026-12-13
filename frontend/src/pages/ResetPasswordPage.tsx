@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronLeft, LockKeyhole } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { resetPassword } from '../services/passwordReset'
 import { isPasswordLongEnough } from '../utils/password'
 import { Eye, EyeOff } from 'lucide-react'
@@ -12,6 +13,7 @@ const texts = {
     invalidLink: 'Der Reset-Link ist ungültig oder unvollständig.',
     submit: 'Passwort speichern',
     success: 'Passwort wurde erfolgreich zurückgesetzt. Du wirst zur Anmeldung weitergeleitet.',
+    failure: 'Das Passwort konnte gerade nicht gesetzt werden. Bitte versuche es später noch einmal.',
   },
   invitation: {
     title: 'Konto aktivieren',
@@ -19,6 +21,7 @@ const texts = {
     invalidLink: 'Der Einladungslink ist ungültig oder unvollständig.',
     submit: 'Konto aktivieren',
     success: 'Dein Konto ist jetzt aktiv. Du wirst zur Anmeldung weitergeleitet.',
+    failure: 'Dein Konto konnte gerade nicht aktiviert werden. Bitte versuche es später noch einmal.',
   },
 }
 
@@ -29,6 +32,7 @@ type ResetPasswordPageProps = {
 function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
   const text = texts[variant]
   const navigate = useNavigate()
+  const { logout } = useAuth()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') ?? ''
   const [password, setPassword] = useState('')
@@ -69,13 +73,15 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
     setIsSubmitting(true)
 
     try {
-      await resetPassword({ token, newPassword: trimmedPassword })
+      await resetPassword({ token, newPassword: trimmedPassword }, text.failure)
+      // Someone else may still be signed in here. Without this the login page would open their account.
+      logout()
       setSuccessMessage(text.success)
       window.setTimeout(() => {
         navigate('/', { replace: true })
       }, 1800)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Passwort konnte nicht zurückgesetzt werden.')
+      setError(err instanceof Error ? err.message : text.failure)
     } finally {
       setIsSubmitting(false)
     }

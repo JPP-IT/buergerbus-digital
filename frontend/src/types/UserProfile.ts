@@ -38,6 +38,7 @@ export interface UserProfile {
   roles: string[]
   initiative?: InitiativeSummary | null
   fahrer?: FahrerProfile | null
+  accountStatus: AccountStatus
 }
 
 export type AccountStatus = 'invited' | 'active' | 'inactive'

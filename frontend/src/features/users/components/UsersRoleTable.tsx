@@ -1,10 +1,16 @@
 import type { AccountStatus, InitiativeSummary, RoleSummary, UserSummary } from '../../../types/UserProfile'
-import { getRoleInactiveClass, getRoleSelectedClass } from '../utils'
+import type { InvitationProgress } from '../types'
+import { accountStatusLabels, getRoleInactiveClass, getRoleSelectedClass } from '../utils'
 
-const accountStatusBadges: Record<AccountStatus, { label: string; className: string }> = {
-  invited: { label: 'Eingeladen', className: 'bg-amber-50 text-amber-700' },
-  active: { label: 'Aktiv', className: 'bg-emerald-50 text-emerald-700' },
-  inactive: { label: 'Inaktiv', className: 'bg-slate-100 text-slate-500' },
+const accountStatusClasses: Record<AccountStatus, string> = {
+  invited: 'bg-amber-50 text-amber-700',
+  active: 'bg-emerald-50 text-emerald-700',
+  inactive: 'bg-slate-100 text-slate-500',
+}
+
+const invitationButtonLabels: Record<InvitationProgress, string> = {
+  sending: 'Wird gesendet...',
+  sent: 'Einladung verschickt',
 }
 
 type UsersRoleTableProps = {
@@ -13,6 +19,7 @@ type UsersRoleTableProps = {
   currentUserId: number | null
   currentUserInitiativeId: number | null
   initiatives: InitiativeSummary[]
+  invitationProgress: Record<number, InvitationProgress>
   isAdmin: boolean
   isDisponent: boolean
   isLoading: boolean
@@ -31,7 +38,6 @@ type UsersRoleTableProps = {
   searchQuery: string
   saveError: string
   saveSuccess: string
-  sendingInvitationUserId: number | null
   toggleRole: (userId: number, role: string) => void
   totalItems: number
   totalPages: number
@@ -44,6 +50,7 @@ function UsersRoleTable({
   currentUserId,
   currentUserInitiativeId,
   initiatives,
+  invitationProgress,
   isAdmin,
   isDisponent,
   isLoading,
@@ -62,7 +69,6 @@ function UsersRoleTable({
   searchQuery,
   saveError,
   saveSuccess,
-  sendingInvitationUserId,
   toggleRole,
   totalItems,
   totalPages,
@@ -129,11 +135,11 @@ function UsersRoleTable({
   }
 
   function renderAccountStatus(user: UserSummary) {
-    const badge = accountStatusBadges[user.accountStatus]
-
     return (
       <>
-        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${badge.className}`}>{badge.label}</span>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${accountStatusClasses[user.accountStatus]}`}>
+          {accountStatusLabels[user.accountStatus]}
+        </span>
         {user.accountStatus === 'active' && !user.isActive ? (
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
             Fahrer inaktiv
@@ -148,14 +154,16 @@ function UsersRoleTable({
       return null
     }
 
+    const progress = invitationProgress[user.id]
+
     return (
       <button
         type="button"
         onClick={() => onSendInvitationAgain(user)}
-        disabled={sendingInvitationUserId === user.id}
+        disabled={Boolean(progress)}
         className={`border border-slate-300 font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
       >
-        {sendingInvitationUserId === user.id ? 'Wird gesendet...' : 'Einladung erneut senden'}
+        {progress ? invitationButtonLabels[progress] : 'Einladung erneut senden'}
       </button>
     )
   }
@@ -174,23 +182,26 @@ function UsersRoleTable({
         ) : null}
       </div>
 
-      {saveSuccess ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {saveSuccess}
-        </p>
-      ) : null}
+      {/* Stays in view, because the button that caused the message may be far down the list. */}
+      <div aria-live="polite" className="sticky top-3 z-20">
+        {saveSuccess ? (
+          <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-md">
+            {saveSuccess}
+          </p>
+        ) : null}
 
-      {loadError ? (
-        <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {loadError}
-        </p>
-      ) : null}
+        {loadError ? (
+          <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-md">
+            {loadError}
+          </p>
+        ) : null}
 
-      {saveError ? (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          {saveError}
-        </p>
-      ) : null}
+        {saveError ? (
+          <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 shadow-md">
+            {saveError}
+          </p>
+        ) : null}
+      </div>
 
       <div className="mb-4">
         <input
@@ -202,7 +213,7 @@ function UsersRoleTable({
         />
       </div>
 
-      <div className="space-y-3 md:hidden">
+      <div className="space-y-3 lg:hidden">
         {isLoading ? (
           <div className="rounded-xl border border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
             Nutzer werden geladen...
@@ -281,17 +292,17 @@ function UsersRoleTable({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full table-fixed text-sm">
+      <div className="relative hidden overflow-x-auto lg:block">
+        <table className="w-full min-w-[68rem] table-fixed text-sm">
           <thead>
             <tr className="border-b border-slate-200">
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Benutzer-ID</th>
-              <th className="w-1/5 px-2 py-3 text-left font-semibold text-slate-700">Benutzername</th>
-              <th className="w-1/4 px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
-              <th className="w-1/3 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
+              <th className="w-14 px-2 py-3 text-left font-semibold text-slate-700">ID</th>
+              <th className="px-2 py-3 text-left font-semibold text-slate-700">Benutzername</th>
+              <th className="px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
+              <th className="px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
+              <th className="w-48 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
+              <th className="w-80 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
+              <th className="w-36 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
             </tr>
           </thead>
           <tbody>

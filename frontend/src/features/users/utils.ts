@@ -1,4 +1,10 @@
-import type { RoleSummary } from '../../types/UserProfile'
+import type { AccountStatus, RoleSummary } from '../../types/UserProfile'
+
+export const accountStatusLabels: Record<AccountStatus, string> = {
+  invited: 'Eingeladen',
+  active: 'Aktiv',
+  inactive: 'Inaktiv',
+}
 
 const allowedRoleOrder = ['admin', 'disponent', 'fahrer', 'gast']
 

@@ -24,6 +24,7 @@ export async function requestPasswordReset(
 
 export async function resetPassword(
   body: ResetPasswordRequest,
+  errorFallback: string,
 ): Promise<PasswordResetResponse> {
   const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/reset-password`, {
     method: 'POST',
@@ -35,7 +36,7 @@ export async function resetPassword(
   })
 
   if (!response.ok) {
-    throw new Error(await readErrorMessage(response, 'Passwort konnte nicht zurückgesetzt werden.'))
+    throw new Error(await readErrorMessage(response, errorFallback))
   }
 
   return response.json()

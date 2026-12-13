@@ -65,7 +65,8 @@ public static class UserMapper
             initiative,
             roles,
             activeRole,
-            fahrer
+            fahrer,
+            GetAccountStatus(user)
         );
     }
 }

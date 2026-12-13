@@ -9,6 +9,7 @@ import UsersRoleTable from '../features/users/components/UsersRoleTable'
 import type {
   CreateUserForm,
   CreateUserPayload,
+  InvitationProgress,
   PendingAdminConfirmation,
   ReloadUsersOverrides,
 } from '../features/users/types'
@@ -19,6 +20,7 @@ import {
   createBenutzer,
   fetchInitiatives,
   fetchRoles,
+  fetchUserProfile,
   getUsers,
   sendInvitationAgain,
   updateUserInitiative,
@@ -47,7 +49,7 @@ function RollenverteilungPage() {
   const [saveSuccess, setSaveSuccess] = useState('')
   const successTimerRef = useRef<number | null>(null)
   const [savingUserId, setSavingUserId] = useState<number | null>(null)
-  const [sendingInvitationUserId, setSendingInvitationUserId] = useState<number | null>(null)
+  const [invitationProgress, setInvitationProgress] = useState<Record<number, InvitationProgress>>({})
   const [pendingAdminConfirmation, setPendingAdminConfirmation] = useState<PendingAdminConfirmation | null>(null)
 
   const [createForm, setCreateForm] = useState<CreateUserForm>({
@@ -281,17 +283,24 @@ function RollenverteilungPage() {
 
   async function handleSendInvitationAgain(user: UserSummary) {
     setSaveError('')
-    setSendingInvitationUserId(user.id)
+    setInvitationProgress((prev) => ({ ...prev, [user.id]: 'sending' }))
 
     try {
       await sendInvitationAgain(user.id)
+      setInvitationProgress((prev) => ({ ...prev, [user.id]: 'sent' }))
       showSuccess(`Die Einladung an ${user.email} wird erneut verschickt.`)
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Einladung konnte nicht gesendet werden.')
       // The account may have been activated or deactivated since the list was loaded.
-      await reloadUsers().catch(() => undefined)
-    } finally {
-      setSendingInvitationUserId(null)
+      const profile = await fetchUserProfile(user.id).catch(() => null)
+      if (profile) {
+        setUsers((prev) =>
+          prev.map((entry) => (entry.id === user.id ? { ...entry, accountStatus: profile.accountStatus } : entry)),
+        )
+      }
+      setInvitationProgress((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([id]) => Number(id) !== user.id)),
+      )
     }
   }
 
@@ -471,7 +480,7 @@ function RollenverteilungPage() {
   }
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-slate-100 text-slate-900">
+    <main className="min-h-screen overflow-x-clip bg-slate-100 text-slate-900">
       <RollenverteilungHeader
         onOpenSideMenu={() => setIsSideMenuOpen(true)}
         onOpenProfile={() => navigate('/profil')}
@@ -484,6 +493,7 @@ function RollenverteilungPage() {
           currentUserId={currentUser?.id ?? null}
           currentUserInitiativeId={currentUser?.initiative?.id ?? null}
           initiatives={initiatives}
+          invitationProgress={invitationProgress}
           isAdmin={isAdmin}
           isDisponent={isDisponent}
           isLoading={isLoading}
@@ -510,7 +520,6 @@ function RollenverteilungPage() {
           searchQuery={searchQuery}
           saveError={saveError}
           saveSuccess={saveSuccess}
-          sendingInvitationUserId={sendingInvitationUserId}
           toggleRole={toggleRole}
           totalItems={totalItems}
           totalPages={totalPages}

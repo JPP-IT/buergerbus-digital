@@ -12,6 +12,9 @@ export type CreateUserPayload = {
   initiativeId: number
 }
 
+// A sent invitation keeps its button locked, so nobody sends it twice by accident.
+export type InvitationProgress = 'sending' | 'sent'
+
 export type PendingAdminConfirmation =
   | {
       kind: 'existing-user'
