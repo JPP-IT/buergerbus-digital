@@ -42,6 +42,24 @@ und dem Rate-Limit. Im externen Modus nimmt der Frontend-Nginx Anfragen vom konf
 zentralen Proxy entgegen. Die [Deployment-Anleitung](../README.md#staging-und-production)
 beschreibt die Kette und den privaten App-Zugang.
 
+## Einladung und Passwort-Links
+
+Ein neues Konto hat noch kein Passwort. Die Person setzt es selbst über einen Link aus der E-Mail,
+niemand vergibt Passwörter für andere.
+
+| Link | Seite | Gültig | Neuer Link |
+| --- | --- | --- | --- |
+| Einladung | `/konto-aktivieren` | 7 Tage | frühere Einladungen gelten bis zu ihrem Ablauf weiter |
+| Passwort vergessen | `/reset-password` | 60 Minuten | ersetzt frühere Reset-Links, eine offene Einladung bleibt gültig |
+
+Jeder Link gilt einmal. Sobald ein Passwort gesetzt ist, sind alle offenen Links des Kontos
+verbraucht. In der Datenbank steht nur der SHA-256-Hash des Links. Die Fristen stehen in
+`PasswordResetTokenHelper`.
+
+Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passwort gesetzt), „Aktiv“
+oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
+Einladung. Das dürfen Administration und Disposition, die Disposition nur in der eigenen Initiative.
+
 ## Bewusst unverändert
 
 * Passwort-Mindestlänge und Passwortvalidierung wurden nicht geändert.
