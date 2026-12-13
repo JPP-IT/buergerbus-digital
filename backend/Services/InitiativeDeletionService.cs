@@ -39,8 +39,7 @@ public class InitiativeDeletionService
             .Where(item => item.InitiativeId == id)
             .SelectMany(item => item.Teilstrecken)
             .CountAsync(cancellationToken);
-
-
+        var notices = await db.AdminNotifications.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
 
         var affected = new InitiativeDeletePreviewAffectedDto(
             users,
@@ -49,7 +48,8 @@ public class InitiativeDeletionService
             damageReports,
             rides,
             passengers,
-            rideSegments
+            rideSegments,
+            notices
         );
 
         var reason = isDefault

@@ -150,15 +150,17 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Assert.Contains(seed.Api.Data.VehicleB, vehicles);
     }
 
-    [MariaDbFact]
-    public async Task NewRowForAnotherInitiativeIsNotSaved()
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NewRowForAnotherInitiativeIsNotSaved(bool asynchronous)
     {
         var dispatcher = User(AuthUtils.DisponentRole, seed.Api.Data.InitiativeA);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => AsAsync(dispatcher, db =>
         {
             db.Fahrgaeste.Add(new Fahrgast { Vorname = "Testgast", Nachname = "Fremd neu", Adresse = "Testweg 1", InitiativeId = seed.Api.Data.InitiativeB });
-            return db.SaveChangesAsync();
+            return asynchronous ? db.SaveChangesAsync() : Task.FromResult(db.SaveChanges());
         }));
 
         Assert.False(await AsAsync(null, db => db.Fahrgaeste.AnyAsync(item => item.Nachname == "Fremd neu")));
@@ -203,6 +205,33 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Assert.NotEqual("Fremd geändert", stored.Bemerkung);
     }
 
+    [MariaDbTheory]
+    [InlineData(Change.Edit)]
+    [InlineData(Change.TakeOver)]
+    [InlineData(Change.Delete)]
+    public async Task EveryTableWithTheColumnRejectsChangesToOtherInitiatives(Change change)
+    {
+        var dispatcher = User(AuthUtils.DisponentRole, seed.Api.Data.InitiativeA);
+        var tables = TablesOfAnInitiative.Where(table => table.ReadForeignRow is not null).ToList();
+        Assert.Contains(tables, table => table.Name == nameof(Fahrten));
+
+        foreach (var table in tables)
+        {
+            var foreign = await AsAsync(null, db => table.ReadForeignRow!(db, seed.Api.Data.InitiativeB));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => AsAsync(dispatcher, db =>
+            {
+                var entry = db.Entry(foreign);
+                entry.State = change == Change.Delete ? EntityState.Deleted : EntityState.Modified;
+                if (change == Change.TakeOver)
+                    entry.Property("InitiativeId").CurrentValue = seed.Api.Data.InitiativeA;
+                return db.SaveChangesAsync();
+            }));
+        }
+    }
+
+    public enum Change { Edit, TakeOver, Delete }
+
     private static ClaimsPrincipal User(string role, int? initiativeId)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "Test");
@@ -224,7 +253,8 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         => Assert.True(expected.Order().SequenceEqual(visible.Order()),
             $"{table.Name}: {expected.Count} Zeilen erwartet, {visible.Count} sichtbar");
 
-    private sealed record Table(string Name, Func<AppDbContext, int?, Task<List<string>>> Read)
+    private sealed record Table(
+        string Name, Func<AppDbContext, int?, Task<List<string>>> Read, Func<AppDbContext, int, Task<object>>? ReadForeignRow)
     {
         public Task<List<string>> ReadAsync(AppDbContext db, int? initiativeId = null) => Read(db, initiativeId);
 
@@ -235,7 +265,11 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                 if (initiativeId.HasValue)
                     rows = rows.Where(belongsTo(initiativeId.Value));
                 return (await rows.ToListAsync()).Select(item => key(item).ToString()!).ToList();
-            });
+            },
+            typeof(T).GetProperty("InitiativeId") is null
+                ? null
+                : async (db, initiativeId) => await db.Set<T>().AsNoTracking()
+                    .FirstAsync(item => EF.Property<int?>(item, "InitiativeId") == initiativeId));
     }
 
     // Adds the rows that the common test data does not have.

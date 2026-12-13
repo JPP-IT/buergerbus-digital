@@ -178,7 +178,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 // Nobody is logged in yet at this point, so the filter for the initiative would hide the account.
                 var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
                 if (user is null || !user.Aktiv || user.AuthVersion != version)
+                {
                     context.Fail("Sitzung ist nicht mehr gültig.");
+                    return;
+                }
+
+                // The initiative in the token decides which data is visible, so it has to be the current one.
+                // Admins work across all initiatives and may go on after moving themselves.
+                if (!AuthUtils.IsAdmin(context.Principal!) && AuthUtils.GetInitiativeId(context.Principal!) != user.InitiativeId)
+                    context.Fail("Sitzung gehört zu einer früheren Initiative.");
             }
         };
     });

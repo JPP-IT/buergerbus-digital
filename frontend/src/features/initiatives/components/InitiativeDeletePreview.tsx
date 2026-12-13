@@ -46,6 +46,7 @@ export function InitiativeDeletePreview({
             <li className="break-words">{deletePreview.affected.rides} Fahrten</li>
             <li className="break-words">{deletePreview.affected.rideSegments} Teilstrecken</li>
             <li className="break-words">{deletePreview.affected.passengers} Fahrgäste</li>
+            <li className="break-words">{deletePreview.affected.notices} Hinweise</li>
           </ul>
 
           <p className="pt-1 text-xs leading-5 text-slate-600">

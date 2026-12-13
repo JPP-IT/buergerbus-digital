@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace BuergerbusAPI.Data;
 
 /// <summary>
-/// Zentrale Trennung der Initiativen: Abfragen liefern nur Daten der eigenen Initiative,
-/// und Änderungen an Daten anderer Initiativen werden abgelehnt. Siehe <see cref="InitiativeScope"/>.
+/// Zentrale Trennung der Initiativen: Abfragen liefern nur Daten der eigenen Initiative.
+/// Als zweite Sicherung lehnt das Speichern Änderungen an Zeilen ab, deren Spalte InitiativeId
+/// eine andere Initiative nennt. Siehe <see cref="InitiativeScope"/>.
 /// </summary>
 public partial class AppDbContext
 {

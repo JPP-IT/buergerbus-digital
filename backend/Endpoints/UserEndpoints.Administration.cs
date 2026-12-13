@@ -73,6 +73,11 @@ public static partial class UserEndpoints
                 return Results.BadRequest("E-Mail ist bereits vergeben.");
             }
 
+            if (IsEmailOfAnotherPerson(name, email))
+            {
+                return Results.BadRequest(NameIsOtherEmailMessage);
+            }
+
             var usernameExists = await IsLoginNameInUseAsync(db, normalizedUsername);
             if (usernameExists)
             {
@@ -190,6 +195,12 @@ public static partial class UserEndpoints
     private static Task<bool> IsLoginNameInUseAsync(AppDbContext db, string normalizedName, int? exceptUserId = null)
         => db.Benutzer.AcrossInitiatives().AnyAsync(u => u.Id != exceptUserId
             && (u.Email.ToLower() == normalizedName || u.Nutzername.ToLower() == normalizedName));
+
+    private const string NameIsOtherEmailMessage = "Als Name ist nur die eigene E-Mail-Adresse möglich, keine andere.";
+
+    // Refused before the search, so that the answer does not tell whether the address has an account.
+    private static bool IsEmailOfAnotherPerson(string name, string ownEmail)
+        => name.Contains('@') && !string.Equals(name, ownEmail, StringComparison.OrdinalIgnoreCase);
 
     private static void MapSendInvitationAgainEndpoint(IEndpointRouteBuilder app)
     {
@@ -341,18 +352,26 @@ public static partial class UserEndpoints
                 return Results.BadRequest("Benutzername darf nicht leer sein.");
             }
 
-            var normalizedUsername = request.Username.Trim().ToLowerInvariant();
+            var username = request.Username.Trim();
 
-            var usernameExists = await IsLoginNameInUseAsync(db, normalizedUsername, exceptUserId: id);
-
-            if (usernameExists)
+            // Only a new name is checked, so accounts with a former name can still be saved.
+            if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
             {
-                return Results.BadRequest("Benutzername ist bereits vergeben.");
+                if (IsEmailOfAnotherPerson(username, user.Email))
+                {
+                    return Results.BadRequest(NameIsOtherEmailMessage);
+                }
+
+                if (await IsLoginNameInUseAsync(db, username.ToLowerInvariant(), exceptUserId: id))
+                {
+                    return Results.BadRequest("Benutzername ist bereits vergeben.");
+                }
             }
+
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
             user.Vorname = request.Vorname;
             user.Nachname = request.Nachname;
-            user.Nutzername = request.Username.Trim();
+            user.Nutzername = username;
             user.Strasse = request.Strasse;
             user.Postleitzahl = request.Postleitzahl;
             user.Ort = request.Ort;
