@@ -5,6 +5,8 @@ namespace BuergerbusAPI.Services;
 
 public static class PasswordResetTokenHelper
 {
+    public const int InvitationLifetimeDays = 7;
+
     public static string GenerateToken()
     {
         var bytes = RandomNumberGenerator.GetBytes(32);

@@ -9,7 +9,7 @@ namespace BuergerbusAPI.Services;
 public sealed record DriverAssignmentTemplateContext(string DriverName, string RideDate, string RideTime, string Destination, string InitiativeName);
 public sealed record SelfRegistrationTemplateContext(string DriverName, string RideDate, string RideTime, string Destination, string InitiativeName);
 public sealed record TripUpdatedTemplateContext(string RecipientName, string RideDate, string RideTime, string Destination, string InitiativeName, string ChangedFieldsSummary);
-public sealed record InvitationTemplateContext(string UserName, string ResetLink);
+public sealed record InvitationTemplateContext(string UserName, string ResetLink, string ExpirationDays);
 public sealed record PasswordResetTemplateContext(string UserName, string ResetLink, string ExpirationMinutes, string InitiativeName, string SupportContact);
 public sealed record RenderedEmail(string Subject, string Html, string PlainText);
 public sealed record EmailTemplateDefinition(string Type, string DisplayName, string Description, string[] AllowedPlaceholders, string[] RequiredPlaceholders, EmailTemplateDto DefaultTemplate);
@@ -21,7 +21,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         Definition("TripDriverAssigned", "Fahrerzuweisung", "Wird bei einer neuen Fahrerzuweisung versendet.", ["DriverName", "RideDate", "RideTime", "Destination", "InitiativeName"], [], "Neue Fahrt am {{RideDate}}", "Neue Fahrt zugewiesen", "Hallo {{DriverName}},", "dir wurde eine neue Fahrt zugewiesen. Datum: {{RideDate}}\nUhrzeit: {{RideTime}}\nZiel: {{Destination}}", "Details findest du nach dem Login."),
         Definition("TripUpdated", "Fahrt geändert", "Informiert den zugewiesenen Fahrer über relevante Änderungen einer Fahrt.", ["RecipientName", "RideDate", "RideTime", "Destination", "InitiativeName", "ChangedFieldsSummary"], ["ChangedFieldsSummary"], "Deine Fahrt am {{RideDate}} wurde geändert", "Fahrt geändert", "Hallo {{RecipientName}},", "eine deiner eingetragenen Fahrten wurde geändert.\n\n{{ChangedFieldsSummary}}\n\nAktuell: {{RideDate}}, {{RideTime}}, Ziel: {{Destination}}", "Details findest du nach dem Login."),
         Definition("TripSelfRegistered", "Selbstanmeldung", "Bestätigt die Anmeldung zu einer Fahrt.", ["DriverName", "RideDate", "RideTime", "Destination", "InitiativeName"], [], "Anmeldung zur Fahrt bestätigt", "Anmeldung bestätigt", "Hallo {{DriverName}},", "du hast dich erfolgreich für die Fahrt am {{RideDate}} um {{RideTime}} angemeldet.", "Details findest du nach dem Login."),
-        Definition("UserCreated", "Account-Einladung", "Enthält den Link zur Kontoaktivierung.", ["UserName", "ResetLink"], ["ResetLink"], "Dein Bürgerbus-Account wurde erstellt", "Willkommen", "Hallo {{UserName}},", "für dich wurde ein Benutzerkonto erstellt. Bitte setze dein Passwort über {{ResetLink}}.", "Bewahre den Link sicher auf und teile ihn nicht mit anderen."),
+        Definition("UserCreated", "Account-Einladung", "Enthält den Link zur Kontoaktivierung.", ["UserName", "ResetLink", "ExpirationDays"], ["ResetLink"], "Dein Bürgerbus-Account wurde erstellt", "Willkommen", "Hallo {{UserName}},", "für dich wurde ein Benutzerkonto erstellt. Bitte setze innerhalb von {{ExpirationDays}} Tagen dein Passwort über diesen Link: {{ResetLink}}", "Bewahre den Link sicher auf und teile ihn nicht mit anderen."),
         Definition("PasswordReset", "Passwort zurücksetzen", "Enthält den zeitlich begrenzten Reset-Link.", ["UserName", "ResetLink", "ExpirationMinutes", "InitiativeName", "SupportContact"], ["ResetLink", "ExpirationMinutes"], "Passwort zurücksetzen", "Passwort zurücksetzen", "Hallo {{UserName}},", "du hast eine Zurücksetzung deines Passworts angefordert. Verwende dafür innerhalb von {{ExpirationMinutes}} Minuten diesen Link: {{ResetLink}}", "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren.")
     ];
 
@@ -57,7 +57,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         "TripDriverAssigned" => new DriverAssignmentTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),
         "TripUpdated" => new TripUpdatedTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt", "Datum: 16.07.2026 → 17.07.2026\nStartzeit: 12:30 → 13:30"),
         "TripSelfRegistered" => new SelfRegistrationTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),
-        "UserCreated" => new InvitationTemplateContext("Max Mustermann", "https://example.invalid/reset-password?token=test-token"),
+        "UserCreated" => new InvitationTemplateContext("Max Mustermann", "https://example.invalid/reset-password?token=test-token", PasswordResetTokenHelper.InvitationLifetimeDays.ToString()),
         "PasswordReset" => new PasswordResetTemplateContext("Max Mustermann", "https://example.invalid/reset-password?token=test-token", "60", "Bürgerbus Musterstadt", "Bürgerbus-Team"),
         _ => throw new InvalidOperationException("Unbekannter Template-Typ.")
     };
@@ -79,7 +79,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         DriverAssignmentTemplateContext item => new() { ["DriverName"] = item.DriverName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName },
         SelfRegistrationTemplateContext item => new() { ["DriverName"] = item.DriverName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName },
         TripUpdatedTemplateContext item => new() { ["RecipientName"] = item.RecipientName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName, ["ChangedFieldsSummary"] = item.ChangedFieldsSummary },
-        InvitationTemplateContext item => new() { ["UserName"] = item.UserName, ["ResetLink"] = item.ResetLink },
+        InvitationTemplateContext item => new() { ["UserName"] = item.UserName, ["ResetLink"] = item.ResetLink, ["ExpirationDays"] = item.ExpirationDays },
         PasswordResetTemplateContext item => new() { ["UserName"] = item.UserName, ["ResetLink"] = item.ResetLink, ["ExpirationMinutes"] = item.ExpirationMinutes, ["InitiativeName"] = item.InitiativeName, ["SupportContact"] = item.SupportContact },
         _ => throw new InvalidOperationException("Ungültiger Template-Kontext.")
     };

@@ -170,7 +170,8 @@ public static partial class UserEndpoints
             {
                 UserId = user.Id,
                 TokenHash = PasswordResetTokenHelper.HashToken(inviteToken),
-                ExpiresAt = DateTime.UtcNow.AddMinutes(60),
+                Purpose = PasswordResetTokenPurpose.Invitation,
+                ExpiresAt = DateTime.UtcNow.AddDays(PasswordResetTokenHelper.InvitationLifetimeDays),
                 CreatedAt = DateTime.UtcNow,
             });
 

@@ -103,7 +103,7 @@ public sealed class SeededApiFixture : IAsyncLifetime
     }
 
     // Mails are only queued in the outbox during tests; nothing is sent.
-    internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
+    internal async Task<string> ReadLatestMailAsync(string recipient)
     {
         var templateData = await WithDbAsync(db => db.EmailOutbox
             .AsNoTracking()
@@ -112,7 +112,12 @@ public sealed class SeededApiFixture : IAsyncLifetime
             .Select(item => item.TemplateDataJson)
             .FirstAsync());
         Assert.NotNull(templateData);
-        var html = JsonDocument.Parse(templateData).RootElement.GetProperty("htmlBody").GetString() ?? string.Empty;
+        return JsonDocument.Parse(templateData).RootElement.GetProperty("htmlBody").GetString() ?? string.Empty;
+    }
+
+    internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
+    {
+        var html = await ReadLatestMailAsync(recipient);
         var match = Regex.Match(html, @"reset-password\?token=([A-Za-z0-9_%-]+)");
         Assert.True(match.Success, "Die Mail enthält keinen Link mit Token.");
         return Uri.UnescapeDataString(match.Groups[1].Value);

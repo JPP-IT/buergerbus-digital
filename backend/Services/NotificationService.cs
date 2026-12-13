@@ -104,7 +104,7 @@ public class NotificationService : INotificationService
     {
         var creatorId = GetCurrentUserId();
         var resetLink = PasswordResetTokenHelper.BuildResetLink(_emailSettings.FrontendUrl, inviteOrResetToken);
-        var rendered = await _templates.RenderAsync("UserCreated", new InvitationTemplateContext(user.Nutzername, resetLink));
+        var rendered = await _templates.RenderAsync("UserCreated", new InvitationTemplateContext(user.Nutzername, resetLink, PasswordResetTokenHelper.InvitationLifetimeDays.ToString()));
         var notification = new Notification
         {
             Id = Guid.NewGuid(),

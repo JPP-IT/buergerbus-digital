@@ -145,8 +145,10 @@ public static class AuthEndpoints
                     var token = CreatePasswordResetToken();
                     var tokenHash = HashToken(token);
 
+                    // An open invitation stays valid; only earlier reset links are replaced.
                     var existingTokens = await db.PasswordResetTokens
-                        .Where(t => t.UserId == user.Id && t.UsedAt == null)
+                        .Where(t => t.UserId == user.Id && t.UsedAt == null
+                            && t.Purpose == PasswordResetTokenPurpose.PasswordReset)
                         .ToListAsync();
 
                     if (existingTokens.Count > 0)
@@ -158,6 +160,7 @@ public static class AuthEndpoints
                     {
                         UserId = user.Id,
                         TokenHash = tokenHash,
+                        Purpose = PasswordResetTokenPurpose.PasswordReset,
                         ExpiresAt = DateTime.UtcNow.AddMinutes(60),
                         CreatedAt = DateTime.UtcNow,
                     });
@@ -216,8 +219,8 @@ public static class AuthEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Passwort-Reset-Datensatz");
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
             user.AuthVersion++;
+            await CloseOpenTokensAsync(db, user.Id);
             await refreshSessions.RevokeAllAsync(user.Id, "password_reset");
-            resetToken.UsedAt = DateTime.UtcNow;
 
             await db.SaveChangesAsync();
             await audit.WriteAsync("password_reset", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
@@ -279,6 +282,7 @@ public static class AuthEndpoints
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
             user.GeaendertAm = DateTime.UtcNow;
             user.AuthVersion++;
+            await CloseOpenTokensAsync(db, user.Id);
             await refreshSessions.RevokeAllAsync(user.Id, "password_changed");
 
             await db.SaveChangesAsync();
@@ -307,6 +311,16 @@ public static class AuthEndpoints
         }
 
         return app;
+    }
+
+    // Once the account has its own password, no earlier invitation or reset link may set another one.
+    private static async Task CloseOpenTokensAsync(AppDbContext db, int userId)
+    {
+        var now = DateTime.UtcNow;
+        var openTokens = await db.PasswordResetTokens
+            .Where(t => t.UserId == userId && t.UsedAt == null)
+            .ToListAsync();
+        openTokens.ForEach(t => t.UsedAt = now);
     }
 
     private static string CreatePasswordResetToken()
