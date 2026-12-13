@@ -110,7 +110,8 @@ public class NotificationService : INotificationService
             Id = Guid.NewGuid(),
             Type = "UserCreated",
             Subject = rendered.Subject,
-            Message = rendered.PlainText,
+            // The personal link belongs into the mail only.
+            Message = rendered.PlainText.Replace(resetLink, "[persönlicher Link]"),
             CreatedByUserId = creatorId,
             CreatedAt = DateTime.UtcNow,
             Status = StatusSending,

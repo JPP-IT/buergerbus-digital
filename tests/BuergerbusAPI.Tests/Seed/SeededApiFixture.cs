@@ -117,8 +117,12 @@ public sealed class SeededApiFixture : IAsyncLifetime
 
     internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
     {
-        var html = await ReadLatestMailAsync(recipient);
-        var match = Regex.Match(html, @"reset-password\?token=([A-Za-z0-9_%-]+)");
+        return ReadLinkToken(await ReadLatestMailAsync(recipient));
+    }
+
+    internal static string ReadLinkToken(string mailText)
+    {
+        var match = Regex.Match(mailText, @"reset-password\?token=([A-Za-z0-9_%-]+)");
         Assert.True(match.Success, "Die Mail enthält keinen Link mit Token.");
         return Uri.UnescapeDataString(match.Groups[1].Value);
     }

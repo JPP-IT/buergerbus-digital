@@ -4,6 +4,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -110,6 +111,90 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         using var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(newer, OwnPassword));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+    }
+
+    [MariaDbFact]
+    public async Task PasswordOfOneAccountLeavesLinksOfOtherAccountsOpen()
+    {
+        var (_, invitation) = await InviteAsync();
+        var other = await api.CreateExtraAccountAsync();
+        var account = await api.CreateExtraAccountAsync();
+        using var client = api.CreateAnonymousClient();
+        var otherReset = await RequestResetAsync(client, other.Email);
+        var ownReset = await RequestResetAsync(client, account.Email);
+
+        foreach (var token in new[] { ownReset, invitation, otherReset })
+        {
+            using var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(token, OwnPassword));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+        }
+    }
+
+    [MariaDbFact]
+    public async Task InvitationTemplateWithoutDeadlineIsRejected()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var template = EmailTemplateService.Default("UserCreated") with { Body = "Bitte setze dein Passwort über {{ResetLink}}" };
+
+        using var saved = await admin.PutAsJsonAsync("/api/v1/admin/email/templates/UserCreated", template);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, saved);
+    }
+
+    [MariaDbFact]
+    public async Task MailHistoryDoesNotKeepThePersonalLink()
+    {
+        var (email, invitation) = await InviteAsync();
+
+        var stored = await api.WithDbAsync(db => db.Notifications
+            .Where(item => item.Recipients.Any(recipient => recipient.Email == email))
+            .Select(item => item.Message)
+            .SingleAsync());
+
+        Assert.Contains("Benutzerkonto", stored);
+        Assert.DoesNotContain(invitation, stored);
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LinkInThePlainTextPartOfTheMailWorks(bool invited)
+    {
+        using var client = api.CreateAnonymousClient();
+        var email = await SendLinkAsync(client, invited);
+        var html = await api.ReadLatestMailAsync(email);
+        var settings = await api.WithScopeAsync(services => Task.FromResult(services.GetRequiredService<EmailSettings>()));
+        var plainText = SmtpEmailService.CreateMessage(settings, email, "Test", html).TextBody;
+        Assert.NotNull(plainText);
+
+        using var accepted = await client.PostAsJsonAsync(ResetPasswordPath,
+            new ResetPasswordRequest(SeededApiFixture.ReadLinkToken(plainText), OwnPassword));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MailContainsAClickableLink(bool invited)
+    {
+        using var client = api.CreateAnonymousClient();
+        var email = await SendLinkAsync(client, invited);
+
+        var link = $"https://example.invalid/reset-password?token={await api.ReadLatestLinkTokenAsync(email)}";
+
+        // The address stays visible, so it can still be copied.
+        Assert.Contains($"<a href='{link}'>{link}</a>", await api.ReadLatestMailAsync(email));
+    }
+
+    private async Task<string> SendLinkAsync(HttpClient client, bool invited)
+    {
+        if (invited)
+            return (await InviteAsync()).Email;
+
+        var account = await api.CreateExtraAccountAsync();
+        await RequestResetAsync(client, account.Email);
+        return account.Email;
     }
 
     private async Task<(string Email, string Token)> InviteAsync()
