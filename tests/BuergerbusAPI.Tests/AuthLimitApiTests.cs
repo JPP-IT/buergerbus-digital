@@ -1,0 +1,187 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+// Strict per account and per link, generous per client address, because a training room
+// or an office shares one address.
+[Trait("Bereich", "Anmeldung")]
+public sealed class AuthLimitApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
+{
+    private const string LoginPath = "/api/v1/auth/login";
+    private const string ForgotPasswordPath = "/api/v1/auth/forgot-password";
+    private const string ResetPasswordPath = "/api/v1/auth/reset-password";
+    private const string NewPassword = "Own new password 1!";
+    private const string WrongPassword = "Wrong password 1!";
+
+    [MariaDbFact]
+    public async Task ManyPeopleBehindOneAddressCanLogIn()
+    {
+        using var room = api.CreateAnonymousClient();
+        for (var person = 0; person < 8; person++)
+        {
+            var (_, email) = await api.CreateExtraAccountAsync();
+            using var login = await room.PostAsJsonAsync(LoginPath, new LoginRequest(email, SeededApiFixture.Password));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, login);
+        }
+    }
+
+    [MariaDbFact]
+    public async Task ManyPeopleBehindOneAddressCanActivateTheirAccounts()
+    {
+        using var room = api.CreateAnonymousClient();
+        for (var person = 0; person < 8; person++)
+        {
+            var (_, _, invitation) = await api.InviteAsync();
+            using var accepted = await room.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, NewPassword));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+        }
+    }
+
+    [MariaDbFact]
+    public async Task ManyPeopleBehindOneAddressCanRequestAResetLink()
+    {
+        using var room = api.CreateAnonymousClient();
+        for (var person = 0; person < 8; person++)
+        {
+            var (_, email) = await api.CreateExtraAccountAsync();
+            using var requested = await room.PostAsJsonAsync(ForgotPasswordPath, new ForgotPasswordRequest(email));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, requested);
+        }
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LoginAttemptsCountPerAccountFromAllAddresses(bool known)
+    {
+        var email = known ? (await api.CreateExtraAccountAsync()).Email : $"unbekannt-{Guid.NewGuid():N}@example.invalid";
+        string[] spellings = [email, email.ToUpperInvariant(), $" {email} ", email, email];
+        foreach (var spelling in spellings)
+            using (var rejected = await PostFromNewAddressAsync(LoginPath, new LoginRequest(spelling, WrongPassword)))
+                await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, rejected);
+
+        using var limited = await PostFromNewAddressAsync(LoginPath, new LoginRequest(email, SeededApiFixture.Password));
+
+        await AssertLimitedAsync(limited, "eine Minute");
+    }
+
+    [MariaDbFact]
+    public async Task OtherAccountsStayUsableWhileOneIsLimited()
+    {
+        var (_, limitedEmail) = await api.CreateExtraAccountAsync();
+        var (_, otherEmail) = await api.CreateExtraAccountAsync();
+        using var client = api.CreateAnonymousClient();
+        for (var attempt = 0; attempt < 6; attempt++)
+            using (await client.PostAsJsonAsync(LoginPath, new LoginRequest(limitedEmail, WrongPassword))) { }
+
+        using var other = await client.PostAsJsonAsync(LoginPath, new LoginRequest(otherEmail, SeededApiFixture.Password));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, other);
+    }
+
+    // The database treats "é" and "e" as equal, so one account can be addressed in many spellings.
+    [MariaDbFact]
+    public async Task OtherSpellingsOfAnAddressGiveNoUnlimitedGuesses()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        using (var accented = await PostFromNewAddressAsync(LoginPath, new LoginRequest(Accented(email, 'é'), SeededApiFixture.Password)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, accented);
+
+        foreach (var letter in "èêë")
+            for (var attempt = 0; attempt < 4; attempt++)
+                using (var rejected = await PostFromNewAddressAsync(LoginPath, new LoginRequest(Accented(email, letter), WrongPassword)))
+                    await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, rejected);
+
+        // The answer does not change, otherwise it would reveal that the account exists.
+        using var blocked = await PostFromNewAddressAsync(LoginPath, new LoginRequest(email, SeededApiFixture.Password));
+        await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, blocked);
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResetRequestsCountPerAccountFromAllAddresses(bool known)
+    {
+        var email = known ? (await api.CreateExtraAccountAsync()).Email : $"unbekannt-{Guid.NewGuid():N}@example.invalid";
+        string[] spellings = [email, email.ToUpperInvariant(), $" {email} "];
+        foreach (var spelling in spellings)
+            using (var requested = await PostFromNewAddressAsync(ForgotPasswordPath, new ForgotPasswordRequest(spelling)))
+                await ApiAssert.StatusAsync(HttpStatusCode.OK, requested);
+
+        using var limited = await PostFromNewAddressAsync(ForgotPasswordPath, new ForgotPasswordRequest(email));
+
+        await AssertLimitedAsync(limited, "15 Minuten");
+        Assert.Equal(known ? 3 : 0, await CountMailsAsync(email));
+    }
+
+    [MariaDbFact]
+    public async Task OtherSpellingsOfAnAddressGiveNoUnlimitedResetMails()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        foreach (var letter in "éèêë")
+            for (var attempt = 0; attempt < 3; attempt++)
+                using (var requested = await PostFromNewAddressAsync(ForgotPasswordPath, new ForgotPasswordRequest(Accented(email, letter))))
+                    await ApiAssert.StatusAsync(HttpStatusCode.OK, requested);
+
+        Assert.Equal(6, await CountMailsAsync(email));
+    }
+
+    [MariaDbFact]
+    public async Task AttemptsCountPerLinkFromAllAddresses()
+    {
+        var (_, _, invitation) = await api.InviteAsync();
+        using (var accepted = await PostFromNewAddressAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, NewPassword)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+        for (var attempt = 0; attempt < 4; attempt++)
+            using (var used = await PostFromNewAddressAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, NewPassword)))
+                await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, used);
+
+        using var limited = await PostFromNewAddressAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, NewPassword));
+
+        await AssertLimitedAsync(limited, "15 Minuten");
+    }
+
+    [MariaDbTheory]
+    [InlineData(LoginPath, "eine Minute")]
+    [InlineData(ForgotPasswordPath, "15 Minuten")]
+    [InlineData(ResetPasswordPath, "15 Minuten")]
+    public async Task OneAddressIsLimitedAfterSixtyAttempts(string path, string wait)
+    {
+        using var client = api.CreateAnonymousClient();
+        for (var attempt = 0; attempt < 60; attempt++)
+            using (var response = await client.PostAsJsonAsync(path, new { }))
+                await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+
+        using (var limited = await client.PostAsJsonAsync(path, new { }))
+            await AssertLimitedAsync(limited, wait);
+
+        using var other = await PostFromNewAddressAsync(path, new { });
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, other);
+    }
+
+    private static string Accented(string email, char letter) => $"{letter}{email[1..]}";
+
+    private async Task<HttpResponseMessage> PostFromNewAddressAsync<T>(string path, T body)
+    {
+        using var client = api.CreateAnonymousClient();
+        return await client.PostAsJsonAsync(path, body);
+    }
+
+    private Task<int> CountMailsAsync(string email)
+        => api.WithDbAsync(db => db.EmailOutbox.CountAsync(item => item.Recipient == email));
+
+    private static async Task AssertLimitedAsync(HttpResponseMessage response, string wait)
+    {
+        await ApiAssert.StatusAsync(HttpStatusCode.TooManyRequests, response);
+        var longest = wait == "eine Minute" ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(15);
+        Assert.InRange(response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero, TimeSpan.FromSeconds(1), longest);
+        Assert.Equal($"Zu viele Versuche. Bitte warte {wait} und versuche es dann noch einmal.",
+            JsonSerializer.Deserialize<string>(await response.Content.ReadAsStringAsync()));
+    }
+}

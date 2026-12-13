@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
-using System.Globalization;
 using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -187,27 +186,21 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
 
+// Generous limits per address, because a training room or an office shares one. The strict
+// limits per account and per link are in AuthAttemptLimiter. Behind a reverse proxy the
+// address comes from the forwarded headers of the configured proxy.
+builder.Services.AddSingleton<AuthAttemptLimiter>();
 builder.Services.AddRateLimiter(options =>
 {
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.OnRejected = async (context, cancellationToken) =>
-    {
-        var wait = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : TimeSpan.FromMinutes(1);
-        var minutes = Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes));
-        context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture);
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            $"Zu viele Versuche. Bitte warte {(minutes == 1 ? "eine Minute" : $"{minutes} Minuten")} und versuche es dann noch einmal.",
-            cancellationToken);
-    };
-    options.AddPolicy("auth-login", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    options.AddPolicy("auth-forgot-password", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
-    options.AddPolicy("auth-reset-password", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
+    options.OnRejected = async (context, _) => await TooManyAttemptsResult.From(context.Lease).ExecuteAsync(context.HttpContext);
+    options.AddPolicy("auth-login", context => PerClientAddress(context, TimeSpan.FromMinutes(1)));
+    options.AddPolicy("auth-forgot-password", context => PerClientAddress(context, TimeSpan.FromMinutes(15)));
+    options.AddPolicy("auth-reset-password", context => PerClientAddress(context, TimeSpan.FromMinutes(15)));
+
+    static RateLimitPartition<string> PerClientAddress(HttpContext context, TimeSpan window)
+        => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = window, QueueLimit = 0 });
 });
 
 builder.Services.AddHostedService<FahrgastCleanupService>();

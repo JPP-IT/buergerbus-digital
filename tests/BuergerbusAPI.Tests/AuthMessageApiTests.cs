@@ -79,25 +79,6 @@ public sealed class AuthMessageApiTests(SeededApiFixture api) : IClassFixture<Se
     public async Task IncompleteLinkPointsBackToTheMail(string token)
         => Assert.Equal("Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail.", await RejectedLinkAsync(token));
 
-    [MariaDbTheory]
-    [InlineData(LoginPath, 5, 1)]
-    [InlineData(ForgotPasswordPath, 3, 15)]
-    [InlineData(ResetPasswordPath, 5, 15)]
-    public async Task TooManyAttemptsTellHowLongToWait(string path, int allowed, int longestWait)
-    {
-        using var client = api.CreateAnonymousClient();
-        for (var attempt = 0; attempt < allowed; attempt++)
-            using (var response = await client.PostAsJsonAsync(path, new { }))
-                await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
-
-        using var limited = await client.PostAsJsonAsync(path, new { });
-
-        await ApiAssert.StatusAsync(HttpStatusCode.TooManyRequests, limited);
-        Assert.InRange(limited.Headers.RetryAfter?.Delta ?? TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(longestWait));
-        var wait = longestWait == 1 ? "eine Minute" : $"{longestWait} Minuten";
-        Assert.Equal($"Zu viele Versuche. Bitte warte {wait} und versuche es dann noch einmal.", await ReadMessageAsync(limited));
-    }
-
     [MariaDbFact]
     public async Task OwnDriverStatusMessageIsReadable()
     {

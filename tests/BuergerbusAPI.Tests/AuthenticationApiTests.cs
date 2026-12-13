@@ -130,26 +130,6 @@ public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
-    public async Task LoginLimitCountsAttemptsPerClientAddress()
-    {
-        var unknown = $"unbekannt-{Guid.NewGuid():N}@example.invalid";
-        using var client = api.CreateAnonymousClient();
-        for (var attempt = 1; attempt <= 5; attempt++)
-        {
-            using var rejected = await client.PostAsJsonAsync(LoginPath, new LoginRequest(unknown, "Wrong password 1!"));
-            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
-        }
-
-        using (var limited = await client.PostAsJsonAsync(LoginPath, new LoginRequest(unknown, "Wrong password 1!")))
-            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-
-        using var otherClient = api.CreateAnonymousClient();
-        using var other = await otherClient.PostAsJsonAsync(LoginPath,
-            new LoginRequest(TestAccounts.DisponentA.Email, SeededApiFixture.Password));
-        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
-    }
-
-    [MariaDbFact]
     public async Task RefreshCookieRenewsAccessUntilLogout()
     {
         using var client = api.CreateAnonymousClient();

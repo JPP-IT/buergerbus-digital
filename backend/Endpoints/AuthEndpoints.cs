@@ -31,6 +31,7 @@ public static class AuthEndpoints
             IPasswordHasher<Benutzer> passwordHasher,
             JwtService jwtService,
             RefreshSessionService refreshSessions,
+            AuthAttemptLimiter attempts,
             AuditService audit
         ) =>
         {
@@ -41,6 +42,11 @@ public static class AuthEndpoints
 
             var identifier = request.Email.Trim();
             var normalizedIdentifier = identifier.ToLowerInvariant();
+
+            if (attempts.Reject(AuthAttempt.Login, normalizedIdentifier) is { } tooManyAttempts)
+            {
+                return tooManyAttempts;
+            }
 
             var user = await db.Benutzer
                 .Include(u => u.Initiative)
@@ -63,6 +69,16 @@ public static class AuthEndpoints
             if (!user.Aktiv)
             {
                 await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
+                return Results.Text(
+                    LoginRejectedMessage,
+                    statusCode: StatusCodes.Status401Unauthorized
+                );
+            }
+
+            // Same answer as for a wrong password, otherwise it would reveal that the account exists.
+            if (!attempts.IsAllowed(AuthAttempt.LoginAccount, user.Id))
+            {
+                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "too_many_attempts" });
                 return Results.Text(
                     LoginRejectedMessage,
                     statusCode: StatusCodes.Status401Unauthorized
@@ -119,6 +135,7 @@ public static class AuthEndpoints
             EmailOutboxService outbox,
             EmailTemplateService templates,
             ILoggerFactory loggerFactory,
+            AuthAttemptLimiter attempts,
             AuditService audit) =>
         {
             var logger = loggerFactory.CreateLogger("AuthEndpoints");
@@ -139,12 +156,18 @@ public static class AuthEndpoints
                 return Results.BadRequest("E-Mail ist ungültig.");
             }
 
+            var normalizedEmail = email.ToLowerInvariant();
+
+            if (attempts.Reject(AuthAttempt.ResetRequest, normalizedEmail) is { } tooManyAttempts)
+            {
+                return tooManyAttempts;
+            }
+
             try
             {
-                var normalizedEmail = email.ToLowerInvariant();
                 var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
 
-                if (user is { Aktiv: true })
+                if (user is { Aktiv: true } && attempts.IsAllowed(AuthAttempt.ResetRequestAccount, user.Id))
                 {
                     var token = CreatePasswordResetToken();
                     var tokenHash = HashToken(token);
@@ -190,6 +213,7 @@ public static class AuthEndpoints
             AppDbContext db,
             IPasswordHasher<Benutzer> passwordHasher,
             RefreshSessionService refreshSessions,
+            AuthAttemptLimiter attempts,
             AuditService audit) =>
         {
             if (string.IsNullOrWhiteSpace(request.Token))
@@ -209,6 +233,12 @@ public static class AuthEndpoints
             }
 
             var tokenHash = HashToken(request.Token.Trim());
+
+            if (attempts.Reject(AuthAttempt.Link, tokenHash) is { } tooManyAttempts)
+            {
+                return tooManyAttempts;
+            }
+
             var resetToken = await db.PasswordResetTokens
                 .Include(t => t.Benutzer)
                 .FirstOrDefaultAsync(t => t.TokenHash == tokenHash);
