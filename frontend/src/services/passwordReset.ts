@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/apiConfig'
+import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { ForgotPasswordRequest, PasswordResetResponse, ResetPasswordRequest } from '../types/PasswordReset'
 
@@ -15,8 +16,7 @@ export async function requestPasswordReset(
   })
 
   if (!response.ok) {
-    const errorText = await response.text()
-    throw new Error(errorText || 'Passwort-Zurücksetzung konnte nicht angefordert werden.')
+    throw new Error(await readErrorMessage(response, 'Passwort-Zurücksetzung konnte nicht angefordert werden.'))
   }
 
   return response.json()
@@ -35,8 +35,7 @@ export async function resetPassword(
   })
 
   if (!response.ok) {
-    const errorText = await response.text()
-    throw new Error(errorText || 'Passwort konnte nicht zurückgesetzt werden.')
+    throw new Error(await readErrorMessage(response, 'Passwort konnte nicht zurückgesetzt werden.'))
   }
 
   return response.json()

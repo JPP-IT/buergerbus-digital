@@ -40,6 +40,8 @@ export interface UserProfile {
   fahrer?: FahrerProfile | null
 }
 
+export type AccountStatus = 'invited' | 'active' | 'inactive'
+
 export interface UserSummary {
   id: number
   username: string
@@ -49,4 +51,5 @@ export interface UserSummary {
   initiative?: InitiativeSummary | null
   fahrerId?: number | null
   isActive: boolean
+  accountStatus: AccountStatus
 }

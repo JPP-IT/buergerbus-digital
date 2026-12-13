@@ -1,5 +1,11 @@
-import type { InitiativeSummary, RoleSummary, UserSummary } from '../../../types/UserProfile'
+import type { AccountStatus, InitiativeSummary, RoleSummary, UserSummary } from '../../../types/UserProfile'
 import { getRoleInactiveClass, getRoleSelectedClass } from '../utils'
+
+const accountStatusBadges: Record<AccountStatus, { label: string; className: string }> = {
+  invited: { label: 'Eingeladen', className: 'bg-amber-50 text-amber-700' },
+  active: { label: 'Aktiv', className: 'bg-emerald-50 text-emerald-700' },
+  inactive: { label: 'Inaktiv', className: 'bg-slate-100 text-slate-500' },
+}
 
 type UsersRoleTableProps = {
   canManageRoleAssignments: boolean
@@ -17,6 +23,7 @@ type UsersRoleTableProps = {
   onPageChange: (updater: (current: number) => number) => void
   onPageSizeChange: (pageSize: number) => void
   onSearchChange: (searchQuery: string) => void
+  onSendInvitationAgain: (user: UserSummary) => void
   page: number
   pageSize: number
   roles: RoleSummary[]
@@ -24,6 +31,7 @@ type UsersRoleTableProps = {
   searchQuery: string
   saveError: string
   saveSuccess: string
+  sendingInvitationUserId: number | null
   toggleRole: (userId: number, role: string) => void
   totalItems: number
   totalPages: number
@@ -46,6 +54,7 @@ function UsersRoleTable({
   onPageChange,
   onPageSizeChange,
   onSearchChange,
+  onSendInvitationAgain,
   page,
   pageSize,
   roles,
@@ -53,6 +62,7 @@ function UsersRoleTable({
   searchQuery,
   saveError,
   saveSuccess,
+  sendingInvitationUserId,
   toggleRole,
   totalItems,
   totalPages,
@@ -118,6 +128,38 @@ function UsersRoleTable({
     })
   }
 
+  function renderAccountStatus(user: UserSummary) {
+    const badge = accountStatusBadges[user.accountStatus]
+
+    return (
+      <>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${badge.className}`}>{badge.label}</span>
+        {user.accountStatus === 'active' && !user.isActive ? (
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
+            Fahrer inaktiv
+          </span>
+        ) : null}
+      </>
+    )
+  }
+
+  function renderInvitationButton(user: UserSummary, canManageUser: boolean, className: string) {
+    if (!canManageUser || user.accountStatus !== 'invited') {
+      return null
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => onSendInvitationAgain(user)}
+        disabled={sendingInvitationUserId === user.id}
+        className={`border border-slate-300 font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      >
+        {sendingInvitationUserId === user.id ? 'Wird gesendet...' : 'Einladung erneut senden'}
+      </button>
+    )
+  }
+
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -181,13 +223,7 @@ function UsersRoleTable({
                     <h3 className="break-words text-base font-semibold text-slate-900">{user.username}</h3>
                     <p className="mt-1 break-words text-sm text-slate-600">{user.email}</p>
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      user.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {user.isActive ? 'Aktiv' : 'Inaktiv'}
-                  </span>
+                  <div className="flex flex-wrap gap-2">{renderAccountStatus(user)}</div>
                 </div>
 
                 <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
@@ -223,7 +259,8 @@ function UsersRoleTable({
                   </div>
                 </dl>
 
-                <div className="mt-4">
+                <div className="mt-4 space-y-2">
+                  {renderInvitationButton(user, canManageUser, 'min-h-11 w-full rounded-xl px-4 py-2.5 text-sm')}
                   <button
                     type="button"
                     onClick={() => onNavigateToProfile(user.id)}
@@ -252,6 +289,7 @@ function UsersRoleTable({
               <th className="w-1/5 px-2 py-3 text-left font-semibold text-slate-700">Benutzername</th>
               <th className="w-1/4 px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
               <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
+              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
               <th className="w-1/3 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
               <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
             </tr>
@@ -259,13 +297,13 @@ function UsersRoleTable({
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                   Nutzer werden geladen...
                 </td>
               </tr>
             ) : users.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                   Keine Nutzer gefunden
                 </td>
               </tr>
@@ -292,6 +330,12 @@ function UsersRoleTable({
                           </option>
                         ))}
                       </select>
+                    </td>
+                    <td className="px-2 py-3">
+                      <div className="flex flex-col items-start gap-2">
+                        {renderAccountStatus(user)}
+                        {renderInvitationButton(user, canManageUser, 'rounded-xl px-3 py-1 text-left text-xs')}
+                      </div>
                     </td>
                     <td className="px-2 py-3">
                       <div className="flex flex-nowrap gap-2 overflow-x-auto">

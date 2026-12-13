@@ -5,7 +5,29 @@ import { resetPassword } from '../services/passwordReset'
 import { isPasswordLongEnough } from '../utils/password'
 import { Eye, EyeOff } from 'lucide-react'
 
-function ResetPasswordPage() {
+const texts = {
+  reset: {
+    title: 'Neues Passwort setzen',
+    intro: 'Gib ein neues, sicheres Passwort für dein Konto ein.',
+    invalidLink: 'Der Reset-Link ist ungültig oder unvollständig.',
+    submit: 'Passwort speichern',
+    success: 'Passwort wurde erfolgreich zurückgesetzt. Du wirst zur Anmeldung weitergeleitet.',
+  },
+  invitation: {
+    title: 'Konto aktivieren',
+    intro: 'Wähle ein eigenes Passwort. Danach ist dein Konto aktiv und du kannst dich anmelden.',
+    invalidLink: 'Der Einladungslink ist ungültig oder unvollständig.',
+    submit: 'Konto aktivieren',
+    success: 'Dein Konto ist jetzt aktiv. Du wirst zur Anmeldung weitergeleitet.',
+  },
+}
+
+type ResetPasswordPageProps = {
+  variant?: keyof typeof texts
+}
+
+function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
+  const text = texts[variant]
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') ?? ''
@@ -24,7 +46,7 @@ function ResetPasswordPage() {
     const trimmedConfirmPassword = confirmPassword.trim()
 
     if (!token) {
-      setError('Der Reset-Link ist ungültig oder unvollständig.')
+      setError(text.invalidLink)
       return
     }
 
@@ -48,7 +70,7 @@ function ResetPasswordPage() {
 
     try {
       await resetPassword({ token, newPassword: trimmedPassword })
-      setSuccessMessage('Passwort wurde erfolgreich zurückgesetzt. Du wirst zur Anmeldung weitergeleitet.')
+      setSuccessMessage(text.success)
       window.setTimeout(() => {
         navigate('/', { replace: true })
       }, 1800)
@@ -74,17 +96,17 @@ function ResetPasswordPage() {
                   Bürgerbus Digital
                 </p>
                 <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">
-                  Neues Passwort setzen
+                  {text.title}
                 </h1>
                 <p className="mt-3 text-sm leading-6 text-slate-500 sm:text-base">
-                  Gib ein neues, sicheres Passwort für dein Konto ein.
+                  {text.intro}
                 </p>
               </div>
             </div>
 
             {!token ? (
               <p className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                Der Reset-Link ist ungültig oder unvollständig.
+                {text.invalidLink}
               </p>
             ) : null}
 
@@ -175,10 +197,10 @@ function ResetPasswordPage() {
 
               <button
                 type="submit"
-                disabled={isSubmitting || !token}
+                disabled={isSubmitting || !token || Boolean(successMessage)}
                 className="w-full rounded-full bg-sky-600 px-6 py-4 text-base font-semibold text-white shadow-[0_18px_40px_rgba(2,132,199,0.15)] transition hover:bg-sky-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isSubmitting ? 'Passwort wird gesetzt...' : 'Passwort speichern'}
+                {isSubmitting ? 'Passwort wird gesetzt...' : text.submit}
               </button>
             </form>
 

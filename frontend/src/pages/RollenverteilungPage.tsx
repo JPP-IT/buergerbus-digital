@@ -20,6 +20,7 @@ import {
   fetchInitiatives,
   fetchRoles,
   getUsers,
+  sendInvitationAgain,
   updateUserInitiative,
   updateUserRoles,
 } from '../services/users'
@@ -46,6 +47,7 @@ function RollenverteilungPage() {
   const [saveSuccess, setSaveSuccess] = useState('')
   const successTimerRef = useRef<number | null>(null)
   const [savingUserId, setSavingUserId] = useState<number | null>(null)
+  const [sendingInvitationUserId, setSendingInvitationUserId] = useState<number | null>(null)
   const [pendingAdminConfirmation, setPendingAdminConfirmation] = useState<PendingAdminConfirmation | null>(null)
 
   const [createForm, setCreateForm] = useState<CreateUserForm>({
@@ -53,7 +55,6 @@ function RollenverteilungPage() {
     initiativeId: '',
     name: '',
     email: '',
-    password: '',
   })
   const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({})
   const [createError, setCreateError] = useState('')
@@ -161,7 +162,6 @@ function RollenverteilungPage() {
       initiativeId: isDisponent && currentInitiativeId != null ? String(currentInitiativeId) : '',
       name: '',
       email: '',
-      password: '',
     })
     setCreateFieldErrors({})
     setCreateError('')
@@ -241,14 +241,13 @@ function RollenverteilungPage() {
       setSearchQuery(payload.email)
       await reloadUsers({ page: 1, searchQuery: payload.email })
 
-      showSuccess('Benutzer wurde erfolgreich angelegt.')
+      showSuccess('Benutzer wurde angelegt. Die Einladung wird per E-Mail verschickt.')
       closeCreateModal()
       setCreateForm({
         roleId: '',
         initiativeId: '',
         name: '',
         email: '',
-        password: '',
       })
       setCreateFieldErrors({})
     } catch (err) {
@@ -270,15 +269,30 @@ function RollenverteilungPage() {
       return
     }
 
-    const { userName, email, roleId, initiativeId, password } = pendingAdminConfirmation
+    const { userName, email, roleId, initiativeId } = pendingAdminConfirmation
     setPendingAdminConfirmation(null)
     void submitCreateUser({
       name: userName,
       email,
-      password,
       roleId,
       initiativeId,
     })
+  }
+
+  async function handleSendInvitationAgain(user: UserSummary) {
+    setSaveError('')
+    setSendingInvitationUserId(user.id)
+
+    try {
+      await sendInvitationAgain(user.id)
+      showSuccess(`Die Einladung an ${user.email} wird erneut verschickt.`)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Einladung konnte nicht gesendet werden.')
+      // The account may have been activated or deactivated since the list was loaded.
+      await reloadUsers().catch(() => undefined)
+    } finally {
+      setSendingInvitationUserId(null)
+    }
   }
 
   function toggleRole(userId: number, role: string) {
@@ -426,12 +440,6 @@ function RollenverteilungPage() {
       nextErrors.email = 'E-Mail ist ungültig.'
     }
 
-    if (!createForm.password.trim()) {
-      nextErrors.password = 'Passwort ist erforderlich.'
-    } else if (createForm.password.trim().length < 6) {
-      nextErrors.password = 'Passwort muss mindestens 6 Zeichen lang sein.'
-    }
-
     setCreateFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) {
       return
@@ -450,7 +458,6 @@ function RollenverteilungPage() {
         email: trimmedEmail,
         roleId,
         initiativeId,
-        password: createForm.password,
       })
       return
     }
@@ -458,7 +465,6 @@ function RollenverteilungPage() {
     await submitCreateUser({
       name: trimmedName,
       email: trimmedEmail,
-      password: createForm.password,
       roleId,
       initiativeId,
     })
@@ -494,6 +500,9 @@ function RollenverteilungPage() {
             setSearchQuery(nextSearchQuery)
             setPage(1)
           }}
+          onSendInvitationAgain={(user) => {
+            void handleSendInvitationAgain(user)
+          }}
           page={page}
           pageSize={pageSize}
           roles={roles}
@@ -501,6 +510,7 @@ function RollenverteilungPage() {
           searchQuery={searchQuery}
           saveError={saveError}
           saveSuccess={saveSuccess}
+          sendingInvitationUserId={sendingInvitationUserId}
           toggleRole={toggleRole}
           totalItems={totalItems}
           totalPages={totalPages}

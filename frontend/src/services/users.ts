@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/apiConfig'
+import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { InitiativeSummary, RoleSummary, UserProfile, UserSummary } from '../types/UserProfile'
 
@@ -154,9 +155,21 @@ export async function updateUserInitiative(userId: number, initiativeId: number)
 export interface CreateBenutzerRequest {
   name: string
   email: string
-  password: string
   roleId: number
   initiativeId: number
+}
+
+export async function sendInvitationAgain(userId: number): Promise<void> {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/users/${userId}/invitation`, {
+    method: 'POST',
+  })
+
+  if (!response.ok) {
+    if (response.status === 403) {
+      throw new Error('Keine Berechtigung.')
+    }
+    throw new Error(await readErrorMessage(response, 'Einladung konnte nicht gesendet werden.'))
+  }
 }
 
 export async function createBenutzer(payload: CreateBenutzerRequest): Promise<UserProfile> {
@@ -172,8 +185,7 @@ export async function createBenutzer(payload: CreateBenutzerRequest): Promise<Us
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Benutzer konnte nicht angelegt werden.')
+    throw new Error(await readErrorMessage(response, 'Benutzer konnte nicht angelegt werden.'))
   }
 
   return response.json()

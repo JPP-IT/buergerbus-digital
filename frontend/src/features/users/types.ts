@@ -3,13 +3,11 @@ export type CreateUserForm = {
   initiativeId: string
   name: string
   email: string
-  password: string
 }
 
 export type CreateUserPayload = {
   name: string
   email: string
-  password: string
   roleId: number
   initiativeId: number
 }
@@ -30,7 +28,6 @@ export type PendingAdminConfirmation =
       email: string
       roleId: number
       initiativeId: number
-      password: string
     }
 
 export type ReloadUsersOverrides = {
