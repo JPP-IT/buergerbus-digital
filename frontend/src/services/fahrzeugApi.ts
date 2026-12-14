@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { Fahrzeug } from '../types/Fahrzeug'
+import type { FahrzeugBelegung } from '../types/FahrzeugBelegung'
 
 export type CreateFahrzeugRequest = {
   kennzeichen: string
@@ -40,6 +41,12 @@ export async function getFahrzeuge(userId?: number): Promise<Fahrzeug[]> {
   })
 
   return parseResponse<Fahrzeug[]>(response, 'Fahrzeugdaten konnten nicht geladen werden.')
+}
+
+export async function getFahrzeugBelegung(): Promise<FahrzeugBelegung[]> {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/vehicles/occupancy`)
+
+  return parseResponse<FahrzeugBelegung[]>(response, 'Die Belegung konnte nicht geladen werden.')
 }
 
 export async function createFahrzeug(

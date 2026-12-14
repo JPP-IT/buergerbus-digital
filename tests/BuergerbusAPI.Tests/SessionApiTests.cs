@@ -1,0 +1,284 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using BuergerbusAPI.Data;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Services;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+// Every renewal replaces the session cookie. A browser may still send the previous one when an answer
+// got lost on the way or a second tab loads at the same moment.
+[Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
+public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
+{
+    [MariaDbFact]
+    public async Task LostAnswerKeepsAllDevicesLoggedIn()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        var phone = await LoginAsync(email);
+        var lost = await RenewAsync(laptop);
+        Assert.NotNull(lost);
+
+        var renewed = await RenewAsync(laptop);
+
+        Assert.NotNull(renewed);
+        Assert.NotNull(await RenewAsync(renewed));
+        // Two tabs: either of the two cookies may be the one that the browser keeps.
+        Assert.NotNull(await RenewAsync(lost));
+        Assert.NotNull(await RenewAsync(phone));
+    }
+
+    // Somebody else may have copied the cookie, so this ends all sessions of the account.
+    [MariaDbFact]
+    public async Task PreviousCookieEndsAllSessionsAfterOneMinute()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        var phone = await LoginAsync(email);
+        var renewed = await RenewAsync(laptop);
+        Assert.NotNull(renewed);
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        Assert.Null(await RenewAsync(laptop));
+
+        Assert.Null(await RenewAsync(renewed));
+        Assert.Null(await RenewAsync(phone));
+    }
+
+    // If a logout arrives at the same moment as a renewal, the replaced session may end up marked as logged out.
+    [MariaDbFact]
+    public async Task PreviousCookieEndsAllSessionsEvenIfMarkedAsLoggedOut()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        var renewed = await RenewAsync(laptop);
+        Assert.NotNull(renewed);
+        await api.WithDbAsync(async db =>
+        {
+            var replaced = await db.RefreshSessions.SingleAsync(item => item.UserId == id && item.RevokedAtUtc != null);
+            replaced.RevokedReason = "logout";
+            return await db.SaveChangesAsync();
+        });
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        Assert.Null(await RenewAsync(laptop));
+
+        Assert.Null(await RenewAsync(renewed));
+    }
+
+    [MariaDbFact]
+    public async Task UsingThePreviousCookieDoesNotExtendTheMinute()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        Assert.NotNull(await RenewAsync(laptop));
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(40));
+        Assert.NotNull(await RenewAsync(laptop));
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(40));
+
+        Assert.Null(await RenewAsync(laptop));
+    }
+
+    [MariaDbTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreviousCookieDoesNotWorkAfterLogout(bool answerWasLost)
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        var phone = await LoginAsync(email);
+        var current = await RenewAsync(laptop);
+        if (answerWasLost)
+            current = await RenewAsync(laptop);
+        Assert.NotNull(current);
+
+        await LogoutAsync(current);
+
+        Assert.Null(await RenewAsync(laptop));
+        Assert.NotNull(await RenewAsync(phone));
+    }
+
+    [MariaDbFact]
+    public async Task LogoutWithThePreviousCookieEndsTheRenewedSession()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        var phone = await LoginAsync(email);
+        var lost = await RenewAsync(laptop);
+        Assert.NotNull(lost);
+
+        await LogoutAsync(laptop);
+
+        Assert.Null(await RenewAsync(laptop));
+        Assert.Null(await RenewAsync(lost));
+        Assert.NotNull(await RenewAsync(phone));
+    }
+
+    // A device that was logged out still sends its old cookie when somebody opens it.
+    [MariaDbFact]
+    public async Task AfterANewPasswordBothDevicesStayLoggedIn()
+    {
+        const string password = "Own new password 1!";
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var oldLaptop = await LoginAsync(email);
+        var oldPhone = await LoginAsync(email);
+        await ResetPasswordAsync(email, password);
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        var phone = await LoginAsync(email, password);
+        Assert.Null(await RenewAsync(oldLaptop));
+        var laptop = await LoginAsync(email, password);
+        Assert.Null(await RenewAsync(oldPhone));
+
+        Assert.NotNull(await RenewAsync(phone));
+        Assert.NotNull(await RenewAsync(laptop));
+    }
+
+    [MariaDbFact]
+    public async Task AfterACopiedCookieBothDevicesStayLoggedIn()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var copied = await LoginAsync(email);
+        var oldPhone = await LoginAsync(email);
+        var oldLaptop = await RenewAsync(copied);
+        Assert.NotNull(oldLaptop);
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+        Assert.Null(await RenewAsync(copied));
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        var phone = await LoginAsync(email);
+        Assert.Null(await RenewAsync(oldLaptop));
+        var laptop = await LoginAsync(email);
+        Assert.Null(await RenewAsync(oldPhone));
+
+        Assert.NotNull(await RenewAsync(phone));
+        Assert.NotNull(await RenewAsync(laptop));
+    }
+
+    [MariaDbFact]
+    public async Task NewPasswordLeavesOtherAccountsLoggedIn()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        var (_, otherEmail) = await api.CreateExtraAccountAsync();
+        var other = await LoginAsync(otherEmail);
+
+        await ResetPasswordAsync(email, "Own new password 1!");
+
+        Assert.NotNull(await RenewAsync(other));
+    }
+
+    [MariaDbTheory]
+    [InlineData(14 * 24 - 1, true)]
+    [InlineData(14 * 24 + 1, false)]
+    public async Task SessionEndsAfterFourteenDays(int hoursLater, bool stillOpen)
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var laptop = await LoginAsync(email);
+        await api.WithDbAsync(async db =>
+        {
+            var session = await db.RefreshSessions.SingleAsync(item => item.UserId == id);
+            session.ExpiresAtUtc -= TimeSpan.FromHours(hoursLater);
+            return await db.SaveChangesAsync();
+        });
+
+        Assert.Equal(stillOpen, await RenewAsync(laptop) is not null);
+    }
+
+    [MariaDbTheory]
+    [InlineData("10", HttpStatusCode.OK)]
+    [InlineData("-10", HttpStatusCode.Unauthorized)]
+    public async Task AccessTokenEndsAfterItsLifetime(string minutes, HttpStatusCode expected)
+    {
+        var (id, _) = await api.CreateExtraAccountAsync();
+        var token = await api.WithScopeAsync(services => new JwtService(
+            new ConfigurationBuilder().AddConfiguration(services.GetRequiredService<IConfiguration>())
+                .AddInMemoryCollection([new("JWT_EXPIRES_MINUTES", minutes)]).Build(),
+            services.GetRequiredService<AppDbContext>()).CreateTokenAsync(id));
+        using var client = api.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        using var profile = await client.GetAsync("/api/v1/users/me");
+
+        await ApiAssert.StatusAsync(expected, profile);
+    }
+
+    [MariaDbFact]
+    public async Task SessionCookieIsProtected()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        using var client = api.CreateAnonymousClient();
+
+        using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, SeededApiFixture.Password));
+
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).ToLowerInvariant().Split("; ");
+        Assert.Contains("httponly", cookie);
+        Assert.Contains("secure", cookie);
+        Assert.Contains("samesite=strict", cookie);
+        Assert.Contains("path=/api/v1/auth", cookie);
+        Assert.Contains(cookie, part => part.StartsWith("expires=", StringComparison.Ordinal));
+    }
+
+    private async Task<string> LoginAsync(string email, string password = SeededApiFixture.Password)
+    {
+        using var client = api.CreateAnonymousClient();
+        using var response = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, password));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        return ReadCookie(response);
+    }
+
+    // Returns the new cookie, or null if the session is over.
+    private async Task<string?> RenewAsync(string cookie)
+    {
+        using var client = CreateClient(cookie);
+        using var response = await client.PostAsync("/api/v1/auth/refresh", null);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            return null;
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        return ReadCookie(response);
+    }
+
+    private async Task LogoutAsync(string cookie)
+    {
+        using var client = CreateClient(cookie);
+        using var response = await client.PostAsync("/api/v1/auth/logout", null);
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, response);
+    }
+
+    private async Task ResetPasswordAsync(string email, string password)
+    {
+        using var client = api.CreateAnonymousClient();
+        using (var requested = await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new ForgotPasswordRequest(email)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, requested);
+        var link = await api.ReadLatestLinkTokenAsync(email);
+        using var reset = await client.PostAsJsonAsync("/api/v1/auth/reset-password", new ResetPasswordRequest(link, password));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, reset);
+    }
+
+    private HttpClient CreateClient(string cookie)
+    {
+        var client = api.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        return client;
+    }
+
+    private static string ReadCookie(HttpResponseMessage response)
+        => response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("buergerbus_refresh=", StringComparison.Ordinal)).Split(';')[0];
+
+    // The application reads the system clock, so the stored time moves instead.
+    private Task<int> LetTimePassAsync(int userId, TimeSpan elapsed)
+        => api.WithDbAsync(async db =>
+        {
+            var replaced = await db.RefreshSessions.Where(item => item.UserId == userId && item.RevokedAtUtc != null).ToListAsync();
+            replaced.ForEach(item => item.RevokedAtUtc -= elapsed);
+            return await db.SaveChangesAsync();
+        });
+}

@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 /// <summary>
 /// Zentraler Entity Framework Core Datenbankkontext.
 /// Enthält alle DbSet-Definitionen und konfiguriert Beziehungen,
@@ -7,11 +8,15 @@ using BuergerbusAPI.Models;
 /// </summary>
 namespace BuergerbusAPI.Data
 {
-    public class AppDbContext : DbContext
+    public partial class AppDbContext : DbContext
     {
-        public AppDbContext(DbContextOptions<AppDbContext> options)
+        private readonly InitiativeScope? initiativeScope;
+
+        // Ohne initiativeScope (EF-Werkzeuge) gilt keine Grenze je Initiative.
+        public AppDbContext(DbContextOptions<AppDbContext> options, InitiativeScope? initiativeScope = null)
             : base(options)
         {
+            this.initiativeScope = initiativeScope;
         }
 
         // Benutzer & Rechte
@@ -334,6 +339,7 @@ namespace BuergerbusAPI.Data
                 .HasIndex(t => new { t.FahrtId, t.FahrgastId })
                 .IsUnique();
 
+            AddInitiativeFilters(modelBuilder);
         }
     }
 }

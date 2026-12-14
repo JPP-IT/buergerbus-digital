@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Tests.Seed;
@@ -53,21 +54,37 @@ public sealed class RideOccupancyApiTests(SeededApiFixture fixture) : IClassFixt
         var driverCalendar = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
         Assert.NotNull(driverCalendar);
         var driverRide = Assert.Single(driverCalendar, ride => ride.Id == created.Id);
-        Assert.DoesNotContain(driverRide.Teilnehmer, participant => participant.Hilfsmittel == "Rollator");
+        Assert.True(driverRide.NurUebersicht);
+        Assert.Empty(driverRide.Teilnehmer);
+        Assert.Null(driverRide.Belegung);
+        var driverDetail = await driver.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{created.Id}");
+        Assert.NotNull(driverDetail);
+        Assert.True(driverDetail.NurUebersicht);
+        Assert.Empty(driverDetail.Teilnehmer);
+        Assert.Null(driverDetail.Belegung);
 
         var driverId = fixture.Data.DriverIds[TestAccounts.FahrerA.Key];
         using var assigned = await dispatcher.PatchAsync($"/api/v1/rides/{created.Id}/driver/{driverId}", null);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
         var assignedRide = await driver.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{created.Id}");
         Assert.NotNull(assignedRide);
+        Assert.False(assignedRide.NurUebersicht);
+        Assert.NotNull(assignedRide.Belegung);
+        Assert.Equal(occupancy.Abschnitte, assignedRide.Belegung.Abschnitte);
+        Assert.True(Assert.Single(assignedRide.Teilnehmer, participant => participant.Vorname == "Ada").HatBegleitperson);
         Assert.Equal("Rollator", Assert.Single(assignedRide.Teilnehmer, participant => participant.Vorname == "Rita").Hilfsmittel);
 
         var guest = await fixture.ClientAsync(TestAccounts.GastA);
-        var guestCalendar = await guest.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-        Assert.NotNull(guestCalendar);
-        var guestRide = Assert.Single(guestCalendar, ride => ride.Id == created.Id);
-        Assert.Empty(guestRide.Teilnehmer);
-        Assert.Null(guestRide.Belegung);
+        using var guestCalendar = await guest.GetAsync("/api/v1/rides");
+        await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, guestCalendar);
+        using var guestDetail = await guest.GetAsync($"/api/v1/rides/{created.Id}");
+        await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, guestDetail);
+        var guestOccupancy = await guest.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles/occupancy");
+        Assert.NotNull(guestOccupancy);
+        var guestVehicle = Assert.Single(guestOccupancy, item => item.GetProperty("fahrzeugId").GetInt32() == vehicleId);
+        Assert.Equal(["fahrzeugId", "von", "bis"], guestVehicle.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(start, guestVehicle.GetProperty("von").GetDateTime());
+        Assert.Equal(end, guestVehicle.GetProperty("bis").GetDateTime());
     }
 
     [MariaDbFact]

@@ -65,6 +65,8 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
             if (email.Attempts >= Math.Clamp(maxAttempts, 1, 5))
             {
                 email.Status = "Failed";
+                // Invitations are only sent again with a new link, so the old one is not kept.
+                if (email.EmailType == "UserCreated") email.TemplateDataJson = null;
                 await UpdateNotificationAsync(db, email, "Failed", ct);
                 await db.SaveChangesAsync(ct);
                 await audit.WriteAsync("EMAIL_FAILED", "EmailOutbox", "failure", entityId: email.Id.ToString(), initiativeId: email.InitiativeId, metadata: new { email.EmailType, email.Attempts });

@@ -1,10 +1,15 @@
 using System.Security.Cryptography;
 using System.Text;
+using BuergerbusAPI.Models;
 
 namespace BuergerbusAPI.Services;
 
 public static class PasswordResetTokenHelper
 {
+    public const int InvitationLifetimeDays = 7;
+    public const int ResetLifetimeMinutes = 60;
+    public const string InvalidLinkMessage = "Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail.";
+
     public static string GenerateToken()
     {
         var bytes = RandomNumberGenerator.GetBytes(32);
@@ -21,9 +26,20 @@ public static class PasswordResetTokenHelper
         return Convert.ToHexString(hashBytes);
     }
 
-    public static string BuildResetLink(string frontendUrl, string token)
+    public static string BuildInvitationLink(string frontendUrl, string token) => BuildLink(frontendUrl, "konto-aktivieren", token);
+
+    public static string BuildResetLink(string frontendUrl, string token) => BuildLink(frontendUrl, "reset-password", token);
+
+    /// <summary>Nennt den Grund, warum ein Link nicht mehr gilt, oder null für einen gültigen Link.</summary>
+    public static string? GetRejection(PasswordResetToken? link, DateTime now) => link switch
     {
-        var baseUrl = frontendUrl.TrimEnd('/');
-        return $"{baseUrl}/reset-password?token={Uri.EscapeDataString(token)}";
-    }
+        null => InvalidLinkMessage,
+        { UsedAt: not null } => "Das Passwort wurde schon gesetzt, der Link gilt nicht mehr. Bitte melde dich an oder nutze „Passwort vergessen“.",
+        _ when link.ExpiresAt > now => null,
+        { Purpose: PasswordResetTokenPurpose.Invitation } => "Die Einladung ist abgelaufen. Bitte lass dir eine neue schicken oder nutze „Passwort vergessen“.",
+        _ => "Der Link ist abgelaufen. Bitte fordere über „Passwort vergessen“ einen neuen an."
+    };
+
+    private static string BuildLink(string frontendUrl, string page, string token)
+        => $"{frontendUrl.TrimEnd('/')}/{page}?token={Uri.EscapeDataString(token)}";
 }

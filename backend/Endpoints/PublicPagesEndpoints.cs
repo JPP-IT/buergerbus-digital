@@ -13,7 +13,7 @@ public static class PublicPagesEndpoints
         {
             var page = await pageService.GetPublishedBySlugAsync(slug, cancellationToken);
             return page is null ? Results.NotFound() : Results.Ok(page);
-        });
+        }).AllowAnonymous();
 
         return app;
     }

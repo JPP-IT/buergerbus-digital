@@ -1,0 +1,16 @@
+services:
+  backend-prod:
+    depends_on:
+      mailpit:
+        condition: service_healthy
+    environment:
+      EMAIL_SMTP_HOST: mailpit
+      EMAIL_SMTP_PORT: "1025"
+      EMAIL_SMTP_USERNAME: ""
+      EMAIL_SMTP_PASSWORD: ""
+      EMAIL_USE_SSL: "false"
+
+  mailpit:
+    profiles: ["staging"]
+    ports: !override
+      - "127.0.0.1:8026:8025"

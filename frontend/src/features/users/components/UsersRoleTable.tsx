@@ -1,5 +1,17 @@
-import type { InitiativeSummary, RoleSummary, UserSummary } from '../../../types/UserProfile'
-import { getRoleInactiveClass, getRoleSelectedClass } from '../utils'
+import type { AccountStatus, InitiativeSummary, RoleSummary, UserSummary } from '../../../types/UserProfile'
+import type { InvitationProgress } from '../types'
+import { accountStatusLabels, getRoleInactiveClass, getRoleSelectedClass } from '../utils'
+
+const accountStatusClasses: Record<AccountStatus, string> = {
+  invited: 'bg-amber-50 text-amber-700',
+  active: 'bg-emerald-50 text-emerald-700',
+  inactive: 'bg-slate-100 text-slate-500',
+}
+
+const invitationButtonLabels: Record<InvitationProgress, string> = {
+  sending: 'Wird gesendet...',
+  sent: 'Einladung verschickt',
+}
 
 type UsersRoleTableProps = {
   canManageRoleAssignments: boolean
@@ -7,6 +19,7 @@ type UsersRoleTableProps = {
   currentUserId: number | null
   currentUserInitiativeId: number | null
   initiatives: InitiativeSummary[]
+  invitationProgress: Record<number, InvitationProgress>
   isAdmin: boolean
   isDisponent: boolean
   isLoading: boolean
@@ -17,6 +30,7 @@ type UsersRoleTableProps = {
   onPageChange: (updater: (current: number) => number) => void
   onPageSizeChange: (pageSize: number) => void
   onSearchChange: (searchQuery: string) => void
+  onSendInvitationAgain: (user: UserSummary) => void
   page: number
   pageSize: number
   roles: RoleSummary[]
@@ -36,6 +50,7 @@ function UsersRoleTable({
   currentUserId,
   currentUserInitiativeId,
   initiatives,
+  invitationProgress,
   isAdmin,
   isDisponent,
   isLoading,
@@ -46,6 +61,7 @@ function UsersRoleTable({
   onPageChange,
   onPageSizeChange,
   onSearchChange,
+  onSendInvitationAgain,
   page,
   pageSize,
   roles,
@@ -118,6 +134,40 @@ function UsersRoleTable({
     })
   }
 
+  function renderAccountStatus(user: UserSummary) {
+    return (
+      <>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${accountStatusClasses[user.accountStatus]}`}>
+          {accountStatusLabels[user.accountStatus]}
+        </span>
+        {user.accountStatus === 'active' && !user.isActive ? (
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
+            Fahrer inaktiv
+          </span>
+        ) : null}
+      </>
+    )
+  }
+
+  function renderInvitationButton(user: UserSummary, canManageUser: boolean, className: string) {
+    if (!canManageUser || user.accountStatus !== 'invited') {
+      return null
+    }
+
+    const progress = invitationProgress[user.id]
+
+    return (
+      <button
+        type="button"
+        onClick={() => onSendInvitationAgain(user)}
+        disabled={Boolean(progress)}
+        className={`border border-slate-300 font-semibold text-slate-700 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      >
+        {progress ? invitationButtonLabels[progress] : 'Einladung erneut senden'}
+      </button>
+    )
+  }
+
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -132,23 +182,26 @@ function UsersRoleTable({
         ) : null}
       </div>
 
-      {saveSuccess ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {saveSuccess}
-        </p>
-      ) : null}
+      {/* Stays in view, because the button that caused the message may be far down the list. */}
+      <div aria-live="polite" className="sticky top-3 z-20">
+        {saveSuccess ? (
+          <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-md">
+            {saveSuccess}
+          </p>
+        ) : null}
 
-      {loadError ? (
-        <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {loadError}
-        </p>
-      ) : null}
+        {loadError ? (
+          <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-md">
+            {loadError}
+          </p>
+        ) : null}
 
-      {saveError ? (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          {saveError}
-        </p>
-      ) : null}
+        {saveError ? (
+          <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 shadow-md">
+            {saveError}
+          </p>
+        ) : null}
+      </div>
 
       <div className="mb-4">
         <input
@@ -160,7 +213,7 @@ function UsersRoleTable({
         />
       </div>
 
-      <div className="space-y-3 md:hidden">
+      <div className="space-y-3 lg:hidden">
         {isLoading ? (
           <div className="rounded-xl border border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
             Nutzer werden geladen...
@@ -181,13 +234,7 @@ function UsersRoleTable({
                     <h3 className="break-words text-base font-semibold text-slate-900">{user.username}</h3>
                     <p className="mt-1 break-words text-sm text-slate-600">{user.email}</p>
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      user.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {user.isActive ? 'Aktiv' : 'Inaktiv'}
-                  </span>
+                  <div className="flex flex-wrap gap-2">{renderAccountStatus(user)}</div>
                 </div>
 
                 <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
@@ -223,7 +270,8 @@ function UsersRoleTable({
                   </div>
                 </dl>
 
-                <div className="mt-4">
+                <div className="mt-4 space-y-2">
+                  {renderInvitationButton(user, canManageUser, 'min-h-11 w-full rounded-xl px-4 py-2.5 text-sm')}
                   <button
                     type="button"
                     onClick={() => onNavigateToProfile(user.id)}
@@ -244,28 +292,29 @@ function UsersRoleTable({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full table-fixed text-sm">
+      <div className="relative hidden overflow-x-auto lg:block">
+        <table className="w-full min-w-[68rem] table-fixed text-sm">
           <thead>
             <tr className="border-b border-slate-200">
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Benutzer-ID</th>
-              <th className="w-1/5 px-2 py-3 text-left font-semibold text-slate-700">Benutzername</th>
-              <th className="w-1/4 px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
-              <th className="w-1/3 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
-              <th className="w-1/6 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
+              <th className="w-14 px-2 py-3 text-left font-semibold text-slate-700">ID</th>
+              <th className="px-2 py-3 text-left font-semibold text-slate-700">Benutzername</th>
+              <th className="px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
+              <th className="px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
+              <th className="w-48 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
+              <th className="w-80 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
+              <th className="w-36 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                   Nutzer werden geladen...
                 </td>
               </tr>
             ) : users.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                   Keine Nutzer gefunden
                 </td>
               </tr>
@@ -292,6 +341,12 @@ function UsersRoleTable({
                           </option>
                         ))}
                       </select>
+                    </td>
+                    <td className="px-2 py-3">
+                      <div className="flex flex-col items-start gap-2">
+                        {renderAccountStatus(user)}
+                        {renderInvitationButton(user, canManageUser, 'rounded-xl px-3 py-1 text-left text-xs')}
+                      </div>
                     </td>
                     <td className="px-2 py-3">
                       <div className="flex flex-nowrap gap-2 overflow-x-auto">

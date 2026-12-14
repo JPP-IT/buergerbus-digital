@@ -1,6 +1,8 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
+using System.Net;
+using System.Text.RegularExpressions;
 
 namespace BuergerbusAPI.Services;
 
@@ -17,15 +19,7 @@ public class SmtpEmailService : IEmailService
 
     public async Task SendEmailAsync(string to, string subject, string htmlBody)
     {
-        var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(_settings.FromName, _settings.FromAddress));
-        message.To.Add(MailboxAddress.Parse(to));
-        message.Subject = subject;
-        message.Body = new BodyBuilder
-        {
-            HtmlBody = htmlBody,
-            TextBody = ToPlainText(htmlBody)
-        }.ToMessageBody();
+        var message = CreateMessage(_settings, to, subject, htmlBody);
 
         using var client = new SmtpClient();
         client.Timeout = 30_000;
@@ -55,9 +49,27 @@ public class SmtpEmailService : IEmailService
         }
     }
 
-    private static string ToPlainText(string html) =>
-        System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", string.Empty)
-            .Replace("&nbsp;", " ", StringComparison.Ordinal)
-            .Replace("&amp;", "&", StringComparison.Ordinal)
-            .Trim();
+    public static MimeMessage CreateMessage(EmailSettings settings, string to, string subject, string htmlBody)
+    {
+        var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(settings.FromName, settings.FromAddress));
+        message.To.Add(MailboxAddress.Parse(to));
+        message.Subject = subject;
+        message.Body = new BodyBuilder
+        {
+            HtmlBody = htmlBody,
+            TextBody = ToPlainText(htmlBody)
+        }.ToMessageBody();
+        return message;
+    }
+
+    // Line breaks first: without them the next word sticks to the link before it.
+    private static string ToPlainText(string html)
+    {
+        var text = Regex.Replace(html, @">\s+<", "><");
+        text = Regex.Replace(text, @"</(p|h[1-6])>", "\n\n");
+        text = Regex.Replace(text, @"<br\s*/?>|</div>", "\n");
+        text = Regex.Replace(text, "<[^>]+>", string.Empty).Replace("&nbsp;", " ", StringComparison.Ordinal);
+        return WebUtility.HtmlDecode(text).Trim();
+    }
 }

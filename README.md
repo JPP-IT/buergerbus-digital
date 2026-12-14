@@ -36,8 +36,8 @@ Die Anwendung ermöglicht:
 * [Hauptfunktionen](#hauptfunktionen)
 * [Qualitätsanforderungen](#qualitätsanforderungen)
 * [Installation und Deployment](#installation-und-deployment)
-* [Lokale URLs und Ports](#lokale-urls-und-ports)
-* [Nginx Proxy Manager einrichten](#nginx-proxy-manager-einrichten)
+* [Development](#development)
+* [Staging und Production](#staging-und-production)
 * [E-Mail- und SMTP-Konfiguration](#e-mail--und-smtp-konfiguration)
 * [Passwort-Zurücksetzen](#passwort-zurücksetzen)
 * [Häufige Fehler](#häufige-fehler)
@@ -100,8 +100,8 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 
 * Docker
 * Docker Compose
-* Nginx Proxy Manager
-* NGINX Reverse Proxy
+* Caddy oder externer Reverse Proxy
+* Nginx für den statischen Frontend-Build
 * WireGuard VPN
 * Fail2Ban
 
@@ -190,481 +190,96 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 
 ## Voraussetzungen
 
-Für den Betrieb mit Docker werden benötigt:
-
-* Git
-* Docker
-* Docker Compose
-* Für den Produktivbetrieb: gültige Domain oder Subdomain
-* Zugriff auf die DNS-Verwaltung der Domain
-* Für HTTPS: öffentlich erreichbare Ports `80` und `443`
-
-Optional für lokale Entwicklung ohne Docker:
-
-* Node.js 24 LTS
-* .NET 10 SDK
-* MariaDB 11.4
-
-Build, Tests und die Datenbankprüfung zur Umstellung sind in der [Migrationsanleitung für .NET 10](docs/net10-migration.md) beschrieben.
-
----
-
-## Repository klonen
+Für die Installation werden Git, Bash, OpenSSL, curl und Docker mit dem aktuellen Compose-Plug-in benötigt. Staging mit Mailpit benötigt Compose ab 2.24.4. Der Docker-Dienst muss gestartet sein. Linux ist die Zielplattform für Staging und Production. Für Development unter Windows eignen sich Docker Desktop im Linux-Container-Modus und Git Bash. [Docker-Dokumentation zu Compose-Overrides](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
 ```bash
-git clone https://gitlab.rz.htw-berlin.de/softwareentwicklungsprojekt/sose2026/team-6-buergerbus-digital-landesstiftung-hessen.git
-cd team-6-buergerbus-digital-landesstiftung-hessen
-```
-
----
-
-## Start mit `start.sh`
-
-Unter Linux kann das Projekt über das mitgelieferte Startskript eingerichtet und gestartet werden:
-
-```bash
-chmod +x start.sh
+git clone https://github.com/JPP-IT/buergerbus-digital.git
+cd buergerbus-digital
 ./start.sh
 ```
 
-Das Skript führt durch die Erstellung bzw. Aktualisierung der `.env`-Datei.
+Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`. `SEED_ADMIN_EMAIL` und `SEED_ADMIN_PASSWORD` wirken nur, solange es keinen aktiven Admin gibt ([Erster Admin](docs/role-permissions.md#erster-admin)).
 
-Dabei werden unter anderem abgefragt:
+### Bestehende Installation verwalten
 
-* Umgebung: `Development`, `Staging` oder `Production`
-* Nutzungsmodus: lokaler Zugriff, Server-IP oder Domain
-* Datenbank-Zugangsdaten
-* JWT-Konfiguration
-* E-Mail-/SMTP-Konfiguration
-* Frontend- und Backend-URLs
-* Admin-Seed-Daten
+Mit einer vorhandenen `.env` bietet `./start.sh` im Terminal die Auswahl zum Starten, Bearbeiten oder Sichern der Installation. Für den direkten Start und für Automatisierungen ist `./start.sh --start` verfügbar.
 
-Die erzeugte `.env` steuert anschließend, welche Container über Docker Compose gestartet werden.
+- **Konfiguration bearbeiten.** `./start.sh --configure` öffnet eine Kopie der `.env` im Editor. Der Assistent verwendet `VISUAL`, dann `EDITOR`, anschließend `nano` oder `vi`. Nach dem Schließen prüft er den Entwurf und fragt vor dem Speichern. Dabei sichert er die bisherige Datei als `.env.backup.*`. Den Start der Container bestätigst du gesondert. Compose-Projekt und Umgebung bleiben der Installation zugeordnet. Zugangsdaten eines bestehenden Datenbank-Volumes bleiben erhalten.
+- **Datenbank sichern.** `./start.sh --backup` erstellt aus der laufenden MariaDB dieses Compose-Projekts eine komprimierte SQL-Sicherung in `backups/`. Der Befehl benötigt `gzip` und lässt die laufenden Dienste weiterarbeiten. Das Archiv enthält die Anwendungsdatenbank samt Daten und Schema und wird lokal mit restriktiven Dateirechten gespeichert. [MariaDB-Dokumentation zu `mariadb-dump`](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump)
 
----
+Der Assistent ergänzt bei einem Start fehlende Werte nach Zustimmung. Bewahre `.env` zusammen mit den Datenbanksicherungen geschützt auf. Wenn ein bestehendes Datenbank-Volume seine Konfiguration verloren hat, stelle zuerst die ursprüngliche `.env` aus der Sicherung wieder her.
 
-## Docker Compose Profile
+## Development
 
-Das Projekt nutzt Docker Compose Profiles, um Development- und Production-Container sauber zu trennen.
+Wähle im Assistenten `Development`. Vite lädt Änderungen am Frontend automatisch nach. Die Dienste sind an localhost gebunden.
 
-| Profil    | Zweck                                                          |
-| --------- | -------------------------------------------------------------- |
-| `dev`     | Lokale Entwicklung mit Vite Dev Server, Mailpit und phpMyAdmin |
-| `staging` | Produktionsnaher Testbetrieb                                   |
-| `prod`    | Produktivbetrieb mit gebautem Frontend und Nginx Proxy Manager |
-| `ci`      | Optionaler GitLab Runner                                       |
-
-Die Auswahl erfolgt über die `.env`:
-
-```env
-COMPOSE_PROFILES=dev
-```
-
-oder:
-
-```env
-COMPOSE_PROFILES=prod
-```
-
-## Konfigurationsvorlagen
-
-Für die drei unterstützten Zugriffsarten gibt es getrennte Vorlagen. So enthält eine `.env` immer nur die für das jeweilige Szenario gültigen Werte.
-
-| Vorlage | Einsatz |
+| Dienst | Adresse |
 | --- | --- |
-| `.env.example` | Lokale Entwicklung über `localhost` |
-| `.env.server-ip.example` | Entwicklung über eine Server-IP |
-| `.env.production.example` | Produktivbetrieb über eine HTTPS-Domain |
+| Frontend | `http://localhost:5173` |
+| Backend | `http://localhost:5000` |
+| OpenAPI | `http://localhost:5000/swagger/v1/swagger.json` |
+| Mailpit | `http://localhost:8025` |
+| phpMyAdmin | `http://localhost:8081` |
 
-Die gewünschte Vorlage wird nach `.env` kopiert und anschließend mit echten Zugangsdaten ergänzt. Alternativ wählt `start.sh` die passende Vorlage automatisch aus.
+MariaDB läuft im Compose-Netz. Für den direkten Zugriff öffnest du den Datenbank-Client im Container mit `docker compose exec db mariadb -u <DB_USER> -p <DB_NAME>`.
 
----
-
-## Development starten
-
-Für Development wird das Frontend über den Vite Dev Server gestartet.
-
-Mit der lokalen `.env.example` öffnet man das Frontend unter `http://localhost:5173`. Es verwendet die API unter `http://localhost:5000`. Für Login und Sitzungserneuerung muss die genaue Frontend-Adresse inklusive Protokoll und Port in `CORS_ALLOWED_ORIGINS` stehen. Das Sitzungscookie setzt voraus, dass beide Adressen denselben Hostnamen verwenden.
-
-Beispiel `.env` für Development über Server-IP:
-
-```env
-ASPNETCORE_ENVIRONMENT=Development
-COMPOSE_PROFILES=dev
-
-USAGE_MODE=SERVER_IP
-FRONTEND_ORIGIN=http://<SERVER-IP>:5173
-FRONTEND_URL=http://<SERVER-IP>:5173
-VITE_API_BASE_URL=http://<SERVER-IP>:5000
-CORS_ALLOWED_ORIGINS=http://localhost:5173,http://<SERVER-IP>:5173
-
-EMAIL_SMTP_HOST=mailpit
-EMAIL_SMTP_PORT=1025
-EMAIL_SMTP_USERNAME=
-EMAIL_SMTP_PASSWORD=
-EMAIL_FROM_ADDRESS=noreply@buergerbus.local
-EMAIL_FROM_NAME=Bürgerbus
-EMAIL_USE_SSL=false
-```
-
-Start:
+Für Development auf einem entfernten Server leitest du die benötigten Ports auf deinen Rechner weiter. Öffne danach das Frontend weiterhin unter `http://localhost:5173`.
 
 ```bash
-docker compose up -d --build
+ssh -N -L 5173:127.0.0.1:5173 -L 5000:127.0.0.1:5000 benutzer@entwicklungsserver
 ```
 
-Erwartete Container im Development:
+## Staging und Production
 
-```text
-frontend-dev
-backend-dev
-db
-mailpit
-phpmyadmin
+Für beide Umgebungen wird ein statischer Frontend-Build in Nginx ausgeliefert. Der Browser ruft Frontend und API über den öffentlichen HTTPS-Ursprung auf. Trage in `VITE_API_BASE_URL` den Ursprung ein, etwa `https://fahrten.example.org`. Der Frontend-Code ergänzt den Pfad `/api/v1`.
+
+Nutze für Staging und Production getrennte Verzeichnisse mit eigenen `.env`-Dateien, Compose-Projektnamen und Domains. Jedes Projekt erhält damit eigene Container und Datenbank-Volumes. Für den Proxy-Verkehr verwendet der Assistent die Netzwerkpräfixe `172.30.252` für Staging und `172.30.251` für Production. Falls sich ein Bereich mit einem vorhandenen Netz überschneidet, konfiguriere einen freien IPv4-Präfix über `PROXY_NETWORK_PREFIX`. Halte den Projektnamen einer Bestandsinstallation für die Weiterverwendung ihres Volumes fest.
+
+### Integrierter Caddy
+
+1. Richte einen öffentlichen DNS-Eintrag für die Domain ein. Wenn ein AAAA-Eintrag existiert, muss auch dieser zum Server führen.
+2. Gib TCP 80 und 443 für den Server frei. Bei mehreren Caddy-Installationen auf demselben Host benötigt jede ihre eigene Bind-Adresse (`CADDY_BIND_IP`).
+3. Rufe `./start.sh` auf, wähle `Staging` oder `Production` und anschließend `Caddy`. Gib Domain und Kontaktadresse für ACME an.
+
+Caddy bezieht und erneuert die Zertifikate bei Let’s Encrypt und leitet HTTP auf HTTPS um. `/api` und `/api/*` gehen an das Backend. Die übrigen Anfragen gehen an den Frontend-Nginx. Das Volume `caddy_data` enthält Zertifikate und ACME-Kontodaten. [Caddy-Dokumentation zu automatischem HTTPS](https://caddyserver.com/docs/automatic-https)
+
+### Externer Reverse Proxy
+
+Wähle im Assistenten `Externer Reverse Proxy`. Gib die öffentliche HTTPS-Adresse, die private Bind-Adresse des Anwendungsservers (`EXTERNAL_BIND_IP`), den Zielport (`EXTERNAL_PORT`, Standard `8080`) und die Quell-IP des Proxys (`EXTERNAL_PROXY_IP`) an. Der Anwendungszugang nimmt die Anfragen am Frontend-Nginx entgegen und leitet `/api` intern an ASP.NET weiter.
+
+Konfiguriere die TLS-Terminierung und HTTP-Weiterleitung am zentralen Proxy. Leite den gesamten Ursprung mit unverändertem Pfad an den privaten Anwendungszugang weiter. Der Proxy setzt `Host`, `X-Forwarded-Proto: https` und `X-Forwarded-For` mit der ermittelten Client-IP aus seiner eigenen Verbindung. Für einen direkt am Internet stehenden Nginx-Proxy kann der TLS-Serverblock zum Beispiel so weiterleiten.
+
+```nginx
+location / {
+    proxy_pass http://10.50.0.12:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
 ```
+
+Die Zugriffsprüfung am Anwendungs-Nginx verwendet die Quell-IP, die tatsächlich im Container ankommt. Prüfe bei NAT die vom Container gesehene Adresse und beschränke den Zielport per Firewall auf den zentralen Proxy. ASP.NET verarbeitet die Client-IP und das Schema ausschließlich von seinem unmittelbar angeschlossenen, konfigurierten Proxy. [ASP.NET-Core-Dokumentation zu Reverse Proxys](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
+
+### Umstieg einer bestehenden Installation
+
+Sichere die bestehende Datenbank und `.env`, und halte den bisherigen Compose-Projektnamen fest. Wenn sich der Verzeichnisname ändert oder du Compose bisher mit `-p` aufgerufen hast, trage den bisherigen Namen als `COMPOSE_PROJECT_NAME` ein. Vor einem Wechsel vom integrierten Nginx Proxy Manager zu Caddy deaktivierst du den Neustart des alten Proxy-Containers mit `docker update --restart=no <Containername>` und stoppst ihn mit `docker stop <Containername>`. Damit werden TCP 80/443 frei und die benannten Volumes bleiben erhalten.
+
+Übernimm `FRONTEND_URL`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` und `CORS_ALLOWED_ORIGINS` passend zur öffentlichen Domain. Für neue Installationen erzeugt der Assistent diese zusammengehörigen Werte. Konfigurationsbeispiele liegen in `.env.example` und `.env.production.example`.
 
 ---
 
-## Production konfigurieren und starten
-
-Im Produktivbetrieb wird das Frontend nicht über den Vite Dev Server gestartet. Stattdessen wird das Frontend gebaut und anschließend durch einen nginx-Container ausgeliefert.
-
-Der Zugriff von außen erfolgt über den Nginx Proxy Manager.
-
-Beispiel `.env` für Production mit Domain oder Subdomain:
-
-```env
-ASPNETCORE_ENVIRONMENT=Production
-COMPOSE_PROFILES=prod
-
-USAGE_MODE=DOMAIN
-FRONTEND_ORIGIN=https://<DOMAIN>
-FRONTEND_URL=https://<DOMAIN>
-VITE_API_BASE_URL=https://<DOMAIN>
-CORS_ALLOWED_ORIGINS=https://<DOMAIN>
-```
-
-Wichtig:
-
-In Production muss `CORS_ALLOWED_ORIGINS` auf die echte Frontend-Domain gesetzt werden. `*` ist nur für Development gedacht und wird in Staging/Production vom Setup-Skript und Backend abgelehnt.
-
-Für den initialen Admin-Seed müssen in Production gültige Werte gesetzt sein. `SEED_ADMIN_PASSWORD` darf nicht leer sein und keine Beispielwerte wie `Admin123!` oder `CHANGE_ME` enthalten; `SEED_INITIATIVE_NAME` darf ebenfalls kein `CHANGE_ME` enthalten. `SEED_ADMIN_EMAIL=admin@example.com` bleibt erlaubt, wenn das Passwort sicher gesetzt bzw. durch `start.sh` generiert wurde.
-
-```env
-VITE_API_BASE_URL=https://<DOMAIN>
-```
-
-In diesem Projekt hängt das Frontend die API-Pfade selbst an, z. B.:
-
-```text
-/api/v1/auth/login
-```
-
-Deshalb darf `VITE_API_BASE_URL` nicht zusätzlich `/api` enthalten.
-
-Richtig:
-
-```env
-VITE_API_BASE_URL=https://<DOMAIN>
-```
-
-Falsch:
-
-```env
-VITE_API_BASE_URL=https://<DOMAIN>/api
-```
-
-Sonst entstehen fehlerhafte URLs wie:
-
-```text
-/api/api/v1/auth/login
-```
-
-Production starten:
-
-```bash
-COMPOSE_PROFILES=prod docker compose up -d --build
-```
-
-Falls `COMPOSE_PROFILES=prod` bereits in der `.env` steht, genügt:
-
-```bash
-docker compose up -d --build
-```
-
-Erwartete Container im Produktivbetrieb:
-
-```text
-buergerbus_frontend_prod
-buergerbus_backend_prod
-buergerbus_db
-nginx_proxy_manager
-```
-
-Falls vorher Development-Container liefen, kann das Setup vorher bereinigt werden:
-
-```bash
-docker compose down --remove-orphans
-COMPOSE_PROFILES=prod docker compose up -d --build
-```
-
----
-
-# Lokale URLs und Ports
-
-Die konkreten URLs hängen vom gewählten Startmodus ab.
-
-Im Development kann lokal über `localhost` gearbeitet werden. Wird die Anwendung auf einem Server im Netzwerk gestartet, muss `<SERVER-IP>` durch die IP-Adresse dieses Servers ersetzt werden.
-
-Im Produktivbetrieb erfolgt der Zugriff normalerweise über eine Domain und den Nginx Proxy Manager.
-
----
-
-## Development über localhost
-
-| Dienst      | URL                     | Port | Beschreibung                                             |
-| ----------- | ----------------------- | ---: | -------------------------------------------------------- |
-| Frontend    | `http://localhost:5173` | 5173 | React-Entwicklungsserver                                 |
-| Backend/API | `http://localhost:5000` | 5000 | ASP.NET Core REST-API                                    |
-| Mailpit     | `http://localhost:8025` | 8025 | Weboberfläche für Test-E-Mails                           |
-| MariaDB     | `localhost:3306`        | 3306 | Datenbankserver                                          |
-| phpMyAdmin  | `http://localhost:8081` | 8081 | Weboberfläche für MariaDB, falls im Dev-Profil aktiviert |
-
----
-
-## Development über Server-IP
-
-| Dienst      | URL                       | Port | Beschreibung                                                             |
-| ----------- | ------------------------- | ---: | ------------------------------------------------------------------------ |
-| Frontend    | `http://<SERVER-IP>:5173` | 5173 | React-Entwicklungsserver                                                 |
-| Backend/API | `http://<SERVER-IP>:5000` | 5000 | ASP.NET Core REST-API                                                    |
-| Mailpit     | `http://<SERVER-IP>:8025` | 8025 | Weboberfläche für Test-E-Mails                                           |
-| MariaDB     | `localhost:3306`          | 3306 | Datenbankserver, standardmäßig nur lokal auf dem Server erreichbar       |
-| phpMyAdmin  | `http://localhost:8081`   | 8081 | Aus Sicherheitsgründen standardmäßig nur lokal auf dem Server erreichbar |
-
-Hinweis:
-
-`<SERVER-IP>` muss durch die IP-Adresse des Servers ersetzt werden, auf dem Docker Compose ausgeführt wird.
-
-Beispiel:
-
-```text
-http://192.168.x.x:5173
-```
-
----
-
-## Production über Nginx Proxy Manager
-
-| Dienst                    | URL                                   | Port | Beschreibung                                       |
-| ------------------------- | ------------------------------------- | ---: | -------------------------------------------------- |
-| Frontend                  | `https://<DOMAIN>`                    |  443 | Produktives Frontend über Nginx Proxy Manager      |
-| Backend/API               | `https://<DOMAIN>/api`                |  443 | API über benutzerdefinierten Pfad `/api`           |
-| Nginx Proxy Manager Admin | `http://localhost:8081`               |   81 | Nur lokal per SSH-Tunnel erreichbar                |
-| MariaDB                   | `localhost:3306`                      | 3306 | Datenbankserver, nicht öffentlich erreichbar       |
-| Frontend-Container intern | `http://buergerbus_frontend_prod:80`  |   80 | Nur intern im Docker-Netzwerk erreichbar           |
-| Backend-Container intern  | `http://buergerbus_backend_prod:8080` | 8080 | Nur intern im Docker-Netzwerk erreichbar           |
-
-Im Produktivbetrieb sollten Frontend und Backend nicht direkt über offene Host-Ports angesprochen werden.
-Der Nginx Proxy Manager Admin-Port `81` ist ebenfalls nur lokal auf dem Server gebunden.
-
-Der öffentliche Zugriff erfolgt über:
-
-```text
-https://<DOMAIN>      → Frontend
-https://<DOMAIN>/api  → Backend/API
-```
-
-Der Nginx Proxy Manager leitet intern weiter:
-
-```text
-buergerbus_frontend_prod:80
-buergerbus_backend_prod:8080
-```
-
----
-
-# Nginx Proxy Manager einrichten
-
-Im Produktivbetrieb übernimmt der Nginx Proxy Manager den öffentlichen Zugriff auf die Anwendung.
-
-Die Administrationsoberfläche ist nur lokal auf dem Server erreichbar. Externe Zugriffe laufen weiterhin über `80/443`.
-
-Zugriff per SSH-Tunnel:
-
-```bash
-ssh -L 8081:127.0.0.1:81 <USER>@<SERVER-IP>
-```
-
-Danach im lokalen Browser öffnen:
-
-```text
-http://localhost:8081
-```
-
-Nach dem ersten Login sollten die Zugangsdaten geändert und sicher gespeichert werden.
-
----
-
-## DNS vorbereiten
-
-Für die Domain oder Subdomain muss ein DNS-Eintrag existieren.
-
-Beispiel:
-
-| Typ | Name       | Ziel                  |
-| --- | ---------- | --------------------- |
-| `A` | `fahrplan` | Öffentliche Server-IP |
-
-Die Domain muss auf den Server zeigen:
-
-```text
-<DOMAIN> → <SERVER-IP>
-```
-
-Beispiel:
-
-```text
-fahrplan.example.org → 203.0.113.10
-```
-
----
-
-## Proxy Host für das Frontend anlegen
-
-Im Nginx Proxy Manager:
-
-```text
-Proxy Hosts → Add Proxy Host
-```
-
-Tab `Details`:
-
-| Feld                  | Wert                       |
-| --------------------- | -------------------------- |
-| Domain Names          | `<DOMAIN>`                 |
-| Scheme                | `http`                     |
-| Forward Hostname / IP | `buergerbus_frontend_prod` |
-| Forward Port          | `80`                       |
-| Access List           | `Public`                   |
-| Cache Assets          | Aus                        |
-| Block Common Exploits | An                         |
-| Websockets Support    | An                         |
-
-Wichtig:
-
-Das Feld `Scheme` beschreibt die interne Verbindung vom Nginx Proxy Manager zum Container.
-
-Deshalb bleibt es auf:
-
-```text
-http
-```
-
-Auch wenn die Webseite extern später über HTTPS erreichbar ist.
-
-Die Verbindung sieht so aus:
-
-```text
-Browser
-  ↓ HTTPS
-Nginx Proxy Manager
-  ↓ HTTP
-buergerbus_frontend_prod:80
-```
-
-Wenn hier versehentlich `https` gewählt wird, entsteht häufig:
-
-```text
-502 Bad Gateway
-```
-
-Der Grund ist, dass der Frontend-Container intern nur HTTP auf Port `80` bereitstellt.
-
----
-
-## Benutzerdefinierten Pfad für die API anlegen
-
-Da nur eine Domain oder Subdomain verwendet wird, läuft die API unter demselben Host über `/api`.
-
-Im Proxy Host den Tab öffnen:
-
-```text
-Custom Locations / Benutzerdefinierte Pfade
-```
-
-Dort hinzufügen:
-
-| Feld                  | Wert                      |
-| --------------------- | ------------------------- |
-| Location              | `/api`                    |
-| Scheme                | `http`                    |
-| Forward Hostname / IP | `buergerbus_backend_prod` |
-| Forward Port          | `8080`                    |
-
-Damit wird weitergeleitet:
-
-```text
-https://<DOMAIN>/api/... → buergerbus_backend_prod:8080/api/...
-```
-
-Falls in Docker Compose ein Netzwerk-Alias für `backend-prod` eingerichtet ist, kann alternativ auch `backend-prod` verwendet werden. Wenn es zu Problemen kommt, sollte der Containername verwendet werden:
-
-```text
-buergerbus_backend_prod
-```
-
----
-
-## SSL-Zertifikat einrichten
-
-Im Proxy Host den Tab öffnen:
-
-```text
-SSL
-```
-
-Einstellungen:
-
-| Option          | Einstellung                     |
-| --------------- | ------------------------------- |
-| SSL Certificate | `Request a new SSL Certificate` |
-| Force SSL       | An                              |
-| HTTP/2 Support  | An                              |
-| HSTS Enabled    | Zunächst aus                    |
-| HSTS Subdomains | Aus                             |
-| DNS Challenge   | Aus                             |
-
-Für Let's Encrypt muss eine echte gültige E-Mail-Adresse verwendet werden.
-
-Nicht verwenden:
-
-```text
-admin@example.com
-```
-
-Diese Beispieladresse wird von Let's Encrypt abgelehnt und kann zu folgendem Fehler führen:
-
-```text
-Unable to register an account with ACME server.
-The ACME server believes admin@example.com is an invalid email address.
-```
-
-Stattdessen eine echte gültige Adresse verwenden, z. B.:
-
-```text
-admin@eigene-domain.de
-```
-
-oder eine persönliche gültige E-Mail-Adresse.
-
-HSTS sollte erst aktiviert werden, wenn die Anwendung vollständig getestet ist. Eine falsche HSTS-Konfiguration kann beim Testen Probleme verursachen, weil Browser HTTPS dann streng erzwingen.
-
----
 
 # E-Mail- und SMTP-Konfiguration
 
-Für Development kann Mailpit verwendet werden:
+Development verwendet Mailpit auf `http://localhost:8025`. In Staging bietet der Assistent Mailpit als Voreinstellung an. Eine vorhandene Staging-Installation mit `EMAIL_SMTP_HOST=mailpit` nutzt das Testpostfach beim nächsten Aufruf von `./start.sh`. Das Backend sendet in diesem Modus intern über Port 1025. Der Installer übernimmt vorhandene Einstellungen in `.env`, und Compose verwendet für die Zustellung an Mailpit die lokale SMTP-Verbindung ohne Zugangsdaten und TLS.
+
+Das Staging-Postfach ist auf dem Anwendungsserver an `127.0.0.1:8026` gebunden. Leite den Port bei einem entfernten Staging-Server per SSH weiter und öffne danach `http://localhost:8026` im Browser.
+
+```bash
+ssh -N -L 8026:127.0.0.1:8026 benutzer@stagingserver
+```
+
+Die Mailpit-Konfiguration der `.env` kann zum Beispiel so aussehen.
 
 ```env
 EMAIL_SMTP_HOST=mailpit
@@ -676,7 +291,7 @@ EMAIL_FROM_NAME=Bürgerbus
 EMAIL_USE_SSL=false
 ```
 
-Für Production muss ein echter SMTP-Server eingetragen werden.
+In Staging kannst du alternativ einen echten SMTP-Server wählen. Für Production ist ein echter SMTP-Server erforderlich.
 
 Beispiel:
 
@@ -753,7 +368,7 @@ FRONTEND_URL=https://<DOMAIN>/api
 Wenn die URL geändert wurde, muss das Backend neu gestartet werden:
 
 ```bash
-COMPOSE_PROFILES=prod docker compose up -d --force-recreate backend-prod
+./start.sh
 ```
 
 Danach muss ein neuer Passwort-Zurücksetzen-Link erzeugt werden.
@@ -763,162 +378,22 @@ Danach muss ein neuer Passwort-Zurücksetzen-Link erzeugt werden.
 
 # Häufige Fehler
 
-## Nginx Proxy Manager zeigt die Default Site
+- **Caddy startet oder validiert die Domain nicht.** Prüfe, ob DNS auf diesen Server zeigt, TCP 80/443 erreichbar sind und bestehende Dienste diese Ports freigegeben haben. Den Containerstatus und die Logs findest du mit der für deine Umgebung gewählten Compose-Konfiguration und `logs caddy`.
+- **Der externe Proxy erhält HTTP 403.** Prüfe die Quelladresse seiner Verbindung und `EXTERNAL_PROXY_IP`. Bei HTTP 502 prüfe den privaten Zielport sowie den Status von Frontend und Backend.
+- **Die Anmeldung scheitert mit einem Netzwerkfehler.** Prüfe in den Browser-Entwicklertools den Aufruf von `/api/v1/auth/login`. Die Vite-Basis-URL in Staging und Production endet am Host. Änderungen an dieser URL gelangen über `./start.sh` in einen neu gebauten Frontend-Container.
+- **Docker Desktop stockt beim parallelen Containeraufbau.** Beende den blockierten Installer und starte ihn in derselben Umgebung mit `COMPOSE_PARALLEL_LIMIT=1 ./start.sh` erneut.
+- **Das vorhandene Datenbank-Volume wird ohne passende `.env` erkannt.** Stelle die bisherige `.env` mit dem ursprünglichen Compose-Projektnamen und den bisherigen Datenbank-Zugangsdaten wieder her.
+- **Ein abgebrochener Installer hat die Sperre hinterlassen.** Prüfe zuerst, ob noch ein Installer in diesem Checkout läuft. Bei einer verwaisten Sperre kannst du das leere Verzeichnis mit `rmdir .buergerbus-start.lock` entfernen.
 
-Symptom:
+## Dienste stoppen
 
-```text
-Congratulations!
-You've successfully started the Nginx Proxy Manager.
-```
-
-Ursache:
-
-Der Proxy Host wird nicht gematcht oder die NPM-Konfiguration wurde nicht korrekt geladen.
-
-Prüfen:
+Verwende `docker compose stop` mit der Compose-Datei und den Profilen deiner Umgebung. Für Production mit integriertem Caddy lautet der Aufruf:
 
 ```bash
-curl -H "Host: <DOMAIN>" http://127.0.0.1 | head -40
+docker compose -f docker-compose.yml -f docker-compose.caddy.yml --profile prod --profile caddy stop
 ```
 
-Logs prüfen:
-
-```bash
-docker logs nginx_proxy_manager --tail=100
-```
-
----
-
-## Fehler: host not found in upstream
-
-Beispiel:
-
-```text
-nginx: [emerg] host not found in upstream "backend-prod"
-```
-
-Ursache:
-
-Der Nginx Proxy Manager kann den Namen `backend-prod` im Docker-Netzwerk nicht auflösen.
-
-Lösung:
-
-Im Nginx Proxy Manager bei der Custom Location `/api` den Container-Namen verwenden:
-
-```text
-buergerbus_backend_prod
-```
-
-statt:
-
-```text
-backend-prod
-```
-
-Danach speichern und den Nginx Proxy Manager neu starten:
-
-```bash
-docker restart nginx_proxy_manager
-```
-
----
-
-## Fehler: 502 Bad Gateway
-
-Wenn im Nginx Proxy Manager bei `Scheme` versehentlich `https` verwendet wird, kann es zu `502 Bad Gateway` kommen.
-
-Korrekt ist intern:
-
-```text
-Scheme: http
-```
-
-für:
-
-```text
-buergerbus_frontend_prod:80
-buergerbus_backend_prod:8080
-```
-
----
-
-## Fehler: ERR_SSL_UNRECOGNIZED_NAME_ALERT
-
-Dieser Fehler bedeutet meist, dass für die Domain noch kein gültiger HTTPS-Serverblock oder kein gültiges Zertifikat aktiv ist.
-
-Prüfen:
-
-```bash
-docker logs nginx_proxy_manager --tail=100
-```
-
-Danach SSL im Nginx Proxy Manager erneut mit einer echten gültigen E-Mail-Adresse erstellen.
-
----
-
-## Fehler: /api/api/v1/...
-
-Wenn im Browser Requests wie dieser entstehen:
-
-```text
-/api/api/v1/auth/login
-```
-
-ist `VITE_API_BASE_URL` falsch gesetzt.
-
-Für dieses Projekt korrekt:
-
-```env
-VITE_API_BASE_URL=https://<DOMAIN>
-```
-
-Nicht korrekt:
-
-```env
-VITE_API_BASE_URL=https://<DOMAIN>/api
-```
-
-Danach das Frontend neu bauen:
-
-```bash
-COMPOSE_PROFILES=prod docker compose build frontend-prod
-COMPOSE_PROFILES=prod docker compose up -d frontend-prod
-```
-
----
-
-# Projekt stoppen und zurücksetzen
-
-## Projekt stoppen
-
-```bash
-docker compose down
-```
-
-## Container und verwaiste Ressourcen entfernen
-
-```bash
-docker compose down --remove-orphans
-```
-
-## Container, Netzwerke und Volumes löschen
-
-```bash
-docker compose down -v --remove-orphans
-```
-
-Achtung:
-
-```bash
-docker compose down -v
-```
-
-löscht persistente Daten wie:
-
-* MariaDB-Daten
-* Nginx Proxy Manager Konfiguration
-* Let's-Encrypt-Zertifikate
+Compose erhält beim Stoppen die Datenbank- und Zertifikats-Volumes. Zum erneuten Starten genügt `./start.sh` mit derselben `.env`.
 
 ---
 
@@ -964,6 +439,12 @@ dotnet test backend/BuergerbusAPI.sln -c Release
 
 Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`.
 
+Neue Tests tragen die Nummer ihrer Anforderung. Alle Tests zu einer Anforderung, hier F01 (Einladung und Anmeldung):
+
+```bash
+dotnet test backend/BuergerbusAPI.sln -c Release --filter "Anforderung=F01"
+```
+
 Zum Schluss die Testdatenbank entfernen:
 
 ```bash
@@ -994,7 +475,7 @@ GET /api/v1/rides
 | Disponent | Verwaltung von Fahrten, Fahrgästen und Fahrzeugen |
 | Fahrer    | Registrierung auf Fahrten                         |
 | Benutzer  | Eigene Daten verwalten                            |
-| Gast      | Sieht Dashboard                                   |
+| Gast      | Sieht, wann Fahrzeuge belegt sind                 |
 
 ---
 

@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import UserMenuButton from '../components/UserMenuButton'
 import { useAuth } from '../context/AuthContext'
+import { accountStatusLabels } from '../features/users/utils'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import { deleteUserProfile, updateUserProfile } from '../services/profile'
 import { fetchUserProfile } from '../services/users'
@@ -221,7 +222,6 @@ function UserProfilePage() {
         fahrer: hasFahrerRole
           ? {
               bemerkung: normalizeNullable(formData.remarks),
-              aktiv: isOwnProfile ? undefined : profile.fahrer?.aktiv ?? profile.aktiv,
             }
           : null,
       })
@@ -553,8 +553,8 @@ function UserProfilePage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Aktiv</p>
-                    <p className="mt-1 text-sm text-slate-700">{profile.aktiv ? 'Ja' : 'Nein'}</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</p>
+                    <p className="mt-1 text-sm text-slate-700">{accountStatusLabels[profile.accountStatus]}</p>
                   </div>
                   <div className="sm:col-span-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkung</p>

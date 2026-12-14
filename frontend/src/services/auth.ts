@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/apiConfig'
+import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { LoginCredentials, LoginResponse, RefreshTokenResponse } from '../types/Login'
 
@@ -15,11 +16,7 @@ export async function login(
   })
 
   if (!response.ok) {
-    if (response.status === 429) {
-      throw new Error('Zu viele Versuche. Bitte warten Sie kurz und versuchen Sie es erneut.')
-    }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Login fehlgeschlagen.')
+    throw new Error(await readErrorMessage(response, 'Login fehlgeschlagen.'))
   }
 
   return response.json()

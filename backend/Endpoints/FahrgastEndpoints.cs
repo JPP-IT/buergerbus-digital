@@ -314,7 +314,8 @@ public static class FahrgastEndpoints
         fahrgast.Aktiv = false;
         fahrgast.GeaendertAm = DateTime.UtcNow;
 
-        var fahrtenTeilnehmer = await db.FahrtTeilnehmer
+        // The passenger may have moved. Rides of the former initiative must not keep personal data either.
+        var fahrtenTeilnehmer = await db.FahrtTeilnehmer.AcrossInitiatives()
             .Where(tp => tp.FahrgastId == fahrgastId)
             .ToListAsync();
 
@@ -326,7 +327,7 @@ public static class FahrgastEndpoints
             teilnehmer.Telefonnummer = string.Empty;
         }
 
-        var teilstrecken = await db.Teilstrecken
+        var teilstrecken = await db.Teilstrecken.AcrossInitiatives()
             .Where(ts => ts.FahrgastId == fahrgastId)
             .ToListAsync();
 

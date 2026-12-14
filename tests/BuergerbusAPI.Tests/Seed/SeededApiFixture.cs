@@ -83,11 +83,13 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return client;
     }
 
-    // Additional account in initiative A for tests that change password or status.
-    internal async Task<(int Id, string Email)> CreateExtraAccountAsync(string role = AuthUtils.DisponentRole)
+    // Additional account in initiative A for tests that change password, status or roles.
+    // Without roles it is a dispatcher; a driver also gets the driver profile, as in the application.
+    internal async Task<(int Id, string Email)> CreateExtraAccountAsync(params string[] extraRoles)
     {
         var suffix = Guid.NewGuid().ToString("N")[..12];
-        var account = new TestAccount($"extra-{suffix}", $"Test Extra {suffix}", TestAccounts.InitiativeA, [role]);
+        var account = new TestAccount($"extra-{suffix}", $"Test Extra {suffix}", TestAccounts.InitiativeA,
+            extraRoles is [] ? [AuthUtils.DisponentRole] : extraRoles);
         var id = await WithScopeAsync(async services =>
         {
             var db = services.GetRequiredService<AppDbContext>();
@@ -95,6 +97,8 @@ public sealed class SeededApiFixture : IAsyncLifetime
             var roles = await db.Rollen.ToDictionaryAsync(item => item.Rollenname);
             var user = TestData.CreateUser(account, initiative, roles,
                 services.GetRequiredService<IPasswordHasher<Benutzer>>(), DateTime.UtcNow);
+            if (account.Roles.Contains(AuthUtils.FahrerRole))
+                user.Fahrer = new Fahrer { Aktiv = true, AngelegtAm = DateTime.UtcNow };
             db.Benutzer.Add(user);
             await db.SaveChangesAsync();
             return user.Id;
@@ -102,8 +106,39 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return (id, account.Email);
     }
 
+    // New account that was invited but not activated yet.
+    internal async Task<(int Id, string Email, string Token)> InviteAsync(
+        string initiativeKey = TestAccounts.InitiativeA, TestAccount? invitedBy = null)
+    {
+        var sender = await ClientAsync(invitedBy ?? TestAccounts.AdminA);
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        var email = $"eingeladen-{suffix}@example.invalid";
+        using var created = await sender.PostAsJsonAsync("/api/v1/users", new
+        {
+            Name = $"Test Eingeladen {suffix}",
+            Email = email,
+            RoleId = Data.RoleIds[AuthUtils.FahrerRole],
+            InitiativeId = Data.InitiativeId(initiativeKey)
+        });
+        await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
+        var user = await created.Content.ReadFromJsonAsync<UserProfileDto>();
+        Assert.NotNull(user);
+        return (user.Id, email, await ReadLatestLinkTokenAsync(email));
+    }
+
+    // The application refuses to delete an initiative unless "Default" exists.
+    internal Task<int> AddDeletableInitiativeAsync() => WithDbAsync(async db =>
+    {
+        if (!await db.Initiativen.AnyAsync(item => item.Name == "Default"))
+            db.Initiativen.Add(new Initiativen { Name = "Default", AngelegtAm = DateTime.UtcNow });
+        var initiative = new Initiativen { Name = $"Test Löschen {Guid.NewGuid():N}", AngelegtAm = DateTime.UtcNow };
+        db.Initiativen.Add(initiative);
+        await db.SaveChangesAsync();
+        return initiative.Id;
+    });
+
     // Mails are only queued in the outbox during tests; nothing is sent.
-    internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
+    internal async Task<string> ReadLatestMailAsync(string recipient)
     {
         var templateData = await WithDbAsync(db => db.EmailOutbox
             .AsNoTracking()
@@ -112,8 +147,17 @@ public sealed class SeededApiFixture : IAsyncLifetime
             .Select(item => item.TemplateDataJson)
             .FirstAsync());
         Assert.NotNull(templateData);
-        var html = JsonDocument.Parse(templateData).RootElement.GetProperty("htmlBody").GetString() ?? string.Empty;
-        var match = Regex.Match(html, @"reset-password\?token=([A-Za-z0-9_%-]+)");
+        return JsonDocument.Parse(templateData).RootElement.GetProperty("htmlBody").GetString() ?? string.Empty;
+    }
+
+    internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
+    {
+        return ReadLinkToken(await ReadLatestMailAsync(recipient));
+    }
+
+    internal static string ReadLinkToken(string mailText)
+    {
+        var match = Regex.Match(mailText, @"(?:reset-password|konto-aktivieren)\?token=([A-Za-z0-9_%-]+)");
         Assert.True(match.Success, "Die Mail enthält keinen Link mit Token.");
         return Uri.UnescapeDataString(match.Groups[1].Value);
     }
@@ -122,6 +166,21 @@ public sealed class SeededApiFixture : IAsyncLifetime
     {
         await using var scope = Host.Services.CreateAsyncScope();
         return await action(scope.ServiceProvider);
+    }
+
+    // The database refuses only this log entry, so everything before it is stored as usual.
+    internal async Task<T> WithoutLogEntryAsync<T>(string action, Func<Task<T>> run)
+    {
+        var trigger = $"CREATE TRIGGER TestRefusesEntry BEFORE INSERT ON AuditLogs FOR EACH ROW IF NEW.Action = '{action}' THEN SIGNAL SQLSTATE '45000'; END IF";
+        await WithDbAsync(db => db.Database.ExecuteSqlRawAsync(trigger));
+        try
+        {
+            return await run();
+        }
+        finally
+        {
+            await WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER TestRefusesEntry"));
+        }
     }
 
     internal Task<T> WithDbAsync<T>(Func<AppDbContext, Task<T>> action)

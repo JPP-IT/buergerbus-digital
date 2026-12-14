@@ -35,6 +35,18 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            var canManage = AuthUtils.CanManageVehicles(principal);
+            if (!canManage && !AuthUtils.IsFahrer(principal))
+            {
+                // A guest needs no more than this for the calendar.
+                return Results.Ok(await db.Fahrzeuge
+                    .AsNoTracking()
+                    .Where(f => f.InitiativeId == requestingInitiativeId)
+                    .OrderBy(f => f.Kennzeichen)
+                    .Select(f => new FahrzeugNameDto(f.Id, f.Kennzeichen, f.Bezeichnung, f.Aktiv))
+                    .ToListAsync());
+            }
+
             var fahrzeuge = await db.Fahrzeuge
                 .AsNoTracking()
                 .Include(f => f.Initiative)
@@ -47,7 +59,7 @@ public static class FahrzeugServiceEndpoints
                     f.Kapazitaet,
                     f.Kilometerstand,
                     f.Betriebsaufnahme,
-                    f.Bemerkung,
+                    canManage ? f.Bemerkung : null,
                     f.Status,
                     f.Aktiv,
                     f.InitiativeId,
@@ -245,6 +257,15 @@ public static class FahrzeugServiceEndpoints
                 : request.Status.Trim();
             fahrzeug.InitiativeId = request.InitiativeId;
 
+            if (previous.InitiativeId != fahrzeug.InitiativeId)
+            {
+                // Maintenance and damages belong to the vehicle and move with it.
+                foreach (var wartung in await db.Wartungen.Where(w => w.FahrzeugId == id).ToListAsync())
+                    wartung.InitiativeId = fahrzeug.InitiativeId;
+                foreach (var schaden in await db.Schaeden.Where(s => s.FahrzeugId == id).ToListAsync())
+                    schaden.InitiativeId = fahrzeug.InitiativeId;
+            }
+
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
             var changes = new List<string>();
@@ -339,6 +360,11 @@ public static class FahrzeugServiceEndpoints
             AppDbContext db
         ) =>
         {
+            if (!AuthUtils.CanManageVehicles(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
             var authResult = await LoadAuthorizedVehicleAsync(httpContext.User, fahrzeugId, userId, db);
             if (authResult.Error != null)
             {
@@ -525,6 +551,11 @@ public static class FahrzeugServiceEndpoints
             AppDbContext db
         ) =>
         {
+            if (!AuthUtils.CanManageVehicles(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
             var authResult = await LoadAuthorizedVehicleAsync(httpContext.User, fahrzeugId, userId, db);
             if (authResult.Error != null)
             {

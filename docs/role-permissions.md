@@ -1,0 +1,91 @@
+# Rollen und Rechte
+
+Der Server prüft die Rechte bei jedem Aufruf. Die Oberfläche blendet nur aus, was die Rolle nicht braucht.
+
+## Zwei Rollen je Konto
+
+Ein Konto kann zwei Rollen haben. Es zählt immer die höhere: Admin, Disponent, Fahrer, Gast. Die zweite Rolle fügt Rechte hinzu und nimmt keine weg. Ein Disponent mit der Rolle Fahrer plant also weiter alle Fahrten und kann zusätzlich selbst Fahrten übernehmen.
+
+Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRides` usw.), dann `AuthUtils.IsFahrer`. Alle übrigen Konten bekommen nur, was ein Gast sehen darf. Eine Prüfung auf „ist Gast“ gibt es bewusst nicht.
+
+## Wer sieht was
+
+| Daten | Admin, Disponent | Fahrer | Gast |
+| --- | --- | --- | --- |
+| Fahrten | alle, auch Entwürfe | veröffentlichte, vollständig nur die eigenen | nein (403) |
+| Fahrt im Detail | ja | wie in der Liste | nein (403) |
+| Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
+| Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
+| `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
+| `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
+| Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
+| Wartungen und Schäden | ja | nein (403) | nein (403) |
+| Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
+| Fremde Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |
+
+Disponenten, Fahrer und Gäste sehen nur Daten ihrer Initiative, siehe [initiative-filtering.md](initiative-filtering.md).
+
+## Was eine Fahrt enthält
+
+Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigenen Fahrten. Eine Fahrt ist die eigene, solange der Fahrer eingetragen ist. Meldet er sich ab oder trägt die Disposition jemand anderen ein, sieht er nur noch die Übersicht.
+
+| Angabe | Admin, Disponent | Fahrer, eigene Fahrt | Fahrer, andere Fahrt |
+| --- | --- | --- | --- |
+| Datum, Zeiten, Art, Status, Fahrzeug | ja | ja | ja |
+| Zahl der Fahrgäste | ja | ja | ja |
+| Ist ein Fahrer eingetragen? | ja | ja | ja |
+| Titel | ja | ja | nur bei Themenfahrten |
+| Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein |
+| Name, Telefon, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein |
+| Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung) | ja | nein | nein |
+
+- Der Titel einer Vermietung ist der Name des Mieters, das Ziel einer Rückfahrt oft eine Wohnadresse. Deshalb fehlen beide in der Übersicht. Der Titel einer Themenfahrt richtet sich an alle und darf keine Namen enthalten.
+- `nurUebersicht` sagt der Oberfläche, dass Angaben fehlen. Sie lässt diese Felder weg und zeigt beim Aufklappen einer Standard- oder Themenfahrt einen Hinweis.
+- Eine laufende Fahrt hat kein Ende mehr, sobald der erste Fahrgast abgehakt ist. In der Übersicht steht dann die letzte Ankunfts- oder Abholzeit, wie sie auch der Kalender für die eigene Fahrt zeigt.
+- Alte Fahrten ohne Teilstrecke haben die Abholadresse nur beim Fahrgast. Nur dann bekommt der Fahrer sie von dort.
+- Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten.
+
+## Was Gäste sehen
+
+Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die Fahrt dahinter. `GET /api/v1/vehicles/occupancy` liefert je Eintrag nur Fahrzeug, Beginn und Ende. Wer dort ein Feld ergänzt, zeigt es allen Gästen.
+
+- Entwürfe, stornierte Fahrten und Fahrten ohne Fahrzeug stehen nicht darin.
+- Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt, sobald bei mehreren Fahrgästen der erste abgehakt ist. Beim letzten Haken trägt der Server dessen Zeitpunkt als Ende ein, der hier nicht zählt.
+- Die Oberfläche zeigt je Fahrzeug eine Farbe. Ein Klick auf einen Tag öffnet die Tagesansicht.
+
+## Neue Endpunkte
+
+Ohne weitere Angabe verlangt jeder Pfad eine Anmeldung (`FallbackPolicy` in `Program.cs`). Das gilt auch für Pfade, die es nicht gibt: Ohne Anmeldung antworten sie mit `401`. Ein öffentlicher Endpunkt braucht `.AllowAnonymous()` und einen Eintrag in der Liste im Test `OnlyTheseEndpointsWorkWithoutLogin`.
+
+Die Standardregel prüft nur die Anmeldung. Welche Rolle den Endpunkt nutzen darf, legt der Endpunkt selbst fest.
+
+Jeder Endpunkt mit Anmeldung steht mit seinen Rollen in der Tabelle in `EndpointRulesApiTests`. Fehlt ein neuer Endpunkt dort, schlägt `EveryEndpointWithLoginIsInTheTable` fehl. Eine Zeile nennt die Rollen und einen gültigen Aufruf, zum Beispiel:
+
+```csharp
+new("DELETE /api/v1/vehicles/{id:int}", Planners) { Path = [of => of.VehicleAsync()] },
+```
+
+Den Rest übernehmen die Tests. Sie rufen jeden Endpunkt wirklich auf:
+
+| Aufruf | Erwartet |
+| --- | --- |
+| mit jeder der vier Rollen und mit zwei Konten mit zweiter Rolle | erlaubt oder `403`, wie in der Tabelle |
+| ohne Anmeldung | `401` |
+| für Daten einer anderen Initiative | nur Admins, alle anderen `404`, ohne passende Rolle `403` |
+| mit einer anderen Initiative in der Anfrage, zum Beispiel um ein Fahrzeug zu verschieben | nur Admins, alle anderen `403` oder `404` |
+
+Nach jedem abgelehnten Aufruf vergleichen die Tests die ganze Datenbank mit dem Stand davor. Was eine Rolle in einer erlaubten Antwort sieht, prüfen `RoleAccessApiTests`, `RolePermissionApiTests` und `RideVisibilityApiTests`.
+
+## Änderungen an Rollen
+
+- Rollen werden nur zusammen mit dem Eintrag im Audit-Log gespeichert. Scheitert der Eintrag, bleibt die Rolle, wie sie war. Dasselbe gilt für neue Konten.
+- Eine geänderte Rolle gilt sofort: Die betroffene Person muss sich neu anmelden. Bei der eigenen Rolle bleibt die Anmeldung bestehen, die Oberfläche lädt das Profil neu.
+- Über das eigene Profil lässt sich ein deaktiviertes Fahrerprofil nicht wieder einschalten. Es wird wieder aktiv, wenn ein Admin das Konto reaktiviert oder wenn ein Admin oder Disponent die Rolle Fahrer neu vergibt (siehe [driver-role-coupling.md](driver-role-coupling.md)). Über die Schnittstelle kann ein Admin es auch einzeln einschalten, sofern das Konto aktiv ist.
+
+## Erster Admin
+
+Beim Start legt `SeedData` das Konto aus `SEED_ADMIN_EMAIL` nur an, wenn es noch keinen aktiven Admin gibt. Besteht das Konto schon, bekommt es in diesem Fall die Rolle Admin. Beides steht im Audit-Log mit „System“ als Benutzer.
+
+Gibt es einen aktiven Admin, ändert ein Neustart nichts an Konten und Rollen. Weitere Admins werden dann in der Anwendung angelegt, nicht über `SEED_ADMIN_EMAIL`. Eine nur eingeladene Person zählt erst, wenn sie ihr Passwort gesetzt hat.
+
+Ist das Konto aus `SEED_ADMIN_EMAIL` deaktiviert, bleibt es gesperrt. Gibt es dann keinen aktiven Admin, steht eine Warnung im Anwendungslog. Abhilfe: eine andere Adresse eintragen und neu starten.

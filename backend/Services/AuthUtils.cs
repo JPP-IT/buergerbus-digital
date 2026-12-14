@@ -63,9 +63,8 @@ public static class AuthUtils
     public static bool IsFahrer(ClaimsPrincipal principal)
         => HasRole(principal, FahrerRole);
 
-    public static bool IsGast(ClaimsPrincipal principal)
-        => HasRole(principal, GastRole);
-
+    // An account may have two roles, and the second one only adds rights. Ask for the highest right
+    // first (CanManage…, then IsFahrer) and give everybody else what a guest may see.
     public static bool CanManageRides(ClaimsPrincipal principal)
         => IsAdmin(principal) || IsDisponent(principal);
 

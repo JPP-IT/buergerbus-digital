@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 
-import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { isSameDay } from "../utils/dateUtils";
 import { formatHourLabel } from "../utils/calendarViewUtils";
@@ -10,6 +9,7 @@ import {
   getDayTimelineRideDisplayTime,
   getDayTimelineRideTitle,
   getRideCalendarTitle,
+  getRideColor,
 } from "../utils/rideDisplayUtils";
 
 type DayTimelineCalendarProps = {
@@ -17,8 +17,6 @@ type DayTimelineCalendarProps = {
   selectedDayRides: CalendarRide[];
   openDayDialog: (date: Date) => void;
 };
-
-const statusMetadata = rideStatusMetadata;
 
 const weekdayFormatter = new Intl.DateTimeFormat("de-DE", {
   weekday: "long",
@@ -162,7 +160,7 @@ export function DayTimelineCalendar({
                       key={ride.id}
                       type="button"
                       onClick={() => openDayDialog(ride.date)}
-                      className={`absolute overflow-hidden rounded-xl border border-black/5 p-2 text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:p-3 ${statusMetadata[ride.status].color}`}
+                      className={`absolute overflow-hidden rounded-xl border border-black/5 p-2 text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:p-3 ${getRideColor(ride)}`}
                       style={{
                         top: `${top}px`,
                         left: `calc(${leftPercent}% + 0.5rem)`,
@@ -191,11 +189,12 @@ export function DayTimelineCalendar({
                             {ride.title}
                           </div>
 
-                          {ride.type !== "rental" ? (
+                          {ride.type !== "rental" &&
+                          ride.passengerCount !== null ? (
                             <div className="mt-1 text-[10px] text-white/80 sm:text-xs">
-                              {ride.occupancy && ride.occupancy.abschnitte.length > 0
+                              {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
                                 ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
-                                : `${ride.passengers.length} Fahrgäste`}
+                                : `${ride.passengerCount} Fahrgäste`}
                             </div>
                           ) : null}
                         </div>
@@ -221,7 +220,7 @@ export function DayTimelineCalendar({
                 key={ride.id}
                 type="button"
                 onClick={() => openDayDialog(ride.date)}
-                className={`w-full rounded-xl border border-black/5 px-3 py-2 text-left text-sm font-semibold text-white shadow-sm transition hover:brightness-95 ${statusMetadata[ride.status].color}`}
+                className={`w-full rounded-xl border border-black/5 px-3 py-2 text-left text-sm font-semibold text-white shadow-sm transition hover:brightness-95 ${getRideColor(ride)}`}
                 title={getRideCalendarTitle(ride)}
               >
                 <span

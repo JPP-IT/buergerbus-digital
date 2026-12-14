@@ -9,6 +9,7 @@ import UsersRoleTable from '../features/users/components/UsersRoleTable'
 import type {
   CreateUserForm,
   CreateUserPayload,
+  InvitationProgress,
   PendingAdminConfirmation,
   ReloadUsersOverrides,
 } from '../features/users/types'
@@ -19,7 +20,9 @@ import {
   createBenutzer,
   fetchInitiatives,
   fetchRoles,
+  fetchUserProfile,
   getUsers,
+  sendInvitationAgain,
   updateUserInitiative,
   updateUserRoles,
 } from '../services/users'
@@ -46,6 +49,7 @@ function RollenverteilungPage() {
   const [saveSuccess, setSaveSuccess] = useState('')
   const successTimerRef = useRef<number | null>(null)
   const [savingUserId, setSavingUserId] = useState<number | null>(null)
+  const [invitationProgress, setInvitationProgress] = useState<Record<number, InvitationProgress>>({})
   const [pendingAdminConfirmation, setPendingAdminConfirmation] = useState<PendingAdminConfirmation | null>(null)
 
   const [createForm, setCreateForm] = useState<CreateUserForm>({
@@ -53,7 +57,6 @@ function RollenverteilungPage() {
     initiativeId: '',
     name: '',
     email: '',
-    password: '',
   })
   const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({})
   const [createError, setCreateError] = useState('')
@@ -161,7 +164,6 @@ function RollenverteilungPage() {
       initiativeId: isDisponent && currentInitiativeId != null ? String(currentInitiativeId) : '',
       name: '',
       email: '',
-      password: '',
     })
     setCreateFieldErrors({})
     setCreateError('')
@@ -241,14 +243,13 @@ function RollenverteilungPage() {
       setSearchQuery(payload.email)
       await reloadUsers({ page: 1, searchQuery: payload.email })
 
-      showSuccess('Benutzer wurde erfolgreich angelegt.')
+      showSuccess('Benutzer wurde angelegt. Die Einladung wird per E-Mail verschickt.')
       closeCreateModal()
       setCreateForm({
         roleId: '',
         initiativeId: '',
         name: '',
         email: '',
-        password: '',
       })
       setCreateFieldErrors({})
     } catch (err) {
@@ -270,15 +271,37 @@ function RollenverteilungPage() {
       return
     }
 
-    const { userName, email, roleId, initiativeId, password } = pendingAdminConfirmation
+    const { userName, email, roleId, initiativeId } = pendingAdminConfirmation
     setPendingAdminConfirmation(null)
     void submitCreateUser({
       name: userName,
       email,
-      password,
       roleId,
       initiativeId,
     })
+  }
+
+  async function handleSendInvitationAgain(user: UserSummary) {
+    setSaveError('')
+    setInvitationProgress((prev) => ({ ...prev, [user.id]: 'sending' }))
+
+    try {
+      await sendInvitationAgain(user.id)
+      setInvitationProgress((prev) => ({ ...prev, [user.id]: 'sent' }))
+      showSuccess(`Die Einladung an ${user.email} wird erneut verschickt.`)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Einladung konnte nicht gesendet werden.')
+      // The account may have been activated or deactivated since the list was loaded.
+      const profile = await fetchUserProfile(user.id).catch(() => null)
+      if (profile) {
+        setUsers((prev) =>
+          prev.map((entry) => (entry.id === user.id ? { ...entry, accountStatus: profile.accountStatus } : entry)),
+        )
+      }
+      setInvitationProgress((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([id]) => Number(id) !== user.id)),
+      )
+    }
   }
 
   function toggleRole(userId: number, role: string) {
@@ -426,12 +449,6 @@ function RollenverteilungPage() {
       nextErrors.email = 'E-Mail ist ungültig.'
     }
 
-    if (!createForm.password.trim()) {
-      nextErrors.password = 'Passwort ist erforderlich.'
-    } else if (createForm.password.trim().length < 6) {
-      nextErrors.password = 'Passwort muss mindestens 6 Zeichen lang sein.'
-    }
-
     setCreateFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) {
       return
@@ -450,7 +467,6 @@ function RollenverteilungPage() {
         email: trimmedEmail,
         roleId,
         initiativeId,
-        password: createForm.password,
       })
       return
     }
@@ -458,14 +474,13 @@ function RollenverteilungPage() {
     await submitCreateUser({
       name: trimmedName,
       email: trimmedEmail,
-      password: createForm.password,
       roleId,
       initiativeId,
     })
   }
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-slate-100 text-slate-900">
+    <main className="min-h-screen overflow-x-clip bg-slate-100 text-slate-900">
       <RollenverteilungHeader
         onOpenSideMenu={() => setIsSideMenuOpen(true)}
         onOpenProfile={() => navigate('/profil')}
@@ -478,6 +493,7 @@ function RollenverteilungPage() {
           currentUserId={currentUser?.id ?? null}
           currentUserInitiativeId={currentUser?.initiative?.id ?? null}
           initiatives={initiatives}
+          invitationProgress={invitationProgress}
           isAdmin={isAdmin}
           isDisponent={isDisponent}
           isLoading={isLoading}
@@ -493,6 +509,9 @@ function RollenverteilungPage() {
           onSearchChange={(nextSearchQuery) => {
             setSearchQuery(nextSearchQuery)
             setPage(1)
+          }}
+          onSendInvitationAgain={(user) => {
+            void handleSendInvitationAgain(user)
           }}
           page={page}
           pageSize={pageSize}

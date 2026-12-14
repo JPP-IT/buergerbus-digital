@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuergerbusAPI.DTOs;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 
@@ -64,7 +66,28 @@ public sealed class ApiSmokeTests
 
         using var response = await client.GetAsync(path);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        // The same answer as for every path that does not exist, also after logging in there is nothing.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.DoesNotContain(host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText!.Contains("swagger", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("192.0.2.10", HttpStatusCode.Unauthorized)]
+    [InlineData("192.0.2.11", HttpStatusCode.TemporaryRedirect)]
+    [InlineData("127.0.0.1", HttpStatusCode.TemporaryRedirect)]
+    public async Task ForwardedHttpsIsAcceptedOnlyFromTheConfiguredProxy(string peer, HttpStatusCode expected)
+    {
+        await using var host = new ApiTestHost(Environments.Production, knownProxy: "192.0.2.10");
+        using var client = host.CreateApiClient(IPAddress.Parse(peer));
+        client.BaseAddress = new Uri("http://localhost");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/rides");
+        request.Headers.Add("X-Forwarded-For", "198.51.100.20");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]

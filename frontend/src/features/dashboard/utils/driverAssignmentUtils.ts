@@ -14,7 +14,7 @@ export function isRideAssignedToDriver(
 
 export function canDriverSelfRegisterForRide(ride: CalendarRide) {
   return (
-    !ride.fahrerId &&
+    !ride.hasDriver &&
     ride.status !== "completed" &&
     ride.status !== "saved" &&
     (ride.type === "theme" || ride.status === "open")
@@ -36,5 +36,8 @@ export function canManagePassengerChecksForRide(
   driverIdentity: string,
   canManageAsStaff: boolean,
 ) {
-  return canManageAsStaff || isRideAssignedToDriver(ride, driverIdentity);
+  return (
+    ride.status !== "saved" &&
+    (canManageAsStaff || isRideAssignedToDriver(ride, driverIdentity))
+  );
 }

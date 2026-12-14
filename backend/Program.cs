@@ -2,10 +2,12 @@ using BuergerbusAPI.Data;
 using BuergerbusAPI.Endpoints;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -53,6 +55,7 @@ builder.Services.AddScoped<SystemSettingsService>();
 builder.Services.AddScoped<RideTimeValidationService>();
 builder.Services.AddScoped<RideConflictService>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<InitiativeScope>();
 builder.Services.AddSingleton(new EmailSettings
 {
     SmtpHost = GetRequiredSetting(builder, "EMAIL_SMTP_HOST"),
@@ -173,9 +176,18 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var user = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
+                // Nobody is logged in yet at this point, so the filter for the initiative would hide the account.
+                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
                 if (user is null || !user.Aktiv || user.AuthVersion != version)
+                {
                     context.Fail("Sitzung ist nicht mehr gültig.");
+                    return;
+                }
+
+                // The initiative in the token decides which data is visible, so it has to be the current one.
+                // Admins work across all initiatives and may go on after moving themselves.
+                if (!AuthUtils.IsAdmin(context.Principal!) && AuthUtils.GetInitiativeId(context.Principal!) != user.InitiativeId)
+                    context.Fail("Sitzung gehört zu einer früheren Initiative.");
             }
         };
     });
@@ -183,28 +195,47 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
+    // Applies wherever nothing else is stated, so a new endpoint is never open by mistake.
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });
 
-// Intentionally partitions by the address ASP.NET receives. Forwarded-header
-// handling is deliberately not changed here; production proxies must therefore
-// be configured outside this application if client IPs are to be distinguished.
+// Generous limits per address, because a training room or an office shares one. The strict
+// limits per account and per link are in AuthAttemptLimiter. Behind a reverse proxy the
+// address comes from the forwarded headers of the configured proxy.
+builder.Services.AddSingleton<AuthAttemptLimiter>();
 builder.Services.AddRateLimiter(options =>
 {
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("auth-login", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    options.AddPolicy("auth-forgot-password", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
-    options.AddPolicy("auth-reset-password", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
+    options.OnRejected = async (context, _) => await TooManyAttemptsResult.From(context.Lease).ExecuteAsync(context.HttpContext);
+    options.AddPolicy("auth-login", context => PerClientAddress(context, TimeSpan.FromMinutes(1)));
+    options.AddPolicy("auth-forgot-password", context => PerClientAddress(context, TimeSpan.FromMinutes(15)));
+    options.AddPolicy("auth-reset-password", context => PerClientAddress(context, TimeSpan.FromMinutes(15)));
+
+    static RateLimitPartition<string> PerClientAddress(HttpContext context, TimeSpan window)
+        => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = window, QueueLimit = 0 });
 });
 
 builder.Services.AddHostedService<FahrgastCleanupService>();
 
 var app = builder.Build();
+
+if (builder.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 } proxyAddress)
+{
+    if (!IPAddress.TryParse(proxyAddress, out var proxyIp))
+        throw new InvalidOperationException("ReverseProxy:KnownProxy muss eine einzelne IP-Adresse sein.");
+
+    var forwardedHeaders = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+        ForwardLimit = 1,
+        RequireHeaderSymmetry = true
+    };
+    forwardedHeaders.KnownIPNetworks.Clear();
+    forwardedHeaders.KnownProxies.Clear();
+    forwardedHeaders.KnownProxies.Add(proxyIp);
+    app.UseForwardedHeaders(forwardedHeaders);
+}
 
 // The container checks readiness over local HTTP, including in Production.
 app.UseHealthChecks(readinessPath);
@@ -212,7 +243,7 @@ app.UseHealthChecks(readinessPath);
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi("/swagger/{documentName}/swagger.json");
+    app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
     app.UseSwaggerUI(options => options.SwaggerEndpoint("v1/swagger.json", "BuergerbusAPI v1"));
 }
 

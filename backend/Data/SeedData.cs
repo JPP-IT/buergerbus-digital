@@ -1,4 +1,5 @@
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -104,8 +105,6 @@ public static class SeedData
             logger.LogInformation("Seed-Rolle {RoleName} wurde erstellt.", adminRole.Rollenname);
         }
 
-        var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Email == email);
-
         var initiative = await db.Initiativen.FirstOrDefaultAsync();
         if (initiative is null)
         {
@@ -119,6 +118,32 @@ public static class SeedData
             await db.SaveChangesAsync();
         }
 
+        // Only an installation without an admin gets one here. Otherwise every start would
+        // return rights that an admin has taken away, or an account that was deleted.
+        // Somebody who is only invited cannot log in yet and does not count (see UserMapper.IsInvited).
+        var hasAdmin = await db.Benutzer.AnyAsync(u => u.Aktiv && (u.AktiviertAm != null || u.PasswortHash != "")
+            && u.BenutzerRollen.Any(br => br.RolleId == adminRole.Id));
+        if (hasAdmin)
+        {
+            logger.LogInformation("Seed: Ein aktiver Admin ist vorhanden. SEED_ADMIN_EMAIL und SEED_ADMIN_PASSWORD ändern nichts mehr.");
+            return;
+        }
+
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+        var user = await db.Benutzer
+            .Include(u => u.BenutzerRollen)
+                .ThenInclude(br => br.Rolle)
+            .FirstOrDefaultAsync(u => u.Email == email);
+
+        if (user is { Aktiv: false })
+        {
+            logger.LogWarning("Seed: Es gibt keinen aktiven Admin, und das Konto aus SEED_ADMIN_EMAIL ist deaktiviert. Für einen neuen Admin eine andere Adresse eintragen.");
+            return;
+        }
+
+        // The account or the role is stored only together with its log entry.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
         if (user is null)
         {
             user = new Benutzer
@@ -129,13 +154,17 @@ public static class SeedData
                 PasswortHash = "",
                 Aktiv = true,
                 AngelegtAm = DateTime.UtcNow,
-                AktiveRolle = adminRole.Rollenname
+                AktiviertAm = DateTime.UtcNow,
+                AktiveRolle = adminRole.Rollenname,
+                BenutzerRollen = [new BenutzerRolle { Rolle = adminRole }]
             };
 
             user.PasswortHash = passwordHasher.HashPassword(user, password);
 
             db.Benutzer.Add(user);
             await db.SaveChangesAsync();
+            await audit.WriteAsync("Created", "User", "Success", entityId: user.Id.ToString(), initiativeId: user.InitiativeId,
+                metadata: new { username = user.Nutzername, role = adminRole.Rollenname });
 
             logger.LogInformation(
                 "Seed-Admin-Benutzer {Email} wurde erstellt (InitiativeId={InitiativeId}).",
@@ -143,19 +172,15 @@ public static class SeedData
                 user.InitiativeId
             );
         }
-
-        var hasAdminRole = await db.BenutzerRollen.AnyAsync(br =>
-            br.BenutzerId == user.Id && br.RolleId == adminRole.Id);
-
-        if (!hasAdminRole)
+        else if (user.BenutzerRollen.All(br => br.RolleId != adminRole.Id))
         {
-            db.BenutzerRollen.Add(new BenutzerRolle
-            {
-                BenutzerId = user.Id,
-                RolleId = adminRole.Id,
-            });
-
+            var previousRoles = user.BenutzerRollen.Select(br => br.Rolle!.Rollenname).Order().ToList();
+            user.BenutzerRollen.Add(new BenutzerRolle { Rolle = adminRole });
+            user.AktiveRolle = adminRole.Rollenname;
+            user.AuthVersion++;
             await db.SaveChangesAsync();
+            await audit.WriteAsync("RolesChanged", "User", "Success", entityId: user.Id.ToString(), initiativeId: user.InitiativeId,
+                metadata: new { username = user.Nutzername, previousRoles, roles = previousRoles.Append(adminRole.Rollenname).Order() });
 
             logger.LogInformation(
                 "Seed: Benutzer {Email} wurde Rolle {RoleName} zugeordnet.",
@@ -163,6 +188,8 @@ public static class SeedData
                 adminRole.Rollenname
             );
         }
+
+        await transaction.CommitAsync();
     }
 
     private static async Task SeedPagesAndFooterAsync(AppDbContext db, DateTime now, ILogger logger)

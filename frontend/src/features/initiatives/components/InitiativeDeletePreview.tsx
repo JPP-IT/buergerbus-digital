@@ -33,7 +33,8 @@ export function InitiativeDeletePreview({
           </p>
 
           <p>
-            Benutzer bleiben erhalten und werden der Default-Initiative zugeordnet.
+            Benutzer bleiben erhalten, werden der Default-Initiative zugeordnet und müssen sich neu
+            anmelden.
           </p>
 
           <p className="font-semibold text-slate-800">Betroffene Daten laut Vorschau:</p>
@@ -46,6 +47,7 @@ export function InitiativeDeletePreview({
             <li className="break-words">{deletePreview.affected.rides} Fahrten</li>
             <li className="break-words">{deletePreview.affected.rideSegments} Teilstrecken</li>
             <li className="break-words">{deletePreview.affected.passengers} Fahrgäste</li>
+            <li className="break-words">{deletePreview.affected.notices} Mitteilungen</li>
           </ul>
 
           <p className="pt-1 text-xs leading-5 text-slate-600">
@@ -59,7 +61,8 @@ export function InitiativeDeletePreview({
           </p>
 
           <p>
-            Benutzer bleiben erhalten und werden der Default-Initiative zugeordnet.
+            Benutzer bleiben erhalten, werden der Default-Initiative zugeordnet und müssen sich neu
+            anmelden.
           </p>
 
           <p className="text-slate-600">Vorschau konnte nicht geladen werden.</p>

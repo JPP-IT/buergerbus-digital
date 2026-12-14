@@ -3,16 +3,17 @@ export type CreateUserForm = {
   initiativeId: string
   name: string
   email: string
-  password: string
 }
 
 export type CreateUserPayload = {
   name: string
   email: string
-  password: string
   roleId: number
   initiativeId: number
 }
+
+// A sent invitation keeps its button locked, so nobody sends it twice by accident.
+export type InvitationProgress = 'sending' | 'sent'
 
 export type PendingAdminConfirmation =
   | {
@@ -30,7 +31,6 @@ export type PendingAdminConfirmation =
       email: string
       roleId: number
       initiativeId: number
-      password: string
     }
 
 export type ReloadUsersOverrides = {

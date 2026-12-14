@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
@@ -8,46 +10,14 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
+// Which role may call which endpoint at all is covered in EndpointRulesApiTests.
 [Trait("Bereich", "Rollen")]
 public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     [MariaDbTheory]
-    [InlineData("fahrer.a", "GET", "/api/v1/passengers")]
-    [InlineData("gast.a", "GET", "/api/v1/passengers")]
-    [InlineData("fahrer.a", "GET", "/api/v1/users?page=1&pageSize=25")]
-    [InlineData("gast.a", "GET", "/api/v1/users?page=1&pageSize=25")]
-    [InlineData("fahrer.a", "POST", "/api/v1/users")]
-    [InlineData("gast.a", "POST", "/api/v1/users")]
-    [InlineData("fahrer.a", "POST", "/api/v1/rides")]
-    [InlineData("gast.a", "POST", "/api/v1/rides")]
-    [InlineData("disponent.a", "GET", "/api/v1/admin/initiatives")]
-    [InlineData("fahrer.a", "GET", "/api/v1/admin/initiatives")]
-    [InlineData("gast.a", "GET", "/api/v1/admin/initiatives")]
-    [InlineData("disponent.a", "GET", "/api/v1/admin/audit-logs")]
-    public async Task ManagementEndpointsAreForbiddenForRolesWithoutPermission(string accountKey, string method, string path)
-    {
-        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
-        var marker = $"verboten-{Guid.NewGuid():N}"[..20];
-
-        using var response = (method, path) switch
-        {
-            ("POST", "/api/v1/users") => await client.PostAsJsonAsync(path, new CreateBenutzerRequest(
-                $"Test {marker}", $"{marker}@example.invalid", "Initial password 1!",
-                api.Data.RoleIds[AuthUtils.GastRole], api.Data.InitiativeA)),
-            ("POST", "/api/v1/rides") => await client.PostAsJsonAsync(path,
-                TestData.RideRequest(marker, new DateTime(2030, 9, 1, 9, 0, 0), "Offen")),
-            _ => await client.GetAsync(path)
-        };
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.False(await api.WithDbAsync(db => db.Benutzer.AnyAsync(user => user.Email.StartsWith(marker))));
-        Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.Titel == marker)));
-    }
-
-    [MariaDbTheory]
     [InlineData(AuthUtils.FahrerRole, "A", HttpStatusCode.Created)]
     [InlineData(AuthUtils.AdminRole, "A", HttpStatusCode.Forbidden)]
-    [InlineData(AuthUtils.FahrerRole, "B", HttpStatusCode.Forbidden)]
+    [InlineData(AuthUtils.FahrerRole, "B", HttpStatusCode.NotFound)]
     public async Task DispatcherCreatesAccountsOnlyWithoutAdminRightsInOwnInitiative(
         string role, string initiativeKey, HttpStatusCode expected)
     {
@@ -56,21 +26,19 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
         var email = $"neu-{suffix}@example.invalid";
 
         using var response = await dispatcher.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
-            $"Test Neu {suffix}", email, "Initial password 1!", api.Data.RoleIds[role], api.Data.InitiativeId(initiativeKey)));
+            $"Test Neu {suffix}", email, api.Data.RoleIds[role], api.Data.InitiativeId(initiativeKey)));
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(expected == HttpStatusCode.Created,
             await api.WithDbAsync(db => db.Benutzer.AnyAsync(user => user.Email == email)));
     }
 
-    [MariaDbTheory]
-    [InlineData("fahrer.a")]
-    [InlineData("gast.a")]
-    public async Task DriversAndGuestsSeeNoDraftsAndNoOtherInitiative(string accountKey)
+    [MariaDbFact]
+    public async Task DriversSeeNoDraftsAndNoOtherInitiative()
     {
-        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
+        var driver = await api.ClientAsync(TestAccounts.FahrerA);
 
-        var rides = await client.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
 
         Assert.NotNull(rides);
         Assert.Contains(rides, ride => ride.Id == api.Data.RideA1);
@@ -79,22 +47,76 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     }
 
     [MariaDbFact]
-    public async Task GuestCalendarOmitsPassengersRemarkAndCreator()
+    public async Task GuestsGetNoRides()
     {
         var guest = await api.ClientAsync(TestAccounts.GastA);
 
-        var rides = await guest.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-        using var detail = await guest.GetAsync($"/api/v1/rides/{api.Data.RideA1}");
-
-        Assert.NotNull(rides);
-        // A1 has passengers and a remark in the test data.
-        Assert.Contains(rides, ride => ride.Id == api.Data.RideA1);
-        Assert.All(rides, ride =>
+        // The same answer for ids that do not exist, otherwise guests could count rides and passengers.
+        foreach (var path in new[] { "/api/v1/rides", $"/api/v1/rides/{api.Data.RideA1}", "/api/v1/rides/999999" })
         {
-            Assert.Empty(ride.Teilnehmer);
-            Assert.Null(ride.Bemerkung);
-            Assert.Empty(ride.AngelegtVonUserName);
+            using var response = await guest.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        using var check = await guest.PatchAsJsonAsync("/api/v1/participants/999999/completion", new FahrtTeilnehmerCheckDto(true));
+        Assert.Equal(HttpStatusCode.Forbidden, check.StatusCode);
+    }
+
+    // Admins can ask for any profile this way, everybody else only for the own one.
+    [MariaDbTheory]
+    [InlineData("fahrer.a")]
+    [InlineData("gast.a")]
+    public async Task NobodyReadsAnotherProfileThroughTheOwnOne(string accountKey)
+    {
+        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
+        var (id, email) = await api.CreateExtraAccountAsync();
+
+        using var byId = await client.GetAsync($"/api/v1/users/me?userId={id}");
+        var byEmail = await client.GetFromJsonAsync<UserProfileDto>($"/api/v1/users/me?email={email}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, byId.StatusCode);
+        Assert.NotEqual(id, byEmail!.Id);
+    }
+
+    [MariaDbTheory]
+    [InlineData("admin.a", AdminNotificationAudience.Admin)]
+    [InlineData("disponent.a", AdminNotificationAudience.Dispatcher)]
+    [InlineData("fahrer.a", AdminNotificationAudience.Driver)]
+    [InlineData("gast.a", AdminNotificationAudience.Guest)]
+    public async Task NoticesReachOnlyTheirAudienceAndInitiative(string accountKey, AdminNotificationAudience ownAudience)
+    {
+        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
+        var marker = $"{Guid.NewGuid():N}";
+        await api.WithDbAsync(db =>
+        {
+            foreach (var audience in Enum.GetValues<AdminNotificationAudience>())
+            foreach (var initiativeKey in new[] { TestAccounts.InitiativeA, TestAccounts.InitiativeB })
+                db.AdminNotifications.Add(new AdminNotification
+                {
+                    Id = Guid.NewGuid(), Title = $"{marker} {audience} {initiativeKey}", Message = "Testtext", Audience = audience,
+                    InitiativeId = api.Data.InitiativeId(initiativeKey), IsActive = true, ValidFromUtc = DateTime.UtcNow.AddDays(-1)
+                });
+            return db.SaveChangesAsync();
         });
-        Assert.Equal(HttpStatusCode.Forbidden, detail.StatusCode);
+
+        var notices = await client.GetFromJsonAsync<JsonElement[]>("/api/v1/notifications/active");
+
+        Assert.Equal(new[] { $"{marker} All A", $"{marker} {ownAudience} A" }.Order(), notices!
+            .Select(notice => notice.GetProperty("title").GetString()!).Where(title => title.StartsWith(marker)).Order());
+    }
+
+    [MariaDbTheory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.NotFound)]
+    public async Task OnlyPublishedPagesArePublic(bool isPublished, HttpStatusCode expected)
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var slug = $"test-{Guid.NewGuid():N}";
+        using var created = await admin.PostAsJsonAsync("/api/v1/admin/pages",
+            new CreatePageRequest(slug, "Testseite", "Testtext", isPublished, false, null));
+        Assert.True(created.IsSuccessStatusCode);
+
+        using var response = await api.CreateAnonymousClient().GetAsync($"/api/v1/public/pages/{slug}");
+
+        Assert.Equal(expected, response.StatusCode);
     }
 }

@@ -172,7 +172,7 @@ function FahrzeuginfosPage() {
       }
     }
 
-    if (!selectedVehicleId || !currentUser?.id) {
+    if (!canManageDataCrud || !selectedVehicleId || !currentUser?.id) {
       setWartungen([])
       setSchaeden([])
       setDetailsError('')
@@ -186,7 +186,7 @@ function FahrzeuginfosPage() {
     return () => {
       isActive = false
     }
-  }, [currentUser?.id, selectedVehicleId])
+  }, [canManageDataCrud, currentUser?.id, selectedVehicleId])
 
   function closeSideMenu() {
     setIsSideMenuOpen(false)

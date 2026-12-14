@@ -6,10 +6,10 @@ namespace BuergerbusAPI.Mappers;
 
 public static class FahrtenMapper
 {
-    public static FahrtenDto ToDto(Fahrten f, int defaultDurationMinutes, bool includeAids = true)
+    public static FahrtenDto ToDto(Fahrten f, string angelegtVonUserName, int defaultDurationMinutes)
     {
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
-            .Select(p => ToDto(p, includeAids))
+            .Select(ToDto)
             // The pickup time belongs to the first route segment.  IDs reflect
             // insertion order and must not determine the order shown to staff.
             .OrderBy(tp => tp.Teilstrecken.FirstOrDefault()?.Startzeit ?? DateTime.MaxValue)
@@ -31,16 +31,21 @@ public static class FahrtenMapper
             f.Status,
             f.AngelegtAm,
             f.AngelegtVonUserId,
-            f.AngelegtVonUser?.Nutzername ?? string.Empty,
+            angelegtVonUserName,
             f.FahrerId,
             f.FahrzeugId,
             f.InitiativeId,
             teilnehmer,
-            f.Fahrzeug is { } vehicle ? RideOccupancyService.ForRide(f, vehicle.Kapazitaet, defaultDurationMinutes) : null
+            AnzahlFahrgaeste: teilnehmer.Count,
+            FahrerEingetragen: f.FahrerId.HasValue,
+            NurUebersicht: false,
+            Belegung: f.Fahrzeug is { } vehicle
+                ? RideOccupancyService.ForRide(f, vehicle.Kapazitaet, defaultDurationMinutes)
+                : null
         );
     }
 
-    public static FahrtTeilnehmerDto ToDto(FahrtTeilnehmer teilnehmer, bool includeAids)
+    public static FahrtTeilnehmerDto ToDto(FahrtTeilnehmer teilnehmer)
     {
         return new FahrtTeilnehmerDto(
             teilnehmer.Id,
@@ -59,7 +64,7 @@ public static class FahrtenMapper
                 .Select(ToDto)
                 .ToList(),
             teilnehmer.HatBegleitperson,
-            includeAids ? teilnehmer.Hilfsmittel : null
+            teilnehmer.Hilfsmittel
         );
     }
 

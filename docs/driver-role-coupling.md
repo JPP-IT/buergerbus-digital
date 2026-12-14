@@ -13,14 +13,14 @@ Ein Fahrer ist für neue Zuweisungen und normale Listen nur verfügbar, wenn all
 - Der Benutzer besitzt die Rolle `Fahrer`.
 - Benutzer und Fahrt gehören zur selben Initiative.
 
-`GET /api/v1/drivers` sowie Fahrer-Dropdowns verwenden diese Regel. Bereits vorhandene `FahrerId`-Verweise in Fahrten bleiben davon unabhängig und können historische Fahrer weiterhin anzeigen.
+`GET /api/v1/drivers` sowie Fahrer-Dropdowns verwenden diese Regel. Fahrer erhalten dort nur den eigenen Eintrag, Gäste keinen (siehe [role-permissions.md](role-permissions.md)). Bereits vorhandene `FahrerId`-Verweise in Fahrten bleiben erhalten. Einen Namen zeigt die Oberfläche nur für Personen aus dieser Liste.
 
 ## Rollen- und Benutzerstatus
 
 - Beim Hinzufügen der Fahrerrolle wird ein fehlender Fahrer-Datensatz einmalig erstellt; ein vorhandener Datensatz wird reaktiviert, sofern der Benutzer aktiv ist.
 - Beim Entzug der Fahrerrolle wird der Fahrer-Datensatz deaktiviert, nicht gelöscht. Bestehende Fahrtzuweisungen bleiben zur fachlichen Prüfung bestehen.
 - Jede Rollenänderung erhöht die `AuthVersion` und widerruft Refresh-Sessions. Bei Änderung der eigenen Rolle lädt das Frontend das Profil neu, damit Fahreraktionen sofort verschwinden.
-- Bei Deaktivierung eines Benutzers wird sein Fahrer-Datensatz deaktiviert und seine Refresh-Sessions werden widerrufen. Beim Reaktivieren wird er nur dann wieder aktiviert, wenn weiterhin die Fahrerrolle besteht.
+- Bei Deaktivierung eines Benutzers wird sein Fahrer-Datensatz deaktiviert und seine Refresh-Sessions werden widerrufen. Beim Reaktivieren wird er nur dann wieder aktiviert, wenn weiterhin die Fahrerrolle besteht. Wird ein Profil gespeichert, ohne den Kontostatus zu ändern, bleibt ein deaktivierter Fahrer-Datensatz deaktiviert.
 - Ein Initiativewechsel nutzt weiterhin dieselbe Fahreridentität; da die Initiative am Benutzer hängt, erscheint der Fahrer ohne Duplikat nur noch in der neuen Initiative.
 
 ## Serverseitige Absicherung
