@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
@@ -122,13 +123,11 @@ public sealed class MariaDbSmokeTests
 
             using var guestClient = host.CreateApiClient();
             await LoginAsync(guestClient, guest);
-            var calendar = await guestClient.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-            Assert.NotNull(calendar);
-            var calendarRide = Assert.Single(calendar);
-            Assert.Equal(created.Id, calendarRide.Id);
-            Assert.Empty(calendarRide.Teilnehmer);
-            Assert.Empty(calendarRide.AngelegtVonUserName);
-            Assert.Null(calendarRide.Bemerkung);
+            var occupancy = await guestClient.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles/occupancy");
+            var occupied = Assert.Single(occupancy!);
+            Assert.Equal(vehicle.Id, occupied.GetProperty("fahrzeugId").GetInt32());
+            Assert.Equal(start, occupied.GetProperty("von").GetDateTime());
+            Assert.Equal(end, occupied.GetProperty("bis").GetDateTime());
             using var guestDetail = await guestClient.GetAsync(ridePath);
             Assert.Equal(HttpStatusCode.Forbidden, guestDetail.StatusCode);
 

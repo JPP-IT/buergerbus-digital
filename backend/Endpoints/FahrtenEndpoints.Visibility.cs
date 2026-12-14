@@ -21,18 +21,17 @@ public static partial class FahrtenEndpoints
             return dtos;
         }
 
-        // The driver profile outlives the role, so the role decides first.
-        var isDriver = AuthUtils.IsFahrer(principal);
-        var ownDriverId = isDriver ? await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(principal)) : null;
+        // Everybody else here is a driver, the endpoints refuse guests.
+        var ownDriverId = await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(principal));
 
         return dtos.Select(ride => ownDriverId.HasValue && ride.FahrerId == ownDriverId
             ? ToOwnRide(ride)
-            : ToOverview(ride, withPassengerCount: isDriver)).ToList();
+            : ToOverview(ride)).ToList();
     }
 
     // For planning a day: when, which vehicle, how many passengers and whether there is a driver. Title,
     // destination and remark can name people: a rental has the name of the renter, the way back leads home.
-    private static FahrtenDto ToOverview(FahrtenDto ride, bool withPassengerCount) => new(
+    private static FahrtenDto ToOverview(FahrtenDto ride) => new(
         Id: ride.Id,
         Titel: IsThemeRide(ride.Fahrttyp) ? ride.Titel : IsRentalRide(ride.Fahrttyp) ? "Vermietung" : "Standardfahrt",
         Datum: ride.Datum,
@@ -50,7 +49,7 @@ public static partial class FahrtenEndpoints
         FahrzeugId: ride.FahrzeugId,
         InitiativeId: ride.InitiativeId,
         Teilnehmer: [],
-        AnzahlFahrgaeste: withPassengerCount ? ride.AnzahlFahrgaeste : null,
+        AnzahlFahrgaeste: ride.AnzahlFahrgaeste,
         FahrerEingetragen: ride.FahrerEingetragen,
         NurUebersicht: true);
 

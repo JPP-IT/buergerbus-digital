@@ -63,14 +63,12 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
             await api.WithDbAsync(db => db.Benutzer.AnyAsync(user => user.Email == email)));
     }
 
-    [MariaDbTheory]
-    [InlineData("fahrer.a")]
-    [InlineData("gast.a")]
-    public async Task DriversAndGuestsSeeNoDraftsAndNoOtherInitiative(string accountKey)
+    [MariaDbFact]
+    public async Task DriversSeeNoDraftsAndNoOtherInitiative()
     {
-        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
+        var driver = await api.ClientAsync(TestAccounts.FahrerA);
 
-        var rides = await client.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
 
         Assert.NotNull(rides);
         Assert.Contains(rides, ride => ride.Id == api.Data.RideA1);
@@ -79,22 +77,17 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     }
 
     [MariaDbFact]
-    public async Task GuestCalendarOmitsPassengersRemarkAndCreator()
+    public async Task GuestsGetNoRides()
     {
         var guest = await api.ClientAsync(TestAccounts.GastA);
 
-        var rides = await guest.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-        using var detail = await guest.GetAsync($"/api/v1/rides/{api.Data.RideA1}");
-
-        Assert.NotNull(rides);
-        // A1 has passengers and a remark in the test data.
-        Assert.Contains(rides, ride => ride.Id == api.Data.RideA1);
-        Assert.All(rides, ride =>
+        // The same answer for ids that do not exist, otherwise guests could count rides and passengers.
+        foreach (var path in new[] { "/api/v1/rides", $"/api/v1/rides/{api.Data.RideA1}", "/api/v1/rides/999999" })
         {
-            Assert.Empty(ride.Teilnehmer);
-            Assert.Null(ride.Bemerkung);
-            Assert.Empty(ride.AngelegtVonUserName);
-        });
-        Assert.Equal(HttpStatusCode.Forbidden, detail.StatusCode);
+            using var response = await guest.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        using var check = await guest.PatchAsJsonAsync("/api/v1/participants/999999/completion", new FahrtTeilnehmerCheckDto(true));
+        Assert.Equal(HttpStatusCode.Forbidden, check.StatusCode);
     }
 }

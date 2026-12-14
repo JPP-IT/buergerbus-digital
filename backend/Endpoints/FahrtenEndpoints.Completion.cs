@@ -15,6 +15,14 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext) =>
         {
+            var user = httpContext.User;
+            var canManage = AuthUtils.CanManageRides(user);
+
+            if (!canManage && !AuthUtils.IsFahrer(user))
+            {
+                return Results.Forbid();
+            }
+
             var teilnehmer = await db.FahrtTeilnehmer
                 .Include(tp => tp.Fahrt)
                 .FirstOrDefaultAsync(tp => tp.Id == id);
@@ -22,14 +30,6 @@ public static partial class FahrtenEndpoints
             if (teilnehmer is null)
             {
                 return Results.NotFound("Fahrtteilnehmer wurde nicht gefunden.");
-            }
-
-            var user = httpContext.User;
-            var canManage = AuthUtils.CanManageRides(user);
-
-            if (!canManage && !AuthUtils.IsFahrer(user))
-            {
-                return Results.Forbid();
             }
 
             if (teilnehmer.Fahrt is null)

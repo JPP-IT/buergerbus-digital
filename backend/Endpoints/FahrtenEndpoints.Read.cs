@@ -24,6 +24,12 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            // Guests get the occupancy of the vehicles instead.
+            if (!AuthUtils.CanManageRides(user) && !AuthUtils.IsFahrer(user))
+            {
+                return Results.Forbid();
+            }
+
             var query = BuildAccessFilteredQuery(db, user, initiativeId);
             var fahrten = await query
                 .OrderBy(f => f.Datum)
@@ -41,6 +47,12 @@ public static partial class FahrtenEndpoints
             AppDbContext db
         ) =>
         {
+            // Before the query, otherwise guests could count the rides.
+            if (!AuthUtils.CanManageRides(httpContext.User) && !AuthUtils.IsFahrer(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
             var ride = await db.Fahrten
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Fahrgast)

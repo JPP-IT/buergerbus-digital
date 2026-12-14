@@ -6,6 +6,7 @@ using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -96,31 +97,35 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
     }
 
     // The first check mark empties the end of the ride. The calendar then takes the last time of the
-    // passengers, which the overview does not contain.
+    // passengers, which neither the overview nor the occupancy contains.
     [MariaDbTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TheOverviewKeepsTheEndOfARideInProgress(bool withArrival)
+    public async Task ARideInProgressKeepsItsEnd(bool withArrival)
     {
         var (_, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole);
+        var guest = await api.ClientAsync(TestAccounts.GastA);
         var start = NextStart();
         var request = Request(start, api.Data.DriverIds[TestAccounts.FahrerA.Key]);
         var passenger = request.Teilnehmer[0] with { Endzeit = null };
         var rideId = await CreateRideAsync(request with
         {
             Fahrt = request.Fahrt with { Endzeit = start.AddHours(3) },
-            Teilnehmer = [passenger, passenger with { Startzeit = start.AddHours(1), Endzeit = withArrival ? start.AddHours(2) : null }]
+            Teilnehmer = [passenger, passenger with { Startzeit = start.AddMinutes(90), Endzeit = withArrival ? start.AddHours(2) : null }]
         });
         foreach (var ride in await ReadRideAsync(driver, rideId))
             Assert.Equal(start.AddHours(3), ride.GetProperty("endzeit").GetDateTime());
+        Assert.Equal(start.AddHours(3), await ReadEndOfOccupancyAsync(guest, start));
 
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
         var passengerId = (await ReadListedRideAsync(dispatcher, rideId)).GetProperty("teilnehmer")[0].GetProperty("id").GetInt32();
         using (var check = await dispatcher.PatchAsJsonAsync($"/api/v1/participants/{passengerId}/completion", new FahrtTeilnehmerCheckDto(true)))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, check);
 
+        var expected = start.AddMinutes(withArrival ? 120 : 90);
         foreach (var ride in await ReadRideAsync(driver, rideId))
-            Assert.Equal(start.AddHours(withArrival ? 2 : 1), ride.GetProperty("endzeit").Deserialize<DateTime?>());
+            Assert.Equal(expected, ride.GetProperty("endzeit").Deserialize<DateTime?>());
+        Assert.Equal(expected, await ReadEndOfOccupancyAsync(guest, start));
     }
 
     // Old rides have the pickup address only at the passenger, without a route segment.
@@ -205,30 +210,172 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
 
     // The driver profile stays in the database when the role is taken away.
     [MariaDbFact]
-    public async Task FormerDriversSeeNoPersonalDataOfTheirOldRides()
+    public async Task FormerDriversSeeOnlyWhatGuestsSeeOfTheirOldRides()
     {
         var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
-        var rideId = await CreateRideAsync(Request(NextStart(), await DriverIdAsync(id)));
+        var start = NextStart();
+        var rideId = await CreateRideAsync(Request(start, await DriverIdAsync(id)));
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         using (var change = await admin.PutAsJsonAsync($"/api/v1/users/{id}/roles", new UpdateRolesRequest([AuthUtils.GastRole], null)))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, change);
         var guest = await api.LoginAsync(email, SeededApiFixture.Password);
 
-        AssertContainsNone(await ReadListedRideAsync(guest, rideId), Personal);
+        foreach (var path in new[] { "/api/v1/rides", $"/api/v1/rides/{rideId}" })
+        {
+            using var response = await guest.GetAsync(path);
+            await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, response);
+        }
+        AssertOnlyVehicleAndTime(Assert.Single(await ReadOccupancyAsync(guest, start)));
     }
 
     [MariaDbTheory]
-    [InlineData("standard", "Standardfahrt")]
-    [InlineData("rental", "Vermietung")]
-    public async Task GuestsSeeNeitherPersonalDataNorTheNumberOfPassengers(string type, string expectedTitle)
+    [InlineData("standard")]
+    [InlineData("theme")]
+    [InlineData("rental")]
+    public async Task GuestsSeeWhichVehicleIsTakenAndWhen(string type)
     {
         var guest = await api.ClientAsync(TestAccounts.GastA);
-        var ride = await ReadListedRideAsync(guest, await CreateRideAsync(Request(NextStart(), type: type)));
+        var start = NextStart();
+        var request = Request(start, type: type);
+        await CreateRideAsync(request with { Fahrt = request.Fahrt with { Endzeit = start.AddHours(20) } });
 
-        AssertContainsNone(ride, Personal);
-        Assert.Equal(expectedTitle, ride.GetProperty("titel").GetString());
-        Assert.Equal(JsonValueKind.Null, ride.GetProperty("anzahlFahrgaeste").ValueKind);
+        var entry = Assert.Single(await ReadOccupancyAsync(guest, start));
+
+        AssertOnlyVehicleAndTime(entry);
+        Assert.Equal(api.Data.VehicleA, entry.GetProperty("fahrzeugId").GetInt32());
+        Assert.Equal(start.AddHours(20), entry.GetProperty("bis").GetDateTime());
     }
+
+    [MariaDbTheory]
+    [InlineData("Gespeichert")]
+    [InlineData("Entwurf")]
+    [InlineData("Storniert")]
+    [InlineData("Cancelled")]
+    public async Task DraftsAndCancelledRidesDoNotTakeAVehicle(string status)
+    {
+        var start = NextStart();
+        var rideId = await CreateRideAsync(Request(start));
+
+        // The calendar of the guests is the same for everybody, also for those who see the drafts elsewhere.
+        foreach (var account in new[] { TestAccounts.GastA, TestAccounts.FahrerA, TestAccounts.DisponentA })
+        {
+            var client = await api.ClientAsync(account);
+            await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.Status, "Abgeschlossen"));
+            Assert.Single(await ReadOccupancyAsync(client, start));
+            await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.Status, status));
+            Assert.Empty(await ReadOccupancyAsync(client, start));
+        }
+    }
+
+    [MariaDbFact]
+    public async Task RidesWithoutAVehicleOrAStartTakeNoVehicle()
+    {
+        var guest = await api.ClientAsync(TestAccounts.GastA);
+        var start = NextStart();
+        var rideId = await CreateRideAsync(Request(start));
+        Assert.Single(await ReadOccupancyAsync(guest, start));
+
+        // A draft can be published by assigning a driver, before anybody has entered the start.
+        await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.Startzeit, default(DateTime)));
+        Assert.Empty(await ReadOccupancyAsync(guest, default));
+
+        await ChangeRideAsync(rideId, setters => setters
+            .SetProperty(ride => ride.FahrzeugId, (int?)null)
+            .SetProperty(ride => ride.Startzeit, start));
+        Assert.Empty(await ReadOccupancyAsync(guest, start));
+    }
+
+    // Rides from earlier versions can lack an end.
+    [MariaDbTheory]
+    [InlineData("standard")]
+    [InlineData("rental")]
+    [InlineData("Vermietung")]
+    public async Task WithoutAnEndTheUsualDurationCounts(string type)
+    {
+        var guest = await api.ClientAsync(TestAccounts.GastA);
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var settings = await admin.GetFromJsonAsync<SystemSettingsDto>("/api/v1/admin/settings");
+        using (var change = await admin.PutAsJsonAsync("/api/v1/admin/settings", settings! with { DefaultRideDurationMinutes = 75 }))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, change);
+        var start = NextStart();
+        var nextDay = NextStart(); // A rental lasts until then.
+        var rideId = await CreateRideAsync(Request(start, type: type));
+
+        await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.Endzeit, (DateTime?)null));
+
+        Assert.Equal(type == "standard" ? start.AddMinutes(75) : nextDay.Date.AddDays(1), await ReadEndOfOccupancyAsync(guest, start));
+
+        await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.DatumBis, (DateTime?)null));
+
+        Assert.Equal(type == "standard" ? start.AddMinutes(75) : start.Date.AddDays(1), await ReadEndOfOccupancyAsync(guest, start));
+    }
+
+    // The last check mark enters that moment as the end, in UTC. The passengers may have been checked off
+    // days later or too early.
+    [MariaDbTheory]
+    [InlineData(-3)]
+    [InlineData(3)]
+    public async Task TheMomentOfTheLastCheckMarkIsNotTheEnd(int daysFromToday)
+    {
+        var guest = await api.ClientAsync(TestAccounts.GastA);
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var start = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(daysFromToday).ToDateTime(new TimeOnly(9, 0));
+        var request = Request(start);
+        var rideId = await CreateRideAsync(request with
+        {
+            Teilnehmer = [request.Teilnehmer[0] with { Startzeit = start.AddHours(4), Endzeit = null }],
+            Fahrt = request.Fahrt with { Endzeit = start.AddHours(5) }
+        });
+
+        foreach (var passenger in (await ReadListedRideAsync(dispatcher, rideId)).GetProperty("teilnehmer").EnumerateArray())
+        {
+            using var check = await dispatcher.PatchAsJsonAsync(
+                $"/api/v1/participants/{passenger.GetProperty("id").GetInt32()}/completion", new FahrtTeilnehmerCheckDto(true));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, check);
+        }
+
+        Assert.Equal("Abgeschlossen", (await ReadListedRideAsync(dispatcher, rideId)).GetProperty("status").GetString());
+        Assert.Equal(start.AddHours(4), await ReadEndOfOccupancyAsync(guest, start));
+    }
+
+    // Saving a ride rejects such an end today, but it can be in older data.
+    [MariaDbFact]
+    public async Task AnEndBeforeTheStartDoesNotCount()
+    {
+        var guest = await api.ClientAsync(TestAccounts.GastA);
+        var start = NextStart();
+        var rideId = await CreateRideAsync(Request(start));
+
+        await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.Endzeit, start.AddHours(-8)));
+
+        Assert.True(await ReadEndOfOccupancyAsync(guest, start) > start);
+    }
+
+    [MariaDbFact]
+    public async Task GuestsSeeOnlyTheVehiclesOfTheirInitiative()
+    {
+        // The test data has one ride in each initiative at the same time.
+        foreach (var (account, vehicle) in new[] { (TestAccounts.GastA, api.Data.VehicleA), (TestAccounts.GastB, api.Data.VehicleB) })
+        {
+            var occupancy = await ReadAsync(await api.ClientAsync(account), OccupancyPath);
+
+            Assert.Equal([vehicle], occupancy.EnumerateArray().Select(entry => entry.GetProperty("fahrzeugId").GetInt32()).Distinct());
+        }
+    }
+
+    private const string OccupancyPath = "/api/v1/vehicles/occupancy";
+
+    private static void AssertOnlyVehicleAndTime(JsonElement entry)
+        => Assert.Equal(["fahrzeugId", "von", "bis"], entry.EnumerateObject().Select(field => field.Name));
+
+    private static async Task<JsonElement[]> ReadOccupancyAsync(HttpClient client, DateTime start)
+        => (await ReadAsync(client, OccupancyPath)).EnumerateArray().Where(entry => entry.GetProperty("von").GetDateTime() == start).ToArray();
+
+    private static async Task<DateTime> ReadEndOfOccupancyAsync(HttpClient client, DateTime start)
+        => Assert.Single(await ReadOccupancyAsync(client, start)).GetProperty("bis").GetDateTime();
+
+    private Task<int> ChangeRideAsync(int rideId, Action<UpdateSettersBuilder<Fahrten>> change)
+        => api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == rideId).ExecuteUpdateAsync(change));
 
     private static void AssertContainsAll(JsonElement ride, string[] values)
     {

@@ -12,12 +12,13 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 
 | Daten | Admin, Disponent | Fahrer | Gast |
 | --- | --- | --- | --- |
-| Fahrten | alle, auch Entwürfe | veröffentlichte, vollständig nur die eigenen | veröffentlichte als Übersicht |
+| Fahrten | alle, auch Entwürfe | veröffentlichte, vollständig nur die eigenen | nein (403) |
 | Fahrt im Detail | ja | wie in der Liste | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
 | Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | ja, keine Entwürfe | nein (403) |
 | `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
-| `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung und Kennzeichen |
+| `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
+| Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
 
@@ -27,21 +28,29 @@ Disponenten, Fahrer und Gäste sehen nur Daten ihrer Initiative, siehe [initiati
 
 Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigenen Fahrten. Eine Fahrt ist die eigene, solange der Fahrer eingetragen ist. Meldet er sich ab oder trägt die Disposition jemand anderen ein, sieht er nur noch die Übersicht.
 
-| Angabe | Admin, Disponent | Fahrer, eigene Fahrt | Fahrer, andere Fahrt | Gast |
-| --- | --- | --- | --- | --- |
-| Datum, Zeiten, Art, Status, Fahrzeug | ja | ja | ja | ja |
-| Zahl der Fahrgäste | ja | ja | ja | nein |
-| Ist ein Fahrer eingetragen? | ja | ja | ja | ja |
-| Titel | ja | ja | nur bei Themenfahrten | nur bei Themenfahrten |
-| Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein | nein |
-| Name, Telefon, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein | nein |
-| Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung) | ja | nein | nein | nein |
+| Angabe | Admin, Disponent | Fahrer, eigene Fahrt | Fahrer, andere Fahrt |
+| --- | --- | --- | --- |
+| Datum, Zeiten, Art, Status, Fahrzeug | ja | ja | ja |
+| Zahl der Fahrgäste | ja | ja | ja |
+| Ist ein Fahrer eingetragen? | ja | ja | ja |
+| Titel | ja | ja | nur bei Themenfahrten |
+| Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein |
+| Name, Telefon, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein |
+| Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung) | ja | nein | nein |
 
 - Der Titel einer Vermietung ist der Name des Mieters, das Ziel einer Rückfahrt oft eine Wohnadresse. Deshalb fehlen beide in der Übersicht. Der Titel einer Themenfahrt richtet sich an alle und darf keine Namen enthalten.
-- `nurUebersicht` sagt der Oberfläche, dass Angaben fehlen. Bei Fahrern lässt sie diese Felder weg und zeigt beim Aufklappen einer Standard- oder Themenfahrt einen Hinweis.
+- `nurUebersicht` sagt der Oberfläche, dass Angaben fehlen. Sie lässt diese Felder weg und zeigt beim Aufklappen einer Standard- oder Themenfahrt einen Hinweis.
 - Eine laufende Fahrt hat kein Ende mehr, sobald der erste Fahrgast abgehakt ist. In der Übersicht steht dann die letzte Ankunfts- oder Abholzeit, wie sie auch der Kalender für die eigene Fahrt zeigt.
 - Alte Fahrten ohne Teilstrecke haben die Abholadresse nur beim Fahrgast. Nur dann bekommt der Fahrer sie von dort.
 - Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten.
+
+## Was Gäste sehen
+
+Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die Fahrt dahinter. `GET /api/v1/vehicles/occupancy` liefert je Eintrag nur Fahrzeug, Beginn und Ende. Wer dort ein Feld ergänzt, zeigt es allen Gästen.
+
+- Entwürfe, stornierte Fahrten und Fahrten ohne Fahrzeug stehen nicht darin.
+- Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt, sobald bei mehreren Fahrgästen der erste abgehakt ist. Beim letzten Haken trägt der Server dessen Zeitpunkt als Ende ein, der hier nicht zählt.
+- Die Oberfläche zeigt je Fahrzeug eine Farbe. Ein Klick auf einen Tag öffnet die Tagesansicht.
 
 ## Neue Endpunkte
 

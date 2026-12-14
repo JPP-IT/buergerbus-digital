@@ -475,7 +475,7 @@ GET /api/v1/rides
 | Disponent | Verwaltung von Fahrten, Fahrgästen und Fahrzeugen |
 | Fahrer    | Registrierung auf Fahrten                         |
 | Benutzer  | Eigene Daten verwalten                            |
-| Gast      | Sieht Dashboard                                   |
+| Gast      | Sieht, wann Fahrzeuge belegt sind                 |
 
 ---
 

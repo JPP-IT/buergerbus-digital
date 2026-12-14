@@ -99,20 +99,16 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
-    public async Task AccountWithoutRoleSeesNoDraftsAndNoPersonalData()
+    public async Task AccountWithoutRoleSeesNoMoreThanAGuest()
     {
         var (id, email) = await api.CreateExtraAccountAsync();
         await api.WithDbAsync(db => db.BenutzerRollen.Where(item => item.BenutzerId == id).ExecuteDeleteAsync());
         var client = await api.LoginAsync(email, SeededApiFixture.Password);
 
-        var rides = await client.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-
-        Assert.NotNull(rides);
-        Assert.DoesNotContain(rides, ride => ride.Id == api.Data.RideA2Draft);
-        Assert.All(rides, ride => Assert.Empty(ride.Teilnehmer));
+        await AssertForbiddenAsync(client.GetAsync("/api/v1/rides"));
         await AssertForbiddenAsync(client.GetAsync($"/api/v1/rides/{api.Data.RideA1}"));
         await AssertForbiddenAsync(client.GetAsync("/api/v1/drivers"));
-        Assert.All((await client.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles"))!, AssertOnlyNameAndPlate);
+        Assert.All((await client.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles"))!, AssertOnlyWhatGuestsSee);
         await AssertForbiddenAsync(client.GetAsync($"/api/v1/vehicles/{api.Data.VehicleA}/maintenance"));
         await AssertForbiddenAsync(client.GetAsync($"/api/v1/vehicles/{api.Data.VehicleA}/damages"));
     }
@@ -253,16 +249,23 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         Assert.Contains(drivers!, item => item.FahrerId == api.Data.DriverIds[TestAccounts.FahrerA.Key]);
     }
 
-    [MariaDbFact]
-    public async Task GuestsSeeOnlyNameAndPlateOfVehicles()
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GuestsSeeOnlyTheBasicsOfVehicles(bool isActive)
     {
         var vehicleId = await CreateVehicleAsync();
+        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicleId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Aktiv, isActive)));
         var guest = await api.ClientAsync(TestAccounts.GastA);
 
         var vehicles = await guest.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles");
 
-        Assert.Contains(vehicles!, vehicle => vehicle.GetProperty("id").GetInt32() == vehicleId);
-        Assert.All(vehicles!, AssertOnlyNameAndPlate);
+        var vehicle = Assert.Single(vehicles!, item => item.GetProperty("id").GetInt32() == vehicleId);
+        Assert.Equal("Testbus Rechte", vehicle.GetProperty("bezeichnung").GetString());
+        Assert.StartsWith("T-", vehicle.GetProperty("kennzeichen").GetString());
+        Assert.Equal(isActive, vehicle.GetProperty("aktiv").GetBoolean());
+        Assert.All(vehicles!, AssertOnlyWhatGuestsSee);
     }
 
     [MariaDbTheory]
@@ -527,8 +530,8 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         return (id, await api.LoginAsync(email, SeededApiFixture.Password));
     }
 
-    private static void AssertOnlyNameAndPlate(JsonElement vehicle)
-        => Assert.Equal(["bezeichnung", "id", "kennzeichen"], vehicle.EnumerateObject().Select(property => property.Name).Order());
+    private static void AssertOnlyWhatGuestsSee(JsonElement vehicle)
+        => Assert.Equal(["aktiv", "bezeichnung", "id", "kennzeichen"], vehicle.EnumerateObject().Select(property => property.Name).Order());
 
     private static async Task AssertForbiddenAsync(Task<HttpResponseMessage> request)
     {

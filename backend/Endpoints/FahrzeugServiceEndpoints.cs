@@ -37,12 +37,12 @@ public static class FahrzeugServiceEndpoints
             var canManage = AuthUtils.CanManageVehicles(principal);
             if (!canManage && !AuthUtils.IsFahrer(principal))
             {
-                // A guest needs no more than the name for the calendar.
+                // A guest needs no more than this for the calendar.
                 return Results.Ok(await db.Fahrzeuge
                     .AsNoTracking()
                     .Where(f => f.InitiativeId == requestingInitiativeId)
                     .OrderBy(f => f.Kennzeichen)
-                    .Select(f => new FahrzeugNameDto(f.Id, f.Kennzeichen, f.Bezeichnung))
+                    .Select(f => new FahrzeugNameDto(f.Id, f.Kennzeichen, f.Bezeichnung, f.Aktiv))
                     .ToListAsync());
             }
 
