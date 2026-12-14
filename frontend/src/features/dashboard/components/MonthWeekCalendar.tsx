@@ -1,9 +1,9 @@
-import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { CalendarDay } from "../utils/calendarViewUtils";
 import { isSameDay, toDateKey } from "../utils/dateUtils";
 import {
   getRideCalendarTitle,
+  getRideColor,
   formatTripTimeRange,
 } from "../utils/rideDisplayUtils";
 
@@ -18,7 +18,6 @@ type MonthWeekCalendarProps = {
 };
 
 const weekDays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-const statusMetadata = rideStatusMetadata;
 
 export function MonthWeekCalendar({
   activeCalendarDays,
@@ -81,7 +80,7 @@ export function MonthWeekCalendar({
                     return (
                       <span
                         key={ride.id}
-                        className={`block truncate rounded-full px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white ${statusMetadata[ride.status].color}`}
+                        className={`block truncate rounded-full px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white ${getRideColor(ride)}`}
                         title={getRideCalendarTitle(ride)}
                       >
                         {rideDisplayTime}
@@ -96,7 +95,7 @@ export function MonthWeekCalendar({
                       title={getRideCalendarTitle(ride)}
                     >
                       <span
-                        className={`block truncate rounded-full px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white ${statusMetadata[ride.status].color}`}
+                        className={`block truncate rounded-full px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white ${getRideColor(ride)}`}
                       >
                         {rideDisplayTime}
                       </span>

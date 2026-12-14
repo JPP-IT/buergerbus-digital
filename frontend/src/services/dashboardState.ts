@@ -23,7 +23,7 @@ export type BackendFahrtDto = {
   fahrerId?: number | null
   fahrzeugId?: number | null
   teilnehmer?: BackendFahrtTeilnehmerDto[] | null
-  anzahlFahrgaeste: number | null
+  anzahlFahrgaeste: number
   fahrerEingetragen: boolean
   nurUebersicht: boolean
 }

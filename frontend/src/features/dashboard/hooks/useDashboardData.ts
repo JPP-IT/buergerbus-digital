@@ -25,6 +25,7 @@ type UseDashboardDataParams = {
   selectedInitiativeId: number | null;
   canManageInitiatives: boolean;
   canManagePassengers: boolean;
+  canViewRides: boolean;
   canViewDrivers: boolean;
 };
 
@@ -51,6 +52,7 @@ export function useDashboardData({
   selectedInitiativeId,
   canManageInitiatives,
   canManagePassengers,
+  canViewRides,
   canViewDrivers,
 }: UseDashboardDataParams): UseDashboardDataResult {
   const [calendarRides, setCalendarRides] = useState<CalendarRide[]>([]);
@@ -114,7 +116,7 @@ export function useDashboardData({
         setIsDashboardHydrated(false);
         setCalendarRides([]);
 
-        if (canManageInitiatives && selectedInitiativeId == null) {
+        if (!canViewRides || (canManageInitiatives && selectedInitiativeId == null)) {
           setIsDashboardHydrated(true);
           return;
         }
@@ -144,7 +146,7 @@ export function useDashboardData({
     return () => {
       isCancelled = true;
     };
-  }, [canManageInitiatives, selectedInitiativeId]);
+  }, [canManageInitiatives, canViewRides, selectedInitiativeId]);
 
   useEffect(() => {
     if (!canManageInitiatives) {

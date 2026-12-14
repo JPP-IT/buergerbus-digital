@@ -80,5 +80,8 @@ jobs:
         run: npm run lint
       - name: Ride time test
         run: npm run test:ride-time
+        env:
+          # The runner uses UTC, which has no change of the clock.
+          TZ: Europe/Berlin
       - name: Build
         run: npm run build
