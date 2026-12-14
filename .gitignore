@@ -67,6 +67,7 @@ Thumbs.db
 .env.backup.*
 .env.install.*
 .buergerbus-start.lock/
+/backups/
 *.local
 .vs/
 

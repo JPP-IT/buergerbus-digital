@@ -200,7 +200,14 @@ cd buergerbus-digital
 
 Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`.
 
-Mit einer vollständigen `.env` genügt ein erneuter Aufruf von `./start.sh`. Der Assistent übernimmt vorhandene Einstellungen und ergänzt fehlende Werte nach Zustimmung. Bewahre `.env` zusammen mit den Datenbanksicherungen geschützt auf. Wenn ein bestehendes Datenbank-Volume seine Konfiguration verloren hat, stelle zuerst die ursprüngliche `.env` aus der Sicherung wieder her.
+### Bestehende Installation verwalten
+
+Mit einer vorhandenen `.env` bietet `./start.sh` im Terminal die Auswahl zum Starten, Bearbeiten oder Sichern der Installation. Für den direkten Start und für Automatisierungen ist `./start.sh --start` verfügbar.
+
+- **Konfiguration bearbeiten.** `./start.sh --configure` öffnet eine Kopie der `.env` im Editor. Der Assistent verwendet `VISUAL`, dann `EDITOR`, anschließend `nano` oder `vi`. Nach dem Schließen prüft er den Entwurf und fragt vor dem Speichern. Dabei sichert er die bisherige Datei als `.env.backup.*`. Den Start der Container bestätigst du gesondert. Compose-Projekt und Umgebung bleiben der Installation zugeordnet. Zugangsdaten eines bestehenden Datenbank-Volumes bleiben erhalten.
+- **Datenbank sichern.** `./start.sh --backup` erstellt aus der laufenden MariaDB dieses Compose-Projekts eine komprimierte SQL-Sicherung in `backups/`. Der Befehl benötigt `gzip` und lässt die laufenden Dienste weiterarbeiten. Das Archiv enthält die Anwendungsdatenbank samt Daten und Schema und wird lokal mit restriktiven Dateirechten gespeichert. [MariaDB-Dokumentation zu `mariadb-dump`](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump)
+
+Der Assistent ergänzt bei einem Start fehlende Werte nach Zustimmung. Bewahre `.env` zusammen mit den Datenbanksicherungen geschützt auf. Wenn ein bestehendes Datenbank-Volume seine Konfiguration verloren hat, stelle zuerst die ursprüngliche `.env` aus der Sicherung wieder her.
 
 ## Development
 

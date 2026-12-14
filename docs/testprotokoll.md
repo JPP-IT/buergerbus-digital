@@ -198,6 +198,11 @@ Alle Testläufe verwendeten separate Compose-Projekte und synthetische Daten.
 
 Die Vollinstallation auf einem eigenständigen Linux-Host und öffentliches HTTPS mit echter DNS-Domain und Let’s Encrypt stehen für die Serverabnahme aus. Der externe Proxy wurde lokal nachgebildet. Der Netzwerkpfad zur zentralen Proxy-VM gehört ebenfalls zur Serverabnahme.
 
+### Wartung bestehender Installationen am 14.12.2026
+
+- Das Terminalmenü und die Bearbeitung einer `.env`-Kopie sind geprüft. Speichern ohne Compose-Start und Speichern mit anschließendem Start wurden getrennt getestet. Abgelehnte, ungültige und an ein bestehendes Datenbank-Volume gebundene Änderungen ließen die ursprüngliche Datei unverändert.
+- Ein komprimierter Dump aus MariaDB 11.4.14 wurde in eine zweite temporäre MariaDB importiert. Tabelle, View und zwei Binärdatensätze stimmten bytegenau überein. Konfiguration und Quellcontainer blieben erhalten. Ein fehlgeschlagener Dump hinterließ kein Archiv.
+
 ---
 
 ## 12. Bekannte offene Punkte

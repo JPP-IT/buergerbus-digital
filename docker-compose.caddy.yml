@@ -24,8 +24,8 @@ services:
       CADDY_DOMAIN: ${CADDY_DOMAIN:?CADDY_DOMAIN fehlt}
       CADDY_EMAIL: ${CADDY_EMAIL:?CADDY_EMAIL fehlt}
     ports:
-      - "${CADDY_BIND_IP:+${CADDY_BIND_IP}:}80:80"
-      - "${CADDY_BIND_IP:+${CADDY_BIND_IP}:}443:443"
+      - "${CADDY_BIND_IP:+${CADDY_BIND_IP:-}:}80:80"
+      - "${CADDY_BIND_IP:+${CADDY_BIND_IP:-}:}443:443"
     volumes:
       - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

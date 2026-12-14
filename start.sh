@@ -35,6 +35,21 @@ ask_secret() {
   printf '%s\n' "$value"
 }
 
+ask_action() {
+  local choice
+  printf '\n1) Anwendung starten oder aktualisieren\n2) Konfiguration bearbeiten\n3) Datenbank sichern\n4) Beenden\n' >&2
+  while true; do
+    choice="$(ask_value 'Aktion' '1')"
+    case "$choice" in
+      1) printf '%s\n' --start; return ;;
+      2) printf '%s\n' --configure; return ;;
+      3) printf '%s\n' --backup; return ;;
+      4) printf '%s\n' --exit; return ;;
+    esac
+    printf 'Bitte 1, 2, 3 oder 4 eingeben.\n' >&2
+  done
+}
+
 generate_password() {
   if command -v openssl >/dev/null 2>&1; then
     openssl rand -hex 32
@@ -120,6 +135,7 @@ existing=false
 approved=false
 locked=false
 candidate=''
+dump_candidate=''
 
 compose() (
   # Only the installer fields are taken from the chosen dotenv file.
@@ -151,7 +167,7 @@ decode_json_string() {
 }
 
 read_existing_config() {
-  local rendered line key
+  local file=${1:-$env_file} rendered line key
   local property_pattern='^[[:blank:]]*"([A-Z_][A-Z_0-9]*)":[[:blank:]]*"(([^"\\]|\\.)*)",?[[:blank:]]*$'
   # Let Compose parse the dotenv grammar. JSON keeps multiline or quoted values
   # inside one property and limits the result to the explicitly selected keys.
@@ -159,8 +175,9 @@ read_existing_config() {
     {
       printf 'services:\n  installer-config:\n    image: scratch\n    environment:\n'
       for key in "${managed_keys[@]}"; do printf '      %s: "${%s-}"\n' "$key" "$key"; done
-    } | compose --env-file "$env_file" -f - config --format json 2>/dev/null
-  )" || fail "Die bestehende .env lässt sich nicht von Docker Compose lesen. Sie bleibt unverändert."
+    } | compose --env-file "$file" -f - config --format json 2>/dev/null
+  )" || fail "Docker Compose kann die Konfiguration nicht lesen. Die bestehende .env bleibt erhalten."
+  settings=()
   while IFS= read -r line; do
     line="${line%$'\r'}"
     [[ "$line" =~ $property_pattern ]] || continue
@@ -237,6 +254,32 @@ check_db_credentials() {
   fi
 }
 
+backup_database() {
+  local db_container name archive
+  command -v gzip >/dev/null 2>&1 || fail "gzip wird für das Datenbank-Backup benötigt."
+  db_container="$(docker ps --quiet --no-trunc --filter "label=com.docker.compose.project=$project" \
+    --filter 'label=com.docker.compose.service=db')" || fail "Der Datenbank-Container konnte nicht geprüft werden."
+  [[ "$db_container" =~ ^[0-9a-f]{64}$ ]] || fail "Für $project muss genau ein Datenbank-Container laufen."
+
+  mkdir -p -- backups
+  dump_candidate="$(mktemp "backups/.${project}_$(date -u +%Y%m%dT%H%M%SZ)_XXXXXX")" ||
+    fail "Temporäre Backup-Datei konnte nicht angelegt werden."
+  name="${dump_candidate##*/}"
+  archive="backups/${name#.}.sql.gz"
+  info "Sichere die MariaDB des Docker-Projekts $project."
+  if ! docker exec "$db_container" sh -ec '
+    export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD fehlt}"
+    exec mariadb-dump --user=root --protocol=socket --single-transaction --quick --hex-blob \
+      --routines --events --databases -- "${MYSQL_DATABASE:?MYSQL_DATABASE fehlt}"
+  ' | gzip -c > "$dump_candidate"; then
+    fail "Der MariaDB-Dump ist fehlgeschlagen."
+  fi
+  gzip -t -- "$dump_candidate" || fail "Die komprimierte Sicherung konnte nicht geprüft werden."
+  mv -- "$dump_candidate" "$archive"
+  dump_candidate=''
+  info "Datenbank-Backup erstellt. Datei $PWD/$archive"
+}
+
 check_legacy_proxy() {
   local service=$1 running
   running="$(docker ps --format '{{.Names}}' --filter "label=com.docker.compose.project=$project" \
@@ -274,8 +317,6 @@ configure_proxy() {
     *) fail "REVERSE_PROXY_MODE muss caddy oder external sein." ;;
   esac
 
-  check_legacy_proxy nginx
-  if [[ "${settings[REVERSE_PROXY_MODE]}" == external ]]; then check_legacy_proxy caddy; fi
   if [[ -n "${settings[FRONTEND_ORIGIN]-}" ]]; then
     authority="${settings[FRONTEND_ORIGIN]#https://}"
   elif [[ -n "${settings[CADDY_DOMAIN]-}" && "${settings[REVERSE_PROXY_MODE]}" == caddy ]]; then
@@ -416,14 +457,59 @@ validate_config() {
   fi
 }
 
-write_candidate() {
+create_candidate() {
+  [[ ! -L "$env_file" ]] || fail "Ergänze die Angaben in der Zieldatei der verlinkten .env."
+  candidate="$(mktemp .env.install.XXXXXX)" || fail "Temporäre Konfiguration konnte nicht erstellt werden."
+  if $existing; then cat -- "$env_file" > "$candidate"; fi
+}
+
+edit_existing_config() {
+  local editor_command=${VISUAL:-${EDITOR:-}} key
+  local -a editor=() protected_keys=()
+  local -A original=()
+  for key in ASPNETCORE_ENVIRONMENT COMPOSE_PROFILES; do
+    if [[ -n "${settings[$key]-}" ]]; then protected_keys+=("$key"); fi
+  done
+  if find_db_volume "$project"; then protected_keys+=("${db_keys[@]}"); fi
+  for key in "${protected_keys[@]}"; do original[$key]="${settings[$key]-}"; done
+
+  if [[ -n "$editor_command" ]]; then
+    if [[ -x "$editor_command" ]]; then
+      editor=("$editor_command")
+    else
+      IFS=$' \t' read -r -a editor <<< "$editor_command"
+    fi
+  elif command -v nano >/dev/null 2>&1; then
+    editor=(nano)
+  elif command -v vi >/dev/null 2>&1; then
+    editor=(vi)
+  else
+    fail "Kein Editor gefunden. Setze VISUAL oder EDITOR auf deinen Editor."
+  fi
+  (( ${#editor[@]} )) || fail "VISUAL oder EDITOR enthält keinen Editor."
+
+  create_candidate
+  info "Bearbeite die Kopie der .env und schließe den Editor, um sie zu prüfen."
+  "${editor[@]}" "$candidate" || fail "Der Editor wurde mit einem Fehler geschlossen."
+  [[ -f "$candidate" && ! -L "$candidate" ]] || fail "Der Editor hat keine reguläre Konfigurationsdatei hinterlassen."
+  if cmp -s -- "$env_file" "$candidate"; then
+    info "Konfiguration unverändert."
+    exit 0
+  fi
+  chmod 600 -- "$candidate"
+  read_existing_config "$candidate"
+  [[ "${settings[COMPOSE_PROJECT_NAME]:-$legacy_project}" == "$project" ]] ||
+    fail "Verwende für ein anderes Compose-Projekt einen eigenen Checkout."
+  for key in "${protected_keys[@]}"; do
+    [[ "${settings[$key]-}" == "${original[$key]}" ]] ||
+      fail "$key ist an die bestehende Installation gebunden. Die .env bleibt erhalten."
+  done
+}
+
+append_settings() {
   local key value
   if $existing; then
-    cat "$env_file" > "$candidate"
-    printf '\n' >> "$candidate"
-  fi
-  if $existing; then
-    printf '# Ergänzt durch den Bürgerbus-Installationsassistenten\n' >> "$candidate"
+    printf '\n# Ergänzt durch den Bürgerbus-Installationsassistenten\n' >> "$candidate"
   else
     printf '# Bürgerbus Digital · Docker Compose\n' >> "$candidate"
   fi
@@ -438,6 +524,7 @@ write_candidate() {
 
 cleanup() {
   if [[ -n "$candidate" ]]; then rm -f -- "$candidate"; fi
+  if [[ -n "$dump_candidate" ]]; then rm -f -- "$dump_candidate"; fi
   if $locked; then rmdir -- "$lock_dir"; fi
 }
 trap cleanup EXIT
@@ -462,10 +549,17 @@ probe() {
   return 1
 }
 
+action="${1:-}"
+(( $# <= 1 )) || fail "Aufruf mit ./start.sh [--start|--configure|--backup|--help]"
+case "$action" in
+  ''|--start|--configure|--backup) ;;
+  --help) info "Aufruf mit ./start.sh [--start|--configure|--backup]"; exit 0 ;;
+  *) fail "Unbekannte Aktion $action. Verwende ./start.sh --help." ;;
+esac
+
 cd "$(repo_root)"
 [[ -f docker-compose.yml ]] || fail "docker-compose.yml fehlt."
 command -v docker >/dev/null 2>&1 || fail "Docker fehlt. Installiere Docker Engine oder Docker Desktop."
-command -v curl >/dev/null 2>&1 || fail "curl fehlt. Installiere curl für die Erreichbarkeitsprüfung."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 ist nicht verfügbar."
 docker info >/dev/null 2>&1 || fail "Die Docker Engine ist nicht erreichbar."
 umask 077
@@ -479,9 +573,17 @@ legacy_project="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9
 
 if [[ -f "$env_file" ]]; then
   existing=true
+  if [[ -z "$action" && -t 0 && -t 1 ]]; then action="$(ask_action)"; fi
+  if [[ "$action" == --exit ]]; then exit 0; fi
+  env_checksum="$(sha256sum -- "$env_file")"
   read_existing_config
-  check_db_credentials "${settings[COMPOSE_PROJECT_NAME]:-$legacy_project}"
+  project="${settings[COMPOSE_PROJECT_NAME]:-$legacy_project}"
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "COMPOSE_PROJECT_NAME ist ungültig."
+  if [[ "$action" == --backup ]]; then backup_database; exit 0; fi
+  check_db_credentials "$project"
+  if [[ "$action" == --configure ]]; then edit_existing_config; fi
 else
+  [[ "$action" != --configure && "$action" != --backup ]] || fail "Richte zuerst eine Installation mit ./start.sh ein."
   check_db_credentials "$legacy_project"
 fi
 
@@ -541,22 +643,47 @@ validate_config
 
 selected_env="$env_file"
 if (( ${#added[@]} )); then
-  [[ ! -L "$env_file" ]] || fail "Die verlinkte .env bleibt unverändert. Ergänze die fehlenden Angaben in der Zieldatei."
-  candidate="$(mktemp .env.install.XXXXXX)" || fail "Temporäre Konfiguration konnte nicht erstellt werden."
-  write_candidate
-  selected_env="$candidate"
+  if [[ -z "$candidate" ]]; then create_candidate; fi
+  append_settings
 fi
+if [[ -n "$candidate" ]]; then selected_env="$candidate"; fi
 
 launch_options=(-p "$project" --env-file "$selected_env" "${compose_files[@]}" "${profiles[@]}")
 compose "${launch_options[@]}" config --quiet >/dev/null 2>&1 ||
   fail "Docker Compose konnte die Konfiguration nicht validieren. Die bestehende .env bleibt unverändert."
 if [[ -n "$candidate" ]]; then
+  if [[ "$action" == --configure ]] && ! ask_yes_no 'Geprüfte Konfiguration speichern? (j/N)' n; then
+    info "Konfiguration unverändert."
+    exit 0
+  fi
+  if $existing; then
+    [[ ! -L "$env_file" && "$env_checksum" == "$(sha256sum -- "$env_file")" ]] ||
+      fail "Die .env wurde zwischenzeitlich geändert. Starte die Bearbeitung erneut."
+    env_backup="$(mktemp ".env.backup.$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")" ||
+      fail "Die bisherige .env konnte nicht gesichert werden."
+    if ! cat -- "$env_file" > "$env_backup"; then
+      rm -f -- "$env_backup"
+      fail "Die bisherige .env konnte nicht gesichert werden."
+    fi
+    info "Bisherige Konfiguration gesichert in $env_backup."
+  elif [[ -e "$env_file" || -L "$env_file" ]]; then
+    fail "Eine .env ist inzwischen vorhanden. Starte den Assistenten erneut."
+  fi
   mv -f -- "$candidate" "$env_file"
   candidate=''
   launch_options[3]="$env_file"
-  info "Konfiguration gespeichert. Das initiale Admin-Passwort steht in .env unter SEED_ADMIN_PASSWORD."
+  info "Konfiguration gespeichert."
+  if ! $existing; then info "Das initiale Admin-Passwort steht in .env unter SEED_ADMIN_PASSWORD."; fi
 fi
 
+if [[ "$action" == --configure ]] && ! ask_yes_no 'Dienste jetzt mit der neuen Konfiguration starten? (j/N)' n; then
+  exit 0
+fi
+command -v curl >/dev/null 2>&1 || fail "curl fehlt. Installiere curl für die Erreichbarkeitsprüfung."
+if [[ "$profile" != dev ]]; then
+  check_legacy_proxy nginx
+  if [[ "${settings[REVERSE_PROXY_MODE]}" == external ]]; then check_legacy_proxy caddy; fi
+fi
 info "Starte Docker-Projekt $project (${settings[ASPNETCORE_ENVIRONMENT]})."
 if ! compose "${launch_options[@]}" up -d --build --wait --wait-timeout 180; then
   compose "${launch_options[@]}" ps
