@@ -12,7 +12,7 @@ public static class PublicFooterEndpoints
         {
             var footer = await footerService.GetPublicFooterAsync(cancellationToken);
             return Results.Ok(footer);
-        });
+        }).AllowAnonymous();
 
         return app;
     }

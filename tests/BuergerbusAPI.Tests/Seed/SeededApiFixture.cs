@@ -83,11 +83,13 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return client;
     }
 
-    // Additional account in initiative A for tests that change password or status.
-    internal async Task<(int Id, string Email)> CreateExtraAccountAsync(string role = AuthUtils.DisponentRole)
+    // Additional account in initiative A for tests that change password, status or roles.
+    // Without roles it is a dispatcher; a driver also gets the driver profile, as in the application.
+    internal async Task<(int Id, string Email)> CreateExtraAccountAsync(params string[] extraRoles)
     {
         var suffix = Guid.NewGuid().ToString("N")[..12];
-        var account = new TestAccount($"extra-{suffix}", $"Test Extra {suffix}", TestAccounts.InitiativeA, [role]);
+        var account = new TestAccount($"extra-{suffix}", $"Test Extra {suffix}", TestAccounts.InitiativeA,
+            extraRoles is [] ? [AuthUtils.DisponentRole] : extraRoles);
         var id = await WithScopeAsync(async services =>
         {
             var db = services.GetRequiredService<AppDbContext>();
@@ -95,6 +97,8 @@ public sealed class SeededApiFixture : IAsyncLifetime
             var roles = await db.Rollen.ToDictionaryAsync(item => item.Rollenname);
             var user = TestData.CreateUser(account, initiative, roles,
                 services.GetRequiredService<IPasswordHasher<Benutzer>>(), DateTime.UtcNow);
+            if (account.Roles.Contains(AuthUtils.FahrerRole))
+                user.Fahrer = new Fahrer { Aktiv = true, AngelegtAm = DateTime.UtcNow };
             db.Benutzer.Add(user);
             await db.SaveChangesAsync();
             return user.Id;
@@ -151,6 +155,21 @@ public sealed class SeededApiFixture : IAsyncLifetime
     {
         await using var scope = Host.Services.CreateAsyncScope();
         return await action(scope.ServiceProvider);
+    }
+
+    // The database refuses only this log entry, so everything before it is stored as usual.
+    internal async Task<T> WithoutLogEntryAsync<T>(string action, Func<Task<T>> run)
+    {
+        var trigger = $"CREATE TRIGGER TestRefusesEntry BEFORE INSERT ON AuditLogs FOR EACH ROW IF NEW.Action = '{action}' THEN SIGNAL SQLSTATE '45000'; END IF";
+        await WithDbAsync(db => db.Database.ExecuteSqlRawAsync(trigger));
+        try
+        {
+            return await run();
+        }
+        finally
+        {
+            await WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER TestRefusesEntry"));
+        }
     }
 
     internal Task<T> WithDbAsync<T>(Func<AppDbContext, Task<T>> action)

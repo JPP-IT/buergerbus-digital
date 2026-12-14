@@ -21,7 +21,7 @@ public static partial class FahrtenEndpoints
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, fahrt);
+            var access = ValidateRideAccess(httpContext.User, fahrt);
             if (access is not null)
             {
                 return access;
@@ -100,6 +100,12 @@ public static partial class FahrtenEndpoints
 
             var initiativeId = AuthUtils.GetInitiativeId(user);
             if (!initiativeId.HasValue || initiativeId.Value != fahrt.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            // A driver would publish the draft this way, without the checks of a real ride.
+            if (IsDraft(fahrt.Status))
             {
                 return Results.Forbid();
             }
@@ -204,6 +210,12 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            // Leaving a draft would publish it as an open ride.
+            if (IsDraft(fahrt.Status))
+            {
+                return Results.Forbid();
+            }
+
             var fahrerId = await db.Fahrer
                 .AsNoTracking()
                 .Where(f => f.BenutzerId == userId.Value)
@@ -250,7 +262,7 @@ public static partial class FahrtenEndpoints
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, fahrt);
+            var access = ValidateRideAccess(httpContext.User, fahrt);
             if (access is not null)
             {
                 return access;

@@ -114,11 +114,14 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, existing, request.Fahrt.InitiativeId);
+            var access = ValidateRideAccess(httpContext.User, existing, request.Fahrt.InitiativeId);
             if (access is not null)
             {
                 return access;
             }
+
+            // Without a stated initiative the ride stays where it is, also for an admin of another one.
+            request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? existing.InitiativeId } };
 
             var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, id);
             if (writeValidation is not null)
@@ -242,7 +245,7 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, ride);
+            var access = ValidateRideAccess(httpContext.User, ride);
             if (access is not null)
             {
                 return access;

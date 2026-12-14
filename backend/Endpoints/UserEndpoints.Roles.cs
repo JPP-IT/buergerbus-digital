@@ -162,6 +162,8 @@ public static partial class UserEndpoints
                 {
                     BenutzerId = user.Id,
                     RolleId = role.Id,
+                    // Needed below for the active role, before the entry is saved.
+                    Rolle = role,
                 });
             }
 
@@ -200,13 +202,16 @@ public static partial class UserEndpoints
 
             user.AktiveRolle = RolePriorityResolver.ResolveHighestRole(
                 user.BenutzerRollen.Select(br => br.Rolle?.Rollenname));
-            // Rollenänderungen und Fahrerstatus dauerhaft speichern
+            // Rollenänderungen und Fahrerstatus dauerhaft speichern, nur zusammen mit dem Protokolleintrag
+            await using var transaction = await db.Database.BeginTransactionAsync();
             await db.SaveChangesAsync();
 
             if (rolesChanged)
             {
                 await audit.WriteAsync("RolesChanged", "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername, previousRoles = previousRoles.Order(), roles = normalizedRoles.Order(), driverRoleActive = hasFahrerRole });
             }
+
+            await transaction.CommitAsync();
 
             if (rolesChanged)
             {

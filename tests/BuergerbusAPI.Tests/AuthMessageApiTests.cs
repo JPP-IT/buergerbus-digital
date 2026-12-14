@@ -84,11 +84,8 @@ public sealed class AuthMessageApiTests(SeededApiFixture api) : IClassFixture<Se
     public async Task OwnDriverStatusMessageIsReadable()
     {
         var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
-        await api.WithDbAsync(db =>
-        {
-            db.Fahrer.Add(new Fahrer { BenutzerId = id, Aktiv = false, AngelegtAm = DateTime.UtcNow });
-            return db.SaveChangesAsync();
-        });
+        await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Aktiv, false)));
         using var client = await api.LoginAsync(email, SeededApiFixture.Password);
 
         using var response = await client.PutAsJsonAsync($"/api/v1/users/{id}", new UpdateUserProfileRequest(

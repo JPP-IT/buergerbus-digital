@@ -161,8 +161,6 @@ public static partial class UserEndpoints
                 return Results.Problem("Die Einladung konnte nicht erzeugt werden. Das Konto wurde nicht angelegt.");
             }
 
-            await transaction.CommitAsync();
-
             var loadedUser = await db.Benutzer
                 .Include(u => u.Initiative)
                 .Include(u => u.BenutzerRollen)
@@ -172,7 +170,7 @@ public static partial class UserEndpoints
 
             if (loadedUser is null)
             {
-                return Results.Problem("Benutzer wurde angelegt, konnte aber nicht geladen werden.");
+                return Results.Problem("Das Konto konnte nicht angelegt werden.");
             }
 
             await audit.WriteAsync("Created", "User", "Success", AuthUtils.GetUserId(principal), loadedUser.Id.ToString(), loadedUser.InitiativeId, new
@@ -181,6 +179,8 @@ public static partial class UserEndpoints
                 role = normalizedRole,
                 driverProfileCreated = loadedUser.Fahrer is not null
             });
+
+            await transaction.CommitAsync();
 
             return Results.Created($"/api/v1/users/{loadedUser.Id}", UserMapper.CreateUserProfile(loadedUser));
         })
@@ -416,15 +416,21 @@ public static partial class UserEndpoints
                 user.Fahrer.GeaendertAm = DateTime.UtcNow;
             }
 
+            // The driver profile follows a change of the account status. Saving without such a change
+            // must not switch it on again, and a blocked account never has an active one.
+            if (user.Fahrer is not null)
+            {
+                var statusChanged = previousActive != user.Aktiv;
+                var driverActive = user.Aktiv && hasFahrerRole && (statusChanged || user.Fahrer.Aktiv);
+                if (user.Fahrer.Aktiv != driverActive)
+                {
+                    user.Fahrer.Aktiv = driverActive;
+                    user.Fahrer.GeaendertAm = DateTime.UtcNow;
+                }
+            }
+
             // Änderungen dauerhaft in der Datenbank speichern
             await db.SaveChangesAsync();
-
-            if (request.Aktiv.HasValue && user.Fahrer is not null)
-            {
-                user.Fahrer.Aktiv = user.Aktiv && hasFahrerRole;
-                user.Fahrer.GeaendertAm = DateTime.UtcNow;
-                await db.SaveChangesAsync();
-            }
 
             if (previousActive != user.Aktiv)
             {

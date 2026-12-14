@@ -2,6 +2,7 @@ using BuergerbusAPI.Data;
 using BuergerbusAPI.Endpoints;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
@@ -194,6 +195,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
+    // Applies wherever nothing else is stated, so a new endpoint is never open by mistake.
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });
 
 // Generous limits per address, because a training room or an office shares one. The strict
@@ -240,7 +243,7 @@ app.UseHealthChecks(readinessPath);
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi("/swagger/{documentName}/swagger.json");
+    app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
     app.UseSwaggerUI(options => options.SwaggerEndpoint("v1/swagger.json", "BuergerbusAPI v1"));
 }
 

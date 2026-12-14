@@ -19,6 +19,12 @@ public static class FahrerEndpoints
         ) =>
         {
             var principal = httpContext.User;
+            var canManage = AuthUtils.CanManageRides(principal);
+            if (!canManage && !AuthUtils.IsFahrer(principal))
+            {
+                return Results.Forbid();
+            }
+
             var isAdmin = AuthUtils.IsAdmin(principal);
             var claimInitiativeId = AuthUtils.GetInitiativeId(principal);
             if (!isAdmin && !claimInitiativeId.HasValue)
@@ -39,12 +45,16 @@ public static class FahrerEndpoints
                 return Results.BadRequest("Initiative ist erforderlich.");
             }
 
+            // Names, phone numbers and remarks of the others are personal data, so drivers see only themselves.
+            var onlyUserId = canManage ? null : AuthUtils.GetUserId(principal);
+
             var fahrerList = await db.Fahrer
                 .AsNoTracking()
                 .Include(f => f.Benutzer)
                 .Where(f => f.Aktiv
                     && f.Benutzer != null
                     && f.Benutzer.Aktiv
+                    && (canManage || f.BenutzerId == onlyUserId)
                     && f.Benutzer.InitiativeId == targetInitiativeId.Value
                     && f.Benutzer.BenutzerRollen.Any(br =>
                         br.Rolle != null

@@ -25,12 +25,9 @@ public static partial class FahrtenEndpoints
             }
 
             var user = httpContext.User;
-            var userId = AuthUtils.GetUserId(user);
-            var isAdmin = AuthUtils.IsAdmin(user);
-            var isDisponent = AuthUtils.IsDisponent(user);
-            var isDriver = AuthUtils.IsFahrer(user);
+            var canManage = AuthUtils.CanManageRides(user);
 
-            if (!isAdmin && !isDisponent && !isDriver)
+            if (!canManage && !AuthUtils.IsFahrer(user))
             {
                 return Results.Forbid();
             }
@@ -40,19 +37,25 @@ public static partial class FahrtenEndpoints
 
             await db.Entry(teilnehmer.Fahrt).Collection(f => f.Teilnehmer).LoadAsync();
 
-            var access = await ValidateRideAccessAsync(user, db, teilnehmer.Fahrt);
+            var access = ValidateRideAccess(user, teilnehmer.Fahrt);
             if (access is not null)
             {
                 return access;
             }
 
-            if (isDriver)
+            if (!canManage)
             {
-                var currentFahrerId = await ResolveFahrerIdAsync(db, userId);
+                var currentFahrerId = await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(user));
                 if (!currentFahrerId.HasValue || teilnehmer.Fahrt.FahrerId != currentFahrerId.Value)
                 {
                     return Results.Forbid();
                 }
+            }
+
+            // Checking off changes the status and would publish the draft without the checks of a real ride.
+            if (IsDraft(teilnehmer.Fahrt.Status))
+            {
+                return Results.BadRequest("In einem Entwurf können Fahrgäste nicht abgehakt werden.");
             }
 
             teilnehmer.IstAbgehakt = dto.IstAbgehakt;
