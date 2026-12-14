@@ -20,4 +20,6 @@ public record FahrtenDto(
     int AnzahlFahrgaeste,
     bool FahrerEingetragen,
     bool NurUebersicht,
-    FahrtBelegungDto? Belegung = null);
+    FahrtBelegungDto? Belegung = null,
+    // Endzeit if stated, otherwise the end assumed for planning vehicle and driver.
+    DateTime? GeplantesEnde = null);

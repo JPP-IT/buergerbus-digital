@@ -10,7 +10,7 @@ public static class FahrtenMapper
     {
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
             .Select(ToDto)
-            // The pickup time belongs to the first route segment.  IDs reflect
+            // The pickup time belongs to the first route segment, the way there.  IDs reflect
             // insertion order and must not determine the order shown to staff.
             .OrderBy(tp => tp.Teilstrecken.FirstOrDefault()?.Startzeit ?? DateTime.MaxValue)
             .ThenBy(tp => tp.Nachname)
@@ -41,8 +41,22 @@ public static class FahrtenMapper
             NurUebersicht: false,
             Belegung: f.Fahrzeug is { } vehicle
                 ? RideOccupancyService.ForRide(f, vehicle.Kapazitaet, defaultDurationMinutes)
-                : null
+                : null,
+            GeplantesEnde: PlannedEnd(f, defaultDurationMinutes)
         );
+    }
+
+    // Without a stated end a rental lasts until the end of its last day, any other ride as RideTimes.PlannedEnd says.
+    private static DateTime? PlannedEnd(Fahrten f, int defaultDurationMinutes)
+    {
+        if (f.Startzeit == default)
+            return f.Endzeit;
+
+        if (string.Equals(f.Fahrttyp, "Vermietung", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(f.Fahrttyp, "rental", StringComparison.OrdinalIgnoreCase))
+            return f.Endzeit ?? (f.DatumBis ?? f.Startzeit).Date.AddDays(1);
+
+        return RideTimes.PlannedEnd(f, (f.Teilnehmer ?? []).SelectMany(p => p.Teilstrecken ?? []), defaultDurationMinutes);
     }
 
     public static FahrtTeilnehmerDto ToDto(FahrtTeilnehmer teilnehmer)
@@ -60,7 +74,8 @@ public static class FahrtenMapper
             teilnehmer.IstTemporaer,
             teilnehmer.AlsStammgastGespeichert,
             (teilnehmer.Teilstrecken ?? new List<Teilstrecke>())
-                .OrderBy(t => t.Startzeit)
+                .OrderBy(t => t.Art)
+                .ThenBy(t => t.Startzeit)
                 .Select(ToDto)
                 .ToList(),
             teilnehmer.HatBegleitperson,
@@ -96,7 +111,9 @@ public static class FahrtenMapper
                     t.Fahrgast.Aktiv,
                     t.Fahrgast.InitiativeId,
                     t.Fahrgast.Initiative?.Name
-                )
+                ),
+            t.Art.ToString(),
+            t.Terminzeit
         );
     }
 
@@ -143,6 +160,7 @@ public static class FahrtenMapper
             Abholadresse = dto.Abholadresse,
             Zieladresse = dto.Zieladresse,
             Startzeit = dto.Startzeit,
+            Terminzeit = dto.Terminzeit,
             Endzeit = dto.Endzeit,
             Reihenfolge = dto.Reihenfolge ?? teilnehmerIndex,
             Status = dto.Status,

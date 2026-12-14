@@ -67,11 +67,9 @@ public static partial class FahrtenEndpoints
             if (alleAbgehakt)
             {
                 teilnehmer.Fahrt.Status = "Abgeschlossen";
-
-                if (teilnehmer.Fahrt.Endzeit is null)
-                {
-                    teilnehmer.Fahrt.Endzeit = DateTime.UtcNow;
-                }
+                // The moment of the last check mark is not the end of the ride: the planned end stays for the
+                // calendar, the occupancy and the conflict checks.
+                teilnehmer.Fahrt.AbgeschlossenAm ??= DateTime.UtcNow;
             }
             else
             {
@@ -80,7 +78,7 @@ public static partial class FahrtenEndpoints
                     : IsThemeRide(teilnehmer.Fahrt.Fahrttyp)
                         ? "Themenfahrt"
                         : "Offen";
-                teilnehmer.Fahrt.Endzeit = null;
+                teilnehmer.Fahrt.AbgeschlossenAm = null;
             }
 
             await db.SaveChangesAsync();
@@ -92,7 +90,8 @@ public static partial class FahrtenEndpoints
                 teilnehmer.IstAbgehakt,
                 teilnehmer.AbgehaktAm,
                 FahrtStatus = teilnehmer.Fahrt.Status,
-                teilnehmer.Fahrt.Endzeit
+                teilnehmer.Fahrt.Endzeit,
+                teilnehmer.Fahrt.AbgeschlossenAm
             });
         })
         .RequireAuthorization();
