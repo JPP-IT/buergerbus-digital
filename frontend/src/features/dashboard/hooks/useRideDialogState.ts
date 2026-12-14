@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -16,6 +15,8 @@ import {
   applyThemeDestinationToPassengers,
   createEmptyPassenger,
   createInitialRideForms,
+  getEarliestPickupTime,
+  setPassengerReturnTrip,
 } from "../utils/rideFormUtils";
 import type { RideFormState, RideFormType } from "../types/rideFormTypes";
 import type { CalendarRide, RideType } from "../../../types/DashboardRide";
@@ -23,7 +24,6 @@ import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { toDateInputValue } from "../utils/dateUtils";
-import { calculateDefaultRideEnd } from "../utils/defaultRideEnd";
 import { apiFetch } from "../../../services/httpClient";
 
 type UseRideDialogStateParams = {
@@ -97,6 +97,8 @@ type UseRideDialogStateResult = {
 
 type PassengerFormView = RideFormState["passengers"][number];
 
+const passengerTimeFields = new Set<string>(["time", "appointmentTime", "endTime", "returnTime", "returnEndTime"]);
+
 function isRideFormType(value: RideType): value is RideFormType {
   return value === "standard" || value === "theme";
 }
@@ -113,7 +115,6 @@ export function useRideDialogState({
   const [isRideDialogOpen, setIsRideDialogOpen] = useState(false);
   const [rideInEditId, setRideInEditId] = useState<number | null>(null);
   const [defaultRideDurationMinutes, setDefaultRideDurationMinutes] = useState(60);
-  const endTimeWasManuallyEdited = useRef(false);
 
   useEffect(() => {
     void apiFetch("/api/v1/app-settings")
@@ -237,12 +238,11 @@ export function useRideDialogState({
     (dateValue: string, initialVehicleId: number | null) => {
       clearRideMessages();
       setRideInEditId(null);
-      endTimeWasManuallyEdited.current = false;
       resetRideForms();
       resetRentalForm(dateValue);
       setRideFormsByType((currentState) => ({
-        standard: { ...currentState.standard, date: dateValue, endDate: dateValue, fahrzeugId: initialVehicleId },
-        theme: { ...currentState.theme, date: dateValue, endDate: dateValue, fahrzeugId: initialVehicleId },
+        standard: { ...currentState.standard, date: dateValue, fahrzeugId: initialVehicleId },
+        theme: { ...currentState.theme, date: dateValue, fahrzeugId: initialVehicleId },
       }));
       setRentalVehicleId(initialVehicleId);
       setIsRideDialogOpen(true);
@@ -260,7 +260,6 @@ export function useRideDialogState({
     (ride: CalendarRide) => {
       clearRideMessages();
       setRideInEditId(ride.id);
-      endTimeWasManuallyEdited.current = true;
       setRideType(ride.type);
       setIsRideDialogOpen(true);
 
@@ -293,9 +292,13 @@ export function useRideDialogState({
       const rideFormKey: RideFormType =
         ride.type === "theme" ? "theme" : "standard";
 
+      const departureTime = normalizePassengerText(ride.time).trim();
+
       seededForms[rideFormKey] = {
         date: rideDateValue,
-        endDate: ride.dateBis ? toDateInputValue(ride.dateBis) : rideDateValue,
+        // A departure at the first pickup stays empty, so that it moves along when the pickups change.
+        departureTime:
+          departureTime === getEarliestPickupTime(ride.passengers) ? "" : departureTime,
         driverName: ride.driverName,
         fahrerId: ride.fahrerId,
         fahrzeugId: ride.fahrzeugId,
@@ -390,22 +393,16 @@ export function useRideDialogState({
 
       setRideFormsByType((currentState) => {
         const currentRideForm = currentState[rideFormKey];
-        const earliestPickupTime = currentRideForm.passengers
-          .map((passenger) => passenger.time)
-          .filter((time): time is string => /^\d{2}:\d{2}$/.test(time))
-          .sort()[0];
-        const defaultEnd = field === "date" && !endTimeWasManuallyEdited.current && earliestPickupTime
-          ? calculateDefaultRideEnd(value, earliestPickupTime, defaultRideDurationMinutes)
-          : null;
+        const fieldValue = field === "departureTime" || field === "endTime"
+          ? snapTimeToFiveMinuteStep(value)
+          : value;
 
         return {
           ...currentState,
           [rideFormKey]: {
           ...currentRideForm,
-          [field]: value,
-          ...(defaultEnd ? { endDate: defaultEnd.date, endTime: defaultEnd.time } : {}),
+          [field]: fieldValue,
           ...(field === "driverName" ? { fahrerId: null } : {}),
-          ...(field === "endTime" || field === "endDate" ? (endTimeWasManuallyEdited.current = true, {}) : {}),
           ...(rideFormKey === "theme" && field === "themeDestination"
             ? {
                 passengers: applyThemeDestinationToPassengers(
@@ -418,7 +415,7 @@ export function useRideDialogState({
         };
       });
     },
-    [defaultRideDurationMinutes, rideType],
+    [rideType],
   );
 
   const updatePassengerField = useCallback(
@@ -439,33 +436,31 @@ export function useRideDialogState({
 
       setRideFormsByType((currentState) => {
         const currentRideForm = currentState[rideFormKey];
-        const passengerValue = field === "time" && typeof value === "string"
+        const passengerValue = passengerTimeFields.has(field) && typeof value === "string"
           ? snapTimeToFiveMinuteStep(value)
           : value;
-        const passengers = currentRideForm.passengers.map((passenger) =>
-          passenger.id === passengerId
-            ? { ...passenger, ...(field === "name" ? { sourceGuestId: null } : {}), [field]: passengerValue }
-            : passenger,
-        );
-        const earliestPickupTime = passengers
-          .map((passenger) => passenger.time)
-          .filter((time): time is string => /^\d{2}:\d{2}$/.test(time))
-          .sort()[0];
-        const defaultEnd = field === "time" && !endTimeWasManuallyEdited.current && earliestPickupTime
-          ? calculateDefaultRideEnd(currentRideForm.date, earliestPickupTime, defaultRideDurationMinutes)
-          : null;
+        const passengers = currentRideForm.passengers.map((passenger) => {
+          if (passenger.id !== passengerId) {
+            return passenger;
+          }
+
+          if (field === "hasReturnTrip") {
+            return setPassengerReturnTrip(passenger, Boolean(value));
+          }
+
+          return { ...passenger, ...(field === "name" ? { sourceGuestId: null } : {}), [field]: passengerValue };
+        });
 
         return {
           ...currentState,
           [rideFormKey]: {
             ...currentRideForm,
-            ...(defaultEnd ? { endDate: defaultEnd.date, endTime: defaultEnd.time } : {}),
             passengers,
           },
         };
       });
     },
-    [defaultRideDurationMinutes, rideType],
+    [rideType],
   );
 
   const autofillPassengerFromKnownGuest = useCallback(

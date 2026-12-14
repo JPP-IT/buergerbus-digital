@@ -1,6 +1,7 @@
 import { Users } from "lucide-react";
 
 import { PassengerRow } from "./PassengerRow";
+import { getDepartureTime } from "../../utils/rideFormUtils";
 
 import type { RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
@@ -45,6 +46,7 @@ export function PassengerList({
   removePassengerField,
 }: PassengerListProps) {
   const passengers = activeRideForm?.passengers ?? [];
+  const departureTime = activeRideForm ? getDepartureTime(activeRideForm) : "";
 
   return (
     <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/50 p-3">
@@ -55,7 +57,8 @@ export function PassengerList({
         </p>
       </div>
       <p className="mb-3 text-sm text-slate-600">
-        Ohne Ausstiegszeit bleibt der Sitz bis zum Fahrtende belegt.
+        Ohne Ausstieg oder Termin bleibt der Sitz bis zur Rückfahrt bzw. bis
+        zum Fahrtende belegt. Uhrzeiten vor der Abfahrt gelten als Folgetag.
       </p>
 
       <div className="space-y-3">
@@ -65,7 +68,7 @@ export function PassengerList({
             passenger={passenger}
             passengerIndex={passengerIndex}
             rideType={rideType}
-            hasLaterRideEndDate={Boolean(activeRideForm && activeRideForm.endDate > activeRideForm.date)}
+            departureTime={departureTime}
             knownGuests={knownGuests}
             updatePassengerField={updatePassengerField}
             autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
