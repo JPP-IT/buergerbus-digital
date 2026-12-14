@@ -5,6 +5,7 @@ using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
+using System.Text;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -67,15 +68,18 @@ public static partial class UserEndpoints
             var normalizedEmail = email.ToLowerInvariant();
             var normalizedUsername = name.ToLowerInvariant();
 
-            var emailExists = await db.Benutzer
-                .AnyAsync(u => u.Email.ToLower() == normalizedEmail);
+            var emailExists = await IsLoginNameInUseAsync(db, normalizedEmail);
             if (emailExists)
             {
                 return Results.BadRequest("E-Mail ist bereits vergeben.");
             }
 
-            var usernameExists = await db.Benutzer
-                .AnyAsync(u => u.Nutzername.ToLower() == normalizedUsername);
+            if (IsEmailOfAnotherPerson(name, email))
+            {
+                return Results.BadRequest(NameIsOtherEmailMessage);
+            }
+
+            var usernameExists = await IsLoginNameInUseAsync(db, normalizedUsername);
             if (usernameExists)
             {
                 return Results.BadRequest("Name ist bereits vergeben.");
@@ -157,8 +161,6 @@ public static partial class UserEndpoints
                 return Results.Problem("Die Einladung konnte nicht erzeugt werden. Das Konto wurde nicht angelegt.");
             }
 
-            await transaction.CommitAsync();
-
             var loadedUser = await db.Benutzer
                 .Include(u => u.Initiative)
                 .Include(u => u.BenutzerRollen)
@@ -168,7 +170,7 @@ public static partial class UserEndpoints
 
             if (loadedUser is null)
             {
-                return Results.Problem("Benutzer wurde angelegt, konnte aber nicht geladen werden.");
+                return Results.Problem("Das Konto konnte nicht angelegt werden.");
             }
 
             await audit.WriteAsync("Created", "User", "Success", AuthUtils.GetUserId(principal), loadedUser.Id.ToString(), loadedUser.InitiativeId, new
@@ -177,6 +179,8 @@ public static partial class UserEndpoints
                 role = normalizedRole,
                 driverProfileCreated = loadedUser.Fahrer is not null
             });
+
+            await transaction.CommitAsync();
 
             return Results.Created($"/api/v1/users/{loadedUser.Id}", UserMapper.CreateUserProfile(loadedUser));
         })
@@ -187,6 +191,18 @@ public static partial class UserEndpoints
         .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
     }
+
+    // The login accepts e-mail or name, so neither may occur in another account of any initiative.
+    private static Task<bool> IsLoginNameInUseAsync(AppDbContext db, string normalizedName, int? exceptUserId = null)
+        => db.Benutzer.AcrossInitiatives().AnyAsync(u => u.Id != exceptUserId
+            && (u.Email.ToLower() == normalizedName || u.Nutzername.ToLower() == normalizedName));
+
+    private const string NameIsOtherEmailMessage = "Der Name darf kein @ enthalten, außer er ist die E-Mail-Adresse dieses Kontos.";
+
+    // Refused before the search, so that the answer does not tell whether the address has an account.
+    // Normalized, because the database treats other forms of the @ sign as the same.
+    private static bool IsEmailOfAnotherPerson(string name, string ownEmail)
+        => name.Normalize(NormalizationForm.FormKC).Contains('@') && !string.Equals(name, ownEmail, StringComparison.OrdinalIgnoreCase);
 
     private static void MapSendInvitationAgainEndpoint(IEndpointRouteBuilder app)
     {
@@ -338,19 +354,26 @@ public static partial class UserEndpoints
                 return Results.BadRequest("Benutzername darf nicht leer sein.");
             }
 
-            var normalizedUsername = request.Username.Trim().ToLowerInvariant();
+            var username = request.Username.Trim();
 
-            var usernameExists = await db.Benutzer.AnyAsync(b =>
-                b.Id != id && b.Nutzername.ToLower() == normalizedUsername);
-
-            if (usernameExists)
+            // Only a new name is checked, so accounts with a former name can still be saved.
+            if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
             {
-                return Results.BadRequest("Benutzername ist bereits vergeben.");
+                if (IsEmailOfAnotherPerson(username, user.Email))
+                {
+                    return Results.BadRequest(NameIsOtherEmailMessage);
+                }
+
+                if (await IsLoginNameInUseAsync(db, username.ToLowerInvariant(), exceptUserId: id))
+                {
+                    return Results.BadRequest("Benutzername ist bereits vergeben.");
+                }
             }
+
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
             user.Vorname = request.Vorname;
             user.Nachname = request.Nachname;
-            user.Nutzername = request.Username.Trim();
+            user.Nutzername = username;
             user.Strasse = request.Strasse;
             user.Postleitzahl = request.Postleitzahl;
             user.Ort = request.Ort;
@@ -393,15 +416,21 @@ public static partial class UserEndpoints
                 user.Fahrer.GeaendertAm = DateTime.UtcNow;
             }
 
+            // The driver profile follows a change of the account status. Saving without such a change
+            // must not switch it on again, and a blocked account never has an active one.
+            if (user.Fahrer is not null)
+            {
+                var statusChanged = previousActive != user.Aktiv;
+                var driverActive = user.Aktiv && hasFahrerRole && (statusChanged || user.Fahrer.Aktiv);
+                if (user.Fahrer.Aktiv != driverActive)
+                {
+                    user.Fahrer.Aktiv = driverActive;
+                    user.Fahrer.GeaendertAm = DateTime.UtcNow;
+                }
+            }
+
             // Änderungen dauerhaft in der Datenbank speichern
             await db.SaveChangesAsync();
-
-            if (request.Aktiv.HasValue && user.Fahrer is not null)
-            {
-                user.Fahrer.Aktiv = user.Aktiv && hasFahrerRole;
-                user.Fahrer.GeaendertAm = DateTime.UtcNow;
-                await db.SaveChangesAsync();
-            }
 
             if (previousActive != user.Aktiv)
             {

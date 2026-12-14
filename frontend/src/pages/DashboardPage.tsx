@@ -11,6 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useInitiative } from "../context/InitiativeContext";
 import { useDashboardData } from "../features/dashboard/hooks/useDashboardData";
+import { useVehicleOccupancy } from "../features/dashboard/hooks/useVehicleOccupancy";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { saveDashboardState } from "../services/dashboardState";
@@ -23,6 +24,7 @@ import {
   toDateInputValue,
 } from "../features/dashboard/utils/dateUtils";
 import { StatusLegend } from "../features/dashboard/components/StatusLegend";
+import { VehicleLegend } from "../features/dashboard/components/VehicleLegend";
 import ProtectedSideMenu from "../components/ProtectedSideMenu";
 import { DashboardNotificationBanner } from "../features/dashboard/components/DashboardNotificationBanner";
 
@@ -42,6 +44,8 @@ function DashboardPage() {
     canManageDataCrud,
     canManageInitiatives,
     canManagePassengers,
+    canViewRides,
+    canViewDrivers,
     isAdmin,
     isDisponent,
     isFahrer,
@@ -51,7 +55,7 @@ function DashboardPage() {
 
   // Rollenabhängige UI-Regeln
   const isRideCrudRestricted = !canManageDataCrud;
-  const visibleTopFilters = isGast
+  const visibleTopFilters = !canViewRides
     ? []
     : isDisponent
       ? topFilters.filter((filter) => filter !== "Meine Fahrten")
@@ -100,7 +104,15 @@ function DashboardPage() {
     selectedInitiativeId,
     canManageInitiatives,
     canManagePassengers,
+    canViewRides,
+    canViewDrivers,
   });
+
+  // Gäste sehen statt der Fahrten nur, wann welches Fahrzeug belegt ist
+  const { occupiedTimes, hasOccupancyError } = useVehicleOccupancy(
+    !canViewRides,
+    fahrzeugListe,
+  );
 
   // Verwaltet den kompletten Zustand vom Fahrt-erstellen/-bearbeiten-Dialog
   const {
@@ -253,9 +265,12 @@ function DashboardPage() {
     });
   }, [calendarRides, isDashboardHydrated, nextRideId]);
 
-  // Tagesdialog öffnen/schließen
+  // Tagesdialog öffnen/schließen. Gäste kommen stattdessen in die Tagesansicht.
   function openDayDialog(date: Date) {
-    if (isGast) {
+    if (!canViewRides) {
+      setSelectedDate(normalizeDate(date));
+      setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+      setSelectedView("Tag");
       return;
     }
 
@@ -362,7 +377,7 @@ function DashboardPage() {
     selectedDayRides,
     hasDriverDayView,
   } = useDashboardCalendarModel({
-    calendarRides,
+    calendarRides: canViewRides ? calendarRides : occupiedTimes,
     selectedFilter,
     currentDriverNames,
     currentMonth,
@@ -389,7 +404,7 @@ function DashboardPage() {
 
   // Filter korrigieren, wenn Rolle keine bestimmte Ansicht nutzen darf
   useEffect(() => {
-    if (isGast && selectedFilter !== "Alle Fahrten") {
+    if (!canViewRides && selectedFilter !== "Alle Fahrten") {
       setSelectedFilter("Alle Fahrten");
       return;
     }
@@ -397,7 +412,7 @@ function DashboardPage() {
     if (isDisponent && selectedFilter === "Meine Fahrten") {
       setSelectedFilter("Alle Fahrten");
     }
-  }, [isDisponent, isGast, selectedFilter]);
+  }, [canViewRides, isDisponent, selectedFilter]);
 
   // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren
   useEffect(() => {
@@ -437,6 +452,15 @@ function DashboardPage() {
             isRideCrudRestricted={isRideCrudRestricted}
             openRideDialogForSelection={openRideDialogForSelection}
           />
+          {hasOccupancyError ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
+            >
+              Die Belegung konnte nicht geladen werden. Bitte die Seite neu
+              laden.
+            </p>
+          ) : null}
           {selectedView === "Tag" ? (
             <DayTimelineCalendar
               selectedDate={selectedDate}
@@ -453,7 +477,11 @@ function DashboardPage() {
             />
           )}
 
-          <StatusLegend />
+          {canViewRides ? (
+            <StatusLegend />
+          ) : (
+            <VehicleLegend vehicles={fahrzeugListe} />
+          )}
         </section>
       </div>
 
@@ -462,32 +490,33 @@ function DashboardPage() {
         onClose={closeSideMenu}
       />
 
-      <DayDialog
-        isOpen={!isGast && isDayDialogOpen}
-        dialogHeading={dialogHeading}
-        selectedDayRides={selectedDayRides}
-        hasDriverDayView={hasDriverDayView}
-        dayRole={dayRole}
-        setDayRole={setDayRole}
-        isFahrer={isFahrer}
-        isRideCrudRestricted={isRideCrudRestricted}
-        ridePendingDelete={ridePendingDelete}
-        expandedRideIds={expandedRideIds}
-        collapsedDriverRideIds={collapsedDriverRideIds}
-        currentDriverDisplayName={currentDriverDisplayName}
-        closeDayDialog={closeDayDialog}
-        openRideDialogForSelection={openRideDialogForSelection}
-        openEditRideDialog={openEditRideDialog}
-        requestDeleteRide={requestDeleteRide}
-        cancelDeleteRide={cancelDeleteRide}
-        confirmDeleteRide={confirmDeleteRide}
-        toggleRideExpanded={toggleRideExpanded}
-        toggleDriverRideCollapsed={toggleDriverRideCollapsed}
-        toggleDriverSelfAssignment={toggleDriverSelfAssignment}
-        canToggleDriverAssignment={canToggleDriverAssignment}
-        canManagePassengerChecks={canManagePassengerChecks}
-        togglePassengerCompleted={togglePassengerCompleted}
-      />
+      {!isGast && isDayDialogOpen ? (
+        <DayDialog
+          dialogHeading={dialogHeading}
+          selectedDayRides={selectedDayRides}
+          hasDriverDayView={hasDriverDayView}
+          dayRole={dayRole}
+          setDayRole={setDayRole}
+          isFahrer={isFahrer}
+          isRideCrudRestricted={isRideCrudRestricted}
+          ridePendingDelete={ridePendingDelete}
+          expandedRideIds={expandedRideIds}
+          collapsedDriverRideIds={collapsedDriverRideIds}
+          currentDriverDisplayName={currentDriverDisplayName}
+          closeDayDialog={closeDayDialog}
+          openRideDialogForSelection={openRideDialogForSelection}
+          openEditRideDialog={openEditRideDialog}
+          requestDeleteRide={requestDeleteRide}
+          cancelDeleteRide={cancelDeleteRide}
+          confirmDeleteRide={confirmDeleteRide}
+          toggleRideExpanded={toggleRideExpanded}
+          toggleDriverRideCollapsed={toggleDriverRideCollapsed}
+          toggleDriverSelfAssignment={toggleDriverSelfAssignment}
+          canToggleDriverAssignment={canToggleDriverAssignment}
+          canManagePassengerChecks={canManagePassengerChecks}
+          togglePassengerCompleted={togglePassengerCompleted}
+        />
+      ) : null}
       <RideDialog
         isOpen={isRideDialogOpen}
         isRideCrudRestricted={isRideCrudRestricted}

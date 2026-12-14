@@ -198,7 +198,7 @@ cd buergerbus-digital
 ./start.sh
 ```
 
-Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`.
+Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`. `SEED_ADMIN_EMAIL` und `SEED_ADMIN_PASSWORD` wirken nur, solange es keinen aktiven Admin gibt ([Erster Admin](docs/role-permissions.md#erster-admin)).
 
 ### Bestehende Installation verwalten
 
@@ -475,7 +475,7 @@ GET /api/v1/rides
 | Disponent | Verwaltung von Fahrten, Fahrgästen und Fahrzeugen |
 | Fahrer    | Registrierung auf Fahrten                         |
 | Benutzer  | Eigene Daten verwalten                            |
-| Gast      | Sieht Dashboard                                   |
+| Gast      | Sieht, wann Fahrzeuge belegt sind                 |
 
 ---
 

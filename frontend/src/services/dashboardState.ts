@@ -1,6 +1,6 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
-import type { CalendarRide, PassengerForm, RideStatus, RideType } from '../types/DashboardRide'
+import type { CalendarRide, CalendarRideDraft, PassengerForm, RideStatus, RideType } from '../types/DashboardRide'
 import type { FahrerListItem } from '../types/FahrerListItem'
 
 type DashboardStateSnapshot = {
@@ -23,6 +23,9 @@ export type BackendFahrtDto = {
   fahrerId?: number | null
   fahrzeugId?: number | null
   teilnehmer?: BackendFahrtTeilnehmerDto[] | null
+  anzahlFahrgaeste: number
+  fahrerEingetragen: boolean
+  nurUebersicht: boolean
 }
 
 type BackendFahrgastDto = {
@@ -137,14 +140,14 @@ function mapBackendTypeToRideType(fahrttyp: string): RideType {
 function mapBackendStatusToRideStatus(
   status: string,
   type: RideType,
-  fahrerId?: number | null,
+  hasDriver: boolean,
 ): RideStatus {
   const normalized = safeText(status).trim().toLowerCase()
 
   if (normalized.includes('abgeschlossen') || normalized.includes('completed')) return 'completed'
   if (normalized.includes('gespeichert') || normalized.includes('saved')) return 'saved'
 
-  if (type === 'theme') return fahrerId ? 'theme' : 'open'
+  if (type === 'theme') return hasDriver ? 'theme' : 'open'
   if (normalized.includes('zugewiesen') || normalized.includes('assigned')) return 'assigned'
   if (type === 'rental') return 'rental'
 
@@ -225,7 +228,7 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
     date: parseLocalDate(dto.datum),
     dateBis: dto.datumBis ? parseLocalDate(dto.datumBis) : null,
     type,
-    status: mapBackendStatusToRideStatus(dto.status, type, dto.fahrerId),
+    status: mapBackendStatusToRideStatus(dto.status, type, dto.fahrerEingetragen),
     title: dto.titel,
     time: type === 'rental'
       ? buildRentalTimeRange(dto.startzeit, dto.endzeit)
@@ -237,10 +240,13 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
     fahrzeugId: dto.fahrzeugId ?? null,
     passengers: mapTeilnehmerToPassengers(dto.teilnehmer),
     remarks: dto.bemerkung ?? '',
+    passengerCount: dto.anzahlFahrgaeste,
+    hasDriver: dto.fahrerEingetragen,
+    isOverview: dto.nurUebersicht,
   }
 }
 
-export function mapCalendarRideToBackendWriteDto(ride: CalendarRide, initiativeId?: number | null): BackendFahrtWriteDto {
+export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initiativeId?: number | null): BackendFahrtWriteDto {
   const writablePassengers = ride.status === 'saved'
     ? ride.passengers.filter(hasPassengerDraftContent)
     : ride.passengers

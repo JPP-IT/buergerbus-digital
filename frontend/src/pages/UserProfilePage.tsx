@@ -222,7 +222,6 @@ function UserProfilePage() {
         fahrer: hasFahrerRole
           ? {
               bemerkung: normalizeNullable(formData.remarks),
-              aktiv: isOwnProfile ? undefined : profile.fahrer?.aktiv ?? profile.aktiv,
             }
           : null,
       })

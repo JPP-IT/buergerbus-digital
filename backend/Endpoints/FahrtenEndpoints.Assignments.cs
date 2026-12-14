@@ -21,10 +21,16 @@ public static partial class FahrtenEndpoints
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, fahrt);
+            var access = ValidateRideAccess(httpContext.User, fahrt);
             if (access is not null)
             {
                 return access;
+            }
+
+            // The assignment changes the status and would publish the draft without the checks of a real ride.
+            if (IsDraft(fahrt.Status))
+            {
+                return Results.BadRequest("In einem Entwurf wird der Fahrer beim Bearbeiten der Fahrt eingetragen.");
             }
 
             var fahrer = await db.Fahrer
@@ -100,6 +106,12 @@ public static partial class FahrtenEndpoints
 
             var initiativeId = AuthUtils.GetInitiativeId(user);
             if (!initiativeId.HasValue || initiativeId.Value != fahrt.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            // A driver would publish the draft this way, without the checks of a real ride.
+            if (IsDraft(fahrt.Status))
             {
                 return Results.Forbid();
             }
@@ -204,6 +216,12 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            // Leaving a draft would publish it as an open ride.
+            if (IsDraft(fahrt.Status))
+            {
+                return Results.Forbid();
+            }
+
             var fahrerId = await db.Fahrer
                 .AsNoTracking()
                 .Where(f => f.BenutzerId == userId.Value)
@@ -215,7 +233,9 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            if (string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
+            // Drivers do not take over rentals themselves, so they could not undo leaving one.
+            if (!IsDriverSelfAssignableRide(fahrt)
+                || string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fahrt.Status, "Completed", StringComparison.OrdinalIgnoreCase)
                 || IsCancelledRideStatus(fahrt.Status))
             {
@@ -250,7 +270,7 @@ public static partial class FahrtenEndpoints
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, fahrt);
+            var access = ValidateRideAccess(httpContext.User, fahrt);
             if (access is not null)
             {
                 return access;

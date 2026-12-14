@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/apiConfig'
+import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { UserProfile } from '../types/UserProfile'
 
@@ -83,8 +84,7 @@ export async function updateUserProfile(userId: number, request: UpdateUserProfi
       if (response.status === 403) {
         throw new Error('Keine Berechtigung.')
       }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Profil konnte nicht gespeichert werden.')
+    throw new Error(await readErrorMessage(response, 'Profil konnte nicht gespeichert werden.'))
   }
 
   return response.json()

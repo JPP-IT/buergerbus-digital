@@ -15,6 +15,14 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext) =>
         {
+            var user = httpContext.User;
+            var canManage = AuthUtils.CanManageRides(user);
+
+            if (!canManage && !AuthUtils.IsFahrer(user))
+            {
+                return Results.Forbid();
+            }
+
             var teilnehmer = await db.FahrtTeilnehmer
                 .Include(tp => tp.Fahrt)
                 .FirstOrDefaultAsync(tp => tp.Id == id);
@@ -24,35 +32,30 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrtteilnehmer wurde nicht gefunden.");
             }
 
-            var user = httpContext.User;
-            var userId = AuthUtils.GetUserId(user);
-            var isAdmin = AuthUtils.IsAdmin(user);
-            var isDisponent = AuthUtils.IsDisponent(user);
-            var isDriver = AuthUtils.IsFahrer(user);
-
-            if (!isAdmin && !isDisponent && !isDriver)
-            {
-                return Results.Forbid();
-            }
-
             if (teilnehmer.Fahrt is null)
                 return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Fahrtteilnehmer-Datensatz");
 
             await db.Entry(teilnehmer.Fahrt).Collection(f => f.Teilnehmer).LoadAsync();
 
-            var access = await ValidateRideAccessAsync(user, db, teilnehmer.Fahrt);
+            var access = ValidateRideAccess(user, teilnehmer.Fahrt);
             if (access is not null)
             {
                 return access;
             }
 
-            if (isDriver)
+            if (!canManage)
             {
-                var currentFahrerId = await ResolveFahrerIdAsync(db, userId);
+                var currentFahrerId = await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(user));
                 if (!currentFahrerId.HasValue || teilnehmer.Fahrt.FahrerId != currentFahrerId.Value)
                 {
                     return Results.Forbid();
                 }
+            }
+
+            // Checking off changes the status and would publish the draft without the checks of a real ride.
+            if (IsDraft(teilnehmer.Fahrt.Status))
+            {
+                return Results.BadRequest("In einem Entwurf können Fahrgäste nicht abgehakt werden.");
             }
 
             teilnehmer.IstAbgehakt = dto.IstAbgehakt;

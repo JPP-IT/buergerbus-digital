@@ -5,7 +5,7 @@ namespace BuergerbusAPI.Mappers;
 
 public static class FahrtenMapper
 {
-    public static FahrtenDto ToDto(Fahrten f)
+    public static FahrtenDto ToDto(Fahrten f, string angelegtVonUserName)
     {
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
             .Select(ToDto)
@@ -30,11 +30,14 @@ public static class FahrtenMapper
             f.Status,
             f.AngelegtAm,
             f.AngelegtVonUserId,
-            f.AngelegtVonUser?.Nutzername ?? string.Empty,
+            angelegtVonUserName,
             f.FahrerId,
             f.FahrzeugId,
             f.InitiativeId,
-            teilnehmer
+            teilnehmer,
+            AnzahlFahrgaeste: teilnehmer.Count,
+            FahrerEingetragen: f.FahrerId.HasValue,
+            NurUebersicht: false
         );
     }
 

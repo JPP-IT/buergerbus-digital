@@ -1,6 +1,5 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
-using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +39,6 @@ public static partial class FahrtenEndpoints
                 await transaction.CommitAsync();
 
                 var loaded = await db.Fahrten
-                    .Include(f => f.AngelegtVonUser)
                     .Include(f => f.Teilnehmer)
                         .ThenInclude(tp => tp.Fahrgast)
                     .Include(f => f.Teilnehmer)
@@ -80,7 +78,7 @@ public static partial class FahrtenEndpoints
                     }
                 }
 
-                return Results.Ok(FahrtenMapper.ToDto(loaded));
+                return Results.Ok((await ToDtosAsync(db, [loaded])).Single());
             }
             catch (Exception)
             {
@@ -109,7 +107,6 @@ public static partial class FahrtenEndpoints
             var existing = await db.Fahrten
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Teilstrecken)
-                .Include(f => f.AngelegtVonUser)
                 .FirstOrDefaultAsync(f => f.Id == id);
 
             if (existing is null)
@@ -117,11 +114,14 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, existing, request.Fahrt.InitiativeId);
+            var access = ValidateRideAccess(httpContext.User, existing, request.Fahrt.InitiativeId);
             if (access is not null)
             {
                 return access;
             }
+
+            // Without a stated initiative the ride stays where it is, also for an admin of another one.
+            request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? existing.InitiativeId } };
 
             var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, id);
             if (writeValidation is not null)
@@ -153,7 +153,6 @@ public static partial class FahrtenEndpoints
                 await transaction.CommitAsync();
 
                 var loaded = await db.Fahrten
-                    .Include(f => f.AngelegtVonUser)
                     .Include(f => f.Teilnehmer)
                         .ThenInclude(tp => tp.Fahrgast)
                     .Include(f => f.Teilnehmer)
@@ -214,7 +213,7 @@ public static partial class FahrtenEndpoints
                     // Do not fail the request if email notification fails
                 }
 
-                return Results.Ok(FahrtenMapper.ToDto(loaded));
+                return Results.Ok((await ToDtosAsync(db, [loaded])).Single());
             }
             catch (Exception)
             {
@@ -246,7 +245,7 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, ride);
+            var access = ValidateRideAccess(httpContext.User, ride);
             if (access is not null)
             {
                 return access;

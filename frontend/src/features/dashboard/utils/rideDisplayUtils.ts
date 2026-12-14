@@ -112,6 +112,15 @@ export function getDayTimelineRideDisplayTime(
   return formatTripTimeRange(ride)
 }
 
+// Colour and label
+export function getRideColor(ride: Pick<CalendarRide, 'status' | 'vehicleColor'>) {
+  return ride.vehicleColor ?? statusMetadata[ride.status].color
+}
+
+function getRideLabel(ride: Pick<CalendarRide, 'status' | 'vehicleColor'>) {
+  return ride.vehicleColor ? 'Belegt' : statusMetadata[ride.status].label
+}
+
 // Title functions
 export function getDayTimelineRideTitle(
   ride: CalendarRide,
@@ -121,10 +130,10 @@ export function getDayTimelineRideTitle(
   const displayTime = getDayTimelineRideDisplayTime(ride, startMinutes, endMinutes)
 
   if (ride.type === 'rental') {
-    return `${ride.title} • Vermietet ${displayTime} (${statusMetadata[ride.status].label})`
+    return `${ride.title} • Vermietet ${displayTime} (${getRideLabel(ride)})`
   }
 
-  return `${ride.title} • ${displayTime} (${statusMetadata[ride.status].label})`
+  return `${ride.title} • ${displayTime} (${getRideLabel(ride)})`
 }
 
 export function getRideTimeSummary(ride: TimeRangeRide) {
@@ -132,7 +141,7 @@ export function getRideTimeSummary(ride: TimeRangeRide) {
 }
 
 export function getRideCalendarTitle(ride: CalendarRide) {
-  return `${ride.title} • ${formatTripTimeRange(ride)} (${statusMetadata[ride.status].label})`
+  return `${ride.title} • ${formatTripTimeRange(ride)} (${getRideLabel(ride)})`
 }
 
 // Status and type functions

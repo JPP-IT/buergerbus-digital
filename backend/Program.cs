@@ -2,6 +2,7 @@ using BuergerbusAPI.Data;
 using BuergerbusAPI.Endpoints;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
@@ -54,6 +55,7 @@ builder.Services.AddScoped<SystemSettingsService>();
 builder.Services.AddScoped<RideTimeValidationService>();
 builder.Services.AddScoped<RideConflictService>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<InitiativeScope>();
 builder.Services.AddSingleton(new EmailSettings
 {
     SmtpHost = GetRequiredSetting(builder, "EMAIL_SMTP_HOST"),
@@ -174,9 +176,18 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var user = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
+                // Nobody is logged in yet at this point, so the filter for the initiative would hide the account.
+                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
                 if (user is null || !user.Aktiv || user.AuthVersion != version)
+                {
                     context.Fail("Sitzung ist nicht mehr gültig.");
+                    return;
+                }
+
+                // The initiative in the token decides which data is visible, so it has to be the current one.
+                // Admins work across all initiatives and may go on after moving themselves.
+                if (!AuthUtils.IsAdmin(context.Principal!) && AuthUtils.GetInitiativeId(context.Principal!) != user.InitiativeId)
+                    context.Fail("Sitzung gehört zu einer früheren Initiative.");
             }
         };
     });
@@ -184,6 +195,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
+    // Applies wherever nothing else is stated, so a new endpoint is never open by mistake.
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });
 
 // Generous limits per address, because a training room or an office shares one. The strict
@@ -230,7 +243,7 @@ app.UseHealthChecks(readinessPath);
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi("/swagger/{documentName}/swagger.json");
+    app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
     app.UseSwaggerUI(options => options.SwaggerEndpoint("v1/swagger.json", "BuergerbusAPI v1"));
 }
 

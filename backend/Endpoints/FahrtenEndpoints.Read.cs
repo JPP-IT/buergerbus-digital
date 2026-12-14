@@ -1,4 +1,5 @@
 using BuergerbusAPI.Data;
+using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
@@ -23,26 +24,20 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var fahrerId = await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(user));
-            var query = BuildAccessFilteredQuery(db, user, initiativeId, fahrerId);
+            // Guests get the occupancy of the vehicles instead.
+            if (!AuthUtils.CanManageRides(user) && !AuthUtils.IsFahrer(user))
+            {
+                return Results.Forbid();
+            }
+
+            var query = BuildAccessFilteredQuery(db, user, initiativeId);
             var fahrten = await query
                 .OrderBy(f => f.Datum)
                 .ThenBy(f => f.Startzeit)
                 .ThenBy(f => f.Id)
                 .ToListAsync();
 
-            // A guest needs only the calendar overview. Do not leak passengers,
-            // remarks, creator information, or other protected ride details.
-            var result = AuthUtils.IsGast(user)
-                ? fahrten.Select(f => FahrtenMapper.ToDto(f) with
-                {
-                    Bemerkung = null,
-                    AngelegtVonUserName = string.Empty,
-                    Teilnehmer = []
-                })
-                : fahrten.Select(FahrtenMapper.ToDto);
-
-            return Results.Ok(result);
+            return Results.Ok(await ToVisibleDtosAsync(db, user, fahrten));
         })
         .RequireAuthorization();
 
@@ -52,8 +47,13 @@ public static partial class FahrtenEndpoints
             AppDbContext db
         ) =>
         {
+            // Before the query, otherwise guests could count the rides.
+            if (!AuthUtils.CanManageRides(httpContext.User) && !AuthUtils.IsFahrer(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
             var ride = await db.Fahrten
-                .Include(f => f.AngelegtVonUser)
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Fahrgast)
                 .Include(f => f.Teilnehmer)
@@ -69,34 +69,29 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = await ValidateRideAccessAsync(httpContext.User, db, ride, allowDriverInitiativeRead: true);
+            var access = ValidateRideAccess(httpContext.User, ride);
             if (access is not null)
             {
                 return access;
             }
 
-            return Results.Ok(FahrtenMapper.ToDto(ride));
+            return Results.Ok((await ToVisibleDtosAsync(db, httpContext.User, [ride])).Single());
         })
         .RequireAuthorization();
     }
 
-    private static bool IsPublished(string? status)
-        => !string.IsNullOrWhiteSpace(status)
-           && status.Contains("veröffentlicht", StringComparison.OrdinalIgnoreCase)
-           || status?.Contains("published", StringComparison.OrdinalIgnoreCase) == true;
+    // Admins plan rides for every initiative, so the creator may belong to another one. As part of the
+    // ride query the filter for the initiative would then hide the whole ride; only the name is read here.
+    private static async Task<List<FahrtenDto>> ToDtosAsync(AppDbContext db, IReadOnlyCollection<Fahrten> rides)
+    {
+        var creatorIds = rides.Select(ride => ride.AngelegtVonUserId).Distinct().ToList();
+        var names = await db.Benutzer.AcrossInitiatives()
+            .Where(user => creatorIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Nutzername })
+            .ToDictionaryAsync(user => user.Id, user => user.Nutzername);
 
-    private static bool IsOpenRideStatus(string? status)
-        => string.Equals(status, "Offen", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(status, "Open", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsVisibleToGuestOrDriver(Fahrten ride) => !IsDraft(ride.Status);
-
-    private static bool IsDriverVisibleRide(Fahrten ride, int? fahrerId)
-          => IsPublished(ride.Status)
-              || IsOpenRideStatus(ride.Status)
-           || IsThemeRide(ride.Fahrttyp)
-           || IsRentalRide(ride.Fahrttyp)
-           || (fahrerId.HasValue && ride.FahrerId == fahrerId.Value);
+        return rides.Select(ride => FahrtenMapper.ToDto(ride, names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty))).ToList();
+    }
 
     private static async Task<int?> ResolveFahrerIdAsync(AppDbContext db, int? userId)
     {
@@ -112,21 +107,14 @@ public static partial class FahrtenEndpoints
             .FirstOrDefaultAsync();
     }
 
-    private static async Task<IResult?> ValidateRideAccessAsync(
+    private static IResult? ValidateRideAccess(
         ClaimsPrincipal principal,
-        AppDbContext db,
         Fahrten ride,
-        int? selectedInitiativeId = null,
-        bool allowDriverInitiativeRead = false)
+        int? selectedInitiativeId = null)
     {
-        var isAdmin = AuthUtils.IsAdmin(principal);
         var initiativeId = AuthUtils.GetInitiativeId(principal);
-        var userId = AuthUtils.GetUserId(principal);
-        var fahrerId = await ResolveFahrerIdAsync(db, userId);
-        var isDriver = AuthUtils.IsFahrer(principal);
-        var isGuest = AuthUtils.IsGast(principal);
 
-        if (isAdmin)
+        if (AuthUtils.IsAdmin(principal))
         {
             if (selectedInitiativeId.HasValue && ride.InitiativeId != selectedInitiativeId.Value)
             {
@@ -141,43 +129,23 @@ public static partial class FahrtenEndpoints
             return Results.Forbid();
         }
 
-        // Guests never receive detail records, even for a visible ride.
-        if (isGuest)
+        if (AuthUtils.CanManageRides(principal))
         {
-            return Results.Forbid();
-        }
-
-        if (isDriver && allowDriverInitiativeRead)
-        {
-            if (!IsVisibleToGuestOrDriver(ride))
-            {
-                return Results.Forbid();
-            }
-
             return null;
         }
 
-        if (isDriver && !IsVisibleToGuestOrDriver(ride))
-        {
-            return Results.Forbid();
-        }
-
-        return null;
+        // Drafts are only for planning, and guests never receive detail records.
+        return AuthUtils.IsFahrer(principal) && !IsDraft(ride.Status) ? null : Results.Forbid();
     }
 
     private static IQueryable<Fahrten> BuildAccessFilteredQuery(
         AppDbContext db,
         ClaimsPrincipal principal,
-        int? selectedInitiativeId,
-        int? fahrerId)
+        int? selectedInitiativeId)
     {
-        var isAdmin = AuthUtils.IsAdmin(principal);
         var initiativeId = AuthUtils.GetInitiativeId(principal);
-        var isDriver = AuthUtils.IsFahrer(principal);
-        var isGuest = AuthUtils.IsGast(principal);
 
         var query = db.Fahrten
-            .Include(f => f.AngelegtVonUser)
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Fahrgast)
             .Include(f => f.Teilnehmer)
@@ -187,7 +155,7 @@ public static partial class FahrtenEndpoints
                 .ThenInclude(t => t.Fahrgast)
             .AsNoTracking();
 
-        if (isAdmin)
+        if (AuthUtils.IsAdmin(principal))
         {
             if (selectedInitiativeId.HasValue)
             {
@@ -204,12 +172,7 @@ public static partial class FahrtenEndpoints
 
         query = query.Where(f => f.InitiativeId == initiativeId.Value);
 
-        if (isGuest)
-        {
-            return query.Where(f => f.Status != "Gespeichert" && f.Status != "Saved" && f.Status != "Entwurf" && f.Status != "Draft");
-        }
-
-        if (isDriver)
+        if (!AuthUtils.CanManageRides(principal))
         {
             return query.Where(f => f.Status != "Gespeichert" && f.Status != "Saved" && f.Status != "Entwurf" && f.Status != "Draft");
         }

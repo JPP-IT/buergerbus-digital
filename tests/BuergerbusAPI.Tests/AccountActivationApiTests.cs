@@ -145,7 +145,7 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
     [MariaDbTheory]
     [InlineData("admin.a", HttpStatusCode.NoContent)]
     [InlineData("disponent.a", HttpStatusCode.NoContent)]
-    [InlineData("disponent.b", HttpStatusCode.Forbidden)]
+    [InlineData("disponent.b", HttpStatusCode.NotFound)]
     [InlineData("fahrer.a", HttpStatusCode.Forbidden)]
     [InlineData("gast.a", HttpStatusCode.Forbidden)]
     public async Task OnlyAdminsAndTheOwnDispatcherSendInvitationsAgain(string accountKey, HttpStatusCode expected)
@@ -231,7 +231,7 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
     }
 
     // A name longer than the recipient column makes the mail fail while everything else could be saved.
-    private static readonly string NameThatBreaksTheMail = new('x', 201);
+    private static string NameThatBreaksTheMail() => $"{Guid.NewGuid():N}{new string('x', 169)}";
 
     [MariaDbFact]
     public async Task NoAccountIsCreatedWithoutItsInvitation()
@@ -240,7 +240,7 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         const string email = "ohne-einladung@example.invalid";
 
         using var response = await admin.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
-            NameThatBreaksTheMail, email, api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA));
+            NameThatBreaksTheMail(), email, api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA));
 
         await ApiAssert.StatusAsync(HttpStatusCode.InternalServerError, response);
         Assert.Contains("nicht angelegt", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
@@ -251,8 +251,9 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
     public async Task FailedInvitationLeavesNothingBehind()
     {
         var (id, _, _) = await api.InviteAsync();
+        var name = NameThatBreaksTheMail();
         await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Nutzername, NameThatBreaksTheMail)));
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Nutzername, name)));
         var admin = await api.ClientAsync(TestAccounts.AdminA);
 
         using var response = await admin.PostAsync(InvitationPath(id), null);

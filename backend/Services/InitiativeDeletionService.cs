@@ -39,8 +39,7 @@ public class InitiativeDeletionService
             .Where(item => item.InitiativeId == id)
             .SelectMany(item => item.Teilstrecken)
             .CountAsync(cancellationToken);
-
-
+        var notices = await db.AdminNotifications.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
 
         var affected = new InitiativeDeletePreviewAffectedDto(
             users,
@@ -49,7 +48,8 @@ public class InitiativeDeletionService
             damageReports,
             rides,
             passengers,
-            rideSegments
+            rideSegments,
+            notices
         );
 
         var reason = isDefault
@@ -96,12 +96,20 @@ public class InitiativeDeletionService
             var initiativeId = initiative.Id;
             var defaultInitiativeId = defaultInitiative.Id;
 
+            // Open logins still name the deleted initiative and therefore end here.
             await db.Benutzer
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteUpdateAsync(
-                    setters => setters.SetProperty(item => item.InitiativeId, defaultInitiativeId),
+                    setters => setters
+                        .SetProperty(item => item.InitiativeId, defaultInitiativeId)
+                        .SetProperty(item => item.AuthVersion, item => item.AuthVersion + 1),
                     cancellationToken
                 );
+
+            // Without its initiative a notice would be shown to everybody.
+            await db.AdminNotifications
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteDeleteAsync(cancellationToken);
 
             await db.Wartungen
                 .Where(item => item.InitiativeId == initiativeId)

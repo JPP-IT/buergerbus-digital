@@ -231,6 +231,13 @@ public static class InitiativeEndpoints
 
             var previousInitiativeId = user.InitiativeId;
             user.InitiativeId = initiative.Id;
+            // An open login still names the former initiative and would keep access to its data.
+            // Admins may go on after moving themselves, because they work across all initiatives.
+            if (previousInitiativeId != initiative.Id && id != AuthUtils.GetUserId(principal))
+            {
+                user.AuthVersion++;
+            }
+
             await db.SaveChangesAsync();
             await audit.WriteAsync("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
 
