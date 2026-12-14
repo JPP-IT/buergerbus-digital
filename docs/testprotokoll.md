@@ -94,15 +94,31 @@ SHOW INDEX FROM NotificationRecipients;
 | Vollbelegung bearbeiten | Volle Abschnitte lassen sich speichern, bei Überbelegung oder widersprüchlichen Zeiten bleibt die gespeicherte Fahrt unverändert | ⬜ | F05.2 |
 | Begleitperson und Hilfsmittel | Eine Begleitperson belegt einen weiteren Sitz, ein Hilfsmittel ist in der Disposition sichtbar | ⬜ | F05.3 |
 | Fahrt und Tagesansicht | Beginn, Ende, belegte und freie Sitzplätze sind für jeden Abschnitt sichtbar | ⬜ | F05.4 |
+| Abfahrt, Abholung und Termin getrennt | Formular und Tagesansicht zeigen Abfahrt, Abholung, Termin/Ankunft und Ausstieg mit eigener Bezeichnung | ✅ | F08.2, F08.5, lokal am 14.12.2026 |
+| Fahrt ohne Endzeit | Die Fahrt lässt sich ohne Endzeit speichern; Fahrzeug und Fahrer sind bis zum geplanten Ende verplant, die Tagesansicht zeigt „Ende ca. …, geplant“ | ✅ | F08.4, lokal am 14.12.2026 |
+| Widersprüchliche Zeiten | Abholung vor der Abfahrt, Termin vor der Abholung oder eine Rückfahrt vor der Ankunft werden mit verständlicher Meldung abgelehnt | ⬜ | F08.3, automatisiert getestet |
+| Rückfahrt je Fahrgast | Rückfahrt mit eigenem Abholort und eigener Zeit wird gespeichert, beim Bearbeiten geladen und in der Tagesansicht für Disposition und Fahrer angezeigt | ✅ | F08.2, F08.5, lokal am 14.12.2026 |
+| Fahrt über Mitternacht | Eine Uhrzeit vor der Abfahrt gilt als Folgetag und ist im Formular und in der Tagesansicht so gekennzeichnet | ✅ | F08.7, lokal am 14.12.2026 |
+| Zeitumstellung 28.03.2027 | 02:00 bis 02:59 Uhr werden abgelehnt, Dauern zählen in echter Zeit | ⬜ | F08.7, automatisiert getestet |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 
-Die Belegung wechselt bei Ein- und Ausstieg. Ohne eingetragene Einstiegs- oder Ausstiegszeit gilt der Beginn beziehungsweise das Ende der Fahrt. Für Bestandsfahrten ohne Endzeit bestimmt die konfigurierte Standardfahrtdauer das Ende. Begleitpersonen belegen während derselben Zeit je einen zusätzlichen Sitz. Hilfsmittel erscheinen als Hinweise für die Planung.
+Die Belegung wechselt bei Abholung und Ausstieg. Ein Sitz ist ab der Abholung belegt, bis zum Ausstieg oder Termin; fehlen beide, bis zur Rückfahrt beziehungsweise bis zum Ende der Fahrt. Zwischen Termin und Rückfahrt ist der Sitz frei. Begleitpersonen belegen während derselben Zeit je einen zusätzlichen Sitz. Hilfsmittel erscheinen als Hinweise für die Planung.
+
+Zeitarten (F08): Die Abfahrt ist der Beginn der Fahrt, die Abholung die Zeit je Person, der Termin die feste Ankunft am Ziel und der Ausstieg das Ende der Hinfahrt. Die Endzeit ist optional. Ohne sie gilt als geplantes Ende der spätere Zeitpunkt aus Abfahrt plus Standardfahrtdauer und dem letzten Ausstieg, Termin oder Ende der Rückfahrt; eine Person ohne Ausstieg und Termin fährt die Standarddauer ab ihrer Abholung. Bis zum geplanten Ende sind Fahrzeug und Fahrer verplant, auch während der Wartezeit vor einer Rückfahrt.
+
+Alle Zeiten sind Ortszeit Europe/Berlin. Eine Uhrzeit vor der Abfahrt gilt als Folgetag, eine Fahrt (außer Vermietungen) endet spätestens am Folgetag. Dauern zählen in echter Zeit: Am 28.03.2027 sind 01:30 Uhr plus 60 Minuten 03:30 Uhr, Zeiten zwischen 02:00 und 02:59 Uhr werden abgelehnt. Zeiten in der doppelten Stunde am 31.10.2027 gelten als Winterzeit.
 
 Mit einer lokalen MariaDB und den unter „Tests“ in der [README](../README.md) beschriebenen Umgebungsvariablen lassen sich die Rechenregeln und die API gezielt prüfen.
 
 ```powershell
-dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~MariaDbSmokeTests"
+dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~RideTime|FullyQualifiedName~MariaDbSmokeTests"
+```
+
+Die Zeitregeln im Frontend prüfen Tests mit Node, unabhängig von der Zeitzone des Rechners:
+
+```powershell
+cd frontend; npm run test:ride-time
 ```
 
 In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und Bearbeiten von Fahrten, die Anzeige im API-Kalender, den Fahrzeugwechsel und eine Verringerung der Fahrzeugkapazität.
