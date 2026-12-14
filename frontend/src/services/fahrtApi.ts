@@ -95,6 +95,13 @@ export async function deleteFahrt(id: number) {
   return true
 }
 
+// The server explains a refusal with a JSON string. Anything else, such as the error page
+// of a proxy, is nothing for the user.
+async function readErrorMessage(res: Response, fallback: string) {
+  const message: unknown = await res.json().catch(() => null)
+  return typeof message === 'string' && message ? message : fallback
+}
+
 export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boolean) {
   const res = await apiFetch(`${API_BASE_URL}/api/v1/participants/${id}/completion`, {
     method: 'PATCH',
@@ -105,8 +112,7 @@ export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boo
   })
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Speichern des Checkstatus')
+    throw new Error(await readErrorMessage(res, 'Der Haken konnte nicht gespeichert werden.'))
   }
 
   return await res.json()
@@ -118,8 +124,7 @@ export async function meldeFahrerAn(fahrtId: number) {
   })
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Anmelden als Fahrer')
+    throw new Error(await readErrorMessage(res, 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.'))
   }
 
   return await res.json()
@@ -131,8 +136,7 @@ export async function meldeFahrerAb(fahrtId: number) {
   })
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Abmelden als Fahrer')
+    throw new Error(await readErrorMessage(res, 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.'))
   }
 
   return await res.json()

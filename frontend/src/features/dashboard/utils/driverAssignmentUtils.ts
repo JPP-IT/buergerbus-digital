@@ -36,5 +36,8 @@ export function canManagePassengerChecksForRide(
   driverIdentity: string,
   canManageAsStaff: boolean,
 ) {
-  return canManageAsStaff || isRideAssignedToDriver(ride, driverIdentity);
+  return (
+    ride.status !== "saved" &&
+    (canManageAsStaff || isRideAssignedToDriver(ride, driverIdentity))
+  );
 }

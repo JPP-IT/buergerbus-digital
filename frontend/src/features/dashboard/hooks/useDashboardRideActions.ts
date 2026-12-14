@@ -83,7 +83,12 @@ type UseDashboardRideActionsParams = {
   canSelfRegisterAsDriver: boolean;
 };
 
-function normalizeErrorMessage(error: unknown) {
+export function normalizeErrorMessage(error: unknown) {
+  // fetch reports a missing connection this way, with a text that depends on the browser.
+  if (error instanceof TypeError) {
+    return "Keine Verbindung zum Server. Bitte versuche es noch einmal.";
+  }
+
   const rawMessage =
     error instanceof Error ? error.message : "Fehler beim Speichern der Fahrt.";
 
@@ -123,21 +128,39 @@ export function useDashboardRideActions({
   canManageAsStaff,
   canSelfRegisterAsDriver,
 }: UseDashboardRideActionsParams) {
+  // Loads the rides again after every action, also after a refusal, because then the ride
+  // has changed in the meantime. A failed reload must not hide the result of the action.
+  const runAndReload = useCallback(
+    async (action: () => Promise<unknown>) => {
+      try {
+        await action();
+      } catch (error) {
+        await reloadFahrten().catch(() => undefined);
+        throw error;
+      }
+
+      await reloadFahrten().catch(() => {
+        throw new Error(
+          "Gespeichert, aber die Ansicht ist nicht aktuell. Bitte lade die Seite neu.",
+        );
+      });
+    },
+    [reloadFahrten],
+  );
+
   const toggleDriverSelfAssignment = useCallback(
     async (ride: CalendarRide) => {
       if (!canSelfRegisterAsDriver || !currentDriverIdentity) {
         return;
       }
 
-      if (isRideAssignedToDriver(ride, currentDriverIdentity)) {
-        await meldeFahrerAb(ride.id);
-      } else {
-        await meldeFahrerAn(ride.id);
-      }
-
-      await reloadFahrten();
+      await runAndReload(() =>
+        isRideAssignedToDriver(ride, currentDriverIdentity)
+          ? meldeFahrerAb(ride.id)
+          : meldeFahrerAn(ride.id),
+      );
     },
-    [canSelfRegisterAsDriver, currentDriverIdentity, reloadFahrten],
+    [canSelfRegisterAsDriver, currentDriverIdentity, runAndReload],
   );
 
   const canToggleDriverAssignment = useCallback(
@@ -160,11 +183,9 @@ export function useDashboardRideActions({
   );
 
   const togglePassengerCompleted = useCallback(
-    async (passengerId: number, checked: boolean) => {
-      await updateFahrtteilnehmerAbgehakt(passengerId, checked);
-      await reloadFahrten();
-    },
-    [reloadFahrten],
+    (passengerId: number, checked: boolean) =>
+      runAndReload(() => updateFahrtteilnehmerAbgehakt(passengerId, checked)),
+    [runAndReload],
   );
 
   const confirmDeleteRide = useCallback(async () => {
@@ -359,7 +380,7 @@ export function useDashboardRideActions({
 
       if (selectedFahrerId && !selectedDriver) {
         setRideSaveError(
-          "Bitte Fahrer aus der Liste auswÃ¤hlen oder das Feld leer lassen.",
+          "Bitte Fahrer aus der Liste auswählen oder das Feld leer lassen.",
         );
         return;
       }

@@ -1,16 +1,16 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronDown, ChevronUp, Clock3, Phone, Plus, X } from "lucide-react";
 
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
 import { normalizeName } from "../utils/nameUtils";
+import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 type DayRole = "dispo" | "fahrer";
 
 const statusMetadata = rideStatusMetadata;
 
 type DayDialogProps = {
-  isOpen: boolean;
   dialogHeading: string;
 
   selectedDayRides: CalendarRide[];
@@ -44,7 +44,6 @@ type DayDialogProps = {
 };
 
 export function DayDialog({
-  isOpen,
   dialogHeading,
   selectedDayRides,
   hasDriverDayView,
@@ -69,8 +68,15 @@ export function DayDialog({
   canManagePassengerChecks,
   togglePassengerCompleted,
 }: DayDialogProps) {
-  if (!isOpen) {
-    return null;
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function runAction(action: () => void | Promise<void>) {
+    setActionError(null);
+    try {
+      await action();
+    } catch (error) {
+      setActionError(normalizeErrorMessage(error));
+    }
   }
 
   return (
@@ -155,6 +161,15 @@ export function DayDialog({
           </div>
         </header>
 
+        {actionError ? (
+          <div
+            role="alert"
+            className="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 sm:px-8"
+          >
+            {actionError}
+          </div>
+        ) : null}
+
         <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:h-[460px] sm:flex-none sm:px-8 sm:py-5">
           {selectedDayRides.length === 0 ? (
             <div className="flex h-full items-center justify-center text-center text-slate-400">
@@ -184,11 +199,11 @@ export function DayDialog({
                             <span className="break-words">
                               {ride.passengers.length} Fahrgäste
                             </span>
-                            {ride.driverName ? (
+                            {ride.driverName || ride.fahrerId ? (
                               <>
                                 <span className="text-slate-300">•</span>
                                 <span className="break-all">
-                                  {ride.driverName}
+                                  {ride.driverName || "Fahrer eingetragen"}
                                 </span>
                               </>
                             ) : null}
@@ -213,7 +228,9 @@ export function DayDialog({
                             <button
                               type="button"
                               onClick={() =>
-                                void toggleDriverSelfAssignment(ride)
+                                void runAction(() =>
+                                  toggleDriverSelfAssignment(ride),
+                                )
                               }
                               className={`min-h-10 rounded-xl px-3 py-2 text-sm font-semibold transition ${
                                 (ride.status === "assigned" ||
@@ -284,9 +301,11 @@ export function DayDialog({
                                         checked={Boolean(passenger.istAbgehakt)}
                                         disabled={!canEditChecks}
                                         onChange={(event) =>
-                                          void togglePassengerCompleted(
-                                            passenger.id,
-                                            event.target.checked,
+                                          void runAction(() =>
+                                            togglePassengerCompleted(
+                                              passenger.id,
+                                              event.target.checked,
+                                            ),
                                           )
                                         }
                                         className={`h-6 w-6 rounded-md border-slate-300 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
@@ -393,7 +412,8 @@ export function DayDialog({
                               <span className="font-semibold text-slate-700">
                                 Fahrer:
                               </span>{" "}
-                              {ride.driverName || "-"}
+                              {ride.driverName ||
+                                (ride.fahrerId ? "Fahrer eingetragen" : "-")}
                             </div>
                             <div className="min-w-0 break-words">
                               <span className="font-semibold text-slate-700">

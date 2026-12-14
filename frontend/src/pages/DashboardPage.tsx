@@ -42,6 +42,7 @@ function DashboardPage() {
     canManageDataCrud,
     canManageInitiatives,
     canManagePassengers,
+    canViewDrivers,
     isAdmin,
     isDisponent,
     isFahrer,
@@ -100,6 +101,7 @@ function DashboardPage() {
     selectedInitiativeId,
     canManageInitiatives,
     canManagePassengers,
+    canViewDrivers,
   });
 
   // Verwaltet den kompletten Zustand vom Fahrt-erstellen/-bearbeiten-Dialog
@@ -462,32 +464,33 @@ function DashboardPage() {
         onClose={closeSideMenu}
       />
 
-      <DayDialog
-        isOpen={!isGast && isDayDialogOpen}
-        dialogHeading={dialogHeading}
-        selectedDayRides={selectedDayRides}
-        hasDriverDayView={hasDriverDayView}
-        dayRole={dayRole}
-        setDayRole={setDayRole}
-        isFahrer={isFahrer}
-        isRideCrudRestricted={isRideCrudRestricted}
-        ridePendingDelete={ridePendingDelete}
-        expandedRideIds={expandedRideIds}
-        collapsedDriverRideIds={collapsedDriverRideIds}
-        currentDriverDisplayName={currentDriverDisplayName}
-        closeDayDialog={closeDayDialog}
-        openRideDialogForSelection={openRideDialogForSelection}
-        openEditRideDialog={openEditRideDialog}
-        requestDeleteRide={requestDeleteRide}
-        cancelDeleteRide={cancelDeleteRide}
-        confirmDeleteRide={confirmDeleteRide}
-        toggleRideExpanded={toggleRideExpanded}
-        toggleDriverRideCollapsed={toggleDriverRideCollapsed}
-        toggleDriverSelfAssignment={toggleDriverSelfAssignment}
-        canToggleDriverAssignment={canToggleDriverAssignment}
-        canManagePassengerChecks={canManagePassengerChecks}
-        togglePassengerCompleted={togglePassengerCompleted}
-      />
+      {!isGast && isDayDialogOpen ? (
+        <DayDialog
+          dialogHeading={dialogHeading}
+          selectedDayRides={selectedDayRides}
+          hasDriverDayView={hasDriverDayView}
+          dayRole={dayRole}
+          setDayRole={setDayRole}
+          isFahrer={isFahrer}
+          isRideCrudRestricted={isRideCrudRestricted}
+          ridePendingDelete={ridePendingDelete}
+          expandedRideIds={expandedRideIds}
+          collapsedDriverRideIds={collapsedDriverRideIds}
+          currentDriverDisplayName={currentDriverDisplayName}
+          closeDayDialog={closeDayDialog}
+          openRideDialogForSelection={openRideDialogForSelection}
+          openEditRideDialog={openEditRideDialog}
+          requestDeleteRide={requestDeleteRide}
+          cancelDeleteRide={cancelDeleteRide}
+          confirmDeleteRide={confirmDeleteRide}
+          toggleRideExpanded={toggleRideExpanded}
+          toggleDriverRideCollapsed={toggleDriverRideCollapsed}
+          toggleDriverSelfAssignment={toggleDriverSelfAssignment}
+          canToggleDriverAssignment={canToggleDriverAssignment}
+          canManagePassengerChecks={canManagePassengerChecks}
+          togglePassengerCompleted={togglePassengerCompleted}
+        />
+      ) : null}
       <RideDialog
         isOpen={isRideDialogOpen}
         isRideCrudRestricted={isRideCrudRestricted}
