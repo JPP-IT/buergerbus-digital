@@ -13,9 +13,10 @@ public static partial class FahrtenEndpoints
     private static async Task<List<FahrtenDto>> ToVisibleDtosAsync(
         AppDbContext db,
         ClaimsPrincipal principal,
-        IReadOnlyCollection<Fahrten> rides)
+        IReadOnlyCollection<Fahrten> rides,
+        int defaultDurationMinutes)
     {
-        var dtos = await ToDtosAsync(db, rides);
+        var dtos = await ToDtosAsync(db, rides, defaultDurationMinutes);
         if (AuthUtils.CanManageRides(principal))
         {
             return dtos;
@@ -51,7 +52,8 @@ public static partial class FahrtenEndpoints
         Teilnehmer: [],
         AnzahlFahrgaeste: ride.AnzahlFahrgaeste,
         FahrerEingetragen: ride.FahrerEingetragen,
-        NurUebersicht: true);
+        NurUebersicht: true,
+        Belegung: null);
 
     // While a ride is in progress it has no end. The calendar shows the last arrival or pickup then, but
     // cannot find it without the passengers.
@@ -88,5 +90,7 @@ public static partial class FahrtenEndpoints
             Reihenfolge: segment.Reihenfolge,
             Status: segment.Status,
             FahrgastId: null,
-            Fahrgast: null)).ToList());
+            Fahrgast: null)).ToList(),
+        HatBegleitperson: passenger.HatBegleitperson,
+        Hilfsmittel: passenger.Hilfsmittel);
 }

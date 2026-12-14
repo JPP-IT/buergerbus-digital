@@ -18,6 +18,7 @@ type PassengerRowProps = {
   passenger: PassengerForm;
   passengerIndex: number;
   rideType: RideType;
+  hasLaterRideEndDate: boolean;
   knownGuests: Fahrgast[];
   updatePassengerField: UpdatePassengerField;
   autofillPassengerFromKnownGuest: (
@@ -28,10 +29,13 @@ type PassengerRowProps = {
   removePassengerField: (passengerId: number) => void;
 };
 
+const timeFieldClassName = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 outline-none";
+
 export function PassengerRow({
   passenger,
   passengerIndex,
   rideType,
+  hasLaterRideEndDate,
   knownGuests,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
@@ -157,14 +161,65 @@ export function PassengerRow({
           />
         )}
 
-        <label className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-500">
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-semibold text-slate-700">Einstieg</legend>
           <FiveMinuteTimeField
             value={passenger.time ?? ""}
+            label={`Einstieg Fahrgast ${passengerIndex + 1}`}
             onChange={(nextValue) =>
               updatePassengerField(passenger.id, "time", nextValue)
             }
-            wrapperClassName="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
-            fieldClassName="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 outline-none"
+            fieldClassName={timeFieldClassName}
+          />
+        </fieldset>
+
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-semibold text-slate-700">Ausstieg (optional)</legend>
+          <FiveMinuteTimeField
+            value={passenger.endTime ?? ""}
+            label={`Ausstieg Fahrgast ${passengerIndex + 1}`}
+            onChange={(nextValue) =>
+              updatePassengerField(passenger.id, "endTime", nextValue)
+            }
+            fieldClassName={timeFieldClassName}
+          />
+          {hasLaterRideEndDate && passenger.endTime ? (
+            <label className="mt-2 flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={Boolean(passenger.endsOnRideEndDate)}
+                onChange={(event) =>
+                  updatePassengerField(passenger.id, "endsOnRideEndDate", event.target.checked)
+                }
+              />
+              Ausstieg am Enddatum der Fahrt
+            </label>
+          ) : null}
+        </fieldset>
+
+        <label className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={Boolean(passenger.hatBegleitperson)}
+            onChange={(event) =>
+              updatePassengerField(passenger.id, "hatBegleitperson", event.target.checked)
+            }
+            className="h-4 w-4 rounded border-slate-300"
+          />
+          Begleitperson fährt mit (1 zusätzlicher Sitzplatz)
+        </label>
+
+        <label className="min-w-0 text-sm font-semibold text-slate-700">
+          Hilfsmittel (optional)
+          <input
+            type="text"
+            maxLength={200}
+            value={passenger.hilfsmittel ?? ""}
+            onChange={(event) =>
+              updatePassengerField(passenger.id, "hilfsmittel", event.target.value)
+            }
+            placeholder="z. B. Rollator"
+            className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         </label>
       </div>

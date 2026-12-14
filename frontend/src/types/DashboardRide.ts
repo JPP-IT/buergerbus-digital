@@ -18,8 +18,22 @@ export type PassengerForm = {
   destinationAddress: string
   time: string
   endTime?: string | null
+  endsOnRideEndDate?: boolean
+  hatBegleitperson?: boolean
+  hilfsmittel?: string | null
   istAbgehakt?: boolean
   abgehaktAm?: string | null
+}
+
+export type RideOccupancy = {
+  kapazitaet: number
+  maximaleBelegung: number
+  abschnitte: Array<{
+    startzeit: string
+    endzeit: string
+    belegt: number
+    frei: number
+  }>
 }
 
 export type CalendarRide = {
@@ -36,6 +50,7 @@ export type CalendarRide = {
   driverName: string
   createdByName: string
   passengers: PassengerForm[]
+  occupancy?: RideOccupancy | null
   remarks: string
   // Not known in the calendar of the guests.
   passengerCount: number | null

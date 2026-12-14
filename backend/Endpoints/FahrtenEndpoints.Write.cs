@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System.Security.Claims;
 
 namespace BuergerbusAPI.Endpoints;
@@ -18,7 +19,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
-            RideConflictService conflictService
+            RideConflictService conflictService,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -26,19 +28,21 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration);
             if (validation is not null)
             {
                 return validation;
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync();
             try
             {
                 var ride = await MaterializeRideAsync(db, httpContext.User, request);
                 await transaction.CommitAsync();
 
                 var loaded = await db.Fahrten
+                    .Include(f => f.Fahrzeug)
                     .Include(f => f.Teilnehmer)
                         .ThenInclude(tp => tp.Fahrgast)
                     .Include(f => f.Teilnehmer)
@@ -78,7 +82,7 @@ public static partial class FahrtenEndpoints
                     }
                 }
 
-                return Results.Ok((await ToDtosAsync(db, [loaded])).Single());
+                return Results.Ok((await ToDtosAsync(db, [loaded], defaultDuration)).Single());
             }
             catch (Exception)
             {
@@ -96,7 +100,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
-            RideConflictService conflictService
+            RideConflictService conflictService,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -104,6 +109,8 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await RideOccupancyService.LockRideAsync(db, id);
             var existing = await db.Fahrten
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Teilstrecken)
@@ -123,7 +130,8 @@ public static partial class FahrtenEndpoints
             // Without a stated initiative the ride stays where it is, also for an admin of another one.
             request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? existing.InitiativeId } };
 
-            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, id);
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, id);
             if (writeValidation is not null)
             {
                 return writeValidation;
@@ -142,7 +150,6 @@ public static partial class FahrtenEndpoints
                 FahrerId = existing.FahrerId
             };
 
-            await using var transaction = await db.Database.BeginTransactionAsync();
             try
             {
                 db.Teilstrecken.RemoveRange(existing.Teilstrecken);
@@ -153,6 +160,7 @@ public static partial class FahrtenEndpoints
                 await transaction.CommitAsync();
 
                 var loaded = await db.Fahrten
+                    .Include(f => f.Fahrzeug)
                     .Include(f => f.Teilnehmer)
                         .ThenInclude(tp => tp.Fahrgast)
                     .Include(f => f.Teilnehmer)
@@ -213,7 +221,7 @@ public static partial class FahrtenEndpoints
                     // Do not fail the request if email notification fails
                 }
 
-                return Results.Ok((await ToDtosAsync(db, [loaded])).Single());
+                return Results.Ok((await ToDtosAsync(db, [loaded], defaultDuration)).Single());
             }
             catch (Exception)
             {
@@ -404,6 +412,10 @@ public static partial class FahrtenEndpoints
                 };
             }
 
+            savedParticipant.HatBegleitperson = participantRequest.HatBegleitperson;
+            savedParticipant.Hilfsmittel = string.IsNullOrWhiteSpace(participantRequest.Hilfsmittel)
+                ? null
+                : participantRequest.Hilfsmittel.Trim();
             ride.Teilnehmer.Add(savedParticipant);
 
             savedParticipant.Teilstrecken.Add(new Teilstrecke

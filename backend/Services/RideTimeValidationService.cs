@@ -5,7 +5,9 @@ namespace BuergerbusAPI.Services;
 /// <summary>Central, server-side validation of ride and pickup time ranges.</summary>
 public sealed class RideTimeValidationService
 {
-    public string? Validate(FahrtMetaDto ride, IEnumerable<CreateFahrtTeilnehmerDto> participants, bool isDraft, bool isRental)
+    public string? Validate(
+        FahrtMetaDto ride, IEnumerable<CreateFahrtTeilnehmerDto> participants, bool isDraft, bool isRental,
+        int defaultDurationMinutes)
     {
         if (ride.Datum == default)
             return "Fahrtdatum ist erforderlich.";
@@ -29,12 +31,15 @@ public sealed class RideTimeValidationService
         if (ride.Endzeit.HasValue && !isRental && ride.Endzeit.Value.Date > ride.Datum.Date.AddDays(1))
             return "Die Endzeit liegt außerhalb des zulässigen Fahrtdatums.";
 
+        var effectiveEnd = isRental
+            ? ride.Endzeit
+            : RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes);
         foreach (var participant in participants)
         {
             if (participant.Startzeit.HasValue && participant.Startzeit.Value < ride.Startzeit)
                 return $"Die Abholzeit von {DisplayName(participant)} darf nicht vor Beginn der Fahrt liegen.";
 
-            if (ride.Endzeit.HasValue && participant.Startzeit.HasValue && participant.Startzeit.Value > ride.Endzeit.Value)
+            if (effectiveEnd.HasValue && participant.Startzeit.HasValue && participant.Startzeit.Value > effectiveEnd.Value)
                 return $"Die Abholzeit von {DisplayName(participant)} liegt nach dem Ende der Fahrt.";
 
             if (participant.Endzeit.HasValue && participant.Startzeit.HasValue && participant.Endzeit.Value < participant.Startzeit.Value)
@@ -43,8 +48,12 @@ public sealed class RideTimeValidationService
             if (participant.Endzeit.HasValue && participant.Endzeit.Value < ride.Startzeit)
                 return $"Die Teilstreckenzeit von {DisplayName(participant)} liegt vor Beginn der Fahrt.";
 
-            if (ride.Endzeit.HasValue && participant.Endzeit.HasValue && participant.Endzeit.Value > ride.Endzeit.Value)
+            if (effectiveEnd.HasValue && participant.Endzeit.HasValue && participant.Endzeit.Value > effectiveEnd.Value)
                 return $"Die Teilstrecken-Endzeit von {DisplayName(participant)} liegt nach dem Ende der Fahrt.";
+
+            if (!isRental &&
+                (participant.Endzeit ?? effectiveEnd!.Value) <= (participant.Startzeit ?? ride.Startzeit))
+                return $"Die Ausstiegszeit von {DisplayName(participant)} muss nach dem Einstieg liegen.";
         }
 
         return null;

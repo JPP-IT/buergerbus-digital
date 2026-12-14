@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -259,14 +260,21 @@ public static partial class FahrtenEndpoints
         })
         .RequireAuthorization();
 
-        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (int id, int fahrzeugId, AppDbContext db, HttpContext httpContext) =>
+        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (
+            int id, int fahrzeugId, AppDbContext db, HttpContext httpContext,
+            SystemSettingsService settings, RideConflictService conflictService) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
                 return Results.Forbid();
             }
 
-            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == id);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await RideOccupancyService.LockRideAsync(db, id);
+            var fahrt = await db.Fahrten
+                .Include(f => f.Teilnehmer)
+                    .ThenInclude(p => p.Teilstrecken)
+                .FirstOrDefaultAsync(f => f.Id == id);
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
@@ -276,6 +284,7 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
+            await RideOccupancyService.LockVehicleAsync(db, fahrzeugId);
             var fahrzeug = await db.Fahrzeuge.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fahrzeugId);
             if (fahrzeug is null)
                 return Results.NotFound("Fahrzeug wurde nicht gefunden.");
@@ -286,9 +295,23 @@ public static partial class FahrtenEndpoints
             if (!fahrzeug.Aktiv)
                 return Results.BadRequest("Fahrzeug ist inaktiv.");
 
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            if (RideOccupancyService.ForRide(fahrt, fahrzeug.Kapazitaet, defaultDuration)?.MaximaleBelegung > fahrzeug.Kapazitaet)
+                return Results.BadRequest(CapacityError(fahrzeug.Kapazitaet));
+
+            if (!IsDraft(fahrt.Status) && !IsCancelledRideStatus(fahrt.Status))
+            {
+                var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
+                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId);
+                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp));
+                if (conflict is not null)
+                    return Results.Conflict(conflict);
+            }
+
             fahrt.FahrzeugId = fahrzeugId;
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Ok("Fahrzeug wurde zugewiesen.");
         })

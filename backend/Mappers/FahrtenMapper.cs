@@ -1,11 +1,12 @@
 ﻿using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 
 namespace BuergerbusAPI.Mappers;
 
 public static class FahrtenMapper
 {
-    public static FahrtenDto ToDto(Fahrten f, string angelegtVonUserName)
+    public static FahrtenDto ToDto(Fahrten f, string angelegtVonUserName, int defaultDurationMinutes)
     {
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
             .Select(ToDto)
@@ -37,7 +38,10 @@ public static class FahrtenMapper
             teilnehmer,
             AnzahlFahrgaeste: teilnehmer.Count,
             FahrerEingetragen: f.FahrerId.HasValue,
-            NurUebersicht: false
+            NurUebersicht: false,
+            Belegung: f.Fahrzeug is { } vehicle
+                ? RideOccupancyService.ForRide(f, vehicle.Kapazitaet, defaultDurationMinutes)
+                : null
         );
     }
 
@@ -58,7 +62,9 @@ public static class FahrtenMapper
             (teilnehmer.Teilstrecken ?? new List<Teilstrecke>())
                 .OrderBy(t => t.Startzeit)
                 .Select(ToDto)
-                .ToList()
+                .ToList(),
+            teilnehmer.HatBegleitperson,
+            teilnehmer.Hilfsmittel
         );
     }
 
@@ -125,6 +131,8 @@ public static class FahrtenMapper
             AbgehaktAm = null,
             IstTemporaer = dto.FahrgastId is null && !dto.AlsStammgastSpeichern,
             AlsStammgastGespeichert = dto.AlsStammgastSpeichern,
+            HatBegleitperson = dto.HatBegleitperson,
+            Hilfsmittel = string.IsNullOrWhiteSpace(dto.Hilfsmittel) ? null : dto.Hilfsmittel.Trim(),
         };
     }
 

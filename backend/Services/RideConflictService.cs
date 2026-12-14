@@ -13,9 +13,9 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
             return null;
 
         var defaultDurationMinutes = (await settings.GetAsync()).DefaultRideDurationMinutes;
-        var exclusiveEnd = ride.Endzeit ?? (isRental
-            ? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
-            : ride.Startzeit.AddMinutes(defaultDurationMinutes));
+        var exclusiveEnd = isRental
+            ? ride.Endzeit ?? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
+            : RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes);
         if (exclusiveEnd <= ride.Startzeit)
             return null; // Time validation reports this more clearly.
 

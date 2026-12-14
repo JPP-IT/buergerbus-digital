@@ -15,6 +15,7 @@ public static partial class FahrtenEndpoints
         app.MapGet("/api/v1/rides", async (
             HttpContext httpContext,
             AppDbContext db,
+            SystemSettingsService settings,
             int? initiativeId
         ) =>
         {
@@ -37,14 +38,16 @@ public static partial class FahrtenEndpoints
                 .ThenBy(f => f.Id)
                 .ToListAsync();
 
-            return Results.Ok(await ToVisibleDtosAsync(db, user, fahrten));
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            return Results.Ok(await ToVisibleDtosAsync(db, user, fahrten, defaultDuration));
         })
         .RequireAuthorization();
 
         app.MapGet("/api/v1/rides/{id:int}", async (
             int id,
             HttpContext httpContext,
-            AppDbContext db
+            AppDbContext db,
+            SystemSettingsService settings
         ) =>
         {
             // Before the query, otherwise guests could count the rides.
@@ -54,6 +57,7 @@ public static partial class FahrtenEndpoints
             }
 
             var ride = await db.Fahrten
+                .Include(f => f.Fahrzeug)
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Fahrgast)
                 .Include(f => f.Teilnehmer)
@@ -75,14 +79,16 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
-            return Results.Ok((await ToVisibleDtosAsync(db, httpContext.User, [ride])).Single());
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            return Results.Ok((await ToVisibleDtosAsync(db, httpContext.User, [ride], defaultDuration)).Single());
         })
         .RequireAuthorization();
     }
 
     // Admins plan rides for every initiative, so the creator may belong to another one. As part of the
     // ride query the filter for the initiative would then hide the whole ride; only the name is read here.
-    private static async Task<List<FahrtenDto>> ToDtosAsync(AppDbContext db, IReadOnlyCollection<Fahrten> rides)
+    private static async Task<List<FahrtenDto>> ToDtosAsync(
+        AppDbContext db, IReadOnlyCollection<Fahrten> rides, int defaultDurationMinutes)
     {
         var creatorIds = rides.Select(ride => ride.AngelegtVonUserId).Distinct().ToList();
         var names = await db.Benutzer.AcrossInitiatives()
@@ -90,7 +96,8 @@ public static partial class FahrtenEndpoints
             .Select(user => new { user.Id, user.Nutzername })
             .ToDictionaryAsync(user => user.Id, user => user.Nutzername);
 
-        return rides.Select(ride => FahrtenMapper.ToDto(ride, names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty))).ToList();
+        return rides.Select(ride => FahrtenMapper.ToDto(ride,
+            names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty), defaultDurationMinutes)).ToList();
     }
 
     private static async Task<int?> ResolveFahrerIdAsync(AppDbContext db, int? userId)
@@ -146,6 +153,7 @@ public static partial class FahrtenEndpoints
         var initiativeId = AuthUtils.GetInitiativeId(principal);
 
         var query = db.Fahrten
+            .Include(f => f.Fahrzeug)
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Fahrgast)
             .Include(f => f.Teilnehmer)

@@ -135,6 +135,10 @@ namespace BuergerbusAPI.Data
                 .HasForeignKey(tp => tp.FahrtId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            modelBuilder.Entity<FahrtTeilnehmer>()
+                .Property(tp => tp.Hilfsmittel)
+                .HasMaxLength(200);
+
             // FahrtTeilnehmer -> Teilstrecke (1:n)
 
             modelBuilder.Entity<Teilstrecke>()

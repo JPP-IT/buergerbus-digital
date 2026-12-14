@@ -50,6 +50,7 @@ public static partial class FahrtenEndpoints
         List<CreateFahrtTeilnehmerDto> teilnehmer,
         RideTimeValidationService timeValidation,
         RideConflictService conflictService,
+        int defaultDurationMinutes,
         int? ignoreRideId = null)
     {
         if (!AuthUtils.GetUserId(principal).HasValue)
@@ -73,9 +74,15 @@ public static partial class FahrtenEndpoints
             string.Equals(meta.Fahrttyp, "Vermietung", StringComparison.OrdinalIgnoreCase);
         var isSaved = IsSavedRideStatus(meta.Status);
 
-        var timeError = timeValidation.Validate(meta, teilnehmer, isSaved, isRental);
+        var timeError = timeValidation.Validate(meta, teilnehmer, isSaved, isRental, defaultDurationMinutes);
         if (timeError is not null)
             return Results.BadRequest(timeError);
+
+        if (teilnehmer.Any(p => p.Hilfsmittel?.Trim().Length > 200))
+            return Results.BadRequest("Der Hinweis zum Hilfsmittel darf höchstens 200 Zeichen lang sein.");
+
+        if (meta.FahrzeugId is int vehicleId)
+            await RideOccupancyService.LockVehicleAsync(db, vehicleId);
 
         if (isSaved)
         {
@@ -102,6 +109,9 @@ public static partial class FahrtenEndpoints
 
                 if (!draftVehicle.Aktiv)
                     return Results.BadRequest("Fahrzeug ist inaktiv.");
+
+                if (!isRental && ExceedsCapacity(meta, teilnehmer, draftVehicle.Kapazitaet, defaultDurationMinutes))
+                    return Results.BadRequest(CapacityError(draftVehicle.Kapazitaet));
             }
 
             if (meta.FahrerId.HasValue)
@@ -187,8 +197,8 @@ public static partial class FahrtenEndpoints
         if (!vehicle.Aktiv)
             return Results.BadRequest("Fahrzeug ist inaktiv.");
 
-        if (!isRental && teilnehmer.Count > vehicle.Kapazitaet)
-            return Results.BadRequest($"Das ausgewählte Fahrzeug bietet nur {vehicle.Kapazitaet} Fahrgastplätze.");
+        if (!isRental && ExceedsCapacity(meta, teilnehmer, vehicle.Kapazitaet, defaultDurationMinutes))
+            return Results.BadRequest(CapacityError(vehicle.Kapazitaet));
 
         var requestedFahrerId = meta.FahrerId;
 
@@ -247,4 +257,15 @@ public static partial class FahrtenEndpoints
 
         return null;
     }
+
+    private static bool ExceedsCapacity(FahrtMetaDto ride, List<CreateFahrtTeilnehmerDto> participants,
+        int capacity, int defaultDurationMinutes) =>
+        ride.Startzeit != default &&
+        RideOccupancyService.Calculate(ride.Startzeit,
+            RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes), capacity,
+            participants.Select(p => new RideOccupancyInterval(p.Startzeit, p.Endzeit, p.HatBegleitperson)))
+            .MaximaleBelegung > capacity;
+
+    private static string CapacityError(int capacity) =>
+        $"Auf mindestens einem Fahrtabschnitt sind mehr als {capacity} Fahrgastplätze belegt.";
 }

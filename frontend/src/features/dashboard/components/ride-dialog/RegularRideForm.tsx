@@ -2,7 +2,9 @@ import { Bus, Check, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
+import { RideOccupancyOverview } from "../RideOccupancyOverview";
 import { PassengerList } from "./PassengerList";
+import { getRideOccupancyPreview } from "../../utils/rideOccupancy";
 
 import type { RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
@@ -27,8 +29,7 @@ type RegularRideFormProps = {
   knownGuests: Fahrgast[];
 
   selectedRideVehicle: Fahrzeug | null;
-  maxPassengersForActiveRide: number;
-  isPassengerLimitReached: boolean;
+  defaultRideDurationMinutes: number;
 
   updateRideField: (
     field: keyof Omit<RideFormState, "passengers">,
@@ -58,8 +59,7 @@ export function RegularRideForm({
   fahrerListe,
   knownGuests,
   selectedRideVehicle,
-  maxPassengersForActiveRide,
-  isPassengerLimitReached,
+  defaultRideDurationMinutes,
   updateRideField,
   updatePassengerField,
   autofillFahrer,
@@ -73,6 +73,9 @@ export function RegularRideForm({
   const driverSearchRef = useRef<HTMLDivElement>(null);
   const isDriverAssigned = Boolean(activeRideForm?.fahrerId);
   const driverQuery = (activeRideForm?.driverName ?? "").trim().toLowerCase();
+  const occupancyPreview = activeRideForm && selectedRideVehicle
+    ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes)
+    : null;
 
   const matchingDrivers =
     driverQuery.length > 0
@@ -139,13 +142,13 @@ export function RegularRideForm({
           </p>
         ) : null}
 
-        {selectedRideVehicle ? (
-          <p className={`mt-2 text-sm ${activeRideForm && activeRideForm.passengers.length > selectedRideVehicle.kapazitaet ? "text-red-700" : "text-slate-600"}`}>
-            {activeRideForm?.passengers.length ?? 0} von {selectedRideVehicle.kapazitaet} Fahrgastplätzen belegt
-            {activeRideForm && activeRideForm.passengers.length > selectedRideVehicle.kapazitaet
-              ? ". Das ausgewählte Fahrzeug bietet nicht genügend Plätze."
-              : "."}
+        {occupancyPreview?.error ? (
+          <p className="mt-2 text-sm font-medium text-red-700">
+            {occupancyPreview.error}
           </p>
+        ) : null}
+        {occupancyPreview?.occupancy ? (
+          <RideOccupancyOverview occupancy={occupancyPreview.occupancy} />
         ) : null}
       </div>
 
@@ -241,8 +244,6 @@ export function RegularRideForm({
         activeRideForm={activeRideForm}
         knownGuests={knownGuests}
         selectedRideVehicle={selectedRideVehicle}
-        maxPassengersForActiveRide={maxPassengersForActiveRide}
-        isPassengerLimitReached={isPassengerLimitReached}
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
         updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}

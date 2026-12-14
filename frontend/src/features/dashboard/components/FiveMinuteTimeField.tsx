@@ -3,6 +3,7 @@ import { snapTimeToFiveMinuteStep, buildTimeFromParts } from '../utils/timeUtils
 type FiveMinuteTimeFieldProps = {
   value: string
   onChange: (value: string) => void
+  label?: string
   wrapperClassName?: string
   fieldClassName?: string
 }
@@ -13,6 +14,7 @@ const minuteTimeOptions = Array.from({ length: 12 }, (_, index) => String(index 
 export function FiveMinuteTimeField({
   value,
   onChange,
+  label,
   wrapperClassName = 'mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2',
   fieldClassName = 'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none',
 }: FiveMinuteTimeFieldProps) {
@@ -24,6 +26,7 @@ export function FiveMinuteTimeField({
     <div className={wrapperClassName}>
       <select
         value={hours}
+        aria-label={label ? `${label}: Stunde` : undefined}
         onChange={(event) => {
           const nextHours = event.target.value
 
@@ -48,6 +51,7 @@ export function FiveMinuteTimeField({
 
       <select
         value={selectedMinutes}
+        aria-label={label ? `${label}: Minute` : undefined}
         onChange={(event) => {
           if (!hours) {
             return

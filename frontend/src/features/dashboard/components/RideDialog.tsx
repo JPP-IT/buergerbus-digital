@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { X } from "lucide-react";
 
 import type { RideFormState } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
@@ -23,7 +23,6 @@ type RideDialogProps = {
   activeRideForm: RideFormState | null;
 
   rideSaveError: string | null;
-  rideCapacityWarning: string | null;
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
@@ -47,8 +46,7 @@ type RideDialogProps = {
   remarksPlaceholder: string;
 
   selectedRideVehicle: Fahrzeug | null;
-  maxPassengersForActiveRide: number;
-  isPassengerLimitReached: boolean;
+  defaultRideDurationMinutes: number;
 
   updateRideField: (
     field: keyof Omit<RideFormState, "passengers">,
@@ -89,7 +87,6 @@ export function RideDialog({
   setRideType,
   activeRideForm,
   rideSaveError,
-  rideCapacityWarning,
   closeRideDialog,
   visibleFahrzeuge,
   fahrerListe,
@@ -109,8 +106,7 @@ export function RideDialog({
   setRentalRemarks,
   remarksPlaceholder,
   selectedRideVehicle,
-  maxPassengersForActiveRide,
-  isPassengerLimitReached,
+  defaultRideDurationMinutes,
   updateRideField,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
@@ -162,16 +158,6 @@ export function RideDialog({
             </div>
           ) : null}
 
-          {rideCapacityWarning ? (
-            <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0"
-                aria-hidden="true"
-              />
-              <span>{rideCapacityWarning}</span>
-            </div>
-          ) : null}
-
           <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
 
           {rideType !== "rental" ? (
@@ -217,8 +203,7 @@ export function RideDialog({
               fahrerListe={fahrerListe}
               knownGuests={knownGuests}
               selectedRideVehicle={selectedRideVehicle}
-              maxPassengersForActiveRide={maxPassengersForActiveRide}
-              isPassengerLimitReached={isPassengerLimitReached}
+              defaultRideDurationMinutes={defaultRideDurationMinutes}
               updateRideField={updateRideField}
               updatePassengerField={updatePassengerField}
               autofillFahrer={autofillFahrer}
