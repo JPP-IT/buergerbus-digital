@@ -53,9 +53,9 @@ type UseRideDialogStateResult = {
   rentalName: string;
   setRentalName: Dispatch<SetStateAction<string>>;
   rentalDateFrom: string;
-  setRentalDateFrom: Dispatch<SetStateAction<string>>;
+  setRentalDateFrom: (value: string) => void;
   rentalDateTo: string;
-  setRentalDateTo: Dispatch<SetStateAction<string>>;
+  setRentalDateTo: (value: string) => void;
   rentalTimeFrom: string;
   setRentalTimeFrom: Dispatch<SetStateAction<string>>;
   rentalTimeTo: string;
@@ -114,6 +114,7 @@ export function useRideDialogState({
   const endTimeWasManuallyEdited = useRef(false);
   // The date field is empty for a moment while somebody types, for example after the 0 of 04.
   const lastDate = useRef("");
+  const rentalPeriod = useRef({ from: "", to: "" });
 
   useEffect(() => {
     void apiFetch("/api/v1/app-settings")
@@ -176,6 +177,7 @@ export function useRideDialogState({
     setRentalRemarks("");
     setRentalDateFrom(dateValue);
     setRentalDateTo(dateValue);
+    rentalPeriod.current = { from: dateValue, to: dateValue };
     setRentalTimeFrom("");
     setRentalTimeTo("");
     setRentalVehicleId(null);
@@ -184,6 +186,22 @@ export function useRideDialogState({
   const clearRideMessages = useCallback(() => {
     setRideSaveError(null);
   }, []);
+
+  // The end stays, unless the rental would start after it. Then it moves along, so the rental keeps its length.
+  // That is the length before somebody started to type, because the field is empty or far in the past meanwhile.
+  const changeRentalDateFrom = useCallback((value: string) => {
+    const { from, to } = rentalPeriod.current;
+    setRentalDateTo(value > to ? moveDay(to, from, value) : to);
+    setRentalDateFrom(value);
+  }, []);
+
+  const changeRentalDateTo = useCallback(
+    (value: string) => {
+      rentalPeriod.current = { from: rentalDateFrom < value ? rentalDateFrom : value, to: value };
+      setRentalDateTo(value);
+    },
+    [rentalDateFrom],
+  );
 
   const openRideDialog = useCallback(
     (dateValue: string, initialVehicleId: number | null) => {
@@ -223,9 +241,9 @@ export function useRideDialogState({
         resetRentalForm(rideDateValue);
         setRentalName(ride.title);
         setRentalRemarks(ride.remarks);
-        setRentalDateTo(
-          ride.dateBis ? toDateInputValue(ride.dateBis) : rideDateValue,
-        );
+        const rentalEnd = ride.dateBis ? toDateInputValue(ride.dateBis) : rideDateValue;
+        setRentalDateTo(rentalEnd);
+        rentalPeriod.current = { from: rideDateValue, to: rentalEnd };
         setRentalTimeFrom(getRentalStartTime(ride.time));
         setRentalTimeTo(
           normalizePassengerText(ride.endTime).trim() ||
@@ -570,9 +588,9 @@ export function useRideDialogState({
     rentalName,
     setRentalName,
     rentalDateFrom,
-    setRentalDateFrom,
+    setRentalDateFrom: changeRentalDateFrom,
     rentalDateTo,
-    setRentalDateTo,
+    setRentalDateTo: changeRentalDateTo,
     rentalTimeFrom,
     setRentalTimeFrom,
     rentalTimeTo,

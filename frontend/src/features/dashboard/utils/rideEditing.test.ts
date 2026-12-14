@@ -1,5 +1,5 @@
 import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
-import { getRideDestination, getRideStart, hasPassengerContent, moveDay, renamePassenger, toPassengerWriteDto } from './rideEditing.ts'
+import { getNextDayLimit, getRideDestination, getRideStart, hasPassengerContent, moveDay, renamePassenger, toPassengerWriteDto } from './rideEditing.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -70,6 +70,25 @@ afterMidnight.stored!.startzeit = '2026-12-17T00:15:00'
 afterMidnight.stored!.endzeit = '2026-12-17T00:40:00'
 const nightRide = ride('23:30', late, afterMidnight)
 assertEqual(start([late, afterMidnight], nightRide), `${day}T23:30:00`, 'Fahrt über Mitternacht')
+const nightEnd = '2026-12-17T01:00:00'
+assertEqual(getNextDayLimit([late], day, nightEnd, null), '01:00', 'neue Fahrt über Mitternacht')
+assertEqual(getNextDayLimit([added('00:15')], day, nightEnd, null), '', 'neue Fahrt ohne Abholung vor Mitternacht')
+assertEqual(getNextDayLimit([late], day, '2026-12-17T07:00:00', null), '07:00', 'neue Fahrt bis zum Morgen')
+assertEqual(getNextDayLimit([added('17:30'), added('18:00')], day, '2026-12-17T17:45:00', null), '', 'neue Fahrt bis zum nächsten Abend')
+assertEqual(getNextDayLimit([late], day, nightEnd, draft), '01:00', 'Entwurf ohne Beginn')
+assertEqual(getNextDayLimit([], day, nightEnd, nightRide), '12:15', 'Mitte zwischen Ende und Beginn der geladenen Fahrt')
+assertEqual(getNextDayLimit([late], day, `${day}T23:50:00`, nightRide), '', 'endet am selben Tag')
+assertEqual(getNextDayLimit([late], day, '2026-12-18T01:00:00', nightRide), '', 'endet erst am übernächsten Tag')
+assertEqual(getNextDayLimit([late], day, null, nightRide), '', 'ohne Ende')
+// Longer than a day.
+assertEqual(getNextDayLimit([added('14:00')], day, '2026-12-17T12:00:00', ride('08:00')), '', 'zwei Tage')
+assertEqual(getNextDayLimit([late], day, nightEnd, ride('00:30')), '01:00', 'Fahrt begann nach Mitternacht und beginnt jetzt davor')
+assertEqual(getNextDayLimit([added('00:20')], day, nightEnd, ride('00:30')), '', 'beginnt weiter nach Mitternacht')
+const nightStart = (passengers: PassengerForm[]) => getRideStart(passengers, day, nightRide, '12:15')
+assertEqual(nightStart([late, afterMidnight, added('00:30')]), `${day}T23:30:00`, 'Fahrgast nach Mitternacht dazu')
+assertEqual(nightStart([late, { ...afterMidnight, time: '00:20' }]), `${day}T23:30:00`, 'Abholung nach Mitternacht verschoben')
+assertEqual(nightStart([{ ...late, time: '00:05' }, afterMidnight]), `${day}T23:30:00`, 'erste Abholung erst nach Mitternacht')
+assertEqual(nightStart([late, afterMidnight, added('22:45')]), `${day}T22:45:00`, 'früherer Fahrgast am Abend')
 
 assertEqual(getRideDestination([added('', { destinationAddress: 'Klinik' }), added('')], null), 'Klinik', 'neue Fahrt: Ziel des ersten')
 assertEqual(getRideDestination([added('', { destinationAddress: 'Klinik' }), added('', { destinationAddress: '' })], null), 'Klinik', 'neue Fahrt, ein Ziel fehlt noch')
@@ -117,8 +136,20 @@ const times = ({ startzeit, endzeit }: ReturnType<typeof write>) => [startzeit, 
 assertEqual(times(write(afterMidnight, '2026-12-20')), ['2026-12-21T00:15:00', '2026-12-21T00:40:00'], 'Zeiten ziehen mit dem Datum um')
 assertEqual(times(write({ ...afterMidnight, time: '22:00' })), [`${day}T22:00:00`, null], 'neue Abholzeit')
 assertEqual(times(write(stored(7, ''))), [null, null], 'ohne Abholzeit')
+const writeNight = (passenger: PassengerForm) => times(toPassengerWriteDto(passenger, day, nightRide, '12:15'))
+assertEqual(writeNight({ ...afterMidnight, time: '00:20' }), ['2026-12-17T00:20:00', null], 'andere Zeit nach Mitternacht')
+assertEqual(writeNight(added('01:00')), ['2026-12-17T01:00:00', null], 'Abholung am Ende der Fahrt')
+// The server refuses this one. On the first day it would move the start of the ride by almost a day.
+assertEqual(writeNight(added('01:05')), ['2026-12-17T01:05:00', null], 'nach dem Ende der Fahrt')
+assertEqual(writeNight(added('20:00')), [`${day}T20:00:00`, null], 'am Abend davor')
+assertEqual(writeNight(added('')), [null, null], 'nachts ohne Abholzeit')
 const name = ({ id, vorname, nachname }: ReturnType<typeof write>) => [id, vorname, nachname]
-assertEqual(name(write(stored(7, '', { name: 'Anna Maria Neu' }))), [7, 'Anna', 'Maria Neu'], 'anderer Name')
+assertEqual(name(write(stored(7, '', { name: 'Anna Maria Neu' }))), [7, 'Anna Maria', 'Neu'], 'Nachname berichtigt')
+assertEqual(name(write(stored(7, '', { name: ' Anne  Marie Test ' }))), [7, 'Anne Marie', 'Test'], 'Vorname berichtigt')
+assertEqual(name(write(stored(7, '', { name: 'Anna Mariana Neu' }))), [7, 'Anna', 'Mariana Neu'], 'anderer Name')
+assertEqual(name(write(stored(7, '', { name: 'Berta Test' }))), [7, 'Berta', 'Test'], 'anderer Vorname')
+assertEqual(name(write(stored(7, '', { name: 'Berta von der Test' }))), [7, 'Berta', 'von der Test'], 'Nachname ist nur das Ende des neuen')
+assertEqual(name(write(stored(7, '', { name: 'Test' }))), [7, 'Test', 'Test'], 'nur noch ein Name')
 assertEqual(name(write(added(''))), [null, 'Anna', 'Maria Test'], 'neuer Fahrgast')
 const guest = write(added('', { name: ' Cora ', sourceGuestId: 5, phone: ' 123 ', saveAsGuest: true }))
 assertEqual([guest.vorname, guest.nachname, guest.fahrgastId, guest.telefonnummer, guest.alsStammgastSpeichern, guest.adresse],

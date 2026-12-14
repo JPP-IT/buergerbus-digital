@@ -175,14 +175,9 @@ export function useDashboardRideActions({
   );
 
   const canManagePassengerChecks = useCallback(
-    (ride: CalendarRide) => {
-      return canManagePassengerChecksForRide(
-        ride,
-        currentDriverIdentity,
-        canManageAsStaff,
-      );
-    },
-    [canManageAsStaff, currentDriverIdentity],
+    (ride: CalendarRide) =>
+      canManagePassengerChecksForRide(ride, canManageAsStaff),
+    [canManageAsStaff],
   );
 
   const togglePassengerCompleted = useCallback(
@@ -238,15 +233,18 @@ export function useDashboardRideActions({
       setRideSaveError(null);
 
       if (rideType === "rental") {
+        if (!rentalDateFrom || !rentalDateTo) {
+          setRideSaveError("Bitte ein gültiges Datum von und bis auswählen.");
+          return;
+        }
+
         const rideTime =
           rentalTimeFrom && rentalTimeTo
             ? `${rentalTimeFrom}-${rentalTimeTo}`
             : rentalTimeFrom || rentalTimeTo;
 
         if (rideInEditId !== null) {
-          const editedDate = normalizeDate(
-            new Date(rentalDateFrom || toDateInputValue(selectedDate)),
-          );
+          const editedDate = normalizeDate(new Date(rentalDateFrom));
 
           const existingRide = calendarRides.find(
             (ride) => ride.id === rideInEditId,
@@ -255,9 +253,7 @@ export function useDashboardRideActions({
           const editedRentalRide: CalendarRideDraft = {
             id: rideInEditId,
             date: editedDate,
-            dateBis: normalizeDate(
-              new Date(rentalDateTo || rentalDateFrom || editedDate),
-            ),
+            dateBis: normalizeDate(new Date(rentalDateTo)),
             type: "rental",
             status: statusOverride ?? "rental",
             title: rentalName.trim() || "Vermietung",
@@ -278,14 +274,22 @@ export function useDashboardRideActions({
             selectedInitiativeId,
           );
 
+          let response;
+
           try {
-            await updateFahrt(rideInEditId, payload);
+            response = await updateFahrt(rideInEditId, payload);
           } catch (error) {
             await reportRefusedChange(error);
             return;
           }
 
-          await reloadFahrten();
+          const backendRide = mapBackendRideToCalendarRide(response, fahrerListe);
+
+          setCalendarRides((currentRides) =>
+            currentRides.map((ride) =>
+              ride.id === rideInEditId ? backendRide : ride,
+            ),
+          );
 
           setExpandedRideIds((current) =>
             current.filter((id) => id !== rideInEditId),
@@ -302,15 +306,8 @@ export function useDashboardRideActions({
           return;
         }
 
-        const fromDate = normalizeDate(
-          new Date(rentalDateFrom || toDateInputValue(selectedDate)),
-        );
-
-        const toDate = normalizeDate(
-          new Date(
-            rentalDateTo || rentalDateFrom || toDateInputValue(selectedDate),
-          ),
-        );
+        const fromDate = normalizeDate(new Date(rentalDateFrom));
+        const toDate = normalizeDate(new Date(rentalDateTo));
 
         const startsAfterEnds = fromDate.getTime() > toDate.getTime();
         const startDate = startsAfterEnds ? toDate : fromDate;
@@ -540,7 +537,6 @@ export function useDashboardRideActions({
       currentCreatorDisplayName,
       rentalRemarks,
       selectedInitiativeId,
-      reloadFahrten,
       setExpandedRideIds,
       setCurrentMonth,
       setSelectedDate,

@@ -14,10 +14,10 @@ type RentalRideFormProps = {
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
 
   rentalDateFrom: string;
-  setRentalDateFrom: Dispatch<SetStateAction<string>>;
+  setRentalDateFrom: (value: string) => void;
 
   rentalDateTo: string;
-  setRentalDateTo: Dispatch<SetStateAction<string>>;
+  setRentalDateTo: (value: string) => void;
 
   rentalTimeFrom: string;
   setRentalTimeFrom: Dispatch<SetStateAction<string>>;

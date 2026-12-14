@@ -2,7 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { CalendarRide, CalendarRideDraft, PassengerForm, RideStatus, RideType } from '../types/DashboardRide'
 import type { FahrerListItem } from '../types/FahrerListItem'
-import { getRideStart, hasPassengerContent, toPassengerWriteDto } from '../features/dashboard/utils/rideEditing'
+import { getNextDayLimit, getRideStart, hasPassengerContent, toPassengerWriteDto } from '../features/dashboard/utils/rideEditing'
 
 type DashboardStateSnapshot = {
   rides: CalendarRide[]
@@ -190,9 +190,10 @@ function mapTeilnehmerToPassengers(teilnehmer?: BackendFahrtTeilnehmerDto[] | nu
       },
     }
   }).sort((left, right) => {
-    const leftTime = extractHourMinute(left.time) || '99:99'
-    const rightTime = extractHourMinute(right.time) || '99:99'
-    return leftTime.localeCompare(rightTime) || left.name.localeCompare(right.name, 'de') || left.id - right.id
+    // With the day, because a pickup after midnight comes last.
+    const leftStart = left.stored.startzeit ?? '9999'
+    const rightStart = right.stored.startzeit ?? '9999'
+    return leftStart.localeCompare(rightStart) || left.name.localeCompare(right.name, 'de') || left.id - right.id
   })
 }
 
@@ -285,24 +286,25 @@ export function mapCalendarRideToBackendWriteDto(
     }
   }
 
+  const endzeit = ride.endTime ? `${toLocalDateString(ride.dateBis ?? ride.date)}T${ride.endTime}:00` : null
+  const nextDayLimit = getNextDayLimit(writablePassengers, date, endzeit, loadedRide)
+
   return {
     fahrt: {
       titel: ride.title,
-      datum: toLocalDateString(ride.date),
+      datum: date,
       datumBis: ride.dateBis ? toLocalDateString(ride.dateBis) : null,
       zielort: ride.destination,
       fahrttyp: ride.type,
-      startzeit: getRideStart(writablePassengers, date, loadedRide),
-      endzeit: ride.endTime
-        ? `${toLocalDateString(ride.dateBis ?? ride.date)}T${ride.endTime}:00`
-        : null,
+      startzeit: getRideStart(writablePassengers, date, loadedRide, nextDayLimit),
+      endzeit,
       bemerkung: safeText(ride.remarks).trim() || null,
       status: mapRideStatusToBackendStatus(ride.status),
       fahrerId: ride.fahrerId,
       fahrzeugId: ride.fahrzeugId,
       initiativeId: initiativeId ?? null,
     },
-    teilnehmer: writablePassengers.map((passenger) => toPassengerWriteDto(passenger, date, loadedRide)),
+    teilnehmer: writablePassengers.map((passenger) => toPassengerWriteDto(passenger, date, loadedRide, nextDayLimit)),
   }
 }
 

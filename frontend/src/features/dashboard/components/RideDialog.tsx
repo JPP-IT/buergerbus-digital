@@ -32,9 +32,9 @@ type RideDialogProps = {
   rentalName: string;
   setRentalName: Dispatch<SetStateAction<string>>;
   rentalDateFrom: string;
-  setRentalDateFrom: Dispatch<SetStateAction<string>>;
+  setRentalDateFrom: (value: string) => void;
   rentalDateTo: string;
-  setRentalDateTo: Dispatch<SetStateAction<string>>;
+  setRentalDateTo: (value: string) => void;
   rentalTimeFrom: string;
   setRentalTimeFrom: Dispatch<SetStateAction<string>>;
   rentalTimeTo: string;
@@ -171,7 +171,10 @@ export function RideDialog({
             </div>
           ) : null}
 
-          <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
+          {/* Another type starts with an empty form. Saving that would delete the passengers of the ride. */}
+          {rideInEditId === null ? (
+            <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
+          ) : null}
 
           {rideType !== "rental" ? (
             <label className="mt-6 block text-sm font-semibold text-slate-700">
