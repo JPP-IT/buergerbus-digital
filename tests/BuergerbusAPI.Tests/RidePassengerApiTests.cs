@@ -1,11 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -13,10 +14,8 @@ namespace BuergerbusAPI.Tests;
 // Saving a ride changes what was changed, and nothing else.
 [Trait("Bereich", "Fahrten")]
 [Trait("Anforderung", "F07")]
-public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
+public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
 {
-    private static int lastDay;
-
     [MariaDbFact]
     public async Task EverythingUntouchedStaysAsItWas()
     {
@@ -104,6 +103,20 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         }
     }
 
+    [MariaDbFact]
+    public async Task ACheckMarkBelongsToOnePassengerAndCanBeTakenBack()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
+
+        await CheckOffAsync(ride.Teilnehmer[1].Id);
+        var current = await ReadRideAsync(ride.Id);
+        AssertSame(ride.Teilnehmer[0], current.Teilnehmer[0]);
+        Assert.Equal((true, true), (current.Teilnehmer[1].IstAbgehakt, current.Teilnehmer[1].AbgehaktAm.HasValue));
+
+        await CheckOffAsync(ride.Teilnehmer[1].Id, false);
+        AssertSame(ride, await ReadRideAsync(ride.Id));
+    }
+
     // Old rides may have no end. The check mark has its own time.
     [MariaDbFact]
     public async Task TheLastCheckMarkDoesNotInventAnEnd()
@@ -178,6 +191,97 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(("Anna", "Testgast", "Abholstelle Anna", "+49 000 100", true), (regular.Vorname, regular.Nachname, regular.Adresse, regular.Telefonnummer, regular.Aktiv));
     }
 
+    // After a lost connection the form asks to save again, but the first try may have worked.
+    [MariaDbFact]
+    public async Task SavingTheSameFormAgainDoesNotDoubleARegularPassenger()
+    {
+        var lastName = $"Neu {Guid.NewGuid():N}";
+        Task<List<int>> RegularsAsync() => api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Nachname == lastName).OrderBy(item => item.Id).Select(item => item.Id).ToListAsync());
+        CreateFahrtTeilnehmerDto NewRegular(string firstName) => Passenger(firstName) with { Nachname = lastName, AlsStammgastSpeichern = true };
+        var ride = await CreateRideAsync(Passenger("Anna") with { Nachname = lastName });
+        var request = Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]) with { AlsStammgastSpeichern = true }, NewRegular("Bert")] };
+
+        var first = await SaveAsync(request, ride.Id);
+        var second = await SaveAsync(request, ride.Id);
+
+        Assert.Equal(first.Teilnehmer.Select(item => item.FahrgastId), second.Teilnehmer.Select(item => item.FahrgastId));
+        Assert.Equal(2, (await RegularsAsync()).Count);
+
+        var anna = second.Teilnehmer[0];
+        Assert.Equal(anna.FahrgastId, (await ReadAnswerAsync(await ChangeAsync(anna.Id, request.Teilnehmer[0]))).Teilnehmer[0].FahrgastId);
+
+        // With other data it is somebody else. The name stays as it was entered, also where the database sees no difference.
+        foreach (var other in new[] { NewRegular("Bert") with { Abholadresse = "Andere Abholstelle" }, NewRegular("Bért") })
+        {
+            var before = (await RegularsAsync()).Count;
+            var saved = await SaveAsync(request with { Teilnehmer = [request.Teilnehmer[0], other] }, ride.Id);
+            Assert.Equal((anna.FahrgastId, other.Vorname), (saved.Teilnehmer[0].FahrgastId, saved.Teilnehmer[1].Vorname));
+            Assert.Equal(before + 1, (await RegularsAsync()).Count);
+            await SaveAsync(request, ride.Id);
+        }
+
+        // Nobody is in a ride twice, even if two people have the same data.
+        var chosen = Passenger("Anna") with { FahrgastId = anna.FahrgastId };
+        foreach (var passengers in new CreateFahrtTeilnehmerDto[][] { [NewRegular("Anna"), chosen], [chosen, NewRegular("Anna")], [NewRegular("Anna"), NewRegular("Anna")] })
+            Assert.Equal(2, (await SaveAsync(request with { Teilnehmer = [.. passengers] }, ride.Id)).Teilnehmer.Select(item => item.FahrgastId).OfType<int>().Distinct().Count());
+    }
+
+    // The other way round it is refused as well: a form with the master data that was opened before the deletion.
+    [MariaDbFact]
+    public async Task ADeletedRegularPassengerCannotBeChangedAnyMore()
+    {
+        var client = await DispatcherAsync();
+        var regular = await AddRegularPassengerAsync("Anna", "Testgast");
+        var form = new { Vorname = "Anna", Nachname = "Testgast", Adresse = "Teststraße 1, 00000 Testort", Telefonnummer = "+49 000 100", Aktiv = true };
+        Task<HttpResponseMessage> SaveFormAsync() => client.PutAsJsonAsync($"/api/v1/passengers/{regular}", form);
+
+        using (var changed = await SaveFormAsync())
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        using (var deleted = await client.DeleteAsync($"/api/v1/passengers/{regular}"))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
+
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "wurde gelöscht", await SaveFormAsync());
+        var stored = await api.WithDbAsync(db => db.Fahrgaeste.SingleAsync(item => item.Id == regular));
+        Assert.Equal(("Gelöschter", "Fahrgast", "", "", false), (stored.Vorname, stored.Nachname, stored.Adresse, stored.Telefonnummer, stored.Aktiv));
+    }
+
+    // The form has the box also in a draft, where the name may still be missing.
+    [MariaDbTheory]
+    [InlineData("", "")]
+    [InlineData("Anna", "")]
+    [InlineData("", "Testgast")]
+    public async Task SomebodyWithoutANameDoesNotBecomeARegularPassenger(string firstName, string lastName)
+    {
+        var regulars = await api.WithDbAsync(db => db.Fahrgaeste.CountAsync());
+        var request = Request(NextStart(), Passenger(firstName) with { Nachname = lastName, AlsStammgastSpeichern = true });
+
+        using var created = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", request with { Fahrt = request.Fahrt with { Status = "Gespeichert" } });
+
+        Assert.Null(Assert.Single((await ReadAnswerAsync(created)).Teilnehmer).FahrgastId);
+        Assert.Equal(regulars, await api.WithDbAsync(db => db.Fahrgaeste.CountAsync()));
+    }
+
+    [MariaDbFact]
+    public async Task ANewRegularPassengerBelongsToTheInitiativeOfTheRide()
+    {
+        var request = Request(NextStart(), Passenger("Anna") with { AlsStammgastSpeichern = true });
+        request = request with { Fahrt = request.Fahrt with { InitiativeId = api.Data.InitiativeB, FahrzeugId = api.Data.VehicleB } };
+
+        using var created = await (await api.ClientAsync(TestAccounts.AdminA)).PostAsJsonAsync("/api/v1/rides", request);
+
+        var ride = await ReadAnswerAsync(created);
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var participants = $"/api/v1/rides/{ride.Id}/participants";
+        var later = await ReadAnswerAsync(await admin.PostAsJsonAsync(participants, Passenger("Bert") with { AlsStammgastSpeichern = true }));
+        var regulars = later.Teilnehmer.Select(item => item.FahrgastId).ToList();
+        Assert.Equal([api.Data.InitiativeB, api.Data.InitiativeB], await api.WithDbAsync(db => db.Fahrgaeste.Where(item => regulars.Contains(item.Id)).Select(item => item.InitiativeId).ToListAsync()));
+
+        // An admin sees the regular passengers of every initiative, but they travel only with their own.
+        var ofAnotherInitiative = Passenger("Cora") with { FahrgastId = api.Data.PassengerA };
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nicht zur Initiative", await admin.PostAsJsonAsync(participants, ofAnotherInitiative));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nicht zur Initiative", await admin.PutAsJsonAsync($"/api/v1/participants/{ride.Teilnehmer[0].Id}", ofAnotherInitiative));
+    }
+
     // The cleanup skips passengers it has already made anonymous.
     [MariaDbFact]
     public async Task NewPersonalDataOfAnAnonymousPassengerIsCleanedUpAgain()
@@ -189,6 +293,38 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         await SaveAsync(request with { Teilnehmer = [request.Teilnehmer[0], request.Teilnehmer[1] with { Abholadresse = "Andere Abholstelle" }, request.Teilnehmer[2] with { Telefonnummer = "+49 000 222" }] }, ride.Id);
 
         Assert.Equal([true, false, false], await api.WithDbAsync(db => db.FahrtTeilnehmer.Where(item => item.FahrtId == ride.Id).OrderBy(item => item.Id).Select(item => item.AnonymisiertAm != null).ToListAsync()));
+    }
+
+    // The form was opened before the cleanup. Saved again, the names would stay for good, because the ride would be open again.
+    [MariaDbFact]
+    public async Task DataOfAnAnonymousPassengerDoesNotComeBack()
+    {
+        var regular = await AddRegularPassengerAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert") with { FahrgastId = regular });
+        var open = await CreateRideAsync(Passenger("Cora"));
+        foreach (var passenger in ride.Teilnehmer)
+            await CheckOffAsync(passenger.Id);
+        var longAgo = DateTime.UtcNow.AddDays(-30);
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id || item.Id == open.Id).ExecuteUpdateAsync(setters => setters
+            .SetProperty(item => item.Datum, longAgo.Date).SetProperty(item => item.Startzeit, longAgo).SetProperty(item => item.Endzeit, longAgo.AddHours(2))));
+        await api.WithDbAsync(db => db.Teilstrecken.Where(item => item.FahrtId == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Startzeit, longAgo)));
+        var (before, openBefore) = (await ReadRideAsync(ride.Id), await ReadRideAsync(open.Id));
+
+        await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+
+        // Only one-off passengers of completed rides.
+        var cleaned = await ReadRideAsync(ride.Id);
+        var (anna, bert) = (Only(cleaned, isRegular: false), Only(cleaned, isRegular: true));
+        Assert.Equal(("Gelöschter", "Fahrgast", null, "Anonymisiert"), (anna.Vorname, anna.Nachname, anna.Telefonnummer, anna.Teilstrecken.Single().Abholadresse));
+        AssertSame(Only(before, isRegular: true), bert);
+        AssertSame(openBefore, await ReadRideAsync(open.Id));
+
+        foreach (var status in new[] { "Offen", "Gespeichert" })
+            await AssertRefusedAsync(HttpStatusCode.Conflict, "inzwischen gelöscht", await PutAsync(Edit(before) with { Fahrt = Edit(before).Fahrt with { Status = status } }, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "inzwischen gelöscht", await ChangeAsync(anna.Id, Edit(Only(before, isRegular: false))));
+        AssertSame(cleaned, await ReadRideAsync(ride.Id));
+
+        static FahrtTeilnehmerDto Only(FahrtenDto ride, bool isRegular) => ride.Teilnehmer.Single(item => item.FahrgastId.HasValue == isRegular);
     }
 
     [MariaDbFact]
@@ -230,6 +366,50 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(("Korrigiert", "Offen"), (saved.Teilnehmer[2].Vorname, saved.Status));
     }
 
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARegularPassengerInPlaceOfAOneOffOneIsNotCheckedOff(bool isWholeRide)
+    {
+        var (first, second) = (await AddRegularPassengerAsync(), await AddRegularPassengerAsync());
+        var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = first }, Passenger("Bert"));
+        foreach (var passenger in ride.Teilnehmer)
+            await CheckOffAsync(passenger.Id);
+        var typed = Edit(ride.Teilnehmer[0]) with { FahrgastId = null, Vorname = "Dora", Nachname = "Andere" };
+        var chosen = Edit(ride.Teilnehmer[1]) with { FahrgastId = second, Vorname = "Emil", Nachname = "Ausgewählt" };
+
+        if (isWholeRide)
+            await SaveAsync(Edit(ride) with { Teilnehmer = [typed, chosen] }, ride.Id);
+        else
+            foreach (var changed in new[] { typed, chosen })
+                await ReadAnswerAsync(await ChangeAsync(changed.Id!.Value, changed));
+
+        var saved = await ReadRideAsync(ride.Id);
+        Assert.All(saved.Teilnehmer, passenger => Assert.Equal((false, null), (passenger.IstAbgehakt, passenger.AbgehaktAm)));
+        Assert.Equal("Offen", saved.Status);
+    }
+
+    // Not a corrected name: the regular passenger was chosen from the list. The form has one field for the whole
+    // name, so it cannot know where the last name begins.
+    [MariaDbTheory]
+    [InlineData("Bert", "Maria Testgast", false)]
+    [InlineData("Anna", "Testgast", false)]
+    [InlineData("Anna", "Maria Testgast", true)]
+    [InlineData("Anna Maria", "Testgast", true)]
+    [InlineData("anna maria ", "Testgast", true)]
+    public async Task ARegularPassengerWithAnotherNameIsSomebodyElse(string firstName, string lastName, bool isSamePerson)
+    {
+        // The master data may have been entered with spaces around the name.
+        var regular = await AddRegularPassengerAsync(firstName, lastName);
+        var ride = await CreateRideAsync(Passenger("Anna") with { Nachname = "Maria Testgast" });
+        await CheckOffAsync(ride.Teilnehmer[0].Id);
+
+        // Only the id counts, also if the name in the request is still the old one.
+        var saved = await SaveAsync(Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]) with { FahrgastId = regular }] }, ride.Id);
+
+        Assert.Equal((firstName, isSamePerson, isSamePerson ? "Abgeschlossen" : "Offen"), (saved.Teilnehmer[0].Vorname, saved.Teilnehmer[0].IstAbgehakt, saved.Status));
+    }
+
     // Regular passengers who have not travelled for a while are deactivated.
     [MariaDbFact]
     public async Task EditingAnOldRideDoesNotSetTheLastUseBack()
@@ -247,6 +427,94 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         await SaveAsync(new UpdateFahrtRequest(request.Fahrt with { Datum = later.Date, Startzeit = later, Endzeit = later.AddHours(2) },
             [request.Teilnehmer[0] with { Startzeit = later }]), recent.Id);
         Assert.Equal(later, await LastUseAsync());
+
+        var passenger = new { Vorname = "Testgast", Nachname = "Neuer Name", Adresse = "Teststraße 2, 00000 Testort", Aktiv = true };
+        using var changed = await (await DispatcherAsync()).PutAsJsonAsync($"/api/v1/passengers/{regular}", passenger);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        Assert.Equal(later, await LastUseAsync());
+
+        // Somebody who is made active again must not be deactivated right away.
+        foreach (var longAgo in new DateTime?[] { null, DateTime.UtcNow.AddDays(-90) })
+        {
+            await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == regular).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.LetzteNutzung, longAgo)));
+            using var activated = await (await DispatcherAsync()).PutAsJsonAsync($"/api/v1/passengers/{regular}", passenger);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, activated);
+            Assert.True(await LastUseAsync() > DateTime.UtcNow.AddMinutes(-5));
+        }
+    }
+
+    // A regular passenger who is not active cannot be chosen any more.
+    [MariaDbFact]
+    public async Task OnlyRegularPassengersWithoutARecentRideAreDeactivated()
+    {
+        var (travelling, gone) = (await AddRegularPassengerAsync(), await AddRegularPassengerAsync());
+        await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == travelling || item.Id == gone).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.LetzteNutzung, DateTime.UtcNow.AddDays(-90))));
+        await CreateRideAsync(Passenger("Anna") with { FahrgastId = travelling });
+
+        // Somebody is saving another ride with this passenger. The cleanup must not wait for that, or both can block each other.
+        await api.WithDbAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {travelling} FOR UPDATE");
+            await CleanupService(api.Host.Services.GetRequiredService<IServiceScopeFactory>()).DeactivateOldFahrgaeste().WaitAsync(TimeSpan.FromSeconds(10));
+            return true;
+        });
+
+        Assert.Equal([travelling], await api.WithDbAsync(db => db.Fahrgaeste.Where(item => (item.Id == travelling || item.Id == gone) && item.Aktiv).Select(item => item.Id).ToListAsync()));
+    }
+
+    // An error that leaves a background service stops the whole backend.
+    [Fact]
+    public async Task TheCleanupGoesOnWhenTheDatabaseIsNotAvailable()
+    {
+        var database = new UnavailableDatabase();
+        using var service = CleanupService(database);
+
+        await service.StartAsync(CancellationToken.None);
+        await database.SecondCall.WaitAsync(TimeSpan.FromSeconds(10));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.False(service.ExecuteTask!.IsFaulted);
+    }
+
+    private static FahrgastCleanupService CleanupService(IServiceScopeFactory database)
+        => new(database, NullLogger<FahrgastCleanupService>.Instance) { Interval = TimeSpan.FromMilliseconds(1) };
+
+    private sealed class UnavailableDatabase : IServiceScopeFactory
+    {
+        private readonly TaskCompletionSource secondCall = new();
+        private int calls;
+
+        public Task SecondCall => secondCall.Task;
+
+        public IServiceScope CreateScope()
+        {
+            if (Interlocked.Increment(ref calls) == 2)
+                secondCall.SetResult();
+            throw new InvalidOperationException("Test");
+        }
+    }
+
+    // Otherwise the cleanup would deactivate somebody who has just been entered from an old ride.
+    [MariaDbTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewRegularPassengerCountsAsUsed(bool isOldRide)
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var start = isOldRide ? new DateTime(2020, 1, 1, 9, 0, 0) : ride.Startzeit;
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters
+            .SetProperty(item => item.Datum, start.Date).SetProperty(item => item.Startzeit, start).SetProperty(item => item.Endzeit, start.AddHours(2))));
+        var before = DateTime.UtcNow.AddSeconds(-1);
+
+        var passenger = Edit(ride.Teilnehmer[0]) with { Startzeit = start, AlsStammgastSpeichern = true };
+        var regular = (await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[0].Id, passenger))).Teilnehmer[0].FahrgastId;
+
+        var lastUse = await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == regular).Select(item => item.LetzteNutzung).SingleAsync());
+        if (isOldRide)
+            Assert.InRange(lastUse!.Value, before, DateTime.UtcNow);
+        else
+            Assert.Equal(start, lastUse);
     }
 
     // Deleting a regular passenger empties name and addresses in the rides, moving one hides the master data.
@@ -297,6 +565,70 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
 
         AssertSame(before, await ReadRideAsync(ride.Id));
         AssertSame(other, await ReadRideAsync(other.Id));
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingARegularPassengerAlsoEmptiesARowThatWasLinkedLater(bool isChosen)
+    {
+        var chosen = await AddRegularPassengerAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
+        var request = Edit(ride);
+        var anna = isChosen ? request.Teilnehmer[0] with { FahrgastId = chosen } : request.Teilnehmer[0] with { AlsStammgastSpeichern = true };
+        var regular = (await SaveAsync(request with { Teilnehmer = [anna, request.Teilnehmer[1]] }, ride.Id)).Teilnehmer[0].FahrgastId;
+
+        using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
+
+        var after = (await ReadRideAsync(ride.Id)).Teilnehmer;
+        Assert.Equal(("", ""), (after[0].Teilstrecken.Single().Abholadresse, after[0].Teilstrecken.Single().Zieladresse));
+        AssertSame(ride.Teilnehmer[1], after[1]);
+    }
+
+    // The form knows only the first route segment.
+    [MariaDbFact]
+    public async Task FurtherRouteSegmentsStayAsTheyWere()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var way = ride.Teilnehmer[0].Teilstrecken.Single();
+        // Stored later, but earlier on the way.
+        await api.WithDbAsync(async db =>
+        {
+            await db.Teilstrecken.Where(item => item.Id == way.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Startzeit, ride.Startzeit.AddMinutes(60)));
+            db.Teilstrecken.Add(new Teilstrecke { FahrtId = ride.Id, FahrtTeilnehmerId = ride.Teilnehmer[0].Id, Abholadresse = "Hin ab", Zieladresse = "Hin an", Startzeit = ride.Startzeit, Reihenfolge = 7 });
+            return await db.SaveChangesAsync();
+        });
+        var before = (await ReadRideAsync(ride.Id)).Teilnehmer[0];
+
+        var saved = await SaveAsync(Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]) with { Abholadresse = "Andere Abholstelle", Zieladresse = "Hin an" }] }, ride.Id);
+
+        Assert.Equal("Hin ab", before.Teilstrecken[0].Abholadresse);
+        AssertSame(before with { Teilstrecken = [before.Teilstrecken[0] with { Abholadresse = "Andere Abholstelle" }, before.Teilstrecken[1]] }, saved.Teilnehmer[0]);
+    }
+
+    // Old rides have the address only with the passenger.
+    [MariaDbFact]
+    public async Task AnOldRideWithoutRouteSegmentsCanBeSaved()
+    {
+        var regular = await AddRegularPassengerAsync();
+        var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular }, Passenger("Bert"));
+        await api.WithDbAsync(db => db.Teilstrecken.Where(item => item.FahrtId == ride.Id).ExecuteDeleteAsync());
+
+        var saved = await SaveAsync(Edit(ride), ride.Id);
+
+        Assert.Equal([("Abholstelle Anna", 1, regular), ("Abholstelle Bert", 2, null)],
+            saved.Teilnehmer.Select(item => item.Teilstrecken.Single()).Select(item => (item.Abholadresse, item.Reihenfolge, item.FahrgastId)));
+    }
+
+    [MariaDbFact]
+    public async Task ACorrectionOfTheCaseIsSaved()
+    {
+        var ride = await CreateRideAsync(Passenger("anna"));
+
+        var saved = await SaveAsync(Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]) with { Vorname = "Anna" }] }, ride.Id);
+
+        Assert.Equal("Anna", saved.Teilnehmer[0].Vorname);
     }
 
     // Vehicle, driver and overlaps are checked when they change, not because of a new phone number.
@@ -482,6 +814,34 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
     }
 
     [MariaDbFact]
+    public async Task TheAddressDecidesWhoIsChangedAndNotTheIdInTheText()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
+        var (anna, bert) = (ride.Teilnehmer[0], ride.Teilnehmer[1]);
+
+        var changed = await ReadAnswerAsync(await ChangeAsync(anna.Id, Edit(anna) with { Id = bert.Id, Telefonnummer = "+49 000 222" }));
+        AssertSame(ride with { Teilnehmer = [anna with { Telefonnummer = "+49 000 222" }, bert] }, changed);
+
+        var added = await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Cora") with { Id = bert.Id, Startzeit = ride.Startzeit.AddMinutes(30) }));
+        Assert.Equal(["Anna", "Bert", "Cora"], added.Teilnehmer.Select(item => item.Vorname));
+        AssertSame(bert, added.Teilnehmer[1]);
+    }
+
+    [MariaDbFact]
+    public async Task TheLogNamesThePassenger()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var bert = (await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Bert") with { Startzeit = ride.Startzeit.AddMinutes(5) }))).Teilnehmer[1];
+        await ReadAnswerAsync(await ChangeAsync(bert.Id, Edit(bert)));
+        await ReadAnswerAsync(await RemoveAsync(bert.Id));
+
+        var log = await api.WithDbAsync(db => db.AuditLogs.Where(item => item.EntityType == "Ride" && item.EntityId == ride.Id.ToString() && item.Action.StartsWith("Passenger"))
+            .OrderBy(item => item.Id).Select(item => new { item.Action, item.MetadataJson }).ToListAsync());
+        Assert.Equal(["PassengerAdded", "PassengerUpdated", "PassengerRemoved"], log.Select(item => item.Action));
+        Assert.All(log, item => Assert.Contains($"\"participantId\":{bert.Id},", item.MetadataJson));
+    }
+
+    [MariaDbFact]
     public async Task TheStatusFollowsFromTheRemainingPassengers()
     {
         var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
@@ -489,6 +849,26 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
 
         Assert.Equal("Abgeschlossen", (await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[1].Id))).Status);
         Assert.Equal("Offen", (await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Cora")))).Status);
+
+        var request = Edit(await ReadRideAsync(ride.Id));
+        var saved = await SaveAsync(request with { Teilnehmer = [.. request.Teilnehmer.Where(item => item.Id == ride.Teilnehmer[0].Id)] }, ride.Id);
+        Assert.Equal((1, "Abgeschlossen"), (saved.Teilnehmer.Count, saved.Status));
+    }
+
+    [MariaDbFact]
+    public async Task AThemeRideStaysOne()
+    {
+        var theme = Request(NextStart(), Passenger("Anna"));
+        using var created = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", theme with { Fahrt = theme.Fahrt with { Fahrttyp = "theme" } });
+        var ride = await ReadAnswerAsync(created);
+
+        Assert.Equal("Themenfahrt", (await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Bert")))).Status);
+        Assert.Equal("Themenfahrt", (await SaveAsync(Edit(await ReadRideAsync(ride.Id)), ride.Id)).Status);
+        foreach (var passenger in (await ReadRideAsync(ride.Id)).Teilnehmer)
+            await CheckOffAsync(passenger.Id);
+        Assert.Equal("Abgeschlossen", (await ReadRideAsync(ride.Id)).Status);
+        await CheckOffAsync(ride.Teilnehmer[0].Id, isChecked: false);
+        Assert.Equal("Themenfahrt", (await ReadRideAsync(ride.Id)).Status);
     }
 
     // A passenger can be changed even if something else about the ride would no longer be accepted.
@@ -506,6 +886,9 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(1, (await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[0].Id))).AnzahlFahrgaeste);
         await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.FahrzeugId, (int?)null)));
         await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Cora")));
+        // A check mark used to set the end, sometimes to a time before the start.
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Endzeit, ride.Startzeit.AddHours(-1))));
+        await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Dora") with { Startzeit = ride.Startzeit }));
     }
 
     [MariaDbFact]
@@ -553,6 +936,8 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
 
         var smaller = await AddVehicleAsync(capacity: 1);
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "nur 1 Fahrgastplätze", await PutAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrzeugId = smaller } }, ride.Id));
+        var tooMany = Request(NextStart(), Passenger("Anna"), Passenger("Bert"));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nur 1 Fahrgastplätze", await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", tooMany with { Fahrt = tooMany.Fahrt with { FahrzeugId = smaller } }));
     }
 
     [MariaDbFact]
@@ -611,6 +996,27 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(regulars, await api.WithDbAsync(db => db.Fahrgaeste.CountAsync()));
     }
 
+    [MariaDbFact]
+    public async Task ARideIsDeletedCompletelyOrNotAtAll()
+    {
+        var regular = await AddRegularPassengerAsync();
+        var other = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular });
+        var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular }, Passenger("Bert"));
+        other = await ReadRideAsync(other.Id);
+
+        using (var refused = await api.WithoutLogEntryAsync("Deleted", () => DeleteAsync(ride.Id)))
+            Assert.Equal(HttpStatusCode.InternalServerError, refused.StatusCode);
+        AssertSame(ride, await ReadRideAsync(ride.Id));
+
+        using (var deleted = await DeleteAsync(ride.Id))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
+        Assert.Equal((0, 0, 1), await api.WithDbAsync(async db => (
+            await db.FahrtTeilnehmer.CountAsync(item => item.FahrtId == ride.Id),
+            await db.Teilstrecken.CountAsync(item => item.FahrtId == ride.Id),
+            await db.AuditLogs.CountAsync(item => item.Action == "Deleted" && item.EntityId == ride.Id.ToString()))));
+        AssertSame(other, await ReadRideAsync(other.Id));
+    }
+
     // A double click, or two people at work.
     [MariaDbFact]
     public async Task ChangesAtTheSameTimeAreMadeOneAfterTheOther()
@@ -659,6 +1065,35 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         }
     }
 
+    // Either the ride comes first and is emptied as well, or the deletion does and the passenger is refused.
+    [MariaDbFact]
+    public async Task ADeletedRegularPassengerDoesNotStayInARideSavedAtTheSameTime()
+    {
+        var client = await DispatcherAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var regular = await AddRegularPassengerAsync("Anna", "Testgast");
+            var chosen = Passenger("Anna") with { FahrgastId = regular };
+            await CreateRideAsync(chosen);
+            var (first, second, third) = (await CreateRideAsync(Passenger("Bert")), await CreateRideAsync(Passenger("Bert")), await CreateRideAsync(Passenger("Bert")));
+
+            var deletion = client.DeleteAsync($"/api/v1/passengers/{regular}");
+            Task<HttpResponseMessage>[] changes =
+            [
+                PutAsync(Edit(first) with { Teilnehmer = [Edit(first.Teilnehmer[0]) with { FahrgastId = regular }] }, first.Id),
+                AddAsync(second.Id, chosen),
+                ChangeAsync(third.Teilnehmer[0].Id, chosen with { Startzeit = null }),
+                client.PostAsJsonAsync("/api/v1/rides", Request(NextStart(), chosen))
+            ];
+
+            Assert.Equal([HttpStatusCode.OK], await TogetherAsync(deletion));
+            Assert.All(await TogetherAsync(changes), code => Assert.Contains(code, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
+            var left = await api.WithDbAsync(db => db.FahrtTeilnehmer.Where(item => item.FahrgastId == regular)
+                .Select(item => item.Vorname + item.Adresse + item.Telefonnummer + item.Teilstrecken.Single().Abholadresse).Distinct().ToListAsync());
+            Assert.Equal(["Gelöschter"], left);
+        }
+    }
+
     [MariaDbFact]
     public async Task RidesWithTheSameRegularPassengersCanBeSavedAtTheSameTime()
     {
@@ -697,125 +1132,4 @@ public sealed class RidePassengerApiTests(SeededApiFixture api) : IClassFixture<
         await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)));
         Assert.Equal(0, await CountNewMailsAsync("Bahnhof"));
     }
-
-    private static async Task<List<HttpStatusCode>> TogetherAsync(params Task<HttpResponseMessage>[] requests)
-    {
-        var responses = await Task.WhenAll(requests);
-        var codes = responses.Select(response => response.StatusCode).Order().ToList();
-        foreach (var response in responses)
-            response.Dispose();
-        return codes;
-    }
-
-    private static DateTime NextStart() => new DateTime(2033, 1, 1, 9, 0, 0).AddDays(Interlocked.Increment(ref lastDay));
-
-    private static CreateFahrtTeilnehmerDto Passenger(string firstName)
-        => new(null, firstName, "Testgast", null, "+49 000 100", false, $"Abholstelle {firstName}", "Testziel", null, null, null, null);
-
-    private CreateFahrtRequest Request(DateTime start, params CreateFahrtTeilnehmerDto[] passengers) => new(
-        new FahrtMetaDto("Testfahrt", start.Date, null, "Testziel", "standard", start, start.AddHours(2), "Testbemerkung", "Offen", null, api.Data.VehicleA, null),
-        [.. passengers.Select((passenger, index) => passenger with { Startzeit = start.AddMinutes(10 * index) })]);
-
-    // The same ride again, as the form sends it when nothing was changed.
-    private static UpdateFahrtRequest Edit(FahrtenDto ride) => new(
-        new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, ride.Zielort, ride.Fahrttyp, ride.Startzeit, ride.Endzeit, ride.Bemerkung, ride.Status, ride.FahrerId, ride.FahrzeugId, null),
-        [.. ride.Teilnehmer.Select(Edit)]);
-
-    private static CreateFahrtTeilnehmerDto Edit(FahrtTeilnehmerDto passenger)
-    {
-        var segment = passenger.Teilstrecken.Single();
-        return new CreateFahrtTeilnehmerDto(passenger.FahrgastId, passenger.Vorname, passenger.Nachname, null, passenger.Telefonnummer, false,
-            segment.Abholadresse, segment.Zieladresse, segment.Startzeit, segment.Endzeit, null, null, passenger.Id);
-    }
-
-    private Task<HttpClient> DispatcherAsync() => api.ClientAsync(TestAccounts.DisponentA);
-
-    private async Task<FahrtenDto> CreateRideAsync(params CreateFahrtTeilnehmerDto[] passengers)
-    {
-        using var response = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", Request(NextStart(), passengers));
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-        return await ReadRideAsync((await response.Content.ReadFromJsonAsync<FahrtenDto>())!.Id);
-    }
-
-    private async Task<FahrtenDto> ReadRideAsync(int id)
-        => (await (await DispatcherAsync()).GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{id}"))!;
-
-    private async Task<HttpResponseMessage> PutAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null)
-        => await (await api.ClientAsync(account ?? TestAccounts.DisponentA)).PutAsJsonAsync($"/api/v1/rides/{rideId}", request);
-
-    private async Task<FahrtenDto> SaveAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null)
-        => await ReadAnswerAsync(await PutAsync(request, rideId, account));
-
-    private async Task<HttpResponseMessage> AddAsync(int rideId, CreateFahrtTeilnehmerDto passenger)
-        => await (await DispatcherAsync()).PostAsJsonAsync($"/api/v1/rides/{rideId}/participants", passenger);
-
-    private async Task<HttpResponseMessage> ChangeAsync(int passengerId, CreateFahrtTeilnehmerDto passenger)
-        => await (await DispatcherAsync()).PutAsJsonAsync($"/api/v1/participants/{passengerId}", passenger);
-
-    private async Task<HttpResponseMessage> RemoveAsync(int passengerId)
-        => await (await DispatcherAsync()).DeleteAsync($"/api/v1/participants/{passengerId}");
-
-    private async Task<HttpResponseMessage> AssignAsync(int rideId, string what)
-        => await (await DispatcherAsync()).PatchAsync($"/api/v1/rides/{rideId}/{what}", null);
-
-    private async Task<HttpResponseMessage> RegisterAsync(int rideId)
-        => await (await api.ClientAsync(TestAccounts.FahrerA)).PostAsync($"/api/v1/rides/{rideId}/self-registration", null);
-
-    private async Task<HttpResponseMessage> DeleteAsync(int rideId)
-        => await (await DispatcherAsync()).DeleteAsync($"/api/v1/rides/{rideId}");
-
-    private static async Task<FahrtenDto> ReadAnswerAsync(HttpResponseMessage response)
-    {
-        using (response)
-        {
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-            return (await response.Content.ReadFromJsonAsync<FahrtenDto>())!;
-        }
-    }
-
-    private async Task<HttpResponseMessage> CheckAsync(int passengerId, bool isChecked = true)
-        => await (await DispatcherAsync()).PatchAsJsonAsync($"/api/v1/participants/{passengerId}/completion", new FahrtTeilnehmerCheckDto(isChecked));
-
-    private async Task CheckOffAsync(int passengerId, bool isChecked = true)
-    {
-        using var response = await CheckAsync(passengerId, isChecked);
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-    }
-
-    private Task<int> AddRegularPassengerAsync() => api.WithDbAsync(async db =>
-    {
-        var passenger = new Fahrgast
-        {
-            InitiativeId = api.Data.InitiativeA, Vorname = "Testgast", Nachname = $"Stamm {Guid.NewGuid():N}", Adresse = "Teststraße 1, 00000 Testort",
-            Telefonnummer = "+49 000 111", Aktiv = true, AngelegtAm = DateTime.UtcNow
-        };
-        db.Fahrgaeste.Add(passenger);
-        await db.SaveChangesAsync();
-        return passenger.Id;
-    });
-
-    private Task<int> AddVehicleAsync(byte capacity, bool isActive = true) => api.WithDbAsync(async db =>
-    {
-        var vehicle = new Fahrzeug
-        {
-            InitiativeId = api.Data.InitiativeA, Kennzeichen = $"T-{Guid.NewGuid():N}"[..10], Bezeichnung = "Testbus", Kapazitaet = capacity,
-            Status = "Einsatzbereit", Aktiv = isActive, Betriebsaufnahme = new DateTime(2026, 1, 1)
-        };
-        db.Fahrzeuge.Add(vehicle);
-        await db.SaveChangesAsync();
-        return vehicle.Id;
-    });
-
-    private static async Task AssertRefusedAsync(HttpStatusCode status, string reason, HttpResponseMessage response)
-    {
-        using (response)
-        {
-            await ApiAssert.StatusAsync(status, response);
-            Assert.Contains(reason, await response.Content.ReadAsStringAsync());
-        }
-    }
-
-    // Compares every field, also of the passengers and their route segments.
-    private static void AssertSame<T>(T expected, T actual)
-        => Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
 }

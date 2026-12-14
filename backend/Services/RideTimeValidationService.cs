@@ -55,5 +55,5 @@ public sealed class RideTimeValidationService
     private static string DisplayName(CreateFahrtTeilnehmerDto participant)
         => string.Join(' ', new[] { participant.Vorname, participant.Nachname }.Where(value => !string.IsNullOrWhiteSpace(value))).Trim() is { Length: > 0 } name
             ? name
-            : "des Teilnehmers";
+            : "einem Fahrgast ohne Namen";
 }

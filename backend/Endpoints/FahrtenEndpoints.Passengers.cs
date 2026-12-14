@@ -26,7 +26,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var ride = await LoadRideAsync(db, fahrtId);
+            var ride = await LoadRideAsync(db, fahrtId, request);
             if (ride is null)
             {
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
@@ -41,7 +41,7 @@ public static partial class FahrtenEndpoints
 
             var passenger = new FahrtTeilnehmer();
             return await SavePassengerAsync(db, httpContext, audit, ride, passenger, "PassengerAdded",
-                () => ApplyPassengerAsync(db, ride, passenger, request));
+                () => ApplyPassengerAsync(db, ride, passenger, request, []));
         })
         .RequireAuthorization();
 
@@ -59,7 +59,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var ride = await LoadRideOfPassengerAsync(db, id);
+            var ride = await LoadRideOfPassengerAsync(db, id, request);
             if (ride is null)
             {
                 return Results.NotFound("Fahrtteilnehmer wurde nicht gefunden.");
@@ -74,7 +74,7 @@ public static partial class FahrtenEndpoints
             }
 
             return await SavePassengerAsync(db, httpContext, audit, ride, passenger, "PassengerUpdated",
-                () => ApplyPassengerAsync(db, ride, passenger, request));
+                () => ApplyPassengerAsync(db, ride, passenger, request, passenger.Fahrgast is null ? [] : [passenger.Fahrgast]));
         })
         .RequireAuthorization();
 
@@ -120,10 +120,11 @@ public static partial class FahrtenEndpoints
 
     // Loads a ride to change it. A second change of the same ride waits here until the first one is stored,
     // so it is checked against what is really there. Without a commit, the end of the request takes everything back.
-    private static async Task<Fahrten?> LoadRideAsync(AppDbContext db, int id)
+    private static async Task<Fahrten?> LoadRideAsync(AppDbContext db, int id, params IEnumerable<CreateFahrtTeilnehmerDto> requests)
     {
         await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrten WHERE Id = {id} FOR UPDATE");
+        await LockRegularPassengersAsync(db, requests);
 
         return await db.Fahrten
             .Include(ride => ride.Teilnehmer)
@@ -134,12 +135,22 @@ public static partial class FahrtenEndpoints
             .FirstOrDefaultAsync(ride => ride.Id == id);
     }
 
-    private static async Task<Fahrten?> LoadRideOfPassengerAsync(AppDbContext db, int passengerId)
+    // The same for the regular passengers who are chosen. Otherwise somebody who is deleted at this moment would stay in the ride.
+    private static async Task LockRegularPassengersAsync(AppDbContext db, IEnumerable<CreateFahrtTeilnehmerDto> requests)
+    {
+        // Always in the same order. Otherwise two rides with the same regular passengers can wait for each other.
+        foreach (var regular in requests.Select(request => request.FahrgastId).OfType<int>().Order())
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {regular} FOR UPDATE");
+        }
+    }
+
+    private static async Task<Fahrten?> LoadRideOfPassengerAsync(AppDbContext db, int passengerId, params IEnumerable<CreateFahrtTeilnehmerDto> requests)
     {
         var ride = await LoadRideAsync(db, await db.FahrtTeilnehmer
             .Where(passenger => passenger.Id == passengerId)
             .Select(passenger => passenger.FahrtId)
-            .FirstOrDefaultAsync());
+            .FirstOrDefaultAsync(), requests);
 
         // The passenger can have been removed while this request was waiting.
         return ride?.Teilnehmer.Any(passenger => passenger.Id == passengerId) == true ? ride : null;
@@ -202,12 +213,8 @@ public static partial class FahrtenEndpoints
     private static async Task ApplyPassengersAsync(AppDbContext db, Fahrten ride, List<CreateFahrtTeilnehmerDto> requests)
     {
         var known = requests.Where(request => request.Id.HasValue).ToDictionary(request => request.Id!.Value);
-
-        // Always in the same order. Otherwise two rides with the same regular passengers can wait for each other.
-        foreach (var regular in requests.Select(request => request.FahrgastId).OfType<int>().Order())
-        {
-            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {regular} FOR UPDATE");
-        }
+        var former = ride.Teilnehmer.Select(passenger => passenger.Fahrgast).OfType<Fahrgast>()
+            .Where(regular => requests.All(request => request.FahrgastId != regular.Id)).ToList();
 
         db.FahrtTeilnehmer.RemoveRange(ride.Teilnehmer.Where(passenger => !known.ContainsKey(passenger.Id)).ToList());
 
@@ -227,11 +234,11 @@ public static partial class FahrtenEndpoints
         foreach (var request in requests)
         {
             var passenger = ride.Teilnehmer.SingleOrDefault(item => request.Id.HasValue && item.Id == request.Id) ?? new FahrtTeilnehmer();
-            await ApplyPassengerAsync(db, ride, passenger, request);
+            await ApplyPassengerAsync(db, ride, passenger, request, former);
         }
     }
 
-    private static async Task ApplyPassengerAsync(AppDbContext db, Fahrten ride, FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request)
+    private static async Task ApplyPassengerAsync(AppDbContext db, Fahrten ride, FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request, List<Fahrgast> former)
     {
         var segment = FirstSegment(passenger);
         if (segment is null)
@@ -252,12 +259,6 @@ public static partial class FahrtenEndpoints
             ride.Teilnehmer.Add(passenger);
         }
 
-        if (IsSomebodyElse(passenger, request))
-        {
-            passenger.IstAbgehakt = false;
-            passenger.AbgehaktAm = null;
-        }
-
         var phone = string.IsNullOrWhiteSpace(request.Telefonnummer) ? null : request.Telefonnummer.Trim();
 
         // The ride keeps the name as it was when the passenger was entered, also if the master data changes later.
@@ -266,9 +267,17 @@ public static partial class FahrtenEndpoints
             var isSameRegular = request.FahrgastId.HasValue && request.FahrgastId == passenger.FahrgastId;
             var regular = request.FahrgastId.HasValue
                 ? await db.Fahrgaeste.SingleAsync(item => item.Id == request.FahrgastId.Value)
-                : request.AlsStammgastSpeichern ? NewRegularPassenger(ride, request, phone) : null;
+                : request.AlsStammgastSpeichern && HasName(request) ? TakeSameOrNew(former, NewRegularPassenger(ride, request, phone)) : null;
 
-            passenger.FahrgastId = request.FahrgastId;
+            if (IsSomebodyElse(passenger, request, regular))
+            {
+                passenger.IstAbgehakt = false;
+                passenger.AbgehaktAm = null;
+            }
+
+            // A new one has no id yet.
+            int? regularId = regular is { Id: > 0 } ? regular.Id : null;
+            passenger.FahrgastId = regularId;
             passenger.Fahrgast = regular;
             passenger.Vorname = regular?.Vorname ?? request.Vorname.Trim();
             passenger.Nachname = regular?.Nachname ?? request.Nachname.Trim();
@@ -276,7 +285,7 @@ public static partial class FahrtenEndpoints
             passenger.IstTemporaer = regular is null;
             passenger.AlsStammgastGespeichert = isSameRegular ? passenger.AlsStammgastGespeichert : regular is not null && !request.FahrgastId.HasValue;
             phone ??= isSameRegular ? null : regular?.Telefonnummer;
-            segment.FahrgastId = request.FahrgastId;
+            segment.FahrgastId = regularId;
             segment.Fahrgast = regular;
         }
 
@@ -302,6 +311,17 @@ public static partial class FahrtenEndpoints
         }
     }
 
+    // After a lost connection the form may be sent again. Then the regular passenger is already in the ride.
+    private static Fahrgast TakeSameOrNew(List<Fahrgast> former, Fahrgast entered)
+    {
+        static (int, bool, string?, string?, string?, string?) Data(Fahrgast regular)
+            => (regular.InitiativeId, regular.Aktiv, regular.Vorname, regular.Nachname, regular.Adresse, regular.Telefonnummer);
+
+        // Taken, because a regular passenger can be in a ride only once.
+        var same = former.FirstOrDefault(regular => Data(regular) == Data(entered));
+        return same is not null && former.Remove(same) ? same : entered;
+    }
+
     private static Fahrgast NewRegularPassenger(Fahrten ride, CreateFahrtTeilnehmerDto request, string? phone) => new()
     {
         Vorname = request.Vorname.Trim(),
@@ -309,9 +329,15 @@ public static partial class FahrtenEndpoints
         Adresse = (string.IsNullOrWhiteSpace(request.Adresse) ? request.Abholadresse : request.Adresse).Trim(),
         Telefonnummer = phone,
         AngelegtAm = DateTime.UtcNow,
+        // The ride can be an old one. Then the cleanup would deactivate the passenger right away.
+        LetzteNutzung = DateTime.UtcNow,
         Aktiv = true,
         InitiativeId = ride.InitiativeId
     };
+
+    // It can be missing in a draft.
+    private static bool HasName(CreateFahrtTeilnehmerDto request)
+        => !string.IsNullOrWhiteSpace(request.Vorname) && !string.IsNullOrWhiteSpace(request.Nachname);
 
     private static Teilstrecke? FirstSegment(FahrtTeilnehmer passenger)
         => passenger.Teilstrecken.OrderBy(segment => segment.Startzeit).FirstOrDefault();
@@ -327,8 +353,19 @@ public static partial class FahrtenEndpoints
             && IsSameText(passenger.Nachname, request.Nachname);
 
     // A corrected name is still the same person, and so is somebody who becomes a regular passenger.
-    private static bool IsSomebodyElse(FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request)
-        => passenger.FahrgastId.HasValue && request.FahrgastId.HasValue
-            ? passenger.FahrgastId != request.FahrgastId
-            : !IsSameText(passenger.Vorname, request.Vorname) && !IsSameText(passenger.Nachname, request.Nachname);
+    // Somebody chosen from the list is not a correction. There the whole name counts, because a typed one
+    // can be divided in another place.
+    private static bool IsSomebodyElse(FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request, Fahrgast? regular)
+    {
+        if (passenger.FahrgastId.HasValue && request.FahrgastId.HasValue)
+            return passenger.FahrgastId != request.FahrgastId;
+
+        if (request.FahrgastId.HasValue && regular is not null)
+            return !string.Equals(FullName(passenger.Vorname, passenger.Nachname), FullName(regular.Vorname, regular.Nachname), StringComparison.OrdinalIgnoreCase);
+
+        return !IsSameText(passenger.Vorname, request.Vorname) && !IsSameText(passenger.Nachname, request.Nachname);
+    }
+
+    private static string FullName(string firstName, string lastName)
+        => string.Join(' ', $"{firstName} {lastName}".Split(' ', StringSplitOptions.RemoveEmptyEntries));
 }

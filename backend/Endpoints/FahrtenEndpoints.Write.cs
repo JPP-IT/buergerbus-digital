@@ -28,6 +28,9 @@ public static partial class FahrtenEndpoints
             // Nobody is in the ride yet, so there are no ids to keep.
             request = request with { Teilnehmer = request.Teilnehmer.Select(passenger => passenger with { Id = null }).ToList() };
 
+            await db.Database.BeginTransactionAsync();
+            await LockRegularPassengersAsync(db, request.Teilnehmer);
+
             var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService);
             if (validation is not null)
             {
@@ -103,7 +106,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var ride = await LoadRideAsync(db, id);
+            var ride = await LoadRideAsync(db, id, request.Teilnehmer);
             if (ride is null)
             {
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
@@ -135,8 +138,9 @@ public static partial class FahrtenEndpoints
             }, () =>
             {
                 if (old.Datum != ride.Datum) changedFields.Add($"Datum: {old.Datum:dd.MM.yyyy} → {ride.Datum:dd.MM.yyyy}");
-                if (old.Startzeit != ride.Startzeit) changedFields.Add($"Startzeit: {old.Startzeit:HH\\:mm} → {ride.Startzeit:HH\\:mm}");
-                if (old.Endzeit != ride.Endzeit) changedFields.Add("Endzeit wurde geändert");
+                // The times have a date too. If only the day changes, they are still the same for the driver.
+                if (old.Startzeit - old.Datum.Date != ride.Startzeit - ride.Datum.Date) changedFields.Add($"Startzeit: {old.Startzeit:HH\\:mm} → {ride.Startzeit:HH\\:mm}");
+                if (old.Endzeit - old.Datum.Date != ride.Endzeit - ride.Datum.Date) changedFields.Add("Endzeit wurde geändert");
                 if (!string.Equals(old.Zielort, ride.Zielort, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Ziel wurde geändert");
                 if (!string.Equals(old.Fahrttyp, ride.Fahrttyp, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Fahrtart wurde geändert");
                 if (old.FahrzeugId != ride.FahrzeugId) changedFields.Add("Fahrzeug wurde geändert");
@@ -157,13 +161,14 @@ public static partial class FahrtenEndpoints
 
             try
             {
-                var driverChanged = old.FahrerId != ride.FahrerId;
-                if (ride.FahrerId.HasValue && (driverChanged || changedFields.Count > 0) && !IsSavedRideStatus(ride.Status))
+                // Drivers do not see drafts, so a ride that was one is new to them.
+                var isNewToDriver = old.FahrerId != ride.FahrerId || IsSavedRideStatus(old.Status);
+                if (ride.FahrerId.HasValue && (isNewToDriver || changedFields.Count > 0) && !IsSavedRideStatus(ride.Status))
                 {
                     // A driver who is blocked or has moved to another initiative stays in the ride, but gets no more data of it.
                     var driver = await db.Fahrer.Include(f => f.Benutzer)
                         .FirstOrDefaultAsync(f => f.Id == ride.FahrerId.Value && f.Aktiv && f.Benutzer!.InitiativeId == ride.InitiativeId);
-                    if (driver is not null && driverChanged)
+                    if (driver is not null && isNewToDriver)
                     {
                         await tripEmailService.SendTripDriverAssignedEmailAsync(ride, driver, httpContext.User);
                     }

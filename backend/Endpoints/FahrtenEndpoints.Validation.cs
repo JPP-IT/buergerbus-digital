@@ -279,6 +279,10 @@ public static partial class FahrtenEndpoints
         var stored = request.Id.HasValue ? ride?.Teilnehmer.SingleOrDefault(passenger => passenger.Id == request.Id) : null;
         var isSamePerson = stored is not null && IsSamePerson(stored, request);
 
+        // An older form still has the name that was deleted in the meantime.
+        if (stored?.AnonymisiertAm is not null && !isSamePerson)
+            return Results.Conflict("Die Daten dieses Fahrgasts wurden inzwischen gelöscht. Bitte öffne die Fahrt neu. Für eine andere Person entferne die Zeile und füge einen neuen Fahrgast hinzu.");
+
         if (!isDraft)
         {
             // Deleting a regular passenger empties the addresses in the rides. What was already empty in a
