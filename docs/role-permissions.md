@@ -15,12 +15,13 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Fahrten | alle, auch Entwürfe | veröffentlichte, vollständig nur die eigenen | nein (403) |
 | Fahrt im Detail | ja | wie in der Liste | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
-| Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | ja, keine Entwürfe | nein (403) |
+| Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
 | `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
 | `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
 | Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
+| Fremde Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |
 
 Disponenten, Fahrer und Gäste sehen nur Daten ihrer Initiative, siehe [initiative-filtering.md](initiative-filtering.md).
 
@@ -57,6 +58,23 @@ Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die
 Ohne weitere Angabe verlangt jeder Pfad eine Anmeldung (`FallbackPolicy` in `Program.cs`). Das gilt auch für Pfade, die es nicht gibt: Ohne Anmeldung antworten sie mit `401`. Ein öffentlicher Endpunkt braucht `.AllowAnonymous()` und einen Eintrag in der Liste im Test `OnlyTheseEndpointsWorkWithoutLogin`.
 
 Die Standardregel prüft nur die Anmeldung. Welche Rolle den Endpunkt nutzen darf, legt der Endpunkt selbst fest.
+
+Jeder Endpunkt mit Anmeldung steht mit seinen Rollen in der Tabelle in `EndpointRulesApiTests`. Fehlt ein neuer Endpunkt dort, schlägt `EveryEndpointWithLoginIsInTheTable` fehl. Eine Zeile nennt die Rollen und einen gültigen Aufruf, zum Beispiel:
+
+```csharp
+new("DELETE /api/v1/vehicles/{id:int}", Planners) { Path = [of => of.VehicleAsync()] },
+```
+
+Den Rest übernehmen die Tests. Sie rufen jeden Endpunkt wirklich auf:
+
+| Aufruf | Erwartet |
+| --- | --- |
+| mit jeder der vier Rollen und mit zwei Konten mit zweiter Rolle | erlaubt oder `403`, wie in der Tabelle |
+| ohne Anmeldung | `401` |
+| für Daten einer anderen Initiative | nur Admins, alle anderen `404`, ohne passende Rolle `403` |
+| mit einer anderen Initiative in der Anfrage, zum Beispiel um ein Fahrzeug zu verschieben | nur Admins, alle anderen `403` oder `404` |
+
+Nach jedem abgelehnten Aufruf vergleichen die Tests die ganze Datenbank mit dem Stand davor. Was eine Rolle in einer erlaubten Antwort sieht, prüfen `RoleAccessApiTests`, `RolePermissionApiTests` und `RideVisibilityApiTests`.
 
 ## Änderungen an Rollen
 

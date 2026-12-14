@@ -32,59 +32,21 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         Assert.All(initiatives, initiativeId => Assert.Equal(api.Data.InitiativeA, initiativeId));
     }
 
+    // Only admins can filter rides. For everybody else the list stays the own one.
+    // Lists that refuse the filter are covered in EndpointRulesApiTests.
     [MariaDbTheory]
-    [InlineData("/api/v1/rides")]
-    [InlineData("/api/v1/passengers")]
-    [InlineData("/api/v1/users?page=1&pageSize=100")]
-    [InlineData("/api/v1/drivers")]
-    public async Task FilterForOtherInitiativeRevealsNoForeignData(string path)
+    [InlineData("disponent.a")]
+    [InlineData("fahrer.a")]
+    public async Task FilterForOtherInitiativeRevealsNoForeignRides(string accountKey)
     {
-        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
-        var separator = path.Contains('?') ? '&' : '?';
+        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
 
-        using var response = await dispatcher.GetAsync($"{path}{separator}initiativeId={api.Data.InitiativeB}");
+        using var response = await client.GetAsync($"/api/v1/rides?initiativeId={api.Data.InitiativeB}");
 
-        // Refusing the filter and ignoring it are both safe; foreign data is not.
-        if (IsDenied(response.StatusCode))
-            return;
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain(api.Data.InitiativeB, await ReadInitiativeIdsAsync(response));
-    }
-
-    [MariaDbFact]
-    public async Task RideOfOtherInitiativeCannotBeReadChangedOrDeleted()
-    {
-        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
-        var driver = await api.ClientAsync(TestAccounts.FahrerA);
-        var path = $"/api/v1/rides/{api.Data.RideB1}";
-        var change = TestData.RideRequest("Fremd geändert", new DateTime(2030, 7, 15, 9, 0, 0), "Offen");
-        var before = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(item => item.Id == api.Data.RideB1));
-
-        await AssertDeniedAsync(dispatcher.GetAsync(path));
-        await AssertDeniedAsync(driver.GetAsync(path));
-        await AssertDeniedAsync(dispatcher.PutAsJsonAsync(path, new UpdateFahrtRequest(change.Fahrt, change.Teilnehmer)));
-        await AssertDeniedAsync(dispatcher.DeleteAsync(path));
-
-        var after = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(item => item.Id == api.Data.RideB1));
-        Assert.Equal("Testfahrt B1", after.Titel);
-        Assert.Equal(before.Status, after.Status);
-        Assert.Equal(before.Startzeit, after.Startzeit);
-    }
-
-    [MariaDbFact]
-    public async Task PassengerOfOtherInitiativeCannotBeReadChangedOrDeleted()
-    {
-        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
-        var path = $"/api/v1/passengers/{api.Data.PassengerB}";
-        var change = new CreateFahrgastDto("Fremd", "Geändert", "Teststraße 9, 00000 Testort", null, null, null, null, true, null);
-
-        await AssertDeniedAsync(dispatcher.GetAsync(path));
-        await AssertDeniedAsync(dispatcher.PutAsJsonAsync(path, change));
-        await AssertDeniedAsync(dispatcher.DeleteAsync(path));
-
-        var passenger = await api.WithDbAsync(db => db.Fahrgaeste.AsNoTracking().SingleAsync(item => item.Id == api.Data.PassengerB));
-        Assert.Equal("Initiative B", passenger.Nachname);
-        Assert.True(passenger.Aktiv);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var initiatives = await ReadInitiativeIdsAsync(response);
+        Assert.NotEmpty(initiatives);
+        Assert.All(initiatives, initiativeId => Assert.Equal(api.Data.InitiativeA, initiativeId));
     }
 
     [MariaDbFact]
@@ -109,14 +71,15 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     [InlineData("driver", 5, "Gespeichert")]
     [InlineData("vehicle", 6, "Gespeichert")]
     [InlineData("passenger", 7, "Gespeichert")]
-    public async Task NewRideRejectsDriverVehicleOrPassengerOfOtherInitiative(string reference, int day, string status)
+    public async Task RidesRejectDriverVehicleOrPassengerOfOtherInitiative(string reference, int day, string status)
     {
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
         var start = new DateTime(2030, 8, day, 9, 0, 0);
         // The same request with own references is accepted, so the route and the other fields are valid.
-        using (var control = await dispatcher.PostAsJsonAsync("/api/v1/rides",
-                   OwnRideRequest($"Testfahrt Kontrolle {reference} {status}", start, status: status)))
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, control);
+        using var control = await dispatcher.PostAsJsonAsync("/api/v1/rides",
+            OwnRideRequest($"Testfahrt Kontrolle {reference} {status}", start, status: status));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, control);
+        var ownRide = (await control.Content.ReadFromJsonAsync<FahrtenDto>())!;
 
         var title = $"Testfahrt mit fremdem Bezug {reference} {status}";
         var foreign = OwnRideRequest(title, start.AddHours(3), status: status);
@@ -127,9 +90,15 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             _ => OwnRideRequest(title, start.AddHours(3), status: status, passengerId: api.Data.PassengerB)
         };
 
-        using var response = await dispatcher.PostAsJsonAsync("/api/v1/rides", request);
+        // The filter in the database does not apply to admins, so for them only the endpoint checks this.
+        foreach (var planner in new[] { dispatcher, await api.ClientAsync(TestAccounts.AdminA) })
+        {
+            using var created = await planner.PostAsJsonAsync("/api/v1/rides", request);
+            AssertRejected(created);
+            using var changed = await planner.PutAsJsonAsync($"/api/v1/rides/{ownRide.Id}", request);
+            AssertRejected(changed);
+        }
 
-        AssertRejected(response);
         Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.Titel == title)));
     }
 
@@ -157,9 +126,12 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         using (var control = await dispatcher.PatchAsync(ownPath, content: null))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, control);
 
-        using var response = await dispatcher.PatchAsync(foreignPath, content: null);
+        foreach (var planner in new[] { dispatcher, await api.ClientAsync(TestAccounts.AdminA) })
+        {
+            using var response = await planner.PatchAsync(foreignPath, content: null);
+            AssertRejected(response);
+        }
 
-        AssertRejected(response);
         var ride = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(item => item.Id == rideId));
         Assert.Equal(ownDriver, ride.FahrerId);
         Assert.Equal(api.Data.VehicleA, ride.FahrzeugId);
@@ -298,7 +270,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var guest = await api.ClientAsync(TestAccounts.GastB);
         var title = $"Testhinweis {Guid.NewGuid():N}";
-        var initiativeId = await AddDeletableInitiativeAsync();
+        var initiativeId = await api.AddDeletableInitiativeAsync();
         await api.WithDbAsync(db =>
         {
             foreach (var (text, initiative) in new (string, int?)[] { ("gelöscht", initiativeId), ("B", api.Data.InitiativeB), ("alle", null) })
@@ -436,7 +408,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     public async Task AccountOfADeletedInitiativeHasToLogInAgain()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
-        var initiativeId = await AddDeletableInitiativeAsync();
+        var initiativeId = await api.AddDeletableInitiativeAsync();
         var (id, email) = await api.CreateExtraAccountAsync();
         await MoveAccountAsync(id, initiativeId);
         using var formerLogin = await api.LoginAsync(email, SeededApiFixture.Password);
@@ -471,6 +443,22 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         await ApiAssert.StatusAsync(HttpStatusCode.OK, ride);
     }
 
+    [MariaDbFact]
+    public async Task AMailToOneInitiativeReachesNobodyElse()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var subject = $"Testmail {Guid.NewGuid():N}";
+
+        using var sent = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails",
+            new SendBroadcastNotificationRequest(subject, "Testtext", "Info", [api.Data.InitiativeA]));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, sent);
+        var recipients = await api.WithDbAsync(db => db.EmailOutbox
+            .Where(mail => mail.Subject == subject).Select(mail => mail.Recipient).ToListAsync());
+        Assert.Contains(TestAccounts.GastA.Email, recipients);
+        Assert.DoesNotContain(TestAccounts.GastB.Email, recipients);
+    }
+
     private Task<int> MoveAccountAsync(int id, int initiativeId) => api.WithDbAsync(db => db.Benutzer
         .Where(user => user.Id == id)
         .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.InitiativeId, initiativeId)));
@@ -479,26 +467,15 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         .Where(user => user.Id == id)
         .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.Nutzername, name)));
 
-    // Deleting an initiative moves its accounts to the initiative "Default".
-    private Task<int> AddDeletableInitiativeAsync() => api.WithDbAsync(async db =>
-    {
-        if (!await db.Initiativen.AnyAsync(item => item.Name == "Default"))
-            db.Initiativen.Add(new Initiativen { Name = "Default", AngelegtAm = DateTime.UtcNow });
-        var initiative = new Initiativen { Name = $"Test Löschen {Guid.NewGuid():N}", AngelegtAm = DateTime.UtcNow };
-        db.Initiativen.Add(initiative);
-        await db.SaveChangesAsync();
-        return initiative.Id;
-    });
-
     private CreateFahrtRequest OwnRideRequest(
         string title, DateTime start, int? initiativeId = null, string status = "Offen", int? passengerId = null)
         => TestData.RideRequest(title, start, status,
             api.Data.DriverIds[TestAccounts.FahrerA.Key], api.Data.VehicleA, initiativeId, passengerId);
 
-    // A foreign reference is refused as invalid input or as not found, not by a conflict or a crash.
+    // A foreign reference is refused as invalid, not allowed or not found, not by a conflict or a crash.
     private static void AssertRejected(HttpResponseMessage response)
-        => Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound,
-            $"Erwartet: 400 oder 404, erhalten: {(int)response.StatusCode}");
+        => Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound,
+            $"Erwartet: 400, 403 oder 404, erhalten: {(int)response.StatusCode}");
 
     // Neither the access token nor the cookie may go on.
     private static async Task AssertLoginEndedAsync(HttpClient client)
@@ -507,15 +484,6 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, request);
         using var renewal = await client.PostAsync("/api/v1/auth/refresh", null);
         await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, renewal);
-    }
-
-    private static bool IsDenied(HttpStatusCode status)
-        => status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
-
-    private static async Task AssertDeniedAsync(Task<HttpResponseMessage> request)
-    {
-        using var response = await request;
-        Assert.True(IsDenied(response.StatusCode), $"Erwartet: 403 oder 404, erhalten: {(int)response.StatusCode}");
     }
 
     // Reads the initiative of every item, whatever shape the list has.

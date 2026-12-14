@@ -126,6 +126,17 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return (user.Id, email, await ReadLatestLinkTokenAsync(email));
     }
 
+    // The application refuses to delete an initiative unless "Default" exists.
+    internal Task<int> AddDeletableInitiativeAsync() => WithDbAsync(async db =>
+    {
+        if (!await db.Initiativen.AnyAsync(item => item.Name == "Default"))
+            db.Initiativen.Add(new Initiativen { Name = "Default", AngelegtAm = DateTime.UtcNow });
+        var initiative = new Initiativen { Name = $"Test Löschen {Guid.NewGuid():N}", AngelegtAm = DateTime.UtcNow };
+        db.Initiativen.Add(initiative);
+        await db.SaveChangesAsync();
+        return initiative.Id;
+    });
+
     // Mails are only queued in the outbox during tests; nothing is sent.
     internal async Task<string> ReadLatestMailAsync(string recipient)
     {

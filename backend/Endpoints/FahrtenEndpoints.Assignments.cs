@@ -27,6 +27,12 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
+            // The assignment changes the status and would publish the draft without the checks of a real ride.
+            if (IsDraft(fahrt.Status))
+            {
+                return Results.BadRequest("In einem Entwurf wird der Fahrer beim Bearbeiten der Fahrt eingetragen.");
+            }
+
             var fahrer = await db.Fahrer
                 .Include(f => f.Benutzer)
                     .ThenInclude(u => u!.BenutzerRollen)
@@ -227,7 +233,9 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            if (string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
+            // Drivers do not take over rentals themselves, so they could not undo leaving one.
+            if (!IsDriverSelfAssignableRide(fahrt)
+                || string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fahrt.Status, "Completed", StringComparison.OrdinalIgnoreCase)
                 || IsCancelledRideStatus(fahrt.Status))
             {

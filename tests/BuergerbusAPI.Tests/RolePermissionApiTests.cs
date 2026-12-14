@@ -96,6 +96,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         using var check = await CheckOffAsync(client, ride);
 
         await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, check);
+        Assert.Equal("Zugewiesen", (await StatusAndDriverAsync(ride.Id)).Status);
     }
 
     [MariaDbFact]
@@ -146,6 +147,20 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         Assert.Equal(("Gespeichert", null), await StatusAndDriverAsync(draft.Id));
     }
 
+    // The same reason. The driver of a draft is set when the ride is edited.
+    [MariaDbFact]
+    public async Task ADraftIsNotPublishedByAssigningADriver()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var draft = await CreateRideAsync("Gespeichert");
+
+        using var assignment = await dispatcher.PatchAsync(
+            $"/api/v1/rides/{draft.Id}/driver/{api.Data.DriverIds[TestAccounts.FahrerA.Key]}", null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, assignment);
+        Assert.Equal(("Gespeichert", null), await StatusAndDriverAsync(draft.Id));
+    }
+
     [MariaDbTheory]
     [InlineData(AuthUtils.FahrerRole)]
     [InlineData(AuthUtils.FahrerRole, AuthUtils.DisponentRole)]
@@ -167,6 +182,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     [MariaDbTheory]
     [InlineData(AuthUtils.FahrerRole)]
     [InlineData(AuthUtils.FahrerRole, AuthUtils.DisponentRole)]
+    [InlineData(AuthUtils.FahrerRole, AuthUtils.GastRole)]
     public async Task DriversTakeOverAndLeavePublishedRides(params string[] roles)
     {
         var (id, driver) = await LoginWithRolesAsync(roles);
@@ -180,6 +196,55 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         using var cancellation = await driver.DeleteAsync(path);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, cancellation);
         Assert.Equal(("Offen", null), await StatusAndDriverAsync(ride.Id));
+    }
+
+    [MariaDbTheory]
+    [InlineData("rental", "Vermietung")]
+    [InlineData("standard", "Abgeschlossen")]
+    public async Task DriversCannotTakeOverOrLeaveRentalsAndFinishedRides(string type, string status)
+    {
+        var (id, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole);
+        var driverId = await DriverIdAsync(id);
+        var free = await CreateRideAsync("Offen");
+        var own = await CreateRideAsync("Offen", driverId);
+        await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == free.Id || ride.Id == own.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(ride => ride.Fahrttyp, type).SetProperty(ride => ride.Status, status)));
+
+        using var registration = await driver.PostAsync($"/api/v1/rides/{free.Id}/self-registration", null);
+        using var cancellation = await driver.DeleteAsync($"/api/v1/rides/{own.Id}/self-registration");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, registration);
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, cancellation);
+        Assert.Equal((status, null), await StatusAndDriverAsync(free.Id));
+        Assert.Equal((status, driverId), await StatusAndDriverAsync(own.Id));
+    }
+
+    // Admins work across all initiatives, but they drive only for their own.
+    [MariaDbFact]
+    public async Task AdminsTakeNoRideOfAnotherInitiative()
+    {
+        var (_, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole, AuthUtils.FahrerRole);
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
+        using var created = await dispatcher.PostAsJsonAsync("/api/v1/rides", RideRequest("Offen", vehicleId: api.Data.VehicleB));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
+        var ride = (await created.Content.ReadFromJsonAsync<FahrtenDto>())!;
+
+        await AssertForbiddenAsync(admin.PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+
+        Assert.Equal(("Offen", null), await StatusAndDriverAsync(ride.Id));
+    }
+
+    [MariaDbFact]
+    public async Task AdminsWithDispatcherRoleStillWorkInEveryInitiative()
+    {
+        var (_, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole, AuthUtils.DisponentRole);
+        var (id, _, _) = await api.InviteAsync(TestAccounts.InitiativeB);
+
+        using var saved = await SaveRolesAsync(admin, id, AuthUtils.GastRole);
+        var initiatives = await admin.GetFromJsonAsync<InitiativeDto[]>("/api/v1/initiatives/options");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        Assert.Contains(initiatives!, initiative => initiative.Id == api.Data.InitiativeB);
     }
 
     [MariaDbFact]
@@ -211,9 +276,15 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         Assert.DoesNotContain((await dispatcher.GetFromJsonAsync<FahrerListItemDto[]>("/api/v1/drivers"))!, item => item.BenutzerId == id);
     }
 
-    [MariaDbFact]
-    public async Task DriverListIsClosedForGuests()
-        => await AssertForbiddenAsync((await api.ClientAsync(TestAccounts.GastA)).GetAsync("/api/v1/drivers"));
+    // EndpointRulesApiTests always sends the initiative as a filter. The pages also load these lists without one.
+    [MariaDbTheory]
+    [InlineData("fahrer.a", "/api/v1/passengers")]
+    [InlineData("gast.a", "/api/v1/passengers")]
+    [InlineData("fahrer.a", "/api/v1/users?page=1&pageSize=25")]
+    [InlineData("gast.a", "/api/v1/users?page=1&pageSize=25")]
+    [InlineData("gast.a", "/api/v1/drivers")]
+    public async Task ListsAreAlsoClosedWithoutAFilter(string accountKey, string path)
+        => await AssertForbiddenAsync((await api.ClientAsync(TestAccounts.ByKey(accountKey))).GetAsync(path));
 
     [MariaDbTheory]
     [InlineData(AuthUtils.FahrerRole)]
@@ -443,6 +514,17 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
 
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
         Assert.True(await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.Aktiv).SingleAsync()));
+    }
+
+    [MariaDbFact]
+    public async Task AdminsCannotDeleteTheirOwnAccount()
+    {
+        var (id, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole);
+
+        using var response = await admin.DeleteAsync($"/api/v1/users/{id}");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.True(await api.WithDbAsync(db => db.Benutzer.AnyAsync(user => user.Id == id)));
     }
 
     [MariaDbTheory]

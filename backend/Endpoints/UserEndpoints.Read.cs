@@ -228,6 +228,12 @@ public static partial class UserEndpoints
             var isDisponent = AuthUtils.IsDisponent(principal);
             var currentInitiativeId = AuthUtils.GetInitiativeId(principal);
 
+            // Before the query, so that the answer does not tell which accounts exist.
+            if (!AuthUtils.CanManageUsers(principal) && tokenUserId != id)
+            {
+                return Results.Forbid();
+            }
+
             var user = await db.Benutzer
                 .Include(u => u.Initiative)
                 .Include(u => u.BenutzerRollen)
