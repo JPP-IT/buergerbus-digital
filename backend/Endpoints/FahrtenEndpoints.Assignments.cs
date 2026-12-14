@@ -1,0 +1,280 @@
+using BuergerbusAPI.Data;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace BuergerbusAPI.Endpoints;
+
+public static partial class FahrtenEndpoints
+{
+    private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
+    {
+        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService, AuditService audit) =>
+        {
+            if (!AuthUtils.CanManageRides(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
+            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == id);
+            if (fahrt is null)
+                return Results.NotFound("Fahrt wurde nicht gefunden.");
+
+            var access = await ValidateRideAccessAsync(httpContext.User, db, fahrt);
+            if (access is not null)
+            {
+                return access;
+            }
+
+            var fahrer = await db.Fahrer
+                .Include(f => f.Benutzer)
+                    .ThenInclude(u => u!.BenutzerRollen)
+                        .ThenInclude(br => br.Rolle)
+                .FirstOrDefaultAsync(f => f.Id == fahrerId);
+
+            if (fahrer is null)
+                return Results.BadRequest("Bitte Fahrer aus der Liste auswählen oder das Feld leer lassen.");
+
+            if (fahrer!.Benutzer?.InitiativeId != fahrt.InitiativeId)
+                return Results.BadRequest("Bitte Fahrer aus der Liste auswählen oder das Feld leer lassen.");
+
+            var isAvailableDriver = fahrer.Aktiv
+                && fahrer.Benutzer?.Aktiv == true
+                && fahrer.Benutzer.BenutzerRollen.Any(br =>
+                    br.Rolle != null
+                    && br.Rolle.Rollenname == AuthUtils.FahrerRole);
+            if (!isAvailableDriver)
+                return Results.Conflict("Fahrer ist nicht mehr für neue Zuweisungen verfügbar.");
+
+            var previous = fahrt.FahrerId;
+            fahrt.FahrerId = fahrerId;
+            fahrt.Status = "Zugewiesen";
+
+            await db.SaveChangesAsync();
+
+            await audit.WriteAsync("DriverAssigned", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, previousDriverId = previous, driverId = fahrerId });
+
+            // If assignment changed, notify new driver
+            if (previous != fahrerId)
+            {
+                try
+                {
+                    await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
+                }
+                catch (Exception)
+                {
+                    // swallow errors to keep behavior consistent
+                }
+            }
+
+            return Results.Ok("Fahrer wurde zugewiesen.");
+        })
+        .RequireAuthorization();
+
+        app.MapPost("/api/v1/rides/{fahrtId:int}/self-registration", async (
+            int fahrtId,
+            AppDbContext db,
+            HttpContext httpContext,
+            TripEmailNotificationService tripEmailService,
+            AuditService audit) =>
+        {
+            var user = httpContext.User;
+            var userId = AuthUtils.GetUserId(user);
+
+            if (!userId.HasValue)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!AuthUtils.IsFahrer(user))
+            {
+                return Results.Forbid();
+            }
+
+            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == fahrtId);
+            if (fahrt is null)
+            {
+                return Results.NotFound("Fahrt wurde nicht gefunden.");
+            }
+
+            var initiativeId = AuthUtils.GetInitiativeId(user);
+            if (!initiativeId.HasValue || initiativeId.Value != fahrt.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            if (!IsDriverSelfAssignableRide(fahrt))
+            {
+                return Results.BadRequest("Fahrtart erlaubt keine Selbstanmeldung.");
+            }
+
+            if (string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fahrt.Status, "Completed", StringComparison.OrdinalIgnoreCase)
+                || IsCancelledRideStatus(fahrt.Status))
+            {
+                return Results.BadRequest("Fahrt ist nicht mehr für Fahrerregistrierungen verfügbar.");
+            }
+
+            var fahrer = await db.Fahrer
+                .Include(f => f.Benutzer)
+                    .ThenInclude(u => u!.BenutzerRollen)
+                        .ThenInclude(br => br.Rolle)
+                .FirstOrDefaultAsync(f => f.BenutzerId == userId.Value);
+
+            var isAvailableDriver = fahrer is not null
+                && fahrer.Aktiv
+                && fahrer.Benutzer?.Aktiv == true
+                && fahrer.Benutzer.BenutzerRollen.Any(br =>
+                    br.Rolle != null
+                    && br.Rolle.Rollenname == AuthUtils.FahrerRole);
+            if (!isAvailableDriver)
+            {
+                return Results.Forbid();
+            }
+
+            if (fahrer!.Benutzer?.InitiativeId != fahrt.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            if (fahrt.FahrerId.HasValue)
+            {
+                return Results.BadRequest("Fahrt ist bereits einem Fahrer zugewiesen.");
+            }
+
+            var previousFahrerId = fahrt.FahrerId;
+
+            fahrt.FahrerId = fahrer.Id;
+            fahrt.Status = "Zugewiesen";
+
+            await db.SaveChangesAsync();
+
+            await audit.WriteAsync("DriverSelfRegistered", "Ride", "Success", userId, fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, driverId = fahrer.Id });
+
+            if (previousFahrerId != fahrer.Id)
+            {
+                try
+                {
+                    await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
+                }
+                catch (Exception)
+                {
+                    // do not fail operation on email errors
+                }
+            }
+
+            return Results.Ok(new
+            {
+                fahrt.Id,
+                fahrt.FahrerId,
+                fahrt.Status
+            });
+        })
+        .RequireAuthorization();
+
+        app.MapDelete("/api/v1/rides/{fahrtId:int}/self-registration", async (
+            int fahrtId,
+            AppDbContext db,
+            HttpContext httpContext,
+            AuditService audit) =>
+        {
+            var user = httpContext.User;
+            var userId = AuthUtils.GetUserId(user);
+
+            if (!userId.HasValue)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!AuthUtils.IsFahrer(user))
+            {
+                return Results.Forbid();
+            }
+
+            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == fahrtId);
+            if (fahrt is null)
+            {
+                return Results.NotFound("Fahrt wurde nicht gefunden.");
+            }
+
+            var initiativeId = AuthUtils.GetInitiativeId(user);
+            if (!initiativeId.HasValue || initiativeId.Value != fahrt.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            var fahrerId = await db.Fahrer
+                .AsNoTracking()
+                .Where(f => f.BenutzerId == userId.Value)
+                .Select(f => (int?)f.Id)
+                .FirstOrDefaultAsync();
+
+            if (!fahrerId.HasValue || fahrt.FahrerId != fahrerId.Value)
+            {
+                return Results.Forbid();
+            }
+
+            if (string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fahrt.Status, "Completed", StringComparison.OrdinalIgnoreCase)
+                || IsCancelledRideStatus(fahrt.Status))
+            {
+                return Results.BadRequest("Fahrt kann nicht mehr abgemeldet werden.");
+            }
+
+            fahrt.FahrerId = null;
+
+            fahrt.Status = IsThemeRide(fahrt.Fahrttyp) ? "Themenfahrt" : "Offen";
+
+            await db.SaveChangesAsync();
+
+            await audit.WriteAsync("DriverSelfRegistrationCancelled", "Ride", "Success", userId, fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, driverId = fahrerId.Value });
+
+            return Results.Ok(new
+            {
+                fahrt.Id,
+                fahrt.FahrerId,
+                fahrt.Status
+            });
+        })
+        .RequireAuthorization();
+
+        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (int id, int fahrzeugId, AppDbContext db, HttpContext httpContext) =>
+        {
+            if (!AuthUtils.CanManageRides(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
+            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == id);
+            if (fahrt is null)
+                return Results.NotFound("Fahrt wurde nicht gefunden.");
+
+            var access = await ValidateRideAccessAsync(httpContext.User, db, fahrt);
+            if (access is not null)
+            {
+                return access;
+            }
+
+            var fahrzeug = await db.Fahrzeuge.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fahrzeugId);
+            if (fahrzeug is null)
+                return Results.NotFound("Fahrzeug wurde nicht gefunden.");
+
+            if (fahrzeug.InitiativeId != fahrt.InitiativeId)
+                return Results.Forbid();
+
+            if (!fahrzeug.Aktiv)
+                return Results.BadRequest("Fahrzeug ist inaktiv.");
+
+            fahrt.FahrzeugId = fahrzeugId;
+
+            await db.SaveChangesAsync();
+
+            return Results.Ok("Fahrzeug wurde zugewiesen.");
+        })
+        .RequireAuthorization();
+    }
+
+    private static bool IsDriverSelfAssignableRide(Fahrten ride)
+        => IsThemeRide(ride.Fahrttyp) || IsStandardRide(ride.Fahrttyp);
+}
