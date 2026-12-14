@@ -5,9 +5,32 @@ import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
 import { normalizeName } from "../utils/nameUtils";
+import { RideOccupancyOverview } from "./RideOccupancyOverview";
 type DayRole = "dispo" | "fahrer";
 
 const statusMetadata = rideStatusMetadata;
+
+function RideDispatchDetails({ ride }: { ride: CalendarRide }) {
+  const passengersWithAids = ride.passengers.filter((passenger) => passenger.hilfsmittel?.trim());
+
+  return (
+    <>
+      {ride.occupancy ? <RideOccupancyOverview occupancy={ride.occupancy} /> : null}
+      {passengersWithAids.length > 0 ? (
+        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <h4 className="font-semibold">Hilfsmittel</h4>
+          <ul className="mt-1 space-y-1">
+            {passengersWithAids.map((passenger) => (
+              <li key={passenger.id} className="break-words">
+                <span className="font-semibold">{passenger.name || "Fahrgast"}:</span> {passenger.hilfsmittel}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 type DayDialogProps = {
   isOpen: boolean;
@@ -257,6 +280,7 @@ export function DayDialog({
                         </div>
                       </div>
 
+                      <RideDispatchDetails ride={ride} />
                       {collapsedDriverRideIds.includes(ride.id) ? (
                         <div className="mt-4 space-y-3 border-t border-slate-200 pt-3">
                           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
@@ -310,6 +334,13 @@ export function DayDialog({
                                       {passenger.time || "-"} Uhr
                                     </span>
                                   </div>
+                                  {passenger.hatBegleitperson || passenger.endTime ? (
+                                    <p className="mt-2 text-sm text-slate-700">
+                                      {passenger.endTime ? `Ausstieg ${passenger.endTime} Uhr${passenger.endsOnRideEndDate ? " am Enddatum" : ""}` : null}
+                                      {passenger.endTime && passenger.hatBegleitperson ? " · " : null}
+                                      {passenger.hatBegleitperson ? "Mit Begleitperson" : null}
+                                    </p>
+                                  ) : null}
 
                                   <div className="mt-3 grid gap-2 md:grid-cols-3">
                                     <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
@@ -422,6 +453,9 @@ export function DayDialog({
                       </div>
 
                       {ride.type !== "rental" ? (
+                        <RideDispatchDetails ride={ride} />
+                      ) : null}
+                      {ride.type !== "rental" ? (
                         <div className="mt-3 border-t border-slate-200 pt-3">
                           <button
                             type="button"
@@ -484,8 +518,16 @@ export function DayDialog({
                                             |
                                           </span>
                                           <span className="break-words">
-                                            Zeit: {passenger.time || "-"}
+                                            Einstieg: {passenger.time || "-"}
                                           </span>
+                                          {passenger.endTime ? (
+                                            <span className="break-words">
+                                              Ausstieg: {passenger.endTime}{passenger.endsOnRideEndDate ? " (Enddatum)" : ""}
+                                            </span>
+                                          ) : null}
+                                          {passenger.hatBegleitperson ? (
+                                            <span className="break-words font-semibold">Mit Begleitperson</span>
+                                          ) : null}
                                         </div>
                                       </li>
                                     ),

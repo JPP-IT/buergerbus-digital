@@ -131,10 +131,91 @@ public sealed class MariaDbSmokeTests
             Assert.Null(calendarRide.Bemerkung);
             using var guestDetail = await guestClient.GetAsync(ridePath);
             Assert.Equal(HttpStatusCode.Forbidden, guestDetail.StatusCode);
+
+            await AssertLegacyRideOccupancyAsync(dispatcherClient, db,
+                scope.ServiceProvider.GetRequiredService<SystemSettingsService>(), dispatcher, vehicle);
         }
         finally
         {
             await database.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static async Task AssertLegacyRideOccupancyAsync(
+        HttpClient client,
+        AppDbContext db,
+        SystemSettingsService settingsService,
+        Benutzer dispatcher,
+        Fahrzeug vehicle)
+    {
+        var settings = SystemSettingsService.ToDto(await settingsService.GetAsync());
+        await settingsService.UpdateAsync(settings with { DefaultRideDurationMinutes = 90 },
+            dispatcher.Id, CancellationToken.None);
+
+        var morningStart = new DateTime(2030, 7, 17, 8, 30, 0);
+        var overnightStart = new DateTime(2030, 7, 19, 23, 30, 0);
+        var rentalStart = new DateTime(2030, 7, 22, 8, 30, 0);
+        var rentalLastDay = rentalStart.Date.AddDays(1);
+        var singleDayRental = new DateTime(2030, 7, 24, 8, 30, 0);
+        var explicitStart = new DateTime(2030, 7, 25, 8, 30, 0);
+        var explicitEnd = explicitStart.AddMinutes(45);
+
+        // Historic bookings were stored without an end time. New bookings still require it.
+        db.Fahrten.AddRange(
+            StoredRide(morningStart),
+            StoredRide(overnightStart),
+            StoredRide(rentalStart, rideType: "rental", endDate: rentalLastDay),
+            StoredRide(singleDayRental, rideType: "Vermietung"),
+            StoredRide(explicitStart, end: explicitEnd));
+        await db.SaveChangesAsync();
+
+        // 08:30 plus the configured 90 minutes blocks until 10:00.
+        await AssertCreateAsync(morningStart.AddMinutes(89), HttpStatusCode.Conflict);
+        await AssertCreateAsync(morningStart.AddMinutes(90), HttpStatusCode.OK);
+        await AssertCreateAsync(morningStart.Date.AddHours(15), HttpStatusCode.BadRequest, includeEnd: false);
+        await AssertCreateAsync(morningStart.Date.AddHours(15), HttpStatusCode.OK);
+
+        // Default duration can run past midnight and the boundary is exclusive.
+        await AssertCreateAsync(overnightStart.AddMinutes(89), HttpStatusCode.Conflict);
+        await AssertCreateAsync(overnightStart.AddMinutes(90), HttpStatusCode.OK);
+
+        // A legacy rental without an explicit end occupies its inclusive final rental day.
+        await AssertCreateAsync(rentalLastDay.AddHours(15), HttpStatusCode.Conflict);
+        await AssertCreateAsync(singleDayRental.Date, HttpStatusCode.OK);
+        await AssertCreateAsync(singleDayRental.Date.AddHours(15), HttpStatusCode.Conflict);
+        await AssertCreateAsync(singleDayRental.Date.AddDays(1), HttpStatusCode.OK);
+
+        // An explicitly stored end overrides the 90-minute default.
+        await AssertCreateAsync(explicitEnd.AddMinutes(-1), HttpStatusCode.Conflict);
+        await AssertCreateAsync(explicitEnd, HttpStatusCode.OK);
+
+        Fahrten StoredRide(DateTime start, string rideType = "standard", DateTime? end = null, DateTime? endDate = null) =>
+            new()
+            {
+                Titel = "Bestehende Testbuchung",
+                Datum = start.Date,
+                DatumBis = endDate,
+                Fahrttyp = rideType,
+                Zielort = "Testziel",
+                Startzeit = start,
+                Endzeit = end,
+                Status = "Offen",
+                AngelegtAm = DateTime.UtcNow,
+                AngelegtVonUserId = dispatcher.Id,
+                FahrzeugId = vehicle.Id,
+                InitiativeId = vehicle.InitiativeId
+            };
+
+        async Task AssertCreateAsync(DateTime start, HttpStatusCode status, bool includeEnd = true)
+        {
+            DateTime? end = includeEnd ? start.AddMinutes(30) : null;
+            var request = new CreateFahrtRequest(
+                new FahrtMetaDto("Neue Testfahrt", start.Date, null, "Testziel", "standard",
+                    start, end, null, "Offen", null, vehicle.Id, vehicle.InitiativeId),
+                [new CreateFahrtTeilnehmerDto(null, "Ada", "Testperson", null, null,
+                    false, "Testabholung", "Testziel", start, end, 1, null)]);
+            using var response = await client.PostAsJsonAsync("/api/v1/rides", request);
+            Assert.Equal(status, response.StatusCode);
         }
     }
 

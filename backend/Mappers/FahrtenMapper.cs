@@ -1,14 +1,15 @@
 ﻿using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 
 namespace BuergerbusAPI.Mappers;
 
 public static class FahrtenMapper
 {
-    public static FahrtenDto ToDto(Fahrten f)
+    public static FahrtenDto ToDto(Fahrten f, int defaultDurationMinutes, bool includeAids = true)
     {
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
-            .Select(ToDto)
+            .Select(p => ToDto(p, includeAids))
             // The pickup time belongs to the first route segment.  IDs reflect
             // insertion order and must not determine the order shown to staff.
             .OrderBy(tp => tp.Teilstrecken.FirstOrDefault()?.Startzeit ?? DateTime.MaxValue)
@@ -34,11 +35,12 @@ public static class FahrtenMapper
             f.FahrerId,
             f.FahrzeugId,
             f.InitiativeId,
-            teilnehmer
+            teilnehmer,
+            f.Fahrzeug is { } vehicle ? RideOccupancyService.ForRide(f, vehicle.Kapazitaet, defaultDurationMinutes) : null
         );
     }
 
-    public static FahrtTeilnehmerDto ToDto(FahrtTeilnehmer teilnehmer)
+    public static FahrtTeilnehmerDto ToDto(FahrtTeilnehmer teilnehmer, bool includeAids)
     {
         return new FahrtTeilnehmerDto(
             teilnehmer.Id,
@@ -55,7 +57,9 @@ public static class FahrtenMapper
             (teilnehmer.Teilstrecken ?? new List<Teilstrecke>())
                 .OrderBy(t => t.Startzeit)
                 .Select(ToDto)
-                .ToList()
+                .ToList(),
+            teilnehmer.HatBegleitperson,
+            includeAids ? teilnehmer.Hilfsmittel : null
         );
     }
 
@@ -122,6 +126,8 @@ public static class FahrtenMapper
             AbgehaktAm = null,
             IstTemporaer = dto.FahrgastId is null && !dto.AlsStammgastSpeichern,
             AlsStammgastGespeichert = dto.AlsStammgastSpeichern,
+            HatBegleitperson = dto.HatBegleitperson,
+            Hilfsmittel = string.IsNullOrWhiteSpace(dto.Hilfsmittel) ? null : dto.Hilfsmittel.Trim(),
         };
     }
 

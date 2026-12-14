@@ -1,5 +1,5 @@
 import type { PassengerForm } from '../../../types/DashboardRide'
-import { type RideFormState, type RideFormType } from '../types/rideFormTypes'
+import type { RideFormState, RideFormType } from '../types/rideFormTypes'
 
 export function createEmptyPassenger(id: number): PassengerForm {
   return {
@@ -14,6 +14,27 @@ export function createEmptyPassenger(id: number): PassengerForm {
     istAbgehakt: false,
     abgehaktAm: null,
   }
+}
+
+export function hasPassengerDraftContent(passenger: PassengerForm) {
+  return Boolean(
+    passenger.sourceGuestId ||
+    passenger.name.trim() ||
+    passenger.phone.trim() ||
+    passenger.pickupAddress.trim() ||
+    passenger.destinationAddress.trim() ||
+    passenger.time.trim() ||
+    passenger.endTime?.trim() ||
+    passenger.hatBegleitperson ||
+    passenger.hilfsmittel?.trim()
+  )
+}
+
+export function getPassengerEndTimestamp(passenger: PassengerForm, rideDate: string, rideEndDate: string) {
+  if (!passenger.endTime) return null
+
+  const date = passenger.endsOnRideEndDate ? rideEndDate : rideDate
+  return `${date}T${passenger.endTime}:00`
 }
 
 export function applyThemeDestinationToPassengers(passengers: PassengerForm[], destination: string) {

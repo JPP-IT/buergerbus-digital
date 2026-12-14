@@ -21,8 +21,6 @@ type PassengerListProps = {
   knownGuests: Fahrgast[];
 
   selectedRideVehicle: Fahrzeug | null;
-  maxPassengersForActiveRide: number;
-  isPassengerLimitReached: boolean;
 
   updatePassengerField: UpdatePassengerField;
   autofillPassengerFromKnownGuest: (
@@ -40,8 +38,6 @@ export function PassengerList({
   activeRideForm,
   knownGuests,
   selectedRideVehicle,
-  maxPassengersForActiveRide,
-  isPassengerLimitReached,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
@@ -55,15 +51,12 @@ export function PassengerList({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
           <Users className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
-          {rideType === "theme"
-            ? `Fahrgäste Themenfahrt (max. ${
-                maxPassengersForActiveRide || "Fahrzeugkapazität"
-              })`
-            : `Fahrgäste (max. ${
-                maxPassengersForActiveRide || "Fahrzeugkapazität"
-              })`}
+          Fahrgäste
         </p>
       </div>
+      <p className="mb-3 text-sm text-slate-600">
+        Ohne Ausstiegszeit bleibt der Sitz bis zum Fahrtende belegt.
+      </p>
 
       <div className="space-y-3">
         {passengers.map((passenger, passengerIndex) => (
@@ -72,6 +65,7 @@ export function PassengerList({
             passenger={passenger}
             passengerIndex={passengerIndex}
             rideType={rideType}
+            hasLaterRideEndDate={Boolean(activeRideForm && activeRideForm.endDate > activeRideForm.date)}
             knownGuests={knownGuests}
             updatePassengerField={updatePassengerField}
             autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
@@ -91,7 +85,7 @@ export function PassengerList({
         <button
           type="button"
           onClick={addPassengerField}
-          disabled={selectedRideVehicle == null || isPassengerLimitReached}
+          disabled={selectedRideVehicle == null}
           className="rounded-xl bg-[#0053a0]/12 px-3 py-1.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           + Fahrgast hinzufügen

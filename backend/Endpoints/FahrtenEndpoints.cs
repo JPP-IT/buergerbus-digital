@@ -4,6 +4,7 @@ using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System.Security.Claims;
 
 namespace BuergerbusAPI.Endpoints;
@@ -165,6 +166,7 @@ public static class FahrtenEndpoints
 
         var query = db.Fahrten
             .Include(f => f.AngelegtVonUser)
+            .Include(f => f.Fahrzeug)
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Fahrgast)
             .Include(f => f.Teilnehmer)
@@ -229,6 +231,7 @@ public static class FahrtenEndpoints
         List<CreateFahrtTeilnehmerDto> teilnehmer,
         RideTimeValidationService timeValidation,
         RideConflictService conflictService,
+        int defaultDurationMinutes,
         int? ignoreRideId = null)
     {
         if (!AuthUtils.GetUserId(principal).HasValue)
@@ -252,9 +255,15 @@ public static class FahrtenEndpoints
             string.Equals(meta.Fahrttyp, "Vermietung", StringComparison.OrdinalIgnoreCase);
         var isSaved = IsSavedRideStatus(meta.Status);
 
-        var timeError = timeValidation.Validate(meta, teilnehmer, isSaved, isRental);
+        var timeError = timeValidation.Validate(meta, teilnehmer, isSaved, isRental, defaultDurationMinutes);
         if (timeError is not null)
             return Results.BadRequest(timeError);
+
+        if (teilnehmer.Any(p => p.Hilfsmittel?.Trim().Length > 200))
+            return Results.BadRequest("Der Hinweis zum Hilfsmittel darf höchstens 200 Zeichen lang sein.");
+
+        if (meta.FahrzeugId is int vehicleId)
+            await RideOccupancyService.LockVehicleAsync(db, vehicleId);
 
         if (isSaved)
         {
@@ -281,6 +290,9 @@ public static class FahrtenEndpoints
 
                 if (!draftVehicle.Aktiv)
                     return Results.BadRequest("Fahrzeug ist inaktiv.");
+
+                if (!isRental && ExceedsCapacity(meta, teilnehmer, draftVehicle.Kapazitaet, defaultDurationMinutes))
+                    return Results.BadRequest(CapacityError(draftVehicle.Kapazitaet));
             }
 
             if (meta.FahrerId.HasValue)
@@ -366,8 +378,8 @@ public static class FahrtenEndpoints
         if (!vehicle.Aktiv)
             return Results.BadRequest("Fahrzeug ist inaktiv.");
 
-        if (!isRental && teilnehmer.Count > vehicle.Kapazitaet)
-            return Results.BadRequest($"Das ausgewählte Fahrzeug bietet nur {vehicle.Kapazitaet} Fahrgastplätze.");
+        if (!isRental && ExceedsCapacity(meta, teilnehmer, vehicle.Kapazitaet, defaultDurationMinutes))
+            return Results.BadRequest(CapacityError(vehicle.Kapazitaet));
 
         var requestedFahrerId = meta.FahrerId;
 
@@ -426,6 +438,17 @@ public static class FahrtenEndpoints
 
         return null;
     }
+
+    private static bool ExceedsCapacity(FahrtMetaDto ride, List<CreateFahrtTeilnehmerDto> participants,
+        int capacity, int defaultDurationMinutes) =>
+        ride.Startzeit != default &&
+        RideOccupancyService.Calculate(ride.Startzeit,
+            RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes), capacity,
+            participants.Select(p => new RideOccupancyInterval(p.Startzeit, p.Endzeit, p.HatBegleitperson)))
+            .MaximaleBelegung > capacity;
+
+    private static string CapacityError(int capacity) =>
+        $"Auf mindestens einem Fahrtabschnitt sind mehr als {capacity} Fahrgastplätze belegt.";
 
     private static async Task<Fahrten> MaterializeRideAsync(
         AppDbContext db,
@@ -526,6 +549,10 @@ public static class FahrtenEndpoints
                 };
             }
 
+            savedParticipant.HatBegleitperson = participantRequest.HatBegleitperson;
+            savedParticipant.Hilfsmittel = string.IsNullOrWhiteSpace(participantRequest.Hilfsmittel)
+                ? null
+                : participantRequest.Hilfsmittel.Trim();
             ride.Teilnehmer.Add(savedParticipant);
 
             savedParticipant.Teilstrecken.Add(new Teilstrecke
@@ -558,6 +585,7 @@ public static class FahrtenEndpoints
         app.MapGet("/api/v1/rides", async (
             HttpContext httpContext,
             AppDbContext db,
+            SystemSettingsService settings,
             int? initiativeId
         ) =>
         {
@@ -577,14 +605,18 @@ public static class FahrtenEndpoints
 
             // A guest needs only the calendar overview. Do not leak passengers,
             // remarks, creator information, or other protected ride details.
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var canManageRides = AuthUtils.CanManageRides(user);
             var result = AuthUtils.IsGast(user)
-                ? fahrten.Select(f => FahrtenMapper.ToDto(f) with
+                ? fahrten.Select(f => FahrtenMapper.ToDto(f, defaultDuration, includeAids: false) with
                 {
                     Bemerkung = null,
                     AngelegtVonUserName = string.Empty,
-                    Teilnehmer = []
+                    Teilnehmer = [],
+                    Belegung = null
                 })
-                : fahrten.Select(FahrtenMapper.ToDto);
+                : fahrten.Select(f => FahrtenMapper.ToDto(f, defaultDuration,
+                    canManageRides || (fahrerId.HasValue && fahrerId == f.FahrerId)));
 
             return Results.Ok(result);
         })
@@ -593,11 +625,13 @@ public static class FahrtenEndpoints
         app.MapGet("/api/v1/rides/{id:int}", async (
             int id,
             HttpContext httpContext,
-            AppDbContext db
+            AppDbContext db,
+            SystemSettingsService settings
         ) =>
         {
             var ride = await db.Fahrten
                 .Include(f => f.AngelegtVonUser)
+                .Include(f => f.Fahrzeug)
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Fahrgast)
                 .Include(f => f.Teilnehmer)
@@ -619,7 +653,9 @@ public static class FahrtenEndpoints
                 return access;
             }
 
-            return Results.Ok(FahrtenMapper.ToDto(ride));
+            var canSeeAids = AuthUtils.CanManageRides(httpContext.User) ||
+                (ride.FahrerId.HasValue && ride.FahrerId == await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(httpContext.User)));
+            return Results.Ok(FahrtenMapper.ToDto(ride, (await settings.GetAsync()).DefaultRideDurationMinutes, canSeeAids));
         })
         .RequireAuthorization();
 
@@ -630,7 +666,8 @@ public static class FahrtenEndpoints
             AuditService audit,
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
-            RideConflictService conflictService
+            RideConflictService conflictService,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -638,13 +675,14 @@ public static class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration);
             if (validation is not null)
             {
                 return validation;
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync();
             try
             {
                 var ride = await MaterializeRideAsync(db, httpContext.User, request);
@@ -652,6 +690,7 @@ public static class FahrtenEndpoints
 
                 var loaded = await db.Fahrten
                     .Include(f => f.AngelegtVonUser)
+                    .Include(f => f.Fahrzeug)
                     .Include(f => f.Teilnehmer)
                         .ThenInclude(tp => tp.Fahrgast)
                     .Include(f => f.Teilnehmer)
@@ -691,7 +730,7 @@ public static class FahrtenEndpoints
                     }
                 }
 
-                return Results.Ok(FahrtenMapper.ToDto(loaded));
+                return Results.Ok(FahrtenMapper.ToDto(loaded, defaultDuration));
             }
             catch (Exception)
             {
@@ -709,7 +748,8 @@ public static class FahrtenEndpoints
             AuditService audit,
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
-            RideConflictService conflictService
+            RideConflictService conflictService,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -717,6 +757,8 @@ public static class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await RideOccupancyService.LockRideAsync(db, id);
             var existing = await db.Fahrten
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Teilstrecken)
@@ -734,7 +776,8 @@ public static class FahrtenEndpoints
                 return access;
             }
 
-            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, id);
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, id);
             if (writeValidation is not null)
             {
                 return writeValidation;
@@ -753,7 +796,6 @@ public static class FahrtenEndpoints
                 FahrerId = existing.FahrerId
             };
 
-            await using var transaction = await db.Database.BeginTransactionAsync();
             try
             {
                 db.Teilstrecken.RemoveRange(existing.Teilstrecken);
@@ -765,6 +807,7 @@ public static class FahrtenEndpoints
 
                 var loaded = await db.Fahrten
                     .Include(f => f.AngelegtVonUser)
+                    .Include(f => f.Fahrzeug)
                     .Include(f => f.Teilnehmer)
                         .ThenInclude(tp => tp.Fahrgast)
                     .Include(f => f.Teilnehmer)
@@ -825,7 +868,7 @@ public static class FahrtenEndpoints
                     // Do not fail the request if email notification fails
                 }
 
-                return Results.Ok(FahrtenMapper.ToDto(loaded));
+                return Results.Ok(FahrtenMapper.ToDto(loaded, defaultDuration));
             }
             catch (Exception)
             {
@@ -1107,14 +1150,21 @@ public static class FahrtenEndpoints
         })
         .RequireAuthorization();
 
-        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (int id, int fahrzeugId, AppDbContext db, HttpContext httpContext) =>
+        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (
+            int id, int fahrzeugId, AppDbContext db, HttpContext httpContext,
+            SystemSettingsService settings, RideConflictService conflictService) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
                 return Results.Forbid();
             }
 
-            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == id);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await RideOccupancyService.LockRideAsync(db, id);
+            var fahrt = await db.Fahrten
+                .Include(f => f.Teilnehmer)
+                    .ThenInclude(p => p.Teilstrecken)
+                .FirstOrDefaultAsync(f => f.Id == id);
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
@@ -1124,6 +1174,7 @@ public static class FahrtenEndpoints
                 return access;
             }
 
+            await RideOccupancyService.LockVehicleAsync(db, fahrzeugId);
             var fahrzeug = await db.Fahrzeuge.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fahrzeugId);
             if (fahrzeug is null)
                 return Results.NotFound("Fahrzeug wurde nicht gefunden.");
@@ -1134,9 +1185,23 @@ public static class FahrtenEndpoints
             if (!fahrzeug.Aktiv)
                 return Results.BadRequest("Fahrzeug ist inaktiv.");
 
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            if (RideOccupancyService.ForRide(fahrt, fahrzeug.Kapazitaet, defaultDuration)?.MaximaleBelegung > fahrzeug.Kapazitaet)
+                return Results.BadRequest(CapacityError(fahrzeug.Kapazitaet));
+
+            if (!IsDraft(fahrt.Status) && !IsCancelledRideStatus(fahrt.Status))
+            {
+                var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
+                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId);
+                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp));
+                if (conflict is not null)
+                    return Results.Conflict(conflict);
+            }
+
             fahrt.FahrzeugId = fahrzeugId;
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Ok("Fahrzeug wurde zugewiesen.");
         })

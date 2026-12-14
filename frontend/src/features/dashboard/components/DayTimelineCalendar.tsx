@@ -193,7 +193,9 @@ export function DayTimelineCalendar({
 
                           {ride.type !== "rental" ? (
                             <div className="mt-1 text-[10px] text-white/80 sm:text-xs">
-                              {ride.passengers.length} Fahrgäste
+                              {ride.occupancy && ride.occupancy.abschnitte.length > 0
+                                ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
+                                : `${ride.passengers.length} Fahrgäste`}
                             </div>
                           ) : null}
                         </div>

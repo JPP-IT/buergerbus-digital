@@ -126,7 +126,7 @@ function DashboardPage() {
     rentalVehicleId,
     rideSaveError,
     setRideSaveError,
-    rideCapacityWarning,
+    defaultRideDurationMinutes,
     visibleFahrzeuge,
     openRideDialog,
     closeRideDialog,
@@ -370,7 +370,7 @@ function DashboardPage() {
     selectedView,
   });
 
-  // Aktuelles Fahrzeug und Kapazitätsgrenze für den Fahrt-Dialog
+  // Aktuelles Fahrzeug für den Fahrt-Dialog
   const selectedRideVehicle = useMemo(
     () =>
       activeRideForm == null
@@ -380,12 +380,6 @@ function DashboardPage() {
           ) ?? null),
     [activeRideForm, visibleFahrzeuge],
   );
-
-  const maxPassengersForActiveRide = selectedRideVehicle?.kapazitaet ?? 0;
-
-  const isPassengerLimitReached =
-    activeRideForm != null &&
-    activeRideForm.passengers.length >= maxPassengersForActiveRide;
 
   // Filter korrigieren, wenn Rolle keine bestimmte Ansicht nutzen darf
   useEffect(() => {
@@ -497,7 +491,6 @@ function DashboardPage() {
         setRideType={setRideType}
         activeRideForm={activeRideForm}
         rideSaveError={rideSaveError}
-        rideCapacityWarning={rideCapacityWarning}
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
         fahrerListe={fahrerListe}
@@ -517,8 +510,7 @@ function DashboardPage() {
         setRentalRemarks={setRentalRemarks}
         remarksPlaceholder={remarksPlaceholder}
         selectedRideVehicle={selectedRideVehicle}
-        maxPassengersForActiveRide={maxPassengersForActiveRide}
-        isPassengerLimitReached={isPassengerLimitReached}
+        defaultRideDurationMinutes={defaultRideDurationMinutes}
         updateRideField={updateRideField}
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}

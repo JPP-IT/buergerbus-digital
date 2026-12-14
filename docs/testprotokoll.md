@@ -89,8 +89,23 @@ SHOW INDEX FROM NotificationRecipients;
 | Fahrt bearbeiten         | Änderungen werden gespeichert              | ⬜       |           |
 | Fahrt löschen/stornieren | Fahrt wird entfernt oder Status geändert   | ⬜       |           |
 | Fahrzeugauswahl          | Nur passende Fahrzeuge auswählbar          | ⬜       |           |
+| Fahrzeug nach regulärer Fahrt ohne Endzeit | Dasselbe Fahrzeug ist ab Startzeit plus Standarddauer wieder planbar | ⬜ | F05.1 |
+| Platz nach Ausstieg | Die nächste Person kann zur selben Zeit einsteigen, auch wenn dadurch insgesamt mehr Personen als Sitze an der Fahrt teilnehmen | ⬜ | F05.2 |
+| Vollbelegung bearbeiten | Volle Abschnitte lassen sich speichern, bei Überbelegung oder widersprüchlichen Zeiten bleibt die gespeicherte Fahrt unverändert | ⬜ | F05.2 |
+| Begleitperson und Hilfsmittel | Eine Begleitperson belegt einen weiteren Sitz, ein Hilfsmittel ist in der Disposition sichtbar | ⬜ | F05.3 |
+| Fahrt und Tagesansicht | Beginn, Ende, belegte und freie Sitzplätze sind für jeden Abschnitt sichtbar | ⬜ | F05.4 |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
+
+Die Belegung wechselt bei Ein- und Ausstieg. Ohne eingetragene Einstiegs- oder Ausstiegszeit gilt der Beginn beziehungsweise das Ende der Fahrt. Für Bestandsfahrten ohne Endzeit bestimmt die konfigurierte Standardfahrtdauer das Ende. Begleitpersonen belegen während derselben Zeit je einen zusätzlichen Sitz. Hilfsmittel erscheinen als Hinweise für die Planung.
+
+Mit einer lokalen MariaDB und den unter „Tests“ in der [README](../README.md) beschriebenen Umgebungsvariablen lassen sich die Rechenregeln und die API gezielt prüfen.
+
+```powershell
+dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~MariaDbSmokeTests"
+```
+
+In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und Bearbeiten von Fahrten, die Anzeige im API-Kalender, den Fahrzeugwechsel und eine Verringerung der Fahrzeugkapazität.
 
 ---
 

@@ -66,6 +66,7 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
             teilnehmerEintrag.Nachname = "Fahrgast";
             teilnehmerEintrag.Telefonnummer = null;
             teilnehmerEintrag.Adresse = null;
+            teilnehmerEintrag.Hilfsmittel = null;
             teilnehmerEintrag.AnonymisiertAm = anonymisiertAm;
         }
 

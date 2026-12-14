@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System.Security.Claims;
 
 namespace BuergerbusAPI.Endpoints;
@@ -168,7 +169,8 @@ public static class FahrzeugServiceEndpoints
             int? userId,
             UpdateFahrzeugRequest request,
             AppDbContext db,
-            AuditService audit
+            AuditService audit,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -176,6 +178,8 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await RideOccupancyService.LockVehicleAsync(db, id);
             var fahrzeug = await db.Fahrzeuge.FirstOrDefaultAsync(f => f.Id == id);
             if (fahrzeug == null)
             {
@@ -220,6 +224,14 @@ public static class FahrzeugServiceEndpoints
                 return Results.BadRequest("Initiative ist ungueltig.");
             }
 
+            if (request.Kapazitaet < fahrzeug.Kapazitaet)
+            {
+                var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+                var occupancyError = await ValidateCapacityReductionAsync(db, fahrzeug, request.Kapazitaet, defaultDuration);
+                if (occupancyError is not null)
+                    return Results.BadRequest(occupancyError);
+            }
+
             fahrzeug.Kennzeichen = request.Kennzeichen.Trim();
             fahrzeug.Bezeichnung = request.Bezeichnung.Trim();
             fahrzeug.Kapazitaet = request.Kapazitaet;
@@ -234,6 +246,7 @@ public static class FahrzeugServiceEndpoints
             fahrzeug.InitiativeId = request.InitiativeId;
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
             var changes = new List<string>();
             if (!string.Equals(previous.Kennzeichen, fahrzeug.Kennzeichen, StringComparison.Ordinal)) changes.Add("Kennzeichen");
             if (!string.Equals(previous.Bezeichnung, fahrzeug.Bezeichnung, StringComparison.Ordinal)) changes.Add("Bezeichnung");
@@ -830,6 +843,32 @@ public static class FahrzeugServiceEndpoints
         }
 
         return null;
+    }
+
+    private static async Task<string?> ValidateCapacityReductionAsync(
+        AppDbContext db,
+        Fahrzeug vehicle,
+        int newCapacity,
+        int defaultDurationMinutes)
+    {
+        // Ride times in the database are local clock times from the planning form.
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        var rides = await db.Fahrten.AsNoTracking()
+            .Where(ride => ride.FahrzeugId == vehicle.Id && ride.InitiativeId == vehicle.InitiativeId
+                && ride.Fahrttyp != "Vermietung" && ride.Fahrttyp != "rental"
+                && ride.Status != "Storniert" && ride.Status != "Cancelled" && ride.Status != "Canceled"
+                && ride.Status != "Gelöscht" && ride.Status != "Deleted"
+                && ride.Status != "Abgeschlossen" && ride.Status != "Completed"
+                && ride.Status != "Gespeichert" && ride.Status != "Saved"
+                && ride.Status != "Entwurf" && ride.Status != "Draft"
+                && (ride.Endzeit ?? ride.Startzeit.AddMinutes(defaultDurationMinutes)) > localNow)
+            .Include(ride => ride.Teilnehmer)
+                .ThenInclude(participant => participant.Teilstrecken)
+            .ToListAsync();
+
+        return rides.Any(ride => RideOccupancyService.ForRide(ride, newCapacity, defaultDurationMinutes)?.MaximaleBelegung > newCapacity)
+            ? $"Die Kapazität kann nicht auf {newCapacity} Fahrgastplätze gesenkt werden. Eine laufende oder geplante Fahrt benötigt mehr Plätze."
+            : null;
     }
 
     private static IResult? ValidateSchadenRequest(string beschreibung, string status, DateTime entstandenAm)

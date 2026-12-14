@@ -64,8 +64,7 @@ type UseRideDialogStateResult = {
   setRentalVehicleId: Dispatch<SetStateAction<number | null>>;
   rideSaveError: string | null;
   setRideSaveError: Dispatch<SetStateAction<string | null>>;
-  rideCapacityWarning: string | null;
-  setRideCapacityWarning: Dispatch<SetStateAction<string | null>>;
+  defaultRideDurationMinutes: number;
   visibleFahrzeuge: Fahrzeug[];
   resetRideForms: () => void;
   resetRentalForm: (dateValue: string) => void;
@@ -138,9 +137,6 @@ export function useRideDialogState({
   const [rentalTimeTo, setRentalTimeTo] = useState("");
   const [rentalVehicleId, setRentalVehicleId] = useState<number | null>(null);
   const [rideSaveError, setRideSaveError] = useState<string | null>(null);
-  const [rideCapacityWarning, setRideCapacityWarning] = useState<string | null>(
-    null,
-  );
 
   // A dialog belongs to exactly one initiative. Closing it on a switch prevents
   // an already opened dialog from saving a driver or regular passenger selected
@@ -151,7 +147,6 @@ export function useRideDialogState({
     setRideFormsByType(createInitialRideForms());
     setRentalVehicleId(null);
     setRideSaveError(null);
-    setRideCapacityWarning(null);
   }, [selectedInitiativeId]);
 
   const visibleFahrzeuge = useMemo(() => {
@@ -236,7 +231,6 @@ export function useRideDialogState({
 
   const clearRideMessages = useCallback(() => {
     setRideSaveError(null);
-    setRideCapacityWarning(null);
   }, []);
 
   const openRideDialog = useCallback(
@@ -335,10 +329,7 @@ export function useRideDialogState({
         (vehicle) => vehicle.id === currentRideForm.fahrzeugId,
       );
 
-      if (
-        !selectedFahrzeug ||
-        currentRideForm.passengers.length >= selectedFahrzeug.kapazitaet
-      ) {
+      if (!selectedFahrzeug) {
         return currentState;
       }
 
@@ -593,32 +584,13 @@ export function useRideDialogState({
       const rideFormKey: RideFormType =
         rideType === "theme" ? "theme" : "standard";
 
-      setRideFormsByType((currentState) => {
-        const currentRideForm = currentState[rideFormKey];
-        const currentPassengerCount = currentRideForm.passengers.length;
-        const removedPassengerCount = Math.max(
-          0,
-          currentPassengerCount - selectedFahrzeug.kapazitaet,
-        );
-
-        setRideCapacityWarning(
-          removedPassengerCount > 0
-            ? `Das neue Fahrzeug hat nur ${selectedFahrzeug.kapazitaet} Plätze. ${removedPassengerCount} Fahrgast${removedPassengerCount === 1 ? "" : "e"} wurde${removedPassengerCount === 1 ? "" : "n"} aus der Fahrt entfernt.`
-            : null,
-        );
-
-        return {
-          ...currentState,
-          [rideFormKey]: {
-            ...currentRideForm,
-            fahrzeugId: selectedFahrzeug.id,
-            passengers: currentRideForm.passengers.slice(
-              0,
-              selectedFahrzeug.kapazitaet,
-            ),
-          },
-        };
-      });
+      setRideFormsByType((currentState) => ({
+        ...currentState,
+        [rideFormKey]: {
+          ...currentState[rideFormKey],
+          fahrzeugId: selectedFahrzeug.id,
+        },
+      }));
     },
     [rideType, visibleFahrzeuge],
   );
@@ -649,8 +621,7 @@ export function useRideDialogState({
     setRentalVehicleId,
     rideSaveError,
     setRideSaveError,
-    rideCapacityWarning,
-    setRideCapacityWarning,
+    defaultRideDurationMinutes,
     visibleFahrzeuge,
     resetRideForms,
     resetRentalForm,
