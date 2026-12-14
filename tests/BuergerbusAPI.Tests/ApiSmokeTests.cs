@@ -67,6 +67,24 @@ public sealed class ApiSmokeTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("192.0.2.10", HttpStatusCode.Unauthorized)]
+    [InlineData("192.0.2.11", HttpStatusCode.TemporaryRedirect)]
+    [InlineData("127.0.0.1", HttpStatusCode.TemporaryRedirect)]
+    public async Task ForwardedHttpsIsAcceptedOnlyFromTheConfiguredProxy(string peer, HttpStatusCode expected)
+    {
+        await using var host = new ApiTestHost(Environments.Production, knownProxy: "192.0.2.10");
+        using var client = host.CreateApiClient(IPAddress.Parse(peer));
+        client.BaseAddress = new Uri("http://localhost");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/rides");
+        request.Headers.Add("X-Forwarded-For", "198.51.100.20");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     [Fact]
     public async Task RideListRequiresAuthentication()
     {

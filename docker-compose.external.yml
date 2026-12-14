@@ -1,0 +1,30 @@
+services:
+  backend-prod:
+    environment:
+      ReverseProxy__KnownProxy: ${PROXY_NETWORK_PREFIX:-172.30.251}.2
+    networks:
+      - default
+      - ingress
+
+  frontend-prod:
+    environment:
+      EXTERNAL_PROXY_IP: ${EXTERNAL_PROXY_IP:?EXTERNAL_PROXY_IP fehlt}
+      NGINX_ENVSUBST_FILTER: ^EXTERNAL_PROXY_IP$
+    ports:
+      - target: 80
+        published: "${EXTERNAL_PORT:-8080}"
+        host_ip: ${EXTERNAL_BIND_IP:?EXTERNAL_BIND_IP fehlt}
+    volumes:
+      - ./docker/nginx/external-proxy.inc.template:/etc/nginx/templates/external-proxy.inc.template:ro
+    healthcheck:
+      test: ["CMD", "busybox", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1/health/frontend"]
+    networks:
+      ingress:
+        ipv4_address: ${PROXY_NETWORK_PREFIX:-172.30.251}.2
+
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: ${PROXY_NETWORK_PREFIX:-172.30.251}.0/29
+          ip_range: ${PROXY_NETWORK_PREFIX:-172.30.251}.4/30

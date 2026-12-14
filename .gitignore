@@ -64,6 +64,10 @@ Thumbs.db
 *.p12
 *.crt
 .env
+.env.backup.*
+.env.install.*
+.buergerbus-start.lock/
+/backups/
 *.local
 .vs/
 

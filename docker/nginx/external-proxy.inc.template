@@ -1,0 +1,37 @@
+allow ${EXTERNAL_PROXY_IP};
+deny all;
+
+# Dieser Zugriff prüft nur den statischen Build im Container.
+location = /health/frontend {
+    allow 127.0.0.1;
+    deny all;
+    access_log off;
+    alias /usr/share/nginx/html/index.html;
+}
+
+location ~ ^/(?:swagger|openapi)(?:/|$) {
+    return 404;
+}
+
+location ~ ^/api(?:/|$) {
+    # Docker DNS löst den Dienst auch nach einem Backend-Recreate erneut auf.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $api_upstream backend-prod:8080;
+
+    # Der zugelassene TLS-Proxy muss seine Client-Adresse zuletzt eintragen.
+    set $client_ip $remote_addr;
+    if ($http_x_forwarded_for ~ "(?:^|,)[[:space:]]*([0-9A-Fa-f:.]+)[[:space:]]*$") {
+        set $client_ip $1;
+    }
+
+    set $forwarded_scheme $scheme;
+    if ($http_x_forwarded_proto = https) {
+        set $forwarded_scheme https;
+    }
+
+    proxy_pass http://$api_upstream;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-For $client_ip;
+    proxy_set_header X-Forwarded-Proto $forwarded_scheme;
+}
