@@ -34,7 +34,10 @@ public static class FahrtenMapper
             f.FahrerId,
             f.FahrzeugId,
             f.InitiativeId,
-            teilnehmer
+            teilnehmer,
+            AnzahlFahrgaeste: teilnehmer.Count,
+            FahrerEingetragen: f.FahrerId.HasValue,
+            NurUebersicht: false
         );
     }
 

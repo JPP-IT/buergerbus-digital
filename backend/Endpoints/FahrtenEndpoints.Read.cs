@@ -31,17 +31,7 @@ public static partial class FahrtenEndpoints
                 .ThenBy(f => f.Id)
                 .ToListAsync();
 
-            // A guest needs only the calendar overview. Do not leak passengers,
-            // remarks, creator information, or other protected ride details.
-            var result = await ToDtosAsync(db, fahrten);
-            return Results.Ok(AuthUtils.CanManageRides(user) || AuthUtils.IsFahrer(user)
-                ? result
-                : result.Select(ride => ride with
-                {
-                    Bemerkung = null,
-                    AngelegtVonUserName = string.Empty,
-                    Teilnehmer = []
-                }));
+            return Results.Ok(await ToVisibleDtosAsync(db, user, fahrten));
         })
         .RequireAuthorization();
 
@@ -73,7 +63,7 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
-            return Results.Ok((await ToDtosAsync(db, [ride])).Single());
+            return Results.Ok((await ToVisibleDtosAsync(db, httpContext.User, [ride])).Single());
         })
         .RequireAuthorization();
     }
@@ -90,22 +80,6 @@ public static partial class FahrtenEndpoints
 
         return rides.Select(ride => FahrtenMapper.ToDto(ride, names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty))).ToList();
     }
-
-    private static bool IsPublished(string? status)
-        => !string.IsNullOrWhiteSpace(status)
-           && status.Contains("veröffentlicht", StringComparison.OrdinalIgnoreCase)
-           || status?.Contains("published", StringComparison.OrdinalIgnoreCase) == true;
-
-    private static bool IsOpenRideStatus(string? status)
-        => string.Equals(status, "Offen", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(status, "Open", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsDriverVisibleRide(Fahrten ride, int? fahrerId)
-          => IsPublished(ride.Status)
-              || IsOpenRideStatus(ride.Status)
-           || IsThemeRide(ride.Fahrttyp)
-           || IsRentalRide(ride.Fahrttyp)
-           || (fahrerId.HasValue && ride.FahrerId == fahrerId.Value);
 
     private static async Task<int?> ResolveFahrerIdAsync(AppDbContext db, int? userId)
     {
