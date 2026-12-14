@@ -15,6 +15,13 @@ public static class UserMapper
         return RolePriorityResolver.ResolveHighestRole(roles);
     }
 
+    // The password check also covers accounts that an older release activated without setting the date.
+    public static bool IsInvited(Benutzer user)
+        => user.AktiviertAm is null && user.PasswortHash.Length == 0;
+
+    public static string GetAccountStatus(Benutzer user)
+        => !user.Aktiv ? "inactive" : IsInvited(user) ? "invited" : "active";
+
     public static UserProfileDto CreateUserProfile(Benutzer user)
     {
         var roles = user.BenutzerRollen
@@ -58,7 +65,8 @@ public static class UserMapper
             initiative,
             roles,
             activeRole,
-            fahrer
+            fahrer,
+            GetAccountStatus(user)
         );
     }
 }

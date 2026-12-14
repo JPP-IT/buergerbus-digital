@@ -167,6 +167,7 @@ internal sealed class TestData
             AktiveRolle = RolePriorityResolver.ResolveHighestRole(account.Roles),
             Aktiv = account.Active,
             AngelegtAm = now,
+            AktiviertAm = now,
             Initiative = initiative,
             BenutzerRollen = account.Roles.Select(role => new BenutzerRolle { Rolle = roles[role] }).ToList()
         };

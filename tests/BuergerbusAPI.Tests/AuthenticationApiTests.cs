@@ -10,6 +10,7 @@ using Xunit;
 namespace BuergerbusAPI.Tests;
 
 [Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
 public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     private const string LoginPath = "/api/v1/auth/login";
@@ -55,27 +56,6 @@ public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.False(response.Headers.Contains("Set-Cookie"));
-    }
-
-    [MariaDbFact]
-    public async Task InvitedAccountSetsOwnPasswordThroughMailLink()
-    {
-        var admin = await api.ClientAsync(TestAccounts.AdminA);
-        var suffix = Guid.NewGuid().ToString("N")[..12];
-        var email = $"eingeladen-{suffix}@example.invalid";
-        var request = new CreateBenutzerRequest($"Test Eingeladen {suffix}", email, "Initial password 1!",
-            api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA);
-
-        using (var created = await admin.PostAsJsonAsync("/api/v1/users", request))
-            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-
-        var token = await api.ReadLatestLinkTokenAsync(email);
-        using var client = api.CreateAnonymousClient();
-        using (var reset = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(token, "Own new password 1!")))
-            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
-
-        using var login = await client.PostAsJsonAsync(LoginPath, new LoginRequest(email, "Own new password 1!"));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
     [MariaDbFact]
@@ -151,23 +131,15 @@ public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
-    public async Task LoginLimitCountsAttemptsPerClientAddress()
+    public async Task PasswordChangeNeedsTheCurrentPassword()
     {
-        var unknown = $"unbekannt-{Guid.NewGuid():N}@example.invalid";
-        using var client = api.CreateAnonymousClient();
-        for (var attempt = 1; attempt <= 5; attempt++)
-        {
-            using var rejected = await client.PostAsJsonAsync(LoginPath, new LoginRequest(unknown, "Wrong password 1!"));
-            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
-        }
+        var account = await api.CreateExtraAccountAsync();
+        using var client = await api.LoginAsync(account.Email, SeededApiFixture.Password);
 
-        using (var limited = await client.PostAsJsonAsync(LoginPath, new LoginRequest(unknown, "Wrong password 1!")))
-            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        using var changed = await client.PostAsJsonAsync("/api/v1/auth/change-password",
+            new ChangePasswordRequest("Wrong password 1!", "Changed password 1!"));
 
-        using var otherClient = api.CreateAnonymousClient();
-        using var other = await otherClient.PostAsJsonAsync(LoginPath,
-            new LoginRequest(TestAccounts.DisponentA.Email, SeededApiFixture.Password));
-        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, changed.StatusCode);
     }
 
     [MariaDbFact]

@@ -117,7 +117,7 @@ function CreateUserModal({
               ) : null}
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</label>
               <input
                 type="email"
@@ -129,20 +129,9 @@ function CreateUserModal({
               {createFieldErrors.email ? (
                 <p className="mt-1 text-xs text-rose-600">{createFieldErrors.email}</p>
               ) : null}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Passwort</label>
-              <input
-                type="password"
-                value={createForm.password}
-                onChange={(event) => setCreateForm((prev) => ({ ...prev, password: event.target.value }))}
-                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                disabled={!canManageRoleAssignments || isCreating}
-              />
-              {createFieldErrors.password ? (
-                <p className="mt-1 text-xs text-rose-600">{createFieldErrors.password}</p>
-              ) : null}
+              <p className="mt-2 text-sm text-slate-600">
+                An diese Adresse geht eine Einladung. Über den Link darin wählt die Person ihr Passwort selbst.
+              </p>
             </div>
           </div>
 

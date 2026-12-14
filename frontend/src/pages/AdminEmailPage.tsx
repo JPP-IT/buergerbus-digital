@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock3, Eye, Mail, Menu, Send, Settings2 }
 import { Link } from 'react-router-dom'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
+import { readErrorMessage } from '../services/errorMessage'
 import { apiFetch } from '../services/httpClient'
 import { getInitiativen } from '../services/initiativeApi'
 import { sendNotification } from '../services/notifications'
@@ -21,7 +22,7 @@ export default function AdminEmailPage(){
  const load=useCallback(async()=>{try{setError('');const q=new URLSearchParams({page:String(page),pageSize:String(pageSize)});if(status)q.set('status',status);if(type)q.set('type',type);if(from)q.set('fromUtc',new Date(from).toISOString());if(to)q.set('toUtc',new Date(`${to}T23:59:59`).toISOString());const[d,o,i,s]=await Promise.all([apiFetch('/api/v1/admin/email/dashboard'),apiFetch(`/api/v1/admin/email/outbox?${q}`),getInitiativen(),getSettings()]);if(!d.ok||!o.ok)throw new Error('E-Mail-Daten konnten nicht geladen werden.');const result=await o.json() as Page;setDashboard(await d.json());setItems(result.items);setTotal(result.totalCount);setInitiatives(i);setSettings(s)}catch(e){setError(e instanceof Error?e.message:'E-Mail-Daten konnten nicht geladen werden.')}},[page,pageSize,status,type,from,to])
  useEffect(()=>{void load()},[load])
  const visible=useMemo(()=>items.filter(x=>`${x.subject} ${x.recipient} ${x.emailType} ${x.status}`.toLowerCase().includes(search.toLowerCase())),[items,search])
- const retry=async(id:string)=>{try{const r=await apiFetch(`/api/v1/admin/email/outbox/${id}/retry`,{method:'POST'});if(!r.ok)throw new Error(await r.text());setNotice('E-Mail erneut in die Warteschlange eingereiht.');await load()}catch(e){setError(e instanceof Error?e.message:'Erneutes Senden fehlgeschlagen.')}}
+ const retry=async(id:string)=>{try{const r=await apiFetch(`/api/v1/admin/email/outbox/${id}/retry`,{method:'POST'});if(!r.ok)throw new Error(await readErrorMessage(r,'Erneutes Senden fehlgeschlagen.'));setNotice('E-Mail erneut in die Warteschlange eingereiht.');await load()}catch(e){setError(e instanceof Error?e.message:'Erneutes Senden fehlgeschlagen.')}}
  const prepare=()=>{if(!subject.trim()||!message.trim()){setError('Betreff und Nachricht sind erforderlich.');return}setConfirm(true)}
  const send=async()=>{try{const r=await sendNotification({subject:subject.trim(),message:message.trim(),type:'GeneralInfo',initiativeIds:initiativeId?[Number(initiativeId)]:[],roles});setNotice(`Rundmail zur Zustellung eingereiht (${r.status}).`);setConfirm(false);setSubject('');setMessage('');setRoles([]);await load()}catch(e){setError(e instanceof Error?e.message:'Rundmail konnte nicht eingereiht werden.')}}
  const toggle=(role:string)=>setRoles(current=>current.includes(role)?current.filter(x=>x!==role):[...current,role])

@@ -17,7 +17,7 @@ namespace BuergerbusAPI.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.26")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
@@ -148,6 +148,9 @@ namespace BuergerbusAPI.Migrations
 
                     b.Property<string>("AktiveRolle")
                         .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("AktiviertAm")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<DateTime>("AngelegtAm")
                         .HasColumnType("datetime(6)");
@@ -776,6 +779,9 @@ namespace BuergerbusAPI.Migrations
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("int");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()

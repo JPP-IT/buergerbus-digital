@@ -102,8 +102,28 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return (id, account.Email);
     }
 
+    // New account that was invited but not activated yet.
+    internal async Task<(int Id, string Email, string Token)> InviteAsync(
+        string initiativeKey = TestAccounts.InitiativeA, TestAccount? invitedBy = null)
+    {
+        var sender = await ClientAsync(invitedBy ?? TestAccounts.AdminA);
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        var email = $"eingeladen-{suffix}@example.invalid";
+        using var created = await sender.PostAsJsonAsync("/api/v1/users", new
+        {
+            Name = $"Test Eingeladen {suffix}",
+            Email = email,
+            RoleId = Data.RoleIds[AuthUtils.FahrerRole],
+            InitiativeId = Data.InitiativeId(initiativeKey)
+        });
+        await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
+        var user = await created.Content.ReadFromJsonAsync<UserProfileDto>();
+        Assert.NotNull(user);
+        return (user.Id, email, await ReadLatestLinkTokenAsync(email));
+    }
+
     // Mails are only queued in the outbox during tests; nothing is sent.
-    internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
+    internal async Task<string> ReadLatestMailAsync(string recipient)
     {
         var templateData = await WithDbAsync(db => db.EmailOutbox
             .AsNoTracking()
@@ -112,8 +132,17 @@ public sealed class SeededApiFixture : IAsyncLifetime
             .Select(item => item.TemplateDataJson)
             .FirstAsync());
         Assert.NotNull(templateData);
-        var html = JsonDocument.Parse(templateData).RootElement.GetProperty("htmlBody").GetString() ?? string.Empty;
-        var match = Regex.Match(html, @"reset-password\?token=([A-Za-z0-9_%-]+)");
+        return JsonDocument.Parse(templateData).RootElement.GetProperty("htmlBody").GetString() ?? string.Empty;
+    }
+
+    internal async Task<string> ReadLatestLinkTokenAsync(string recipient)
+    {
+        return ReadLinkToken(await ReadLatestMailAsync(recipient));
+    }
+
+    internal static string ReadLinkToken(string mailText)
+    {
+        var match = Regex.Match(mailText, @"(?:reset-password|konto-aktivieren)\?token=([A-Za-z0-9_%-]+)");
         Assert.True(match.Success, "Die Mail enthält keinen Link mit Token.");
         return Uri.UnescapeDataString(match.Groups[1].Value);
     }

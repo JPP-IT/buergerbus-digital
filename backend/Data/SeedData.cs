@@ -129,6 +129,7 @@ public static class SeedData
                 PasswortHash = "",
                 Aktiv = true,
                 AngelegtAm = DateTime.UtcNow,
+                AktiviertAm = DateTime.UtcNow,
                 AktiveRolle = adminRole.Rollenname
             };
 

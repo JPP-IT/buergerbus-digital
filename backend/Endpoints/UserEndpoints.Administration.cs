@@ -3,7 +3,6 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Net.Mail;
 
@@ -17,7 +16,6 @@ public static partial class UserEndpoints
             CreateBenutzerRequest request,
             HttpContext httpContext,
             AppDbContext db,
-            IPasswordHasher<Benutzer> passwordHasher,
             INotificationService notificationService,
             ILoggerFactory loggerFactory,
             AuditService audit
@@ -44,11 +42,6 @@ public static partial class UserEndpoints
                 return Results.BadRequest("E-Mail ist erforderlich.");
             }
 
-            if (string.IsNullOrWhiteSpace(request.Password))
-            {
-                return Results.BadRequest("Passwort ist erforderlich.");
-            }
-
             if (request.RoleId <= 0)
             {
                 return Results.BadRequest("Rolle ist erforderlich.");
@@ -69,11 +62,6 @@ public static partial class UserEndpoints
             catch
             {
                 return Results.BadRequest("E-Mail ist ungültig.");
-            }
-
-            if (request.Password.Trim().Length < 6)
-            {
-                return Results.BadRequest("Passwort muss mindestens 6 Zeichen lang sein.");
             }
 
             var normalizedEmail = email.ToLowerInvariant();
@@ -138,13 +126,12 @@ public static partial class UserEndpoints
                 Nutzername = name,
                 Email = email,
                 InitiativeId = initiative.Id,
+                // No login until the person sets a password through the invitation.
                 PasswortHash = "",
                 Aktiv = true,
                 AngelegtAm = DateTime.UtcNow,
                 AktiveRolle = normalizedRole,
             };
-
-            user.PasswortHash = passwordHasher.HashPassword(user, request.Password);
 
             db.Benutzer.Add(user);
             await db.SaveChangesAsync();
@@ -165,16 +152,11 @@ public static partial class UserEndpoints
                 });
             }
 
-            var inviteToken = PasswordResetTokenHelper.GenerateToken();
-            db.PasswordResetTokens.Add(new PasswordResetToken
+            if (!await TryInviteAsync(db, notificationService, logger, user))
             {
-                UserId = user.Id,
-                TokenHash = PasswordResetTokenHelper.HashToken(inviteToken),
-                ExpiresAt = DateTime.UtcNow.AddMinutes(60),
-                CreatedAt = DateTime.UtcNow,
-            });
+                return Results.Problem("Die Einladung konnte nicht erzeugt werden. Das Konto wurde nicht angelegt.");
+            }
 
-            await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
             var loadedUser = await db.Benutzer
@@ -196,22 +178,98 @@ public static partial class UserEndpoints
                 driverProfileCreated = loadedUser.Fahrer is not null
             });
 
-            try
-            {
-                await notificationService.SendUserCreatedEmailAsync(loadedUser, inviteToken);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Einladungs-E-Mail für Benutzer {UserId} konnte nicht versendet werden.", loadedUser.Id);
-            }
-
             return Results.Created($"/api/v1/users/{loadedUser.Id}", UserMapper.CreateUserProfile(loadedUser));
         })
         .Accepts<CreateBenutzerRequest>("application/json")
         .Produces<UserProfileDto>(StatusCodes.Status201Created)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
+    }
+
+    private static void MapSendInvitationAgainEndpoint(IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/users/{id:int}/invitation", async (
+            int id,
+            HttpContext httpContext,
+            AppDbContext db,
+            INotificationService notificationService,
+            ILoggerFactory loggerFactory,
+            AuditService audit
+        ) =>
+        {
+            var principal = httpContext.User;
+            if (!AuthUtils.CanManageUsers(principal))
+            {
+                return Results.Forbid();
+            }
+
+            var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
+            if (user is null)
+            {
+                return Results.NotFound("Benutzer wurde nicht gefunden.");
+            }
+
+            if (!AuthUtils.IsAdmin(principal) && AuthUtils.GetInitiativeId(principal) != user.InitiativeId)
+            {
+                return Results.Forbid();
+            }
+
+            if (!user.Aktiv)
+            {
+                return Results.BadRequest("Das Konto ist deaktiviert.");
+            }
+
+            if (!UserMapper.IsInvited(user))
+            {
+                return Results.BadRequest("Das Konto ist bereits aktiviert.");
+            }
+
+            // Earlier invitations stay valid until they expire or the account becomes active,
+            // so it does not matter which of the mails is opened.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            if (!await TryInviteAsync(db, notificationService, loggerFactory.CreateLogger("UserEndpoints"), user))
+            {
+                return Results.Problem("Die Einladung konnte nicht erzeugt werden.");
+            }
+
+            await transaction.CommitAsync();
+            await audit.WriteAsync("InvitationSentAgain", "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername });
+
+            return Results.NoContent();
+        })
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError)
+        .RequireAuthorization();
+    }
+
+    // Runs inside the caller's transaction: link and mail are saved together or not at all.
+    private static async Task<bool> TryInviteAsync(AppDbContext db, INotificationService notificationService, ILogger logger, Benutzer user)
+    {
+        var token = PasswordResetTokenHelper.GenerateToken();
+        db.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            UserId = user.Id,
+            TokenHash = PasswordResetTokenHelper.HashToken(token),
+            Purpose = PasswordResetTokenPurpose.Invitation,
+            ExpiresAt = DateTime.UtcNow.AddDays(PasswordResetTokenHelper.InvitationLifetimeDays),
+            CreatedAt = DateTime.UtcNow,
+        });
+
+        try
+        {
+            await db.SaveChangesAsync();
+            await notificationService.SendUserCreatedEmailAsync(user, token);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Einladung für Benutzer {UserId} konnte nicht erzeugt werden.", user.Id);
+            return false;
+        }
     }
 
     private static void MapUpdateAndDeleteUserEndpoints(IEndpointRouteBuilder app)
@@ -261,7 +319,7 @@ public static partial class UserEndpoints
             if (isOwnProfile && request.Aktiv.HasValue && request.Aktiv.Value != user.Aktiv)
             {
                 return Results.BadRequest(request.Aktiv.Value
-                    ? "Der Status des eigenen Kontos kann nicht geÃ¤ndert werden."
+                    ? "Der Status des eigenen Kontos kann nicht geändert werden."
                     : "Das eigene Konto kann nicht deaktiviert werden.");
             }
 
@@ -271,7 +329,7 @@ public static partial class UserEndpoints
                 && request.Fahrer.Aktiv.Value != user.Fahrer.Aktiv)
             {
                 return Results.BadRequest(request.Fahrer.Aktiv.Value
-                    ? "Der Status des eigenen Fahrerprofils kann nicht geÃ¤ndert werden."
+                    ? "Der Status des eigenen Fahrerprofils kann nicht geändert werden."
                     : "Das eigene Fahrerprofil kann nicht deaktiviert werden.");
             }
 
@@ -345,7 +403,7 @@ public static partial class UserEndpoints
                 await db.SaveChangesAsync();
             }
 
-            if (request.Aktiv.HasValue)
+            if (previousActive != user.Aktiv)
             {
                 await refreshSessions.RevokeAllAsync(user.Id, "user_status_changed");
             }

@@ -186,18 +186,21 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
 
+// Generous limits per address, because a training room or an office shares one. The strict
+// limits per account and per link are in AuthAttemptLimiter. Behind a reverse proxy the
+// address comes from the forwarded headers of the configured proxy.
+builder.Services.AddSingleton<AuthAttemptLimiter>();
 builder.Services.AddRateLimiter(options =>
 {
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("auth-login", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    options.AddPolicy("auth-forgot-password", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
-    options.AddPolicy("auth-reset-password", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
+    options.OnRejected = async (context, _) => await TooManyAttemptsResult.From(context.Lease).ExecuteAsync(context.HttpContext);
+    options.AddPolicy("auth-login", context => PerClientAddress(context, TimeSpan.FromMinutes(1)));
+    options.AddPolicy("auth-forgot-password", context => PerClientAddress(context, TimeSpan.FromMinutes(15)));
+    options.AddPolicy("auth-reset-password", context => PerClientAddress(context, TimeSpan.FromMinutes(15)));
+
+    static RateLimitPartition<string> PerClientAddress(HttpContext context, TimeSpan window)
+        => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = window, QueueLimit = 0 });
 });
 
 builder.Services.AddHostedService<FahrgastCleanupService>();
