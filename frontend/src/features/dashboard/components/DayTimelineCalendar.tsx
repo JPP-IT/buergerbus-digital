@@ -191,9 +191,10 @@ export function DayTimelineCalendar({
                             {ride.title}
                           </div>
 
-                          {ride.type !== "rental" ? (
+                          {ride.type !== "rental" &&
+                          ride.passengerCount !== null ? (
                             <div className="mt-1 text-[10px] text-white/80 sm:text-xs">
-                              {ride.passengers.length} Fahrgäste
+                              {ride.passengerCount} Fahrgäste
                             </div>
                           ) : null}
                         </div>

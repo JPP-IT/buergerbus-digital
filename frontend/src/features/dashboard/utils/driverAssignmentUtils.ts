@@ -14,7 +14,7 @@ export function isRideAssignedToDriver(
 
 export function canDriverSelfRegisterForRide(ride: CalendarRide) {
   return (
-    !ride.fahrerId &&
+    !ride.hasDriver &&
     ride.status !== "completed" &&
     ride.status !== "saved" &&
     (ride.type === "theme" || ride.status === "open")

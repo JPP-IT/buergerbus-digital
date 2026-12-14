@@ -37,4 +37,12 @@ export type CalendarRide = {
   createdByName: string
   passengers: PassengerForm[]
   remarks: string
+  // Guests do not get the number.
+  passengerCount: number | null
+  hasDriver: boolean
+  // The server left out all personal data, because it is not the driver's own ride.
+  isOverview: boolean
 }
+
+// A ride while it is edited, before the server has answered.
+export type CalendarRideDraft = Omit<CalendarRide, 'passengerCount' | 'hasDriver' | 'isOverview'>

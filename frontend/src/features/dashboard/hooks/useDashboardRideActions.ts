@@ -16,6 +16,7 @@ import {
 
 import type {
   CalendarRide,
+  CalendarRideDraft,
   RideStatus,
   RideType,
 } from "../../../types/DashboardRide";
@@ -240,7 +241,7 @@ export function useDashboardRideActions({
             (ride) => ride.id === rideInEditId,
           );
 
-          const editedRentalRide: CalendarRide = {
+          const editedRentalRide: CalendarRideDraft = {
             id: rideInEditId,
             date: editedDate,
             dateBis: normalizeDate(
@@ -303,7 +304,7 @@ export function useDashboardRideActions({
         const startDate = startsAfterEnds ? toDate : fromDate;
         const endDate = startsAfterEnds ? fromDate : toDate;
 
-        const rentalRide: CalendarRide = {
+        const rentalRide: CalendarRideDraft = {
           id: nextRideId,
           date: startDate,
           dateBis: endDate,
@@ -402,7 +403,7 @@ export function useDashboardRideActions({
 
         const rideTime = getEarliestPassengerTime(passengers);
 
-        const tempRide: CalendarRide = {
+        const tempRide: CalendarRideDraft = {
           id: rideInEditId,
           date: normalizeDate(new Date(activeRideForm.date || toDateInputValue(selectedDate))),
           dateBis: activeRideForm.endDate && activeRideForm.endDate !== activeRideForm.date
@@ -465,7 +466,7 @@ export function useDashboardRideActions({
 
       const rideTime = getEarliestPassengerTime(passengers);
 
-      const nextRide: CalendarRide = {
+      const nextRide: CalendarRideDraft = {
         id: nextRideId,
         date: normalizeDate(new Date(activeRideForm.date || toDateInputValue(selectedDate))),
         dateBis: activeRideForm.endDate && activeRideForm.endDate !== activeRideForm.date
