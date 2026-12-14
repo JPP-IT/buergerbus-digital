@@ -1,5 +1,6 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -50,7 +51,7 @@ public static partial class FahrtenEndpoints
         List<CreateFahrtTeilnehmerDto> teilnehmer,
         RideTimeValidationService timeValidation,
         RideConflictService conflictService,
-        int? ignoreRideId = null)
+        Fahrten? existing = null)
     {
         if (!AuthUtils.GetUserId(principal).HasValue)
             return Results.Unauthorized();
@@ -73,9 +74,28 @@ public static partial class FahrtenEndpoints
             string.Equals(meta.Fahrttyp, "Vermietung", StringComparison.OrdinalIgnoreCase);
         var isSaved = IsSavedRideStatus(meta.Status);
 
+        // What was already accepted in a published ride is checked again only if it changes.
+        var published = existing is null || IsDraft(existing.Status) || IsCancelledRideStatus(existing.Status) ? null : existing;
+        var isSameVehicle = published is not null && published.FahrzeugId == meta.FahrzeugId;
+        var isSameDriver = published is not null && published.FahrerId == meta.FahrerId;
+
         var timeError = timeValidation.Validate(meta, teilnehmer, isSaved, isRental);
         if (timeError is not null)
             return Results.BadRequest(timeError);
+
+        if (isRental && teilnehmer.Count > 0)
+            return Results.BadRequest(RentalHasNoPassengers);
+
+        var knownIds = teilnehmer.Where(participant => participant.Id.HasValue).Select(participant => participant.Id!.Value).ToList();
+        if (knownIds.Distinct().Count() < knownIds.Count)
+            return Results.BadRequest("Ein Fahrgast ist doppelt angegeben.");
+
+        if (knownIds.Any(id => existing?.Teilnehmer.Any(participant => participant.Id == id) != true))
+            return Results.Conflict("Die Fahrt wurde inzwischen geändert. Bitte schließe das Formular und öffne die Fahrt neu.");
+
+        var regularIds = teilnehmer.Where(participant => participant.FahrgastId.HasValue).Select(participant => participant.FahrgastId!.Value).ToList();
+        if (regularIds.Distinct().Count() < regularIds.Count)
+            return Results.BadRequest(RegularPassengerOnlyOnce);
 
         if (isSaved)
         {
@@ -123,19 +143,9 @@ public static partial class FahrtenEndpoints
 
             foreach (var participant in teilnehmer)
             {
-                if (participant.FahrgastId.HasValue)
-                {
-                    var guest = await db.Fahrgaeste
-                        .Include(f => f.Initiative)
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(f => f.Id == participant.FahrgastId.Value);
-
-                    if (guest is null)
-                        return Results.NotFound("Fahrgast wurde nicht gefunden.");
-
-                    if (guest.InitiativeId != targetInitiativeId.Value)
-                        return Results.BadRequest("Ein oder mehrere Fahrgäste gehören nicht zur Initiative dieser Fahrt.");
-                }
+                var refusal = await ValidatePassengerAsync(db, participant, existing, isDraft: true, targetInitiativeId.Value);
+                if (refusal is not null)
+                    return refusal;
             }
 
             return null;
@@ -162,14 +172,15 @@ public static partial class FahrtenEndpoints
         if (string.IsNullOrWhiteSpace(meta.Titel) && !isRental)
             return Results.BadRequest("Titel ist erforderlich.");
 
+        // Before the destination, which the form takes from the passengers.
+        if (teilnehmer.Count == 0 && !isRental)
+            return Results.BadRequest("Mindestens ein Teilnehmer ist erforderlich.");
+
         if (string.IsNullOrWhiteSpace(meta.Zielort) && !isRental)
             return Results.BadRequest("Zielort ist erforderlich.");
 
         if (string.IsNullOrWhiteSpace(meta.Fahrttyp) && !isRental)
             return Results.BadRequest("Fahrttyp ist erforderlich.");
-
-        if (teilnehmer.Count == 0 && !isRental)
-            return Results.BadRequest("Mindestens ein Teilnehmer ist erforderlich.");
 
         if (!meta.FahrzeugId.HasValue)
             return Results.BadRequest("Ein Fahrzeug muss ausgewählt werden.");
@@ -184,15 +195,15 @@ public static partial class FahrtenEndpoints
         if (vehicle.InitiativeId != targetInitiativeId.Value)
             return Results.Forbid();
 
-        if (!vehicle.Aktiv)
+        if (!isSameVehicle && !vehicle.Aktiv)
             return Results.BadRequest("Fahrzeug ist inaktiv.");
 
-        if (!isRental && teilnehmer.Count > vehicle.Kapazitaet)
+        if (teilnehmer.Count > vehicle.Kapazitaet && !(isSameVehicle && teilnehmer.Count <= published!.Teilnehmer.Count))
             return Results.BadRequest($"Das ausgewählte Fahrzeug bietet nur {vehicle.Kapazitaet} Fahrgastplätze.");
 
         var requestedFahrerId = meta.FahrerId;
 
-        if (requestedFahrerId.HasValue)
+        if (requestedFahrerId.HasValue && !isSameDriver)
         {
             var driver = await db.Fahrer
                 .Include(f => f.Benutzer)
@@ -209,42 +220,99 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest("Fahrer ist inaktiv.");
         }
 
-        var conflictError = await conflictService.ValidateAsync(meta, targetInitiativeId.Value, ignoreRideId, isRental);
+        var isSamePlan = isSameVehicle && isSameDriver && IsRentalRide(published!.Fahrttyp) == isRental
+            && published.Startzeit == meta.Startzeit && published.Endzeit == meta.Endzeit && published.DatumBis == meta.DatumBis;
+        var conflictError = isSamePlan ? null : await conflictService.ValidateAsync(meta, targetInitiativeId.Value, existing?.Id, isRental);
         if (conflictError is not null)
             return Results.Conflict(conflictError);
 
         foreach (var participant in teilnehmer)
         {
-            if (string.IsNullOrWhiteSpace(participant.Vorname) ||
-                string.IsNullOrWhiteSpace(participant.Nachname))
-                return Results.BadRequest("Teilnehmer benötigen Vorname und Nachname.");
-
-            if (string.IsNullOrWhiteSpace(participant.Abholadresse))
-                return Results.BadRequest("Teilnehmer benötigen eine Abholadresse.");
-
-            if (string.IsNullOrWhiteSpace(participant.Zieladresse))
-                return Results.BadRequest("Teilnehmer benötigen eine Zieladresse.");
-
-            if (participant.AlsStammgastSpeichern &&
-                string.IsNullOrWhiteSpace(participant.Adresse) &&
-                string.IsNullOrWhiteSpace(participant.Abholadresse))
-                return Results.BadRequest("Adresse ist erforderlich, wenn der Teilnehmer als Stammgast gespeichert werden soll.");
-
-            if (participant.FahrgastId.HasValue)
-            {
-                var guest = await db.Fahrgaeste
-                    .Include(f => f.Initiative)
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(f => f.Id == participant.FahrgastId.Value);
-
-                if (guest is null)
-                    return Results.NotFound("Fahrgast wurde nicht gefunden.");
-
-                if (guest.InitiativeId != targetInitiativeId.Value)
-                    return Results.BadRequest("Ein oder mehrere Fahrgäste gehören nicht zur Initiative dieser Fahrt.");
-            }
+            var refusal = await ValidatePassengerAsync(db, participant, existing, isDraft: false, targetInitiativeId.Value);
+            if (refusal is not null)
+                return refusal;
         }
 
         return null;
+    }
+
+    private const string RentalHasNoPassengers = "Eine Vermietung hat keine Fahrgäste.";
+    private const string RegularPassengerOnlyOnce = "Derselbe Stammgast kann in einer Fahrt nur einmal mitfahren.";
+
+    // For a passenger who is added or changed without the rest of the ride.
+    private static async Task<IResult?> ValidateOnePassengerAsync(
+        AppDbContext db,
+        Fahrten ride,
+        FahrtTeilnehmer? passenger,
+        CreateFahrtTeilnehmerDto request,
+        RideTimeValidationService timeValidation)
+    {
+        if (IsRentalRide(ride.Fahrttyp))
+            return Results.BadRequest(RentalHasNoPassengers);
+
+        var timeError = timeValidation.ValidateParticipant(ride.Startzeit, PlannedEnd(ride.Startzeit, ride.Endzeit), request);
+        if (timeError is not null)
+            return Results.BadRequest(timeError);
+
+        if (request.FahrgastId.HasValue && ride.Teilnehmer.Any(other => other != passenger && other.FahrgastId == request.FahrgastId))
+            return Results.BadRequest(RegularPassengerOnlyOnce);
+
+        var isDraft = IsDraft(ride.Status);
+        if (passenger is null && !isDraft && ride.FahrzeugId.HasValue)
+        {
+            // The vehicle may have been moved to another initiative since.
+            var seats = await db.Fahrzeuge.AcrossInitiatives().Where(vehicle => vehicle.Id == ride.FahrzeugId.Value).Select(vehicle => (int)vehicle.Kapazitaet).SingleAsync();
+            if (ride.Teilnehmer.Count >= seats)
+                return Results.BadRequest($"Das ausgewählte Fahrzeug bietet nur {seats} Fahrgastplätze.");
+        }
+
+        return await ValidatePassengerAsync(db, request with { Id = passenger?.Id }, ride, isDraft, ride.InitiativeId);
+    }
+
+    private static async Task<IResult?> ValidatePassengerAsync(
+        AppDbContext db,
+        CreateFahrtTeilnehmerDto request,
+        Fahrten? ride,
+        bool isDraft,
+        int initiativeId)
+    {
+        var stored = request.Id.HasValue ? ride?.Teilnehmer.SingleOrDefault(passenger => passenger.Id == request.Id) : null;
+        var isSamePerson = stored is not null && IsSamePerson(stored, request);
+
+        if (!isDraft)
+        {
+            // Deleting a regular passenger empties the addresses in the rides. What was already empty in a
+            // published ride may stay so.
+            var accepted = isSamePerson && !IsDraft(ride!.Status) ? stored : null;
+            var segment = accepted is null ? null : FirstSegment(accepted);
+            bool IsMissing(string? sent, string? before)
+                => string.IsNullOrWhiteSpace(sent) && (accepted is null || !string.IsNullOrWhiteSpace(before));
+
+            if (IsMissing(request.Vorname, accepted?.Vorname) || IsMissing(request.Nachname, accepted?.Nachname))
+                return Results.BadRequest("Teilnehmer benötigen Vorname und Nachname.");
+
+            if (IsMissing(request.Abholadresse, segment?.Abholadresse))
+                return Results.BadRequest("Teilnehmer benötigen eine Abholadresse.");
+
+            if (IsMissing(request.Zieladresse, segment?.Zieladresse))
+                return Results.BadRequest("Teilnehmer benötigen eine Zieladresse.");
+        }
+
+        // The master data of somebody who stays the same is not needed. It may even belong to another initiative by now.
+        if (!request.FahrgastId.HasValue || isSamePerson)
+            return null;
+
+        var regular = await db.Fahrgaeste
+            .AsNoTracking()
+            .FirstOrDefaultAsync(passenger => passenger.Id == request.FahrgastId.Value);
+
+        if (regular is null)
+            return Results.NotFound("Fahrgast wurde nicht gefunden.");
+
+        if (regular.InitiativeId != initiativeId)
+            return Results.BadRequest("Ein oder mehrere Fahrgäste gehören nicht zur Initiative dieser Fahrt.");
+
+        // Also refuses an older form that still has the data of somebody who was deleted in the meantime.
+        return regular.Aktiv ? null : Results.Conflict("Dieser Stammgast ist nicht mehr aktiv. Bitte lade die Seite neu.");
     }
 }

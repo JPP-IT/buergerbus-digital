@@ -35,6 +35,7 @@ function createRideFormState(): RideFormState {
     themeDestination: '',
     remarks: '',
     passengers: [createEmptyPassenger(1)],
+    loadedRide: null,
   }
 }
 

@@ -97,7 +97,6 @@ function DashboardPage() {
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    knownGuestsLoaded,
     isDashboardHydrated,
     reloadFahrten,
   } = useDashboardData({
@@ -138,7 +137,6 @@ function DashboardPage() {
     rentalVehicleId,
     rideSaveError,
     setRideSaveError,
-    rideCapacityWarning,
     visibleFahrzeuge,
     openRideDialog,
     closeRideDialog,
@@ -156,7 +154,6 @@ function DashboardPage() {
     selectedInitiativeId,
     canManageInitiatives,
     knownGuests,
-    knownGuestsLoaded,
     fahrerListe,
     fahrzeugListe,
   });
@@ -526,7 +523,6 @@ function DashboardPage() {
         setRideType={setRideType}
         activeRideForm={activeRideForm}
         rideSaveError={rideSaveError}
-        rideCapacityWarning={rideCapacityWarning}
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
         fahrerListe={fahrerListe}

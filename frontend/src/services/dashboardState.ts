@@ -2,6 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { CalendarRide, CalendarRideDraft, PassengerForm, RideStatus, RideType } from '../types/DashboardRide'
 import type { FahrerListItem } from '../types/FahrerListItem'
+import { getRideStart, hasPassengerContent, toPassengerWriteDto } from '../features/dashboard/utils/rideEditing'
 
 type DashboardStateSnapshot = {
   rides: CalendarRide[]
@@ -14,6 +15,7 @@ export type BackendFahrtDto = {
   titel: string
   datum: string
   datumBis: string | null
+  zielort: string
   fahrttyp: string
   startzeit: string
   endzeit?: string | null
@@ -77,20 +79,7 @@ export type BackendFahrtWriteDto = {
     fahrzeugId: number | null
     initiativeId: number | null
   }
-  teilnehmer: Array<{
-    fahrgastId: number | null
-    vorname: string
-    nachname: string
-    adresse: string | null
-    telefonnummer: string | null
-    alsStammgastSpeichern: boolean
-    abholadresse: string
-    zieladresse: string
-    startzeit: string | null
-    endzeit: string | null
-    reihenfolge: number | null
-    status: string | null
-  }>
+  teilnehmer: Array<ReturnType<typeof toPassengerWriteDto>>
 }
 
 const DASHBOARD_STORAGE_KEY = 'bb.dashboard.state.v1'
@@ -175,19 +164,30 @@ function mapTeilnehmerToPassengers(teilnehmer?: BackendFahrtTeilnehmerDto[] | nu
     const firstSegment = segments[0]
     const lastSegment = segments.at(-1)
     const fullName = `${safeText(item.vorname)} ${safeText(item.nachname)}`.trim()
+    const time = extractHourMinute(firstSegment?.startzeit)
 
     return {
       id: item.id,
       sourceGuestId: item.fahrgastId ?? null,
-      saveAsGuest: item.alsStammgastGespeichert,
+      saveAsGuest: false,
       name: fullName,
       phone: safeText(item.telefonnummer),
       pickupAddress: safeText(firstSegment?.abholadresse ?? item.adresse),
       destinationAddress: safeText(firstSegment?.zieladresse),
-      time: extractHourMinute(firstSegment?.startzeit),
+      time,
       endTime: extractHourMinute(lastSegment?.endzeit) || null,
       istAbgehakt: item.istAbgehakt,
       abgehaktAm: item.abgehaktAm ?? null,
+      stored: {
+        id: item.id,
+        fahrgastId: item.fahrgastId ?? null,
+        vorname: safeText(item.vorname),
+        nachname: safeText(item.nachname),
+        name: fullName,
+        time,
+        startzeit: firstSegment?.startzeit ?? null,
+        endzeit: firstSegment?.endzeit ?? null,
+      },
     }
   }).sort((left, right) => {
     const leftTime = extractHourMinute(left.time) || '99:99'
@@ -201,17 +201,6 @@ function toLocalDateString(date: Date) {
   const mm = String(date.getMonth() + 1).padStart(2, '0')
   const dd = String(date.getDate()).padStart(2, '0')
   return `${yyyy}-${mm}-${dd}`
-}
-
-function hasPassengerDraftContent(passenger: PassengerForm) {
-  return Boolean(
-    passenger.sourceGuestId ||
-    safeText(passenger.name).trim() ||
-    safeText(passenger.phone).trim() ||
-    safeText(passenger.pickupAddress).trim() ||
-    safeText(passenger.destinationAddress).trim() ||
-    safeText(passenger.time).trim()
-  )
 }
 
 export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: FahrerListItem[] = []): CalendarRide {
@@ -243,18 +232,19 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
     passengerCount: dto.anzahlFahrgaeste,
     hasDriver: dto.fahrerEingetragen,
     isOverview: dto.nurUebersicht,
+    stored: { start: dto.startzeit, destination: dto.zielort },
   }
 }
 
-export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initiativeId?: number | null): BackendFahrtWriteDto {
+export function mapCalendarRideToBackendWriteDto(
+  ride: CalendarRideDraft,
+  initiativeId?: number | null,
+  loadedRide: CalendarRide | null = null,
+): BackendFahrtWriteDto {
   const writablePassengers = ride.status === 'saved'
-    ? ride.passengers.filter(hasPassengerDraftContent)
+    ? ride.passengers.filter((passenger) => hasPassengerContent(passenger, ride.type))
     : ride.passengers
-  const firstPassenger = writablePassengers[0]
-  const earliestTime = writablePassengers
-    .map(p => p.time)
-    .filter((t): t is string => !!t)
-    .sort()[0]
+  const date = toLocalDateString(ride.date)
 
   if (ride.type === 'rental') {
     const [timeFrom, timeTo] = (ride.time ?? '').split('-')
@@ -300,11 +290,9 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
       titel: ride.title,
       datum: toLocalDateString(ride.date),
       datumBis: ride.dateBis ? toLocalDateString(ride.dateBis) : null,
-      zielort: firstPassenger?.destinationAddress || '',
+      zielort: ride.destination,
       fahrttyp: ride.type,
-      startzeit: earliestTime
-        ? `${toLocalDateString(ride.date)}T${earliestTime}:00`
-        : `${toLocalDateString(ride.date)}T00:00:00`,
+      startzeit: getRideStart(writablePassengers, date, loadedRide),
       endzeit: ride.endTime
         ? `${toLocalDateString(ride.dateBis ?? ride.date)}T${ride.endTime}:00`
         : null,
@@ -314,22 +302,7 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
       fahrzeugId: ride.fahrzeugId,
       initiativeId: initiativeId ?? null,
     },
-    teilnehmer: writablePassengers.map((p, index) => ({
-      fahrgastId: p.sourceGuestId ?? null,
-      vorname: safeText(p.name).trim().split(/\s+/)[0] ?? '',
-      nachname: safeText(p.name).trim().split(/\s+/).slice(1).join(' ') || safeText(p.name).trim(),
-      adresse: p.saveAsGuest ? (safeText(p.pickupAddress).trim() || null) : null,
-      telefonnummer: safeText(p.phone).trim() ? safeText(p.phone).trim() : null,
-      alsStammgastSpeichern: Boolean(p.saveAsGuest),
-      abholadresse: safeText(p.pickupAddress),
-      zieladresse: safeText(p.destinationAddress),
-      startzeit: p.time
-        ? `${toLocalDateString(ride.date)}T${p.time}:00`
-        : null,
-      endzeit: null,
-      reihenfolge: index + 1,
-      status: null,
-    })),
+    teilnehmer: writablePassengers.map((passenger) => toPassengerWriteDto(passenger, date, loadedRide)),
   }
 }
 

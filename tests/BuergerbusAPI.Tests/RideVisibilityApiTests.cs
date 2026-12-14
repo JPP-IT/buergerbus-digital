@@ -96,12 +96,12 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
         }
     }
 
-    // The first check mark empties the end of the ride. The calendar then takes the last time of the
-    // passengers, which neither the overview nor the occupancy contains.
+    // The first check mark used to empty the end of the ride, so older rides can be without one. The calendar
+    // then takes the last time of the passengers, which neither the overview nor the occupancy contains.
     [MariaDbTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ARideInProgressKeepsItsEnd(bool withArrival)
+    public async Task ARideWithoutAnEndShowsTheLastTimeOfThePassengers(bool withArrival)
     {
         var (_, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole);
         var guest = await api.ClientAsync(TestAccounts.GastA);
@@ -117,10 +117,7 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
             Assert.Equal(start.AddHours(3), ride.GetProperty("endzeit").GetDateTime());
         Assert.Equal(start.AddHours(3), await ReadEndOfOccupancyAsync(guest, start));
 
-        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
-        var passengerId = (await ReadListedRideAsync(dispatcher, rideId)).GetProperty("teilnehmer")[0].GetProperty("id").GetInt32();
-        using (var check = await dispatcher.PatchAsJsonAsync($"/api/v1/participants/{passengerId}/completion", new FahrtTeilnehmerCheckDto(true)))
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, check);
+        await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.Endzeit, (DateTime?)null));
 
         var expected = start.AddMinutes(withArrival ? 120 : 90);
         foreach (var ride in await ReadRideAsync(driver, rideId))
@@ -308,34 +305,6 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
         await ChangeRideAsync(rideId, setters => setters.SetProperty(ride => ride.DatumBis, (DateTime?)null));
 
         Assert.Equal(type == "standard" ? start.AddMinutes(75) : start.Date.AddDays(1), await ReadEndOfOccupancyAsync(guest, start));
-    }
-
-    // The last check mark enters that moment as the end, in UTC. The passengers may have been checked off
-    // days later or too early.
-    [MariaDbTheory]
-    [InlineData(-3)]
-    [InlineData(3)]
-    public async Task TheMomentOfTheLastCheckMarkIsNotTheEnd(int daysFromToday)
-    {
-        var guest = await api.ClientAsync(TestAccounts.GastA);
-        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
-        var start = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(daysFromToday).ToDateTime(new TimeOnly(9, 0));
-        var request = Request(start);
-        var rideId = await CreateRideAsync(request with
-        {
-            Teilnehmer = [request.Teilnehmer[0] with { Startzeit = start.AddHours(4), Endzeit = null }],
-            Fahrt = request.Fahrt with { Endzeit = start.AddHours(5) }
-        });
-
-        foreach (var passenger in (await ReadListedRideAsync(dispatcher, rideId)).GetProperty("teilnehmer").EnumerateArray())
-        {
-            using var check = await dispatcher.PatchAsJsonAsync(
-                $"/api/v1/participants/{passenger.GetProperty("id").GetInt32()}/completion", new FahrtTeilnehmerCheckDto(true));
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, check);
-        }
-
-        Assert.Equal("Abgeschlossen", (await ReadListedRideAsync(dispatcher, rideId)).GetProperty("status").GetString());
-        Assert.Equal(start.AddHours(4), await ReadEndOfOccupancyAsync(guest, start));
     }
 
     // Saving a ride rejects such an end today, but it can be in older data.

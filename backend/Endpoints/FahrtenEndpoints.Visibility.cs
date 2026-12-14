@@ -53,8 +53,8 @@ public static partial class FahrtenEndpoints
         FahrerEingetragen: ride.FahrerEingetragen,
         NurUebersicht: true);
 
-    // While a ride is in progress it has no end. The calendar shows the last arrival or pickup then, but
-    // cannot find it without the passengers.
+    // Older rides can be without an end. The calendar shows the last arrival or pickup then, but cannot
+    // find it without the passengers.
     private static DateTime? LastPassengerTime(FahrtenDto ride)
     {
         var segments = ride.Teilnehmer.SelectMany(passenger => passenger.Teilstrecken).ToList();

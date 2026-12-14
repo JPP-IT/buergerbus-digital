@@ -387,6 +387,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
         var ride = await created.Content.ReadFromJsonAsync<FahrtenDto>();
         var request = RideRequest("Gespeichert");
+        request = request with { Fahrt = request.Fahrt with { FahrzeugId = api.Data.VehicleB } };
         Assert.Null(request.Fahrt.InitiativeId);
 
         using var change = await admin.PutAsJsonAsync($"/api/v1/rides/{ride!.Id}", new UpdateFahrtRequest(request.Fahrt, request.Teilnehmer));

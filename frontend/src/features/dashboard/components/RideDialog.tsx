@@ -1,7 +1,7 @@
-import type { Dispatch, SetStateAction } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { X } from "lucide-react";
 
-import type { RideFormState } from "../types/rideFormTypes";
+import type { RideFormField, RideFormState } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
@@ -23,7 +23,6 @@ type RideDialogProps = {
   activeRideForm: RideFormState | null;
 
   rideSaveError: string | null;
-  rideCapacityWarning: string | null;
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
@@ -51,7 +50,7 @@ type RideDialogProps = {
   isPassengerLimitReached: boolean;
 
   updateRideField: (
-    field: keyof Omit<RideFormState, "passengers">,
+    field: RideFormField,
     value: string,
   ) => void;
 
@@ -89,7 +88,6 @@ export function RideDialog({
   setRideType,
   activeRideForm,
   rideSaveError,
-  rideCapacityWarning,
   closeRideDialog,
   visibleFahrzeuge,
   fahrerListe,
@@ -121,8 +119,19 @@ export function RideDialog({
   removePassengerField,
   saveRide,
 }: RideDialogProps) {
+  const [isSaving, setIsSaving] = useState(false);
+
   if (!isOpen) {
     return null;
+  }
+
+  async function save(status?: RideStatus) {
+    setIsSaving(true);
+    try {
+      await saveRide(status);
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -159,16 +168,6 @@ export function RideDialog({
           {rideSaveError ? (
             <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
               {rideSaveError}
-            </div>
-          ) : null}
-
-          {rideCapacityWarning ? (
-            <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0"
-                aria-hidden="true"
-              />
-              <span>{rideCapacityWarning}</span>
             </div>
           ) : null}
 
@@ -270,8 +269,8 @@ export function RideDialog({
             </button>
             <button
               type="button"
-              onClick={() => saveRide("saved")}
-              disabled={isRideCrudRestricted}
+              onClick={() => save("saved")}
+              disabled={isRideCrudRestricted || isSaving}
               className="min-h-11 w-full rounded-2xl border border-[#0053a0]/30 bg-[#0053a0]/8 px-5 py-2.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/15 sm:w-auto"
             >
               {rideInEditId !== null
@@ -280,8 +279,8 @@ export function RideDialog({
             </button>
             <button
               type="button"
-              onClick={() => saveRide()}
-              disabled={isRideCrudRestricted}
+              onClick={() => save()}
+              disabled={isRideCrudRestricted || isSaving}
               className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 sm:w-auto"
             >
               {rideInEditId !== null

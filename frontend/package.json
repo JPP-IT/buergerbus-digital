@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test:ride-time": "node --experimental-strip-types src/features/dashboard/utils/defaultRideEnd.test.ts && node --experimental-strip-types src/features/dashboard/utils/vehicleOccupancy.test.ts",
+    "test:ride-time": "node --experimental-strip-types src/features/dashboard/utils/defaultRideEnd.test.ts && node --experimental-strip-types src/features/dashboard/utils/vehicleOccupancy.test.ts && node --experimental-strip-types src/features/dashboard/utils/rideEditing.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

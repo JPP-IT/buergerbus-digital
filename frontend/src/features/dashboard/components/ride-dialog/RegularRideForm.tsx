@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 import { PassengerList } from "./PassengerList";
 
-import type { RideFormState } from "../../types/rideFormTypes";
+import type { RideFormField, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
@@ -31,7 +31,7 @@ type RegularRideFormProps = {
   isPassengerLimitReached: boolean;
 
   updateRideField: (
-    field: keyof Omit<RideFormState, "passengers">,
+    field: RideFormField,
     value: string,
   ) => void;
 

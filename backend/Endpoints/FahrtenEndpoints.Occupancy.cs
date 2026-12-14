@@ -52,12 +52,10 @@ public static partial class FahrtenEndpoints
         .RequireAuthorization();
     }
 
-    // The last check mark enters that moment as the end, maybe days later and always in UTC. It can be told
-    // apart by its seconds, planned times have none.
-    private static DateTime? PlannedEnd(DateTime start, DateTime? end)
-        => end > start && end.Value.Ticks % TimeSpan.TicksPerMinute == 0 ? end : null;
+    // Older rides can have an end before the start.
+    private static DateTime? PlannedEnd(DateTime start, DateTime? end) => end > start ? end : null;
 
-    // A ride in progress has no end, but its passengers may still be on the way after the usual duration.
+    // Older rides can be without an end. Their passengers may still be on the way after the usual duration.
     private static DateTime EndOfRide(DateTime usualEnd, DateTime? lastPassengerTime)
         => lastPassengerTime > usualEnd ? lastPassengerTime.Value : usualEnd;
 }
