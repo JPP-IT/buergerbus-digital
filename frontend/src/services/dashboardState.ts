@@ -166,11 +166,10 @@ function mapTeilnehmerToPassengers(rideDate: string, teilnehmer?: BackendFahrtTe
   return teilnehmer.map((item) => {
     const segments = item.teilstrecken ?? []
     const firstSegment = segments[0]
-    const lastSegment = segments.at(-1)
     const fullName = `${safeText(item.vorname)} ${safeText(item.nachname)}`.trim()
     const time = extractHourMinute(firstSegment?.startzeit)
-    const endTime = extractHourMinute(lastSegment?.endzeit) || null
-    const endsOnRideEndDate = Boolean(lastSegment?.endzeit && lastSegment.endzeit.slice(0, 10) !== rideDate.slice(0, 10))
+    const endTime = extractHourMinute(firstSegment?.endzeit) || null
+    const endsOnRideEndDate = Boolean(firstSegment?.endzeit && firstSegment.endzeit.slice(0, 10) !== rideDate.slice(0, 10))
 
     return {
       id: item.id,

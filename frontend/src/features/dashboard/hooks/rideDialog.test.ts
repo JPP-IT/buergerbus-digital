@@ -150,6 +150,7 @@ const rental = ride({ titel: 'Testverein', fahrttyp: 'rental', zielort: '', datu
 const draft = ride({ status: 'Gespeichert', startzeit: `${day}00:00:00`, endzeit: null, zielort: '', fahrzeugId: null, bemerkung: null })
 const spring = ride({ fahrzeugId: 9, datum: '2027-03-28T00:00:00', startzeit: '2027-03-28T01:30:00', endzeit: '2027-03-28T03:30:00', teilnehmer: [passenger(41, 'Anna', 'Test', '2027-03-28T02:30:00')] })
 const twoDays = ride({ datumBis: `${next}00:00:00`, startzeit: `${day}08:00:00`, endzeit: `${next}12:00:00`, teilnehmer: [passenger(51, 'Anna', 'Test', `${day}08:00:00`), passenger(52, 'Bert', 'Test', `${day}14:00:00`)] })
+const tooLong = ride({ datumBis: `${next}00:00:00`, endzeit: `${next}11:00:00`, teilnehmer: [passenger(71, 'Anna', 'Test', `${day}09:00:00`, { endzeit: `${next}10:00:00` })] })
 const earlyRide = ride({ startzeit: `${day}00:30:00`, endzeit: `${day}01:30:00`, teilnehmer: [passenger(61, 'Anna', 'Test', `${day}00:30:00`)] })
 const incomplete = { ...draft, teilnehmer: [passenger(42, '', '', null, { abholadresse: 'Testweg 1', zieladresse: '' })] }
 
@@ -181,6 +182,9 @@ await check('anderer Stammgast in der Zeile', nightRide, [(dialog) => dialog.aut
 await check('spätere Abholzeit', nightRide, [change(21, 'time', '23:35')], { fahrt: { startzeit: `${day}23:35:00` }, teilnehmer: { 21: { startzeit: `${day}23:35:00` } } })
 await check('spätere Abholzeit nach Mitternacht', nightRide, [change(22, 'time', '00:20')], { teilnehmer: { 22: { startzeit: `${next}00:20:00` } } })
 await check('späterer Ausstieg', nightRide, [change(22, 'endTime', '00:45')], { teilnehmer: { 22: { endzeit: `${next}00:45:00` } } })
+// The form shows the segment that it saves.
+await check('Ausstieg bei zwei Teilstrecken', nightRide, [change(21, 'endTime', '23:45')], { teilnehmer: { 21: { endzeit: `${day}23:45:00` } } })
+assertEqual(mapBackendRideToCalendarRide(nightRide).passengers[0].endTime, '23:40', 'Ausstieg der ersten Teilstrecke')
 await check('ohne Ausstieg', nightRide, [change(22, 'endTime', '')], { teilnehmer: { 22: { endzeit: null } } })
 await check('Begleitperson', nightRide, [(dialog) => dialog.updatePassengerField(22, 'hatBegleitperson', true)], { teilnehmer: { 22: { hatBegleitperson: true } } })
 await check('Hilfsmittel', nightRide, [change(23, 'hilfsmittel', ' ')], { teilnehmer: { 23: { hilfsmittel: null } } })
@@ -195,6 +199,8 @@ await check('Fahrt beginnt jetzt vor Mitternacht', earlyRide, [change(61, 'time'
   fahrt: { datumBis: '2026-12-17', startzeit: `${day}23:45:00`, endzeit: `${next}01:30:00` }, teilnehmer: { 61: { startzeit: `${day}23:45:00` } },
   added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${next}00:40:00` },
 })
+// The ride was entered with a wrong end date. Whoever gets out on the last day still does.
+await check('Enddatum berichtigt', tooLong, [(dialog) => dialog.updateRideField('endDate', '2026-12-16')], { fahrt: { datumBis: null, endzeit: `${day}11:00:00` }, teilnehmer: { 71: { endzeit: `${day}10:00:00` } } })
 await check('alle entfernt', nightRide, [remove(21), remove(22), remove(23)], { fahrt: { status: 'Gespeichert' }, teilnehmer: { 21: null, 22: null, 23: null } }, 'saved')
 await check('als Stammgast speichern', nightRide, [(dialog) => dialog.updatePassengerSaveAsGuest(23, true)], { teilnehmer: { 23: { alsStammgastSpeichern: true, adresse: 'Testweg 23' } } })
 await check('erster Fahrgast entfernt', nightRide, [remove(21)], { teilnehmer: { 21: null } })

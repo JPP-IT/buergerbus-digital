@@ -1,4 +1,4 @@
-import type { RideOccupancy } from '../../../types/DashboardRide'
+import type { RideOccupancy, RideType } from '../../../types/DashboardRide'
 import type { RideFormState } from '../types/rideFormTypes'
 import { calculateDefaultRideEnd } from './defaultRideEnd.ts'
 import { getNextDayLimit, getPassengerTimes, getRideStart } from './rideEditing.ts'
@@ -13,14 +13,16 @@ export function getRideOccupancyPreview(
   ride: RideFormState,
   capacity: number,
   defaultRideDurationMinutes: number,
+  type?: RideType,
 ): OccupancyPreview {
   if (!ride.date) return { occupancy: null }
 
-  const passengers = ride.passengers.filter((passenger) => hasPassengerDraftContent(passenger))
+  const passengers = ride.passengers.filter((passenger) => hasPassengerDraftContent(passenger, type))
   if (!ride.endTime && passengers.every((passenger) => !passenger.time)) return { occupancy: null }
 
   // The same times as they are saved.
-  const enteredEnd = ride.endTime ? `${ride.endDate || ride.date}T${ride.endTime}:00` : null
+  const endDate = ride.endDate || ride.date
+  const enteredEnd = ride.endTime ? `${endDate}T${ride.endTime}:00` : null
   const nextDayLimit = getNextDayLimit(passengers, ride.date, enteredEnd, ride.loadedRide)
   const start = getRideStart(passengers, ride.date, ride.loadedRide, nextDayLimit)
   const defaultEnd = calculateDefaultRideEnd(ride.date, start.slice(11, 16), defaultRideDurationMinutes)
@@ -33,7 +35,7 @@ export function getRideOccupancyPreview(
   // same instant contribute to the new section together.
   const changes = new Map<string, number>([[start, 0], [end, 0]])
   for (const passenger of passengers) {
-    const times = getPassengerTimes(passenger, ride.date, end.slice(0, 10), ride.loadedRide, nextDayLimit)
+    const times = getPassengerTimes(passenger, ride.date, endDate, ride.loadedRide, nextDayLimit)
     const pickup = times.startzeit ?? start
     const dropOff = times.endzeit ?? end
     if (pickup < start || dropOff <= pickup || dropOff > end) {

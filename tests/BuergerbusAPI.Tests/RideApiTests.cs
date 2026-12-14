@@ -39,7 +39,7 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
 
     protected static CreateFahrtTeilnehmerDto Edit(FahrtTeilnehmerDto passenger)
     {
-        var segment = passenger.Teilstrecken.Single();
+        var segment = passenger.Teilstrecken[0];
         return new CreateFahrtTeilnehmerDto(passenger.FahrgastId, passenger.Vorname, passenger.Nachname, null, passenger.Telefonnummer, false,
             segment.Abholadresse, segment.Zieladresse, segment.Startzeit, segment.Endzeit, null, null, passenger.HatBegleitperson, passenger.Hilfsmittel, passenger.Id);
     }

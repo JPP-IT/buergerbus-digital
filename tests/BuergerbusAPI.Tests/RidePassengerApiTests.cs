@@ -657,6 +657,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         await SaveAsync(request with { Teilnehmer = [request.Teilnehmer[0] with { Telefonnummer = "+49 000 222" }, request.Teilnehmer[1]] }, ride.Id);
 
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrgastplätze", await PutAsync(request with { Teilnehmer = [.. request.Teilnehmer, Passenger("Cora")] }, ride.Id));
+        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Kapazitaet, 2)));
         var another = await CreateRideAsync(Passenger("Anna"));
         var withOldVehicle = Edit(another);
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrzeug ist inaktiv",
@@ -671,7 +672,6 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         })
             await AssertRefusedAsync(HttpStatusCode.Conflict, "in diesem Zeitraum bereits", await PutAsync(request with { Fahrt = fahrt }, ride.Id));
         // The driver of a rental is not checked, so that has to happen when it becomes a ride.
-        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Kapazitaet, 2)));
         await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Fahrttyp, "rental")));
         await AssertRefusedAsync(HttpStatusCode.Conflict, "in diesem Zeitraum bereits", await PutAsync(request, ride.Id));
         AssertSame(ride.Teilnehmer[1], (await ReadRideAsync(ride.Id)).Teilnehmer[1]);
@@ -891,6 +891,9 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         // A check mark used to set the end, sometimes to a time before the start.
         await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Endzeit, ride.Startzeit.AddHours(-1))));
         await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Dora") with { Startzeit = ride.Startzeit }));
+        // But not without a seat.
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.FahrzeugId, vehicle)));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 3", await AddAsync(ride.Id, Passenger("Emil") with { Startzeit = ride.Startzeit }));
     }
 
     [MariaDbFact]
@@ -961,6 +964,20 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1 Fahrgastplätze", await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", tooMany with { Fahrt = tooMany.Fahrt with { FahrzeugId = smaller } }));
     }
 
+    // Otherwise the draft could not be saved any more as it is.
+    [MariaDbFact]
+    public async Task ADraftWithoutAnEndTakesAsLongAsUsualForOnePassengerToo()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Status = "Gespeichert", Endzeit = null } }, ride.Id);
+        var bert = Passenger("Bert") with { Startzeit = ride.Startzeit.AddHours(5) };
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nach dem Ende der Fahrt", await PutAsync(Edit(ride) with { Teilnehmer = [.. Edit(ride).Teilnehmer, bert] }, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nach dem Ende der Fahrt", await AddAsync(ride.Id, bert));
+        var saved = await ReadAnswerAsync(await AddAsync(ride.Id, bert with { Startzeit = ride.Startzeit.AddMinutes(5) }));
+        AssertSame(saved, await SaveAsync(Edit(saved), ride.Id));
+    }
+
     // Rides planned before the seats were checked can have too many passengers.
     [MariaDbFact]
     public async Task AnOverbookedRideCanBeChangedButNotFilledFurther()
@@ -978,6 +995,57 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[0].Id, request.Teilnehmer[0] with { Telefonnummer = "+49 000 999" }));
         await SaveAsync(request with { Fahrt = request.Fahrt with { Bemerkung = "Neu" } }, ride.Id);
         Assert.Equal(1, (await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[0].Id))).Belegung!.MaximaleBelegung);
+    }
+
+    [MariaDbTheory]
+    [InlineData("Offen")]
+    [InlineData("Gespeichert")]
+    public async Task AnOverbookedPartOfTheRideIsNoReasonToOverbookAnother(string status)
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"), Passenger("Cora"));
+        var change = ride.Startzeit.AddMinutes(30);
+        await SaveAsync(Edit(ride) with { Teilnehmer = [.. Edit(ride).Teilnehmer.Select((passenger, index) => index < 2 ? passenger with { Startzeit = ride.Startzeit, Endzeit = change } : passenger with { Startzeit = change })] }, ride.Id);
+        var vehicle = await AddVehicleAsync(capacity: 1);
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.FahrzeugId, vehicle).SetProperty(item => item.Status, status)));
+        ride = await ReadRideAsync(ride.Id);
+        var request = Edit(ride);
+        var dora = Passenger("Dora") with { Startzeit = change };
+
+        Assert.Equal([2, 1], ride.Belegung!.Abschnitte.Select(section => section.Belegt));
+        AssertSame(ride, await SaveAsync(request, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1", await PutAsync(request with { Teilnehmer = [.. request.Teilnehmer, dora] }, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1", await AddAsync(ride.Id, dora));
+        // Bert stays longer now.
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1", await ChangeAsync(ride.Teilnehmer[1].Id, request.Teilnehmer[1] with { Endzeit = null }));
+        AssertSame(ride, await ReadRideAsync(ride.Id));
+    }
+
+    // The request has only the first route segment of a passenger. The others stay, and they need a seat too.
+    [MariaDbFact]
+    public async Task FurtherRouteSegmentsNeedASeatToo()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var vehicle = await AddVehicleAsync(capacity: 1);
+        var (leaves, returns) = (ride.Startzeit.AddMinutes(20), ride.Startzeit.AddMinutes(60));
+        await api.WithDbAsync(async db =>
+        {
+            await db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.FahrzeugId, vehicle));
+            await db.Teilstrecken.Where(item => item.FahrtId == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Startzeit, ride.Startzeit).SetProperty(item => item.Endzeit, leaves));
+            db.Teilstrecken.Add(new Teilstrecke { FahrtId = ride.Id, FahrtTeilnehmerId = ride.Teilnehmer[0].Id, Abholadresse = "Zurück ab", Zieladresse = "Zurück an", Startzeit = returns, Reihenfolge = 2 });
+            return await db.SaveChangesAsync();
+        });
+        ride = await ReadRideAsync(ride.Id);
+        var request = Edit(ride);
+        var bert = Passenger("Bert") with { Startzeit = returns };
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1", await PutAsync(request with { Teilnehmer = [.. request.Teilnehmer, bert] }, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1", await AddAsync(ride.Id, bert));
+        var saved = await SaveAsync(request with { Teilnehmer = [.. request.Teilnehmer, bert with { Startzeit = leaves, Endzeit = returns }] }, ride.Id);
+
+        // Now with one more in the second segment of Anna, who then wants to bring somebody.
+        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Kapazitaet, 2)));
+        await ReadAnswerAsync(await ChangeAsync(saved.Teilnehmer[1].Id, Edit(saved.Teilnehmer[1]) with { Startzeit = returns, Endzeit = null }));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 2", await ChangeAsync(saved.Teilnehmer[0].Id, Edit(saved.Teilnehmer[0]) with { HatBegleitperson = true }));
     }
 
     // One of them has to wait for the other, also if the passenger is changed without the rest of the ride.
@@ -1123,6 +1191,46 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
             Assert.All(codes, code => Assert.Contains(code, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound }));
             Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.Id == deleted.Id)));
         }
+    }
+
+    // The regular passenger is entered again in one ride, so the request does not say who it is, and chosen in the other.
+    [MariaDbFact]
+    public async Task TwoRidesWithTheSameRegularPassengerDoNotWaitForEachOther()
+    {
+        var regular = await AddRegularPassengerAsync();
+        var vehicle = await AddVehicleAsync(capacity: 8);
+        var (first, second) = (await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular }), await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular }));
+        var stored = await api.WithDbAsync(db => db.Fahrgaeste.AsNoTracking().SingleAsync(item => item.Id == regular));
+        var again = Passenger(stored.Vorname) with { Nachname = stored.Nachname, Adresse = stored.Adresse, Telefonnummer = stored.Telefonnummer, AlsStammgastSpeichern = true };
+        var (entered, chosen) = (Edit(first) with { Teilnehmer = [again] }, Edit(second));
+        (entered, chosen) = (entered with { Fahrt = entered.Fahrt with { FahrzeugId = vehicle } }, chosen with { Fahrt = chosen.Fahrt with { FahrzeugId = vehicle } });
+
+        for (var round = 0; round < 20; round++)
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK], await TogetherAsync(PutAsync(entered, first.Id), PutAsync(chosen, second.Id)));
+    }
+
+    // The deletion writes the same rows, in another order. One of the two has to wait before it writes anything.
+    [MariaDbFact]
+    public async Task WhoeverLeavesTheRideIsLockedLikeWhoeverComes()
+    {
+        var (leaving, coming) = (await AddRegularPassengerAsync(), await AddRegularPassengerAsync());
+        var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = leaving });
+        var another = await CreateRideAsync(Passenger("Anna") with { FahrgastId = leaving }, Passenger("Bert"));
+        Task<HttpResponseMessage>[] changes = [];
+
+        await api.WithDbAsync(async db =>
+        {
+            await using var deletion = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {leaving} FOR UPDATE");
+            changes = [PutAsync(Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]) with { FahrgastId = coming }] }, ride.Id), RemoveAsync(another.Teilnehmer[0].Id)];
+            await Task.Delay(1000);
+            Assert.All(changes, change => Assert.False(change.IsCompleted));
+            await deletion.CommitAsync();
+            return 0;
+        });
+
+        foreach (var change in changes)
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, await change);
     }
 
     // Either the ride comes first and is emptied as well, or the deletion does and the passenger is refused.

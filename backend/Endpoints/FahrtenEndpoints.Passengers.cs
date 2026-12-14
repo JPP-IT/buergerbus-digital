@@ -129,7 +129,8 @@ public static partial class FahrtenEndpoints
         // before it, so the seats are right although the vehicle is locked last.
         await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         await RideOccupancyService.LockRideAsync(db, id);
-        await LockRegularPassengersAsync(db, requests);
+        await LockRegularPassengersAsync(db, requests, await db.FahrtTeilnehmer.AcrossInitiatives()
+            .Where(passenger => passenger.FahrtId == id).Select(passenger => passenger.FahrgastId).ToListAsync());
 
         return await db.Fahrten
             .Include(ride => ride.Teilnehmer)
@@ -140,11 +141,12 @@ public static partial class FahrtenEndpoints
             .FirstOrDefaultAsync(ride => ride.Id == id);
     }
 
-    // The same for the regular passengers who are chosen. Otherwise somebody who is deleted at this moment would stay in the ride.
-    private static async Task LockRegularPassengersAsync(AppDbContext db, IEnumerable<CreateFahrtTeilnehmerDto> requests)
+    // The same for the regular passengers, those who are in the ride and those who are chosen now. Otherwise somebody
+    // who is deleted at this moment would stay in the ride.
+    private static async Task LockRegularPassengersAsync(AppDbContext db, IEnumerable<CreateFahrtTeilnehmerDto> requests, params IEnumerable<int?> present)
     {
         // Always in the same order. Otherwise two rides with the same regular passengers can wait for each other.
-        foreach (var regular in requests.Select(request => request.FahrgastId).OfType<int>().Order())
+        foreach (var regular in requests.Select(request => request.FahrgastId).Concat(present).OfType<int>().Distinct().Order())
         {
             await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {regular} FOR UPDATE");
         }

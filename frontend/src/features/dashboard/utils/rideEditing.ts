@@ -67,7 +67,10 @@ export function getPassengerTimes(passenger: PassengerForm, date: string, endDat
   const { stored, endTime, endsOnRideEndDate = false } = passenger
   const startzeit = getPickup(passenger, date, loadedRide, nextDayLimit)
   if (stored && loadedRide && stored.endTime === endTime && stored.endsOnRideEndDate === endsOnRideEndDate) {
-    return { startzeit, endzeit: stored.endzeit && moveDay(stored.endzeit, toDateInputValue(loadedRide.date), date) }
+    const loadedDate = toDateInputValue(loadedRide.date)
+    const loadedEndDate = toDateInputValue(loadedRide.dateBis ?? loadedRide.date)
+    // With another end date, the last day of the ride is not the one that is stored.
+    if (endDate === moveDay(loadedEndDate, loadedDate, date)) return { startzeit, endzeit: stored.endzeit && moveDay(stored.endzeit, loadedDate, date) }
   }
 
   const endsLater = endsOnRideEndDate || (startzeit !== null && `${date}T${endTime}:00` < startzeit)

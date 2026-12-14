@@ -101,6 +101,12 @@ public static partial class FahrtenEndpoints
         if (meta.FahrzeugId is int vehicleId)
             await RideOccupancyService.LockVehicleAsync(db, vehicleId);
 
+        var planned = new Fahrten
+        {
+            Fahrttyp = meta.Fahrttyp, Startzeit = meta.Startzeit, Endzeit = meta.Endzeit,
+            Teilnehmer = [.. teilnehmer.Select(participant => PlannedPassenger(participant, existing?.Teilnehmer.SingleOrDefault(stored => stored.Id == participant.Id)))]
+        };
+
         if (isSaved)
         {
             if (string.IsNullOrWhiteSpace(meta.Titel))
@@ -127,7 +133,7 @@ public static partial class FahrtenEndpoints
                 if (!draftVehicle.Aktiv)
                     return Results.BadRequest("Fahrzeug ist inaktiv.");
 
-                if (!isRental && ExceedsCapacity(meta, teilnehmer, draftVehicle.Kapazitaet, defaultDurationMinutes))
+                if (!isRental && ExceedsCapacity(planned, existing?.FahrzeugId == meta.FahrzeugId ? existing : null, draftVehicle.Kapazitaet, defaultDurationMinutes))
                     return Results.BadRequest(CapacityError(draftVehicle.Kapazitaet));
             }
 
@@ -205,7 +211,7 @@ public static partial class FahrtenEndpoints
         if (!isSameVehicle && !vehicle.Aktiv)
             return Results.BadRequest("Fahrzeug ist inaktiv.");
 
-        if (!isRental && ExceedsCapacity(meta, teilnehmer, vehicle.Kapazitaet, defaultDurationMinutes, isSameVehicle ? published : null))
+        if (!isRental && ExceedsCapacity(planned, isSameVehicle ? published : null, vehicle.Kapazitaet, defaultDurationMinutes))
             return Results.BadRequest(CapacityError(vehicle.Kapazitaet));
 
         var requestedFahrerId = meta.FahrerId;
@@ -258,33 +264,34 @@ public static partial class FahrtenEndpoints
         if (IsRentalRide(ride.Fahrttyp))
             return Results.BadRequest(RentalHasNoPassengers);
 
-        var timeError = timeValidation.ValidateParticipant(ride.Startzeit, PlannedEnd(ride.Startzeit, ride.Endzeit), request);
+        var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+        // An old published ride without a usable end takes as long as its passengers need.
+        var end = PlannedEnd(ride.Startzeit, ride.Endzeit);
+        var latest = IsDraft(ride.Status) ? RideOccupancyService.EffectiveEnd(ride.Startzeit, end, defaultDuration) : end;
+        var timeError = timeValidation.ValidateParticipant(ride.Startzeit, latest, request);
         if (timeError is not null)
             return Results.BadRequest(timeError);
 
         if (request.FahrgastId.HasValue && ride.Teilnehmer.Any(other => other != passenger && other.FahrgastId == request.FahrgastId))
             return Results.BadRequest(RegularPassengerOnlyOnce);
 
-        if (ride.FahrzeugId is int vehicleId)
+        // A new phone number needs no seat.
+        var segment = passenger is null ? null : FirstSegment(passenger);
+        var needsSameSeat = segment is not null && passenger!.HatBegleitperson == request.HatBegleitperson
+            && segment.Startzeit == request.Startzeit && segment.Endzeit == request.Endzeit;
+        if (!needsSameSeat && ride.FahrzeugId is int vehicleId)
         {
             await RideOccupancyService.LockVehicleAsync(db, vehicleId);
 
             // The vehicle may have been moved to another initiative since.
             var seats = await db.Fahrzeuge.AcrossInitiatives().Where(vehicle => vehicle.Id == vehicleId).Select(vehicle => (int)vehicle.Kapazitaet).SingleAsync();
-            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
-            var changed = new FahrtTeilnehmer
-            {
-                HatBegleitperson = request.HatBegleitperson,
-                Teilstrecken = [new Teilstrecke { Abholadresse = string.Empty, Zieladresse = string.Empty, Startzeit = request.Startzeit, Endzeit = request.Endzeit }]
-            };
-            var occupied = MaximumOccupancy([.. ride.Teilnehmer.Where(other => other != passenger), changed]);
-            if (occupied > seats && !(occupied <= MaximumOccupancy(ride.Teilnehmer)))
+            if (ExceedsCapacity(With([.. ride.Teilnehmer.Where(other => other != passenger), PlannedPassenger(request, passenger)]), With(ride.Teilnehmer), seats, defaultDuration))
                 return Results.BadRequest(CapacityError(seats));
 
-            int? MaximumOccupancy(IEnumerable<FahrtTeilnehmer> passengers) => RideOccupancyService.ForRide(new Fahrten
+            Fahrten With(IEnumerable<FahrtTeilnehmer> passengers) => new()
             {
-                Fahrttyp = ride.Fahrttyp, Startzeit = ride.Startzeit, Endzeit = ride.Endzeit, Teilnehmer = [.. passengers]
-            }, seats, defaultDuration)?.MaximaleBelegung;
+                Fahrttyp = ride.Fahrttyp, Startzeit = ride.Startzeit, Endzeit = end, Teilnehmer = [.. passengers]
+            };
         }
 
         return await ValidatePassengerAsync(db, request with { Id = passenger?.Id }, ride, IsDraft(ride.Status), ride.InitiativeId);
@@ -344,18 +351,30 @@ public static partial class FahrtenEndpoints
         return regular.Aktiv ? null : Results.Conflict("Dieser Stammgast ist nicht mehr aktiv. Bitte lade die Seite neu.");
     }
 
-    // A ride that has had more passengers than seats before may keep them, but not get more.
-    private static bool ExceedsCapacity(FahrtMetaDto ride, List<CreateFahrtTeilnehmerDto> participants,
-        int capacity, int defaultDurationMinutes, Fahrten? accepted = null)
+    // Only for counting seats. The request has the first route segment, the others stay as they are stored.
+    private static FahrtTeilnehmer PlannedPassenger(CreateFahrtTeilnehmerDto request, FahrtTeilnehmer? stored)
     {
-        if (ride.Startzeit == default)
-            return false;
+        var further = stored is null ? [] : stored.Teilstrecken.Where(segment => segment != FirstSegment(stored)).Select(segment => (segment.Startzeit, segment.Endzeit));
+        return new()
+        {
+            HatBegleitperson = request.HatBegleitperson,
+            Teilstrecken = [.. further.Prepend((request.Startzeit, request.Endzeit)).Select(times => new Teilstrecke
+            {
+                Abholadresse = string.Empty, Zieladresse = string.Empty, Startzeit = times.Item1, Endzeit = times.Item2
+            })]
+        };
+    }
 
-        var occupied = RideOccupancyService.Calculate(ride.Startzeit,
-            RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes), capacity,
-            participants.Select(p => new RideOccupancyInterval(p.Startzeit, p.Endzeit, p.HatBegleitperson))).MaximaleBelegung;
-        var before = accepted is null ? null : RideOccupancyService.ForRide(accepted, capacity, defaultDurationMinutes);
-        return occupied > capacity && !(occupied <= before?.MaximaleBelegung);
+    // A ride that has had more passengers than seats before may keep them, but not get more at any time.
+    private static bool ExceedsCapacity(Fahrten planned, Fahrten? accepted, int capacity, int defaultDurationMinutes)
+    {
+        var before = accepted is null ? null : RideOccupancyService.ForRide(accepted, capacity, defaultDurationMinutes)?.Abschnitte;
+        return RideOccupancyService.ForRide(planned, capacity, defaultDurationMinutes)?.Abschnitte
+            .Any(section => section.Belegt > capacity && !WasTaken(section)) == true;
+
+        bool WasTaken(FahrtAbschnittDto section) => before is not null
+            && before[0].Startzeit <= section.Startzeit && before[^1].Endzeit >= section.Endzeit
+            && before.Where(earlier => earlier.Startzeit < section.Endzeit && earlier.Endzeit > section.Startzeit).All(earlier => earlier.Belegt >= section.Belegt);
     }
 
     private static string CapacityError(int capacity) =>

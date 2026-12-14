@@ -74,7 +74,7 @@ export function RegularRideForm({
   const isDriverAssigned = Boolean(activeRideForm?.fahrerId);
   const driverQuery = (activeRideForm?.driverName ?? "").trim().toLowerCase();
   const occupancyPreview = activeRideForm && selectedRideVehicle
-    ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes)
+    ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes, rideType)
     : null;
 
   const matchingDrivers =

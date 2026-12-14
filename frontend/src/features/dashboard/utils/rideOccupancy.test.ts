@@ -54,3 +54,13 @@ const reversed = { ...ride, passengers: [{ ...ride.passengers[0], endTime: '09:0
 assertEqual(getRideOccupancyPreview(reversed, 2, 60).occupancy, null)
 assertEqual(getRideOccupancyPreview({ ...ride, endTime: '' }, 2, 45).occupancy?.abschnitte.at(-1)?.endzeit, '2026-07-16T09:45:00')
 assertEqual(getRideOccupancyPreview({ ...ride, endTime: '', passengers: [createEmptyPassenger(1)] }, 2, 45).occupancy, null)
+
+// Without an end, nobody has said that the ride ends on the next day. The server refuses that.
+const lateDraft = { ...ride, endTime: '', endDate: ride.date, passengers: [{ ...createEmptyPassenger(1), time: '23:30', endTime: '00:15' }] }
+assertEqual(getRideOccupancyPreview(lateDraft, 2, 60).occupancy, null)
+assertEqual(getRideOccupancyPreview({ ...lateDraft, endDate: '2026-07-17' }, 2, 60).occupancy?.maximaleBelegung, 1)
+
+// In a theme ride the destination is also in an empty row, which is not saved.
+const emptyThemeRow = { ...ride, passengers: [{ ...createEmptyPassenger(1), time: '09:00' }, { ...createEmptyPassenger(2), destinationAddress: 'Markt' }] }
+assertEqual(getRideOccupancyPreview(emptyThemeRow, 2, 60, 'theme').occupancy?.maximaleBelegung, 1)
+assertEqual(getRideOccupancyPreview(emptyThemeRow, 2, 60, 'standard').occupancy?.maximaleBelegung, 2)
