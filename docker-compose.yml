@@ -6,7 +6,7 @@ x-backend-common: &backend-common
     context: ./backend
     dockerfile: Dockerfile
     network: host
-  restart: on-failure
+  restart: unless-stopped
   depends_on:
     db:
       condition: service_healthy

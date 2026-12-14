@@ -26,10 +26,12 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
         {
             Titel = "Ausflug", Datum = day.Date, DatumBis = day.Date.AddDays(1), Zielort = "Rathaus", Fahrttyp = "theme", Startzeit = day, Endzeit = day.Date.AddDays(1).AddHours(1),
             Bemerkung = "Andere Bemerkung", FahrerId = driver, FahrzeugId = vehicle, FahrerEingetragen = true, Status = "Zugewiesen",
-            Teilnehmer = [.. before.Teilnehmer.Select(item => item with { Teilstrecken = [item.Teilstrecken.Single() with { Startzeit = day.AddMinutes(5) }] })]
+            Teilnehmer = [.. before.Teilnehmer.Select(item => item with { HatBegleitperson = true, Hilfsmittel = "Rollator", Teilstrecken = [item.Teilstrecken.Single() with { Startzeit = day.AddMinutes(5) }] })]
         };
 
-        AssertSame(changed, await SaveAsync(Edit(changed), ride.Id));
+        var saved = await SaveAsync(Edit(changed), ride.Id);
+        AssertSame(changed with { Belegung = saved.Belegung }, saved);
+        AssertSame(saved, await ReadRideAsync(ride.Id));
 
         // And back, with everything that may be empty.
         var emptied = before with { DatumBis = null, Bemerkung = null, FahrerId = null };

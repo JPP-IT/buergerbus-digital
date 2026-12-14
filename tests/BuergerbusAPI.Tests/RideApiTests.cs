@@ -41,7 +41,7 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
     {
         var segment = passenger.Teilstrecken.Single();
         return new CreateFahrtTeilnehmerDto(passenger.FahrgastId, passenger.Vorname, passenger.Nachname, null, passenger.Telefonnummer, false,
-            segment.Abholadresse, segment.Zieladresse, segment.Startzeit, segment.Endzeit, null, null, passenger.Id);
+            segment.Abholadresse, segment.Zieladresse, segment.Startzeit, segment.Endzeit, null, null, passenger.HatBegleitperson, passenger.Hilfsmittel, passenger.Id);
     }
 
     protected Task<HttpClient> DispatcherAsync() => api.ClientAsync(TestAccounts.DisponentA);

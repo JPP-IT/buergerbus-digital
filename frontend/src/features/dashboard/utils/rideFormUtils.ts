@@ -1,5 +1,5 @@
-import type { PassengerForm } from '../../../types/DashboardRide'
-import { type RideFormState, type RideFormType } from '../types/rideFormTypes'
+import type { PassengerForm, RideType } from '../../../types/DashboardRide'
+import type { RideFormState, RideFormType } from '../types/rideFormTypes'
 
 export function createEmptyPassenger(id: number): PassengerForm {
   return {
@@ -14,6 +14,21 @@ export function createEmptyPassenger(id: number): PassengerForm {
     istAbgehakt: false,
     abgehaktAm: null,
   }
+}
+
+/** Empty rows are not saved in a draft. In a theme ride the destination belongs to the ride and is in every row. */
+export function hasPassengerDraftContent(passenger: PassengerForm, type?: RideType) {
+  return Boolean(
+    passenger.sourceGuestId ||
+    passenger.name.trim() ||
+    passenger.phone.trim() ||
+    passenger.pickupAddress.trim() ||
+    (type !== 'theme' && passenger.destinationAddress.trim()) ||
+    passenger.time.trim() ||
+    passenger.endTime?.trim() ||
+    passenger.hatBegleitperson ||
+    passenger.hilfsmittel?.trim()
+  )
 }
 
 export function applyThemeDestinationToPassengers(passengers: PassengerForm[], destination: string) {

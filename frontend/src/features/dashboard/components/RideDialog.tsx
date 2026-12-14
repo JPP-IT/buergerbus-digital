@@ -46,8 +46,7 @@ type RideDialogProps = {
   remarksPlaceholder: string;
 
   selectedRideVehicle: Fahrzeug | null;
-  maxPassengersForActiveRide: number;
-  isPassengerLimitReached: boolean;
+  defaultRideDurationMinutes: number;
 
   updateRideField: (
     field: RideFormField,
@@ -107,8 +106,7 @@ export function RideDialog({
   setRentalRemarks,
   remarksPlaceholder,
   selectedRideVehicle,
-  maxPassengersForActiveRide,
-  isPassengerLimitReached,
+  defaultRideDurationMinutes,
   updateRideField,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
@@ -219,8 +217,7 @@ export function RideDialog({
               fahrerListe={fahrerListe}
               knownGuests={knownGuests}
               selectedRideVehicle={selectedRideVehicle}
-              maxPassengersForActiveRide={maxPassengersForActiveRide}
-              isPassengerLimitReached={isPassengerLimitReached}
+              defaultRideDurationMinutes={defaultRideDurationMinutes}
               updateRideField={updateRideField}
               updatePassengerField={updatePassengerField}
               autofillFahrer={autofillFahrer}

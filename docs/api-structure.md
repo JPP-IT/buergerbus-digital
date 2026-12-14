@@ -31,10 +31,11 @@ Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort
 
 - Beim Speichern der ganzen Fahrt gehört zu jedem vorhandenen Fahrgast seine `id`. Ohne `id` ist er neu, und wer in der Liste fehlt, wird entfernt. Haken und Reihenfolge bleiben, wenn sie nicht in der Anfrage stehen.
 - Sitzt unter derselben `id` danach jemand anderes, ist der Haken weg. Eine Korrektur am Vor- oder Nachnamen behält ihn. Wird ein Stammgast gewählt, behält er ihn nur, wenn der ganze Name gleich ist.
-- Telefonnummer, Abholzeit und Ankunftszeit immer mitsenden, leer heißt gelöscht. `adresse` ist nur die Anschrift für einen neuen Stammgast.
+- Telefonnummer, Abholzeit, Ausstiegszeit, `hatBegleitperson` und `hilfsmittel` immer mitsenden, leer heißt gelöscht. `adresse` ist nur die Anschrift für einen neuen Stammgast.
 - Kommt dieselbe Änderung nach einem Verbindungsabbruch noch einmal, legt `alsStammgastSpeichern` keinen zweiten Stammgast an. Dafür müssen Name, Anschrift und Telefonnummer genau gleich sein.
 - Eine `id`, die nicht zur Fahrt gehört, lehnt der Server mit `409` ab. Dann hat jemand die Fahrt inzwischen geändert. Dasselbe gilt für einen anderen Namen bei einem Fahrgast, dessen Daten schon anonymisiert sind.
 - Bei einer veröffentlichten Fahrt verhindert ein inzwischen stillgelegtes Fahrzeug, ein gesperrter Fahrer oder ein gelöschter Stammgast nicht, dass eine andere Angabe gespeichert wird. Titel, Ziel und Zeiten prüft der Server dagegen immer, wenn die ganze Fahrt gespeichert wird.
+- Die Fahrgastplätze prüft der Server je Fahrtabschnitt, auch wenn nur ein Fahrgast hinzukommt oder geändert wird. Eine Begleitperson belegt einen eigenen Platz. Eine Fahrt, die schon vorher überbelegt war, lässt sich weiter ändern, aber nicht weiter füllen.
 - Jeder Aufruf speichert alles oder nichts, auch den Eintrag im Protokoll. Zwei Änderungen derselben Fahrt laufen nacheinander, die zweite wird gegen den neuen Stand geprüft. Das gilt auch für Haken, Fahrer- und Fahrzeugzuweisung und das Löschen der Fahrt.
 - Den Status leitet der Server aus der Fahrt ab (`ResolveStatus`). Entwürfe behalten ihren, stornierte Fahrten ebenso, bis die ganze Fahrt gespeichert wird.
 

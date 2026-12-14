@@ -1,4 +1,4 @@
-import type { CalendarRide, PassengerForm, RideType } from '../../../types/DashboardRide'
+import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
 import { toDateInputValue } from './dateUtils.ts'
 
 const msPerDay = 86_400_000
@@ -55,22 +55,29 @@ export function getNextDayLimit(passengers: PassengerForm[], date: string, end: 
   return isNightRide && passengers.some(({ time }) => time > endTime) ? endTime : ''
 }
 
-function getTimes(passenger: PassengerForm, date: string, loadedRide: CalendarRide | null, nextDayLimit: string) {
-  const { stored, time } = passenger
-  if (!stored || !loadedRide || stored.time !== time) {
-    const day = time <= nextDayLimit ? nextDay(date) : date
-    return { startzeit: time ? `${day}T${time}:00` : null, endzeit: null }
+function getPickup({ stored, time }: PassengerForm, date: string, loadedRide: CalendarRide | null, nextDayLimit: string) {
+  // Not built from the field, because that has no day: the pickup can be after midnight.
+  if (stored && loadedRide && stored.time === time) return stored.startzeit && moveDay(stored.startzeit, toDateInputValue(loadedRide.date), date)
+
+  return time ? `${time <= nextDayLimit ? nextDay(date) : date}T${time}:00` : null
+}
+
+/** When somebody gets in and out. After a pickup on the next day, getting out is on that day too. */
+export function getPassengerTimes(passenger: PassengerForm, date: string, endDate: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
+  const { stored, endTime, endsOnRideEndDate = false } = passenger
+  const startzeit = getPickup(passenger, date, loadedRide, nextDayLimit)
+  if (stored && loadedRide && stored.endTime === endTime && stored.endsOnRideEndDate === endsOnRideEndDate) {
+    return { startzeit, endzeit: stored.endzeit && moveDay(stored.endzeit, toDateInputValue(loadedRide.date), date) }
   }
 
-  // Not built from the field, because that has no day: the pickup can be after midnight.
-  const move = (value: string | null) => value && moveDay(value, toDateInputValue(loadedRide.date), date)
-  return { startzeit: move(stored.startzeit), endzeit: move(stored.endzeit) }
+  const endsLater = endsOnRideEndDate || (startzeit !== null && `${date}T${endTime}:00` < startzeit)
+  return { startzeit, endzeit: endTime ? `${endsLater ? endDate : date}T${endTime}:00` : null }
 }
 
 /** The form has no field for the start. It follows the first pickup, but only if that has changed. */
 export function getRideStart(passengers: PassengerForm[], date: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
   const getFirstPickup = (list: PassengerForm[]) => list
-    .map((passenger) => getTimes(passenger, date, loadedRide, nextDayLimit).startzeit)
+    .map((passenger) => getPickup(passenger, date, loadedRide, nextDayLimit))
     .filter((time) => time !== null)
     .sort()[0]
 
@@ -98,13 +105,6 @@ export function getRideDestination(passengers: PassengerForm[], loadedRide: Cale
     : passengers.find((passenger) => passenger.destinationAddress.trim())?.destinationAddress ?? destination
 }
 
-/** Empty rows are not saved in a draft. In a theme ride the destination belongs to the ride and is in every row. */
-export function hasPassengerContent(passenger: PassengerForm, type: RideType) {
-  const { name, phone, pickupAddress, time } = passenger
-  const destination = type === 'theme' ? '' : passenger.destinationAddress
-  return Boolean(passenger.sourceGuestId) || [name, phone, pickupAddress, time, destination].some((text) => text.trim())
-}
-
 /** Somebody whose name is changed is no longer the regular passenger, until the name is the old one again. */
 export function renamePassenger(passenger: PassengerForm, name: string): PassengerForm {
   const isStoredName = passenger.stored?.name === name.trim()
@@ -112,7 +112,7 @@ export function renamePassenger(passenger: PassengerForm, name: string): Passeng
 }
 
 /** Passengers keep their id, so the server leaves everything else about them as it is. */
-export function toPassengerWriteDto(passenger: PassengerForm, date: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
+export function toPassengerWriteDto(passenger: PassengerForm, date: string, endDate: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
   return {
     id: passenger.stored?.id ?? null,
     fahrgastId: passenger.sourceGuestId ?? null,
@@ -120,9 +120,11 @@ export function toPassengerWriteDto(passenger: PassengerForm, date: string, load
     adresse: passenger.saveAsGuest ? (passenger.pickupAddress.trim() || null) : null,
     telefonnummer: passenger.phone.trim() || null,
     alsStammgastSpeichern: Boolean(passenger.saveAsGuest),
+    hatBegleitperson: Boolean(passenger.hatBegleitperson),
+    hilfsmittel: passenger.hilfsmittel?.trim() || null,
     abholadresse: passenger.pickupAddress,
     zieladresse: passenger.destinationAddress,
-    ...getTimes(passenger, date, loadedRide, nextDayLimit),
+    ...getPassengerTimes(passenger, date, endDate, loadedRide, nextDayLimit),
     // Empty means unchanged, and for a new passenger the last place.
     reihenfolge: null,
     status: null,

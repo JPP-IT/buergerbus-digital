@@ -58,8 +58,10 @@ public sealed class RideTimeValidationTests
     [Theory]
     [InlineData(null, null, null)]
     // Exactly at the start and at the end of the ride.
-    [InlineData("22:00", "22:00", null)]
-    [InlineData("2027-03-11T01:00", "2027-03-11T01:00", null)]
+    [InlineData("22:00", "2027-03-11T01:00", null)]
+    [InlineData("22:00", "22:00", "Die Ausstiegszeit von Anna Test muss nach dem Einstieg liegen.")]
+    [InlineData(null, "22:00", "Die Ausstiegszeit von Anna Test muss nach dem Einstieg liegen.")]
+    [InlineData("2027-03-11T01:00", null, "Die Ausstiegszeit von Anna Test muss nach dem Einstieg liegen.")]
     // After midnight, on the next day.
     [InlineData("23:50", "2027-03-11T00:10", null)]
     [InlineData("21:59", null, "Die Abholzeit von Anna Test darf nicht vor Beginn der Fahrt liegen.")]
@@ -72,13 +74,25 @@ public sealed class RideTimeValidationTests
     public void PassengersTravelWithinTheRide(string? pickup, string? arrival, string? expected)
         => Assert.Equal(expected, Validate(Ride("22:00", "2027-03-11T01:00"), Passenger("Anna", pickup, arrival)));
 
+    // The usual duration of a ride is one hour here.
     [Fact]
-    public void WithoutAnEndOnlyTheStartLimitsThePassengers()
+    public void ADraftWithoutAnEndTakesAsLongAsUsual()
     {
         var ride = Ride("09:00", null);
 
-        Assert.Null(Validate(ride, isDraft: true, passengers: [Passenger("Anna", "2027-03-12T09:00", null)]));
-        Assert.NotNull(Validate(ride, isDraft: true, passengers: [Passenger("Anna", "08:59", null)]));
+        Assert.Null(Validate(ride, isDraft: true, passengers: [Passenger("Anna", "09:59", null)]));
+        Assert.Equal("Die Abholzeit von Anna Test liegt nach dem Ende der Fahrt.", Validate(ride, isDraft: true, passengers: [Passenger("Anna", "10:01", null)]));
+        Assert.Equal("Die Abholzeit von Anna Test darf nicht vor Beginn der Fahrt liegen.", Validate(ride, isDraft: true, passengers: [Passenger("Anna", "08:59", null)]));
+    }
+
+    // An old ride can be without a usable end. Its passengers can still be changed.
+    [Fact]
+    public void WithoutAnyEndOnlyTheStartLimitsOnePassenger()
+    {
+        var start = Parse("09:00")!.Value;
+
+        Assert.Null(new RideTimeValidationService().ValidateParticipant(start, null, Passenger("Anna", "2027-03-12T09:00", null)));
+        Assert.NotNull(new RideTimeValidationService().ValidateParticipant(start, null, Passenger("Anna", "08:59", null)));
     }
 
     [Fact]
@@ -95,7 +109,7 @@ public sealed class RideTimeValidationTests
         => Validate(ride, isDraft: false, isRental: false, passengers);
 
     private static string? Validate(FahrtMetaDto ride, bool isDraft = false, bool isRental = false, params CreateFahrtTeilnehmerDto[] passengers)
-        => new RideTimeValidationService().Validate(ride, passengers, isDraft, isRental);
+        => new RideTimeValidationService().Validate(ride, passengers, isDraft, isRental, defaultDurationMinutes: 60);
 
     private static FahrtMetaDto Ride(string? start, string? end)
         => new("Testfahrt", Parse($"{Day}T00:00")!.Value, null, "Testziel", "standard", Parse(start) ?? default, Parse(end), null, "Offen", null, null, null);

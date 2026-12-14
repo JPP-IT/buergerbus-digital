@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -17,7 +18,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
-            RideConflictService conflictService
+            RideConflictService conflictService,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -28,10 +30,11 @@ public static partial class FahrtenEndpoints
             // Nobody is in the ride yet, so there are no ids to keep.
             request = request with { Teilnehmer = request.Teilnehmer.Select(passenger => passenger with { Id = null }).ToList() };
 
-            await db.Database.BeginTransactionAsync();
+            await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             await LockRegularPassengersAsync(db, request.Teilnehmer);
 
-            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService);
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration);
             if (validation is not null)
             {
                 return validation;
@@ -98,7 +101,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
-            RideConflictService conflictService
+            RideConflictService conflictService,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -121,7 +125,8 @@ public static partial class FahrtenEndpoints
             // Without a stated initiative the ride stays where it is, also for an admin of another one.
             request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? ride.InitiativeId } };
 
-            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, ride);
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, ride);
             if (writeValidation is not null)
             {
                 return writeValidation;

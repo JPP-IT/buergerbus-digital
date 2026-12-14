@@ -262,7 +262,9 @@ public static partial class FahrtenEndpoints
         })
         .RequireAuthorization();
 
-        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (int id, int fahrzeugId, AppDbContext db, HttpContext httpContext) =>
+        app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (
+            int id, int fahrzeugId, AppDbContext db, HttpContext httpContext,
+            SystemSettingsService settings, RideConflictService conflictService) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -279,6 +281,7 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
+            await RideOccupancyService.LockVehicleAsync(db, fahrzeugId);
             var fahrzeug = await db.Fahrzeuge.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fahrzeugId);
             if (fahrzeug is null)
                 return Results.NotFound("Fahrzeug wurde nicht gefunden.");
@@ -288,6 +291,19 @@ public static partial class FahrtenEndpoints
 
             if (!fahrzeug.Aktiv)
                 return Results.BadRequest("Fahrzeug ist inaktiv.");
+
+            var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+            if (RideOccupancyService.ForRide(fahrt, fahrzeug.Kapazitaet, defaultDuration)?.MaximaleBelegung > fahrzeug.Kapazitaet)
+                return Results.BadRequest(CapacityError(fahrzeug.Kapazitaet));
+
+            if (!IsDraft(fahrt.Status) && !IsCancelledRideStatus(fahrt.Status))
+            {
+                var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
+                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId);
+                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp));
+                if (conflict is not null)
+                    return Results.Conflict(conflict);
+            }
 
             fahrt.FahrzeugId = fahrzeugId;
 

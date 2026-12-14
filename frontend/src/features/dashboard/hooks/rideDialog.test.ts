@@ -75,7 +75,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
       ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
-      maxPassengersForActiveRide: 8, isPassengerLimitReached: false, saveRide: actions.saveRide,
+      saveRide: actions.saveRide,
     })
   }))
   assertEqual(waiting.length, 0, 'alle Schritte ausgeführt')
@@ -87,12 +87,12 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
   return { ...result, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), request, sent: sent as BackendFahrtWriteDto | null, message: messages.at(-1) ?? null, inCalendar: calendar.map(({ title }) => title) }
 }
 
-function passenger(id: number, vorname: string, nachname: string, startzeit: string | null, changes: Partial<Segment> & { telefonnummer?: string } = {}, ...more: Partial<Segment>[]) {
-  const { telefonnummer = `+49 000 ${id}`, ...segment } = changes
+function passenger(id: number, vorname: string, nachname: string, startzeit: string | null, changes: Partial<Segment> & { telefonnummer?: string; hatBegleitperson?: boolean; hilfsmittel?: string } = {}, ...more: Partial<Segment>[]) {
+  const { telefonnummer = `+49 000 ${id}`, hatBegleitperson = false, hilfsmittel = null, ...segment } = changes
   const first: Segment = { id: id * 10, fahrtTeilnehmerId: id, abholadresse: `Testweg ${id}`, zieladresse: 'Rathaus', startzeit, endzeit: null, ...segment }
   return {
     id, fahrtId: 1, fahrgastId: segment.fahrgastId ?? null, vorname, nachname, adresse: 'Wohnung 1', telefonnummer, istAbgehakt: false, istTemporaer: true,
-    alsStammgastGespeichert: false, teilstrecken: [first, ...more.map((item) => ({ ...first, ...item }))],
+    alsStammgastGespeichert: false, hatBegleitperson, hilfsmittel, teilstrecken: [first, ...more.map((item) => ({ ...first, ...item }))],
   }
 }
 
@@ -110,8 +110,9 @@ function unchanged({ teilnehmer, ...ride }: BackendFahrtDto): BackendFahrtWriteD
       titel: ride.titel, datum: ride.datum.slice(0, 10), datumBis: ride.datumBis?.slice(0, 10) ?? null, zielort: ride.zielort, fahrttyp: ride.fahrttyp, startzeit: ride.startzeit,
       endzeit: ride.endzeit ?? null, bemerkung: ride.bemerkung ?? null, status: ride.status, fahrerId: ride.fahrerId ?? null, fahrzeugId: ride.fahrzeugId ?? null, initiativeId: 1,
     },
-    teilnehmer: (teilnehmer ?? []).map(({ id, fahrgastId, vorname, nachname, telefonnummer, teilstrecken }) => ({
-      id, fahrgastId: fahrgastId ?? null, vorname, nachname, adresse: null, telefonnummer: telefonnummer ?? null, alsStammgastSpeichern: false, abholadresse: teilstrecken![0].abholadresse,
+    teilnehmer: (teilnehmer ?? []).map(({ id, fahrgastId, vorname, nachname, telefonnummer, hatBegleitperson = false, hilfsmittel = null, teilstrecken }) => ({
+      id, fahrgastId: fahrgastId ?? null, vorname, nachname, adresse: null, telefonnummer: telefonnummer ?? null, alsStammgastSpeichern: false, hatBegleitperson, hilfsmittel,
+      abholadresse: teilstrecken![0].abholadresse,
       zieladresse: teilstrecken![0].zieladresse, startzeit: teilstrecken![0].startzeit ?? null, endzeit: teilstrecken![0].endzeit ?? null, reihenfolge: null, status: null,
     })),
   }
@@ -125,7 +126,7 @@ async function check(label: string, from: BackendFahrtDto, steps: Step[], expect
   const before = unchanged(from)
   const byId = (list: BackendFahrtWriteDto['teilnehmer']) => [...list].sort((left, right) => (left.id ?? 999) - (right.id ?? 999))
   const passengers = before.teilnehmer.filter(({ id }) => expected.teilnehmer?.[id!] !== null).map((item) => ({ ...item, ...expected.teilnehmer?.[item.id!] }))
-  const added = { id: null, fahrgastId: null, vorname: '', nachname: '', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, abholadresse: '', zieladresse: '', startzeit: null, endzeit: null, reihenfolge: null, status: null }
+  const added = { id: null, fahrgastId: null, vorname: '', nachname: '', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '', startzeit: null, endzeit: null, reihenfolge: null, status: null }
   assertEqual(result.sent && { ...result.sent, teilnehmer: byId(result.sent.teilnehmer) }, {
     fahrt: { ...before.fahrt, ...expected.fahrt },
     teilnehmer: byId([...passengers, ...(expected.added ? [{ ...added, ...expected.added }] : [])]),
@@ -141,7 +142,7 @@ const nightRide = ride({
   teilnehmer: [
     passenger(21, 'Anna Maria', 'von der Test', `${day}23:30:00`, { zieladresse: 'Klinik', endzeit: `${day}23:40:00` }, { zieladresse: 'Zuhause', startzeit: `${day}23:50:00`, endzeit: `${next}00:05:00` }),
     { ...passenger(22, 'Bert', 'Test', `${next}00:15:00`, { fahrgastId: 77, endzeit: `${next}00:40:00` }), alsStammgastGespeichert: true },
-    passenger(23, 'Cora', 'Test', null),
+    passenger(23, 'Cora', 'Test', null, { hatBegleitperson: true, hilfsmittel: 'Rollator' }),
   ],
 })
 const themeRide = ride({ titel: 'Markt', fahrttyp: 'theme', zielort: 'Marktplatz', teilnehmer: [passenger(31, 'Anna', 'Test', `${day}09:00:00`, { zieladresse: 'Marktplatz' })] })
@@ -162,7 +163,7 @@ await check('unverändert: unvollständiger Entwurf', incomplete, [], {}, 'saved
 await check('unverändert: Vermietung ohne Uhrzeiten', { ...rental, startzeit: `${day}00:00:00`, endzeit: null, status: 'Gespeichert' }, [], {}, 'saved')
 await check('unvollständiger Fahrgast bleibt beim Veröffentlichen', incomplete, [], { fahrt: { status: 'Offen' } })
 
-const change = (id: number, field: 'name' | 'phone' | 'pickupAddress' | 'destinationAddress' | 'time', value: string): Step => (dialog) => dialog.updatePassengerField(id, field, value)
+const change = (id: number, field: 'name' | 'phone' | 'pickupAddress' | 'destinationAddress' | 'time' | 'endTime' | 'hilfsmittel', value: string): Step => (dialog) => dialog.updatePassengerField(id, field, value)
 const remove = (id: number): Step => (dialog) => dialog.removePassengerField(id)
 const add = (changes: Partial<Record<Parameters<typeof change>[1], string>>): Step[] => [
   (dialog) => dialog.addPassengerField(),
@@ -177,12 +178,16 @@ await check('Nachname bei zwei Vornamen', nightRide, [change(21, 'name', 'Anna M
 await check('anderer Name ist kein Stammgast mehr', nightRide, [change(22, 'name', 'Bernd Test')], { teilnehmer: { 22: { vorname: 'Bernd', fahrgastId: null } } })
 await check('anderer Stammgast in der Zeile', nightRide, [(dialog) => dialog.autofillPassengerFromKnownGuest(22, 5)],
   { teilnehmer: { 22: { fahrgastId: 5, vorname: 'Eva', nachname: 'Marie Stamm', telefonnummer: '+49 000 5', abholadresse: 'Stammweg 5' } } })
-await check('spätere Abholzeit', nightRide, [change(21, 'time', '23:45')], { fahrt: { startzeit: `${day}23:45:00` }, teilnehmer: { 21: { startzeit: `${day}23:45:00`, endzeit: null } } })
-await check('spätere Abholzeit nach Mitternacht', nightRide, [change(22, 'time', '00:20')], { teilnehmer: { 22: { startzeit: `${next}00:20:00`, endzeit: null } } })
-await check('neuer Fahrgast nach Mitternacht', nightRide, add({ name: 'Dora Neu', time: '00:30' }), { added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${next}00:30:00` } })
-await check('nur noch jemand nach Mitternacht', nightRide, [remove(21), change(22, 'time', '00:20')], { teilnehmer: { 21: null, 22: { startzeit: `${next}00:20:00`, endzeit: null } } })
+await check('spätere Abholzeit', nightRide, [change(21, 'time', '23:35')], { fahrt: { startzeit: `${day}23:35:00` }, teilnehmer: { 21: { startzeit: `${day}23:35:00` } } })
+await check('spätere Abholzeit nach Mitternacht', nightRide, [change(22, 'time', '00:20')], { teilnehmer: { 22: { startzeit: `${next}00:20:00` } } })
+await check('späterer Ausstieg', nightRide, [change(22, 'endTime', '00:45')], { teilnehmer: { 22: { endzeit: `${next}00:45:00` } } })
+await check('ohne Ausstieg', nightRide, [change(22, 'endTime', '')], { teilnehmer: { 22: { endzeit: null } } })
+await check('Begleitperson', nightRide, [(dialog) => dialog.updatePassengerField(22, 'hatBegleitperson', true)], { teilnehmer: { 22: { hatBegleitperson: true } } })
+await check('Hilfsmittel', nightRide, [change(23, 'hilfsmittel', ' ')], { teilnehmer: { 23: { hilfsmittel: null } } })
+await check('neuer Fahrgast nach Mitternacht', nightRide, add({ name: 'Dora Neu', time: '00:30', endTime: '00:50' }), { added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${next}00:30:00`, endzeit: `${next}00:50:00` } })
+await check('nur noch jemand nach Mitternacht', nightRide, [remove(21), change(22, 'time', '00:20')], { teilnehmer: { 21: null, 22: { startzeit: `${next}00:20:00` } } })
 // The server refuses this one, and nobody is picked up a day too early.
-await check('Abholung erst nach dem Ende', nightRide, [change(22, 'time', '01:15')], { teilnehmer: { 22: { startzeit: `${next}01:15:00`, endzeit: null } } })
+await check('Abholung erst nach dem Ende', nightRide, [change(22, 'time', '01:15')], { teilnehmer: { 22: { startzeit: `${next}01:15:00` } } })
 await check('Fahrt über zwei Tage', twoDays, [change(51, 'time', '08:05')], { fahrt: { startzeit: `${day}08:05:00` }, teilnehmer: { 51: { startzeit: `${day}08:05:00` } } })
 await check('neuer Fahrgast einer Fahrt über zwei Tage', twoDays, add({ name: 'Dora Neu', time: '08:30' }), { added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${day}08:30:00` } })
 // It starts before midnight now, so what is after midnight is on the next day.
@@ -254,7 +259,7 @@ assertEqual([created.request, created.sent], ['POST /api/v1/rides', {
     bemerkung: null, status: 'Zugewiesen', fahrerId: 11, fahrzeugId: 3, initiativeId: 1,
   },
   teilnehmer: [{
-    id: null, fahrgastId: null, vorname: 'Dora', nachname: 'Neu', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, abholadresse: '', zieladresse: '',
+    id: null, fahrgastId: null, vorname: 'Dora', nachname: 'Neu', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '',
     startzeit: '2026-12-20T23:30:00', endzeit: null, reihenfolge: null, status: null,
   }],
 }], 'neue Fahrt')

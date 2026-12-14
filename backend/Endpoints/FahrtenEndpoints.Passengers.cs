@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -18,7 +19,8 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext,
             AuditService audit,
-            RideTimeValidationService timeValidation
+            RideTimeValidationService timeValidation,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -33,7 +35,7 @@ public static partial class FahrtenEndpoints
             }
 
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation);
+                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, settings);
             if (refusal is not null)
             {
                 return refusal;
@@ -51,7 +53,8 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext,
             AuditService audit,
-            RideTimeValidationService timeValidation
+            RideTimeValidationService timeValidation,
+            SystemSettingsService settings
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -67,7 +70,7 @@ public static partial class FahrtenEndpoints
 
             var passenger = ride.Teilnehmer.Single(item => item.Id == id);
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation);
+                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, settings);
             if (refusal is not null)
             {
                 return refusal;
@@ -122,8 +125,10 @@ public static partial class FahrtenEndpoints
     // so it is checked against what is really there. Without a commit, the end of the request takes everything back.
     private static async Task<Fahrten?> LoadRideAsync(AppDbContext db, int id, params IEnumerable<CreateFahrtTeilnehmerDto> requests)
     {
-        await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrten WHERE Id = {id} FOR UPDATE");
+        // Always in this order: the ride, its regular passengers, then the vehicle. Every query sees what was stored
+        // before it, so the seats are right although the vehicle is locked last.
+        await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await RideOccupancyService.LockRideAsync(db, id);
         await LockRegularPassengersAsync(db, requests);
 
         return await db.Fahrten
@@ -193,7 +198,11 @@ public static partial class FahrtenEndpoints
             ride.Status = ResolveStatus(ride);
             await db.SaveChangesAsync();
             await writeLog();
-            var saved = (await ToDtosAsync(db, [ride])).Single();
+
+            // The answer shows the free seats. The vehicle can be another one now.
+            await db.Fahrzeuge.Where(vehicle => vehicle.Id == ride.FahrzeugId).LoadAsync();
+            var settings = await httpContext.RequestServices.GetRequiredService<SystemSettingsService>().GetAsync();
+            var saved = (await ToDtosAsync(db, [ride], settings.DefaultRideDurationMinutes)).Single();
 
             // Last, because an error after it would report a ride as lost that is stored.
             await transaction.CommitAsync();
@@ -290,6 +299,8 @@ public static partial class FahrtenEndpoints
         }
 
         passenger.Telefonnummer = phone;
+        passenger.HatBegleitperson = request.HatBegleitperson;
+        passenger.Hilfsmittel = string.IsNullOrWhiteSpace(request.Hilfsmittel) ? null : request.Hilfsmittel.Trim();
         segment.Abholadresse = request.Abholadresse.Trim();
         segment.Zieladresse = request.Zieladresse.Trim();
         segment.Startzeit = request.Startzeit;

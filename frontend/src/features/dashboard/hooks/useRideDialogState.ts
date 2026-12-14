@@ -64,6 +64,7 @@ type UseRideDialogStateResult = {
   setRentalVehicleId: Dispatch<SetStateAction<number | null>>;
   rideSaveError: string | null;
   setRideSaveError: Dispatch<SetStateAction<string | null>>;
+  defaultRideDurationMinutes: number;
   visibleFahrzeuge: Fahrzeug[];
   resetRideForms: () => void;
   resetRentalForm: (dateValue: string) => void;
@@ -302,10 +303,7 @@ export function useRideDialogState({
         (vehicle) => vehicle.id === currentRideForm.fahrzeugId,
       );
 
-      if (
-        !selectedFahrzeug ||
-        currentRideForm.passengers.length >= selectedFahrzeug.kapazitaet
-      ) {
+      if (!selectedFahrzeug) {
         return currentState;
       }
 
@@ -599,6 +597,7 @@ export function useRideDialogState({
     setRentalVehicleId,
     rideSaveError,
     setRideSaveError,
+    defaultRideDurationMinutes,
     visibleFahrzeuge,
     resetRideForms,
     resetRentalForm,

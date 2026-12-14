@@ -360,7 +360,8 @@ public static class FahrgastEndpoints
                 .SetProperty(passenger => passenger.Vorname, fahrgast.Vorname)
                 .SetProperty(passenger => passenger.Nachname, fahrgast.Nachname)
                 .SetProperty(passenger => passenger.Adresse, string.Empty)
-                .SetProperty(passenger => passenger.Telefonnummer, string.Empty));
+                .SetProperty(passenger => passenger.Telefonnummer, string.Empty)
+                .SetProperty(passenger => passenger.Hilfsmittel, (string?)null));
 
         await db.SaveChangesAsync();
     }

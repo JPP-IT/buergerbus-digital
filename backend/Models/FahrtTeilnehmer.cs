@@ -22,6 +22,9 @@ namespace BuergerbusAPI.Models
         public bool AlsStammgastGespeichert { get; set; }
         public DateTime? AnonymisiertAm { get; set; }
 
+        public bool HatBegleitperson { get; set; }
+        public string? Hilfsmittel { get; set; }
+
         public List<Teilstrecke> Teilstrecken { get; set; } = new();
     }
 }

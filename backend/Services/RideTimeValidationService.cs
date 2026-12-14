@@ -5,7 +5,7 @@ namespace BuergerbusAPI.Services;
 /// <summary>Central, server-side validation of ride and pickup time ranges.</summary>
 public sealed class RideTimeValidationService
 {
-    public string? Validate(FahrtMetaDto ride, IEnumerable<CreateFahrtTeilnehmerDto> participants, bool isDraft, bool isRental)
+    public string? Validate(FahrtMetaDto ride, IEnumerable<CreateFahrtTeilnehmerDto> participants, bool isDraft, bool isRental, int defaultDurationMinutes)
     {
         if (ride.Datum == default)
             return "Fahrtdatum ist erforderlich.";
@@ -29,7 +29,8 @@ public sealed class RideTimeValidationService
         if (ride.Endzeit.HasValue && !isRental && ride.Endzeit.Value.Date > ride.Datum.Date.AddDays(1))
             return "Die Endzeit liegt außerhalb des zulässigen Fahrtdatums.";
 
-        return participants.Select(participant => ValidateParticipant(ride.Startzeit, ride.Endzeit, participant)).FirstOrDefault(error => error is not null);
+        var end = isRental ? ride.Endzeit : RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes);
+        return participants.Select(participant => ValidateParticipant(ride.Startzeit, end, participant)).FirstOrDefault(error => error is not null);
     }
 
     public string? ValidateParticipant(DateTime rideStart, DateTime? rideEnd, CreateFahrtTeilnehmerDto participant)
@@ -48,6 +49,9 @@ public sealed class RideTimeValidationService
 
         if (participant.Endzeit > rideEnd)
             return $"Die Teilstrecken-Endzeit von {DisplayName(participant)} liegt nach dem Ende der Fahrt.";
+
+        if ((participant.Endzeit ?? rideEnd) <= (participant.Startzeit ?? rideStart))
+            return $"Die Ausstiegszeit von {DisplayName(participant)} muss nach dem Einstieg liegen.";
 
         return null;
     }

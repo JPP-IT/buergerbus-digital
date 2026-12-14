@@ -471,6 +471,13 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("FahrtId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("HatBegleitperson")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Hilfsmittel")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<bool>("IstAbgehakt")
                         .HasColumnType("tinyint(1)");
 
