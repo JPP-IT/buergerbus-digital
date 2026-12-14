@@ -53,8 +53,9 @@ niemand vergibt Passwörter für andere.
 | Passwort vergessen | `/reset-password` | 60 Minuten | ersetzt frühere Reset-Links, eine offene Einladung bleibt gültig |
 
 Jeder Link gilt einmal. Sobald ein Passwort gesetzt ist, sind alle offenen Links des Kontos
-verbraucht. In der Datenbank steht nur der SHA-256-Hash des Links. Die Fristen stehen in
-`PasswordResetTokenHelper`.
+verbraucht. Zum Prüfen speichert die Datenbank nur den SHA-256-Hash des Links. Der Link selbst
+steht im Mail-Ausgang (`EmailOutbox`), bis die Mail verschickt ist, bei Einladungen höchstens bis
+zum letzten fehlgeschlagenen Versuch. Die Fristen stehen in `PasswordResetTokenHelper`.
 
 Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passwort gesetzt), „Aktiv“
 oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
