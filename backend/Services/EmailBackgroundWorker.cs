@@ -33,12 +33,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
             await db.SaveChangesAsync(ct);
             await SendAsync(scope, item.Id, settings.MaxEmailAttempts, ct);
         }
-        if (settings.EnableEmailHistoryCleanup)
-        {
-            var cutoff = now.AddDays(-settings.EmailHistoryRetentionDays);
-            var expired = await db.EmailOutbox.Where(item => (item.Status == "Sent" || item.Status == "Failed" || item.Status == "Cancelled") && item.CreatedAtUtc < cutoff).ToListAsync(ct);
-            if (expired.Count > 0) { db.EmailOutbox.RemoveRange(expired); await db.SaveChangesAsync(ct); }
-        }
+        // The mail history is deleted by the daily retention cleanup.
     }
 
     private static async Task SendAsync(IServiceScope scope, Guid id, int maxAttempts, CancellationToken ct)

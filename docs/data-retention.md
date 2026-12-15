@@ -2,35 +2,54 @@
 
 Die Administration stellt die Fristen unter **Einstellungen › Löschfristen** selbst ein
 (`GET`/`PUT /api/v1/admin/settings`, nur `Admin`). Die Startwerte sind Vorschläge; geändert wird nur dort,
-nicht im Code. Jede Änderung steht im Änderungsprotokoll als `SETTINGS_CHANGED` mit Feld, altem und neuem Wert.
+nicht im Code. Wer eine Frist verkürzt, bestätigt das vorher. Jede Änderung steht im Änderungsprotokoll als
+`SETTINGS_CHANGED`, je geändertem Feld mit altem und neuem Wert (z. B. `auditLogRetentionDays: 180 → 30`).
 
-| Daten | Frist | Startwert | Grenzen | Wo gelöscht |
-|---|---|---|---|---|
-| Änderungsprotokoll (`AuditLogs`) | Tage ab dem Eintrag | 180 | 30–3650 | `RetentionCleanupService` |
-| Versandprotokoll der Benachrichtigungen (`Notifications` samt `NotificationRecipients`) | Tage ab dem Anlegen | 180 | 1–3650 | `RetentionCleanupService` |
-| Hinweise im Dashboard (`AdminNotifications`) | dieselbe Frist, gezählt ab „gültig bis“ oder ab dem Ausschalten | 180 | 1–3650 | `RetentionCleanupService` |
-| Anmeldesitzungen (`RefreshSessions`) | fest 30 Tage nach Ablauf | – | – | `RetentionCleanupService` |
-| Links für Einladung und neues Passwort (`PasswordResetTokens`) | fest 30 Tage nach Ablauf | – | – | `RetentionCleanupService` |
-| Mailverlauf (`EmailOutbox`, versendet oder gescheitert) | Tage ab dem Anlegen | 180 | 1–3650 | `EmailBackgroundWorker` |
-| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach der Fahrt, dann anonymisiert | 7 | 1–365 | `TemporaryParticipantCleanupService` |
+| Daten | Frist | Startwert | Grenzen |
+|---|---|---|---|
+| Änderungsprotokoll (`AuditLogs`) | Tage ab dem Eintrag | 180 | 30–3650 |
+| Versandprotokoll der Benachrichtigungen (`Notifications` samt `NotificationRecipients`) | Tage ab dem Anlegen | 180 | 1–3650 |
+| Hinweise im Dashboard (`AdminNotifications`) | dieselbe Frist wie die Benachrichtigungen, gezählt wie unten beschrieben | 180 | 1–3650 |
+| Mailverlauf (`EmailOutbox`, versendet, gescheitert oder abgebrochen) | Tage ab dem Anlegen | 180 | 1–3650 |
+| Anmeldesitzungen (`RefreshSessions`) | fest 30 Tage nach Ablauf | – | – |
+| Links für Einladung und neues Passwort (`PasswordResetTokens`) | fest 30 Tage nach Ablauf | – | – |
+| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert | 7 | 1–365 |
 
-- Ein Hinweis im Dashboard ohne „gültig bis“ bleibt, solange er eingeschaltet ist.
-- Sitzungen und Links bleiben einen Monat über ihren Ablauf hinaus, damit ein schon benutzter Link noch
-  „Passwort schon gesetzt“ meldet statt „ungültig“. Danach sind sie für niemanden mehr nutzbar.
-- Stammgäste haben eigene Regeln (inaktiv nach längerer Zeit ohne Fahrt, Löschen mit Anonymisierung in
-  vergangenen Fahrten); sie gehören zur Fahrgastverwaltung und nicht zu diesem Lauf.
+Alles bis auf die einmaligen Fahrgäste löscht `RetentionCleanupService`. Die einmaligen Fahrgäste
+anonymisiert `TemporaryParticipantCleanupService`, heute nur bei Fahrten mit Status „Abgeschlossen“.
+Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrgastverwaltung und folgen dort.
+
+- **Hinweise im Dashboard:** Mit Enddatum zählt die Frist ab dem Enddatum. Ohne Enddatum bleibt ein Hinweis,
+  solange er eingeschaltet ist; ausgeschaltet zählt sie ab der letzten Änderung oder ab seinem Beginn, je
+  nachdem, was später liegt. Ein ausgeschaltet vorbereiteter Hinweis für später bleibt also stehen.
+- **Benachrichtigungen,** deren Mails noch versendet werden (`Pending`, `Processing`), bleiben, bis der Versand
+  abgeschlossen ist. Noch nicht versendete Mails löscht der Lauf nie.
+- **Mailverlauf:** Der Schalter `enableEmailHistoryCleanup` (nur über die API, Standard „an“) schaltet das
+  Löschen des Mailverlaufs ab. Die Einstellungsseite zeigt dann einen Hinweis.
+- **Sitzungen und Links** bleiben einen Monat über ihren Ablauf hinaus, damit ein schon benutzter Link noch
+  „Passwort schon gesetzt“ meldet statt „ungültig“. Danach sind sie für niemanden mehr nutzbar; ein gelöschter
+  Link meldet „ungültig“ und verweist auf „Passwort vergessen“. Abmelden, neue Passwörter und neue Links
+  ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht in die Quere.
+- **Nachweise:** Einträge `SETTINGS_CHANGED` und `RETENTION_CLEANUP` belegen, wer eine Frist geändert hat und
+  was gelöscht wurde. Sie bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage.
 
 ## Ablauf
 
 `RetentionCleanupBackgroundService` startet mit der Anwendung und läuft danach einmal am Tag. Er löscht über alle
-Initiativen hinweg, in Schritten von höchstens 1000 Zeilen über den Primärschlüssel, damit ein großer Rückstand
-(z. B. beim ersten Lauf nach einer Übernahme) keine Tabelle lange sperrt. Ein Lauf, der etwas gelöscht hat,
-schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins Änderungsprotokoll.
+Initiativen hinweg in Schritten über den Primärschlüssel: höchstens 1000 Einträge je Schritt, bei
+Benachrichtigungen kommen deren Empfänger dazu. So sperrt auch ein großer Rückstand (z. B. beim ersten Lauf
+nach einer Übernahme) keine Tabelle lange.
+
+Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
+Änderungsprotokoll. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
+`failure` und nennt sie unter `failed`, der nächste Lauf versucht es erneut.
 
 Bestehende Datenbanken bekommen bei der Migration die Startwerte (nicht 0). Fehlt ein Wert trotzdem, gilt der
 Startwert; eine fehlende Frist bedeutet nie „alles löschen“.
 
 ## Tests
 
-`tests/BuergerbusAPI.Tests/RetentionCleanupTests.cs`: Startwerte, Grenzen, Protokoll der Änderung, je Datenart
-alt gelöscht und knapp innerhalb der Frist behalten, großer Rückstand, Lauf beim Start, Werte nach der Migration.
+`tests/BuergerbusAPI.Tests/RetentionCleanupTests.cs`: Startwerte, Grenzen, Protokoll der Änderung in der
+Detailansicht, je Datenart alt gelöscht und innerhalb der Frist behalten (auch auf die Stunde), eigene Frist je
+Datenart, Nachweise, offene Mails, großer Rückstand, ein scheiternder Schritt, gleichzeitiges Abmelden und neue
+Passwörter, Lauf beim Start, Werte nach der Migration und fehlende Werte.

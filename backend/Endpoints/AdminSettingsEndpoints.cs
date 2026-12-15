@@ -1,6 +1,8 @@
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Services;
+using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
 namespace BuergerbusAPI.Endpoints;
 public static class AdminSettingsEndpoints
 {
@@ -16,7 +18,7 @@ public static class AdminSettingsEndpoints
     var settings = await service.UpdateAsync(request, userId, ct);
     var after = SystemSettingsService.ToDto(settings);
     // Who changed which value, e.g. a retention period, stays traceable with the old and the new value.
-    await audit.WriteAsync("SETTINGS_CHANGED", "SystemSettings", "success", userId, settings.Id.ToString(), metadata: new { changes = Changes(before, after) });
+    await audit.WriteAsync("SETTINGS_CHANGED", "SystemSettings", "success", userId, settings.Id.ToString(), metadata: Changes(before, after));
     return Results.Ok(after);
    }
    catch (ArgumentOutOfRangeException) { return Results.BadRequest("Die Einstellungen sind ungültig."); }
@@ -24,10 +26,12 @@ public static class AdminSettingsEndpoints
   return app;
  }
 
- private static object[] Changes(SystemSettingsDto before, SystemSettingsDto after) => typeof(SystemSettingsDto).GetProperties()
+ // One entry per changed field, e.g. "auditLogRetentionDays": "180 → 30", so the details of the log show it as it is.
+ private static Dictionary<string, string> Changes(SystemSettingsDto before, SystemSettingsDto after) => typeof(SystemSettingsDto).GetProperties()
   .Where(property => property.Name != nameof(SystemSettingsDto.UpdatedAtUtc))
-  .Select(property => (Field: property.Name, Before: property.GetValue(before), After: property.GetValue(after)))
+  .Select(property => (Field: JsonNamingPolicy.CamelCase.ConvertName(property.Name), Before: property.GetValue(before), After: property.GetValue(after)))
   .Where(change => !Equals(change.Before, change.After))
-  .Select(change => (object)new { field = change.Field, before = change.Before, after = change.After })
-  .ToArray();
+  .ToDictionary(change => change.Field, change => $"{Show(change.Before)} → {Show(change.After)}");
+
+ private static string Show(object? value) => value is bool flag ? (flag ? "an" : "aus") : Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
 }

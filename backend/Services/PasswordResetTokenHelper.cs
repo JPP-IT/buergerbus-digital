@@ -8,7 +8,7 @@ public static class PasswordResetTokenHelper
 {
     public const int InvitationLifetimeDays = 7;
     public const int ResetLifetimeMinutes = 60;
-    public const string InvalidLinkMessage = "Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail.";
+    public const string InvalidLinkMessage = "Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail oder nutze „Passwort vergessen“.";
 
     public static string GenerateToken()
     {

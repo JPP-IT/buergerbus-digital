@@ -7,7 +7,8 @@ Arbeitsspeicher des Browsers. Nach Ablauf oder nach einem Neuladen der Seite hol
 Refresh-Cookie (14 Tage, HttpOnly, Secure, SameSite=Strict, nur für `/api/v1/auth`) ein neues
 Token; das Cookie wird dabei jedes Mal ausgetauscht. Das vorige Cookie gilt noch eine Minute,
 falls eine Antwort verloren geht oder zwei Tabs gleichzeitig laden. Danach beendet seine
-Verwendung alle Sitzungen des Kontos.
+Verwendung alle Sitzungen des Kontos, solange die alte Sitzung gespeichert ist: bis 30 Tage nach ihrem
+Ablauf, danach löscht sie der tägliche Lauf (siehe [data-retention.md](data-retention.md)).
 
 Abmelden verwirft das Token in diesem Tab und sperrt das Refresh-Cookie in diesem Browser. Ein
 neues Passwort beendet alle Sitzungen des Kontos: Eine serverseitig geprüfte `AuthVersion`

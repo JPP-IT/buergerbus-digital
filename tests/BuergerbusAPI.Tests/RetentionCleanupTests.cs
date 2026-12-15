@@ -8,8 +8,10 @@ using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -59,14 +61,31 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
 
         await WithSettingsAsync(before with { AuditLogRetentionDays = 365 }, async () =>
         {
-            var log = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
-                .Where(item => item.Action == "SETTINGS_CHANGED").OrderByDescending(item => item.Id).FirstAsync());
-            using var metadata = JsonDocument.Parse(log.MetadataJson!);
-            var change = Assert.Single(metadata.RootElement.GetProperty("changes").EnumerateArray());
-            Assert.Equal("AuditLogRetentionDays", change.GetProperty("field").GetString());
-            Assert.Equal(before.AuditLogRetentionDays.ToString(), change.GetProperty("before").GetRawText());
-            Assert.Equal("365", change.GetProperty("after").GetRawText());
+            // Read where the administration reads it: the details of the log entry.
+            var id = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
+                .Where(item => item.Action == "SETTINGS_CHANGED").OrderByDescending(item => item.Id).Select(item => item.Id).FirstAsync());
+            var admin = await api.ClientAsync(TestAccounts.AdminA);
+            var detail = await admin.GetFromJsonAsync<AuditLogDetailDto>($"/api/v1/admin/audit-logs/{id}");
+
+            Assert.NotNull(detail);
+            var change = Assert.Single(detail.Metadata);
+            Assert.Equal("auditLogRetentionDays", change.Key);
+            Assert.Equal($"{before.AuditLogRetentionDays} → 365", change.Value);
         });
+    }
+
+    [MariaDbFact]
+    public async Task ProofsOfChangedSettingsAndOfDeletionsOutlastThePeriod()
+    {
+        var settingsChanged = await AddAuditLogAsync(Now.AddDays(-181), action: "SETTINGS_CHANGED");
+        var deletionRun = await AddAuditLogAsync(Now.AddDays(-181), action: "RETENTION_CLEANUP");
+        var beyondTheLongestPeriod = await AddAuditLogAsync(Now.AddDays(-SystemSettingsService.MaxRetentionDays - 1), action: "RETENTION_CLEANUP");
+
+        await CleanupAsync();
+
+        Assert.True(await AuditLogExistsAsync(settingsChanged));
+        Assert.True(await AuditLogExistsAsync(deletionRun));
+        Assert.False(await AuditLogExistsAsync(beyondTheLongestPeriod));
     }
 
     [MariaDbFact]
@@ -81,6 +100,40 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         Assert.False(await AuditLogExistsAsync(old));
         Assert.False(await AuditLogExistsAsync(otherInitiative));
         Assert.True(await AuditLogExistsAsync(recent));
+    }
+
+    [MariaDbFact]
+    public async Task ThePeriodCountsToTheHour()
+    {
+        var justOutside = await AddAuditLogAsync(Now.AddDays(-180).AddHours(-1));
+        var justInside = await AddAuditLogAsync(Now.AddDays(-180).AddHours(1));
+
+        await CleanupAsync();
+
+        Assert.False(await AuditLogExistsAsync(justOutside));
+        Assert.True(await AuditLogExistsAsync(justInside));
+    }
+
+    [MariaDbFact]
+    public async Task AMissingPeriodNeverDeletesEverything()
+    {
+        var (user, _) = await api.CreateExtraAccountAsync();
+        var settings = await GetSettingsAsync();
+        // The restore at the end also puts the periods in the database back.
+        await WithSettingsAsync(settings, async () =>
+        {
+            var recentLog = await AddAuditLogAsync(Now.AddDays(-10));
+            var recentNotification = await AddNotificationAsync(Now.AddDays(-10), user);
+            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
+                "UPDATE SystemSettings SET AuditLogRetentionDays = 0, NotificationRetentionDays = 0"));
+            api.Host.Services.GetRequiredService<IMemoryCache>().Remove("system-settings");
+
+            await CleanupAsync();
+
+            Assert.True(await AuditLogExistsAsync(recentLog));
+            Assert.True(await NotificationExistsAsync(recentNotification));
+            Assert.Equal(SystemSettings.DefaultRetentionDays, (await GetSettingsAsync()).AuditLogRetentionDays);
+        });
     }
 
     [MariaDbFact]
@@ -118,39 +171,116 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     public async Task OldNotificationsAreDeletedWithTheirRecipients()
     {
         var (user, _) = await api.CreateExtraAccountAsync();
-        var old = await AddNotificationAsync(Now.AddDays(-181), user);
-        var recent = await AddNotificationAsync(Now.AddDays(-179), user);
+        var settings = await GetSettingsAsync();
+        // A period of its own shows a mix-up with another period; sent later than created shows that creation counts.
+        await WithSettingsAsync(settings with { NotificationRetentionDays = 10 }, async () =>
+        {
+            var old = await AddNotificationAsync(Now.AddDays(-11), user, sent: Now.AddDays(-9));
+            var recent = await AddNotificationAsync(Now.AddDays(-9), user);
+
+            await CleanupAsync();
+
+            await api.WithDbAsync(async db =>
+            {
+                Assert.False(await db.Notifications.AnyAsync(item => item.Id == old));
+                Assert.False(await db.NotificationRecipients.AnyAsync(item => item.NotificationId == old));
+                Assert.True(await db.Notifications.AnyAsync(item => item.Id == recent));
+                Assert.True(await db.NotificationRecipients.AnyAsync(item => item.NotificationId == recent));
+                return true;
+            });
+        });
+    }
+
+    [MariaDbFact]
+    public async Task NotificationsStayWhileTheirMailsAreStillToBeSent()
+    {
+        var (user, _) = await api.CreateExtraAccountAsync();
+        var waiting = await AddNotificationAsync(Now.AddDays(-400), user);
+        await AddMailAsync("Pending", Now.AddDays(-400), notificationId: waiting);
+        var sending = await AddNotificationAsync(Now.AddDays(-400), user);
+        await AddMailAsync("Processing", Now.AddDays(-400), notificationId: sending);
+        var sent = await AddNotificationAsync(Now.AddDays(-400), user);
+        await AddMailAsync("Sent", Now.AddDays(-400), notificationId: sent);
 
         await CleanupAsync();
 
-        await api.WithDbAsync(async db =>
+        Assert.True(await NotificationExistsAsync(waiting));
+        Assert.True(await NotificationExistsAsync(sending));
+        Assert.False(await NotificationExistsAsync(sent));
+    }
+
+    [MariaDbFact]
+    public async Task SentMailsAreDeletedWhenTheirPeriodHasPassed()
+    {
+        var settings = await GetSettingsAsync();
+        await WithSettingsAsync(settings with { EmailHistoryRetentionDays = 20 }, async () =>
         {
-            Assert.False(await db.Notifications.AnyAsync(item => item.Id == old));
-            Assert.False(await db.NotificationRecipients.AnyAsync(item => item.NotificationId == old));
-            Assert.True(await db.Notifications.AnyAsync(item => item.Id == recent));
-            Assert.True(await db.NotificationRecipients.AnyAsync(item => item.NotificationId == recent));
-            return true;
+            var sent = await AddMailAsync("Sent", Now.AddDays(-21));
+            var failed = await AddMailAsync("Failed", Now.AddDays(-21));
+            var cancelled = await AddMailAsync("Cancelled", Now.AddDays(-21), initiativeId: api.Data.InitiativeB);
+            var pending = await AddMailAsync("Pending", Now.AddDays(-21));
+            var processing = await AddMailAsync("Processing", Now.AddDays(-21));
+            var recent = await AddMailAsync("Sent", Now.AddDays(-19));
+
+            var result = await CleanupAsync();
+
+            Assert.True(result.Emails >= 3);
+            Assert.False(await MailExistsAsync(sent));
+            Assert.False(await MailExistsAsync(failed));
+            Assert.False(await MailExistsAsync(cancelled));
+            Assert.True(await MailExistsAsync(pending));
+            Assert.True(await MailExistsAsync(processing));
+            Assert.True(await MailExistsAsync(recent));
         });
+    }
+
+    [MariaDbFact]
+    public async Task MailsStayWhileTheirCleanupIsSwitchedOff()
+    {
+        var settings = await GetSettingsAsync();
+        Guid sent = default;
+        await WithSettingsAsync(settings with { EnableEmailHistoryCleanup = false }, async () =>
+        {
+            sent = await AddMailAsync("Sent", Now.AddDays(-400));
+
+            await CleanupAsync();
+
+            Assert.True(await MailExistsAsync(sent));
+        });
+
+        await CleanupAsync();
+        Assert.False(await MailExistsAsync(sent));
     }
 
     [MariaDbFact]
     public async Task DashboardNoticesAreDeletedWhenThePeriodAfterTheirEndHasPassed()
     {
-        var endedLongAgo = await AddNoticeAsync(active: true, created: Now.AddDays(-400), validUntil: Now.AddDays(-181));
-        var endedRecently = await AddNoticeAsync(active: true, created: Now.AddDays(-400), validUntil: Now.AddDays(-179));
-        var withoutEnd = await AddNoticeAsync(active: true, created: Now.AddDays(-400));
-        var switchedOffLongAgo = await AddNoticeAsync(active: false, created: Now.AddDays(-400), updated: Now.AddDays(-181));
-        var neverChangedAndOff = await AddNoticeAsync(active: false, created: Now.AddDays(-181));
-        var switchedOffRecently = await AddNoticeAsync(active: false, created: Now.AddDays(-400), updated: Now.AddDays(-10));
+        var settings = await GetSettingsAsync();
+        await WithSettingsAsync(settings with { NotificationRetentionDays = 10 }, async () =>
+        {
+            var endedLongAgo = await AddNoticeAsync(active: true, created: Now.AddDays(-400), validUntil: Now.AddDays(-11));
+            var endedRecently = await AddNoticeAsync(active: true, created: Now.AddDays(-400), validUntil: Now.AddDays(-9));
+            var withoutEnd = await AddNoticeAsync(active: true, created: Now.AddDays(-400));
+            var switchedOffLongAgo = await AddNoticeAsync(active: false, created: Now.AddDays(-400), updated: Now.AddDays(-11));
+            var neverChangedAndOff = await AddNoticeAsync(active: false, created: Now.AddDays(-11));
+            var switchedOffRecently = await AddNoticeAsync(active: false, created: Now.AddDays(-400), updated: Now.AddDays(-9));
+            // Prepared while switched off: they count from their start or their end, not from when they were written.
+            var preparedForLater = await AddNoticeAsync(active: false, created: Now.AddDays(-400), validFrom: Now.AddDays(5));
+            var startedRecently = await AddNoticeAsync(active: false, created: Now.AddDays(-400), validFrom: Now.AddDays(-9));
+            var preparedWithEnd = await AddNoticeAsync(active: false, created: Now.AddDays(-400), validUntil: Now.AddDays(30));
 
-        await CleanupAsync();
+            await CleanupAsync();
 
-        Assert.False(await NoticeExistsAsync(endedLongAgo));
-        Assert.True(await NoticeExistsAsync(endedRecently));
-        Assert.True(await NoticeExistsAsync(withoutEnd));
-        Assert.False(await NoticeExistsAsync(switchedOffLongAgo));
-        Assert.False(await NoticeExistsAsync(neverChangedAndOff));
-        Assert.True(await NoticeExistsAsync(switchedOffRecently));
+            Assert.False(await NoticeExistsAsync(endedLongAgo));
+            Assert.True(await NoticeExistsAsync(endedRecently));
+            Assert.True(await NoticeExistsAsync(withoutEnd));
+            Assert.False(await NoticeExistsAsync(switchedOffLongAgo));
+            Assert.False(await NoticeExistsAsync(neverChangedAndOff));
+            Assert.True(await NoticeExistsAsync(switchedOffRecently));
+            Assert.True(await NoticeExistsAsync(preparedForLater));
+            Assert.True(await NoticeExistsAsync(startedRecently));
+            Assert.True(await NoticeExistsAsync(preparedWithEnd));
+        });
     }
 
     [MariaDbFact]
@@ -179,7 +309,7 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         var usedLongAgo = await AddLinkAsync(user, expires: Now.AddDays(-31), used: Now.AddDays(-35));
         var unusedLongAgo = await AddLinkAsync(user, expires: Now.AddDays(-31));
         // Within the month a used link still answers "already set" instead of "invalid".
-        var usedRecently = await AddLinkAsync(user, expires: Now.AddDays(-29), used: Now.AddDays(-30));
+        var usedRecently = await AddLinkAsync(user, expires: Now.AddDays(-29), used: Now.AddDays(-35));
 
         await CleanupAsync();
 
@@ -192,6 +322,92 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         });
     }
 
+    // Signing in again or setting a new password must not collide with the daily run.
+    [MariaDbFact]
+    public async Task EndingAllSessionsWorksWhileTheDailyRunDeletes()
+    {
+        var (user, _) = await api.CreateExtraAccountAsync();
+        var endedLongAgo = await AddSessionAsync(user, expires: Now.AddDays(-400));
+        var running = await AddSessionAsync(user, expires: Now.AddDays(10));
+        await using var scope = api.Host.Services.CreateAsyncScope();
+        var options = new DbContextOptionsBuilder<AppDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>())
+            .AddInterceptors(new BeforeSaving(() => CleanupAsync()))
+            .Options;
+        await using var db = new AppDbContext(options);
+
+        await new RefreshSessionService(db).RevokeAllAsync(user, "test");
+
+        await api.WithDbAsync(async check =>
+        {
+            Assert.False(await check.RefreshSessions.AnyAsync(item => item.Id == endedLongAgo));
+            Assert.NotNull((await check.RefreshSessions.AsNoTracking().SingleAsync(item => item.Id == running)).RevokedAtUtc);
+            return true;
+        });
+    }
+
+    [MariaDbFact]
+    public async Task NewLinksAndNewPasswordsLeaveLinksThatAlreadyEndedToTheDailyRun()
+    {
+        var (user, email) = await api.CreateExtraAccountAsync();
+        var endedLongAgo = await AddLinkAsync(user, expires: Now.AddDays(-400));
+        var client = api.CreateAnonymousClient();
+
+        using (var asked = await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new ForgotPasswordRequest(email)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, asked);
+        var token = await api.ReadLatestLinkTokenAsync(email);
+        using (var reset = await client.PostAsJsonAsync("/api/v1/auth/reset-password", new ResetPasswordRequest(token, "Own new password 1!")))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, reset);
+
+        var link = await api.WithDbAsync(db => db.PasswordResetTokens.AsNoTracking().SingleOrDefaultAsync(item => item.Id == endedLongAgo));
+        Assert.NotNull(link);
+        Assert.Null(link.UsedAt);
+    }
+
+    [MariaDbFact]
+    public async Task AStepThatFailsDoesNotStopTheOthers()
+    {
+        var (user, _) = await api.CreateExtraAccountAsync();
+        var log = await AddAuditLogAsync(Now.AddDays(-400));
+        var notification = await AddNotificationAsync(Now.AddDays(-400), user);
+        var session = await AddSessionAsync(user, expires: Now.AddDays(-400));
+        await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER TestRefusesNotificationDelete BEFORE DELETE ON Notifications FOR EACH ROW SIGNAL SQLSTATE '45000'"));
+        RetentionCleanupResult result;
+        try
+        {
+            result = await CleanupAsync();
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER IF EXISTS TestRefusesNotificationDelete"));
+        }
+
+        Assert.Equal(new[] { "notifications" }, result.Failed);
+        Assert.False(await AuditLogExistsAsync(log));
+        Assert.True(await NotificationExistsAsync(notification));
+        Assert.False(await api.WithDbAsync(db => db.RefreshSessions.AnyAsync(item => item.Id == session)));
+        var entry = await LatestRunAsync();
+        Assert.Equal("failure", entry.Result);
+        using var metadata = JsonDocument.Parse(entry.MetadataJson!);
+        Assert.Equal("notifications", metadata.RootElement.GetProperty("failed").GetString());
+        Assert.Equal(result.AuditLogs, metadata.RootElement.GetProperty("auditLogs").GetInt32());
+
+        await CleanupAsync();
+        Assert.False(await NotificationExistsAsync(notification));
+    }
+
+    [MariaDbFact]
+    public async Task ARunWithNothingToDeleteLeavesNoEntry()
+    {
+        await CleanupAsync();
+        var entriesBefore = await api.WithDbAsync(db => db.AuditLogs.CountAsync(item => item.Action == "RETENTION_CLEANUP"));
+
+        var result = await CleanupAsync();
+
+        Assert.Equal(0, result.Total);
+        Assert.Equal(entriesBefore, await api.WithDbAsync(db => db.AuditLogs.CountAsync(item => item.Action == "RETENTION_CLEANUP")));
+    }
+
     [MariaDbFact]
     public async Task EachRunThatDeletesSomethingIsLogged()
     {
@@ -200,8 +416,8 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         var result = await CleanupAsync();
 
         Assert.True(result.AuditLogs > 0);
-        var log = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
-            .Where(item => item.Action == "RETENTION_CLEANUP").OrderByDescending(item => item.Id).FirstAsync());
+        var log = await LatestRunAsync();
+        Assert.Equal("success", log.Result);
         using var metadata = JsonDocument.Parse(log.MetadataJson!);
         Assert.Equal(result.AuditLogs, metadata.RootElement.GetProperty("auditLogs").GetInt32());
         Assert.Null(log.UserId);
@@ -259,9 +475,12 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     private Task<RetentionCleanupResult> CleanupAsync()
         => api.WithScopeAsync(services => services.GetRequiredService<RetentionCleanupService>().CleanupAsync(Now));
 
-    private static AuditLog NewAuditLog(DateTime timestamp, string marker, int? initiativeId = null) => new()
+    private Task<AuditLog> LatestRunAsync() => api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
+        .Where(item => item.Action == "RETENTION_CLEANUP").OrderByDescending(item => item.Id).FirstAsync());
+
+    private static AuditLog NewAuditLog(DateTime timestamp, string marker, int? initiativeId = null, string action = "TEST_EVENT") => new()
     {
-        Action = "TEST_EVENT",
+        Action = action,
         EntityType = "Test",
         EntityId = marker,
         InitiativeId = initiativeId,
@@ -269,12 +488,12 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         Result = "success"
     };
 
-    private async Task<string> AddAuditLogAsync(DateTime timestamp, int? initiativeId = null)
+    private async Task<string> AddAuditLogAsync(DateTime timestamp, int? initiativeId = null, string action = "TEST_EVENT")
     {
         var marker = Guid.NewGuid().ToString("N");
         await api.WithDbAsync(async db =>
         {
-            db.AuditLogs.Add(NewAuditLog(timestamp, marker, initiativeId));
+            db.AuditLogs.Add(NewAuditLog(timestamp, marker, initiativeId, action));
             return await db.SaveChangesAsync();
         });
         return marker;
@@ -283,17 +502,17 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     private Task<bool> AuditLogExistsAsync(string marker)
         => api.WithDbAsync(db => db.AuditLogs.AnyAsync(item => item.EntityId == marker));
 
-    private async Task<Guid> AddNotificationAsync(DateTime created, int userId)
+    private async Task<Guid> AddNotificationAsync(DateTime created, int userId, DateTime? sent = null)
     {
         var notification = new Notification
         {
             Id = Guid.NewGuid(), Type = "GeneralInfo", Subject = "Test", Message = "Test", CreatedByUserId = userId,
-            CreatedAt = created, SentAt = created, Status = "Sent", RecipientGroup = "SingleUser"
+            CreatedAt = created, SentAt = sent ?? created, Status = "Sent", RecipientGroup = "SingleUser"
         };
         notification.Recipients.Add(new NotificationRecipient
         {
             Id = Guid.NewGuid(), NotificationId = notification.Id, UserId = userId, Email = "empfaenger@example.invalid",
-            DisplayName = "Test Empfänger", Status = "Sent", SentAt = created, CreatedAt = created
+            DisplayName = "Test Empfänger", Status = "Sent", SentAt = sent ?? created, CreatedAt = created
         });
         await api.WithDbAsync(async db =>
         {
@@ -303,12 +522,34 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         return notification.Id;
     }
 
-    private async Task<Guid> AddNoticeAsync(bool active, DateTime created, DateTime? validUntil = null, DateTime? updated = null)
+    private Task<bool> NotificationExistsAsync(Guid id)
+        => api.WithDbAsync(db => db.Notifications.AnyAsync(item => item.Id == id));
+
+    private async Task<Guid> AddMailAsync(string status, DateTime created, Guid? notificationId = null, int? initiativeId = null)
+    {
+        var mail = new EmailOutbox
+        {
+            Id = Guid.NewGuid(), EmailType = "GeneralInfo", Recipient = "e***@example.invalid", Subject = "Test",
+            TemplateName = "GeneralInfo", Status = status, CreatedAtUtc = created, NotificationId = notificationId,
+            InitiativeId = initiativeId, SentAtUtc = status == "Sent" ? created : null
+        };
+        await api.WithDbAsync(async db =>
+        {
+            db.EmailOutbox.Add(mail);
+            return await db.SaveChangesAsync();
+        });
+        return mail.Id;
+    }
+
+    private Task<bool> MailExistsAsync(Guid id)
+        => api.WithDbAsync(db => db.EmailOutbox.AnyAsync(item => item.Id == id));
+
+    private async Task<Guid> AddNoticeAsync(bool active, DateTime created, DateTime? validUntil = null, DateTime? updated = null, DateTime? validFrom = null)
     {
         var notice = new AdminNotification
         {
             Id = Guid.NewGuid(), Title = "Test", Message = "Test", Audience = AdminNotificationAudience.All,
-            Priority = AdminNotificationPriority.Info, ValidFromUtc = created, ValidUntilUtc = validUntil,
+            Priority = AdminNotificationPriority.Info, ValidFromUtc = validFrom ?? created, ValidUntilUtc = validUntil,
             IsActive = active, CreatedAtUtc = created, UpdatedAtUtc = updated, CreatedByUserId = 1
         };
         await api.WithDbAsync(async db =>
@@ -350,6 +591,23 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
             return await db.SaveChangesAsync();
         });
         return link.Id;
+    }
+
+    // Lets the daily run delete in between, just before the changes of a request are saved.
+    private sealed class BeforeSaving(Func<Task> action) : SaveChangesInterceptor
+    {
+        private bool done;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!done)
+            {
+                done = true;
+                await action();
+            }
+            return result;
+        }
     }
 }
 
