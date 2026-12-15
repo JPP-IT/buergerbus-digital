@@ -54,7 +54,7 @@ public static partial class FahrtenEndpoints
             teilnehmer.IstAbgehakt = dto.IstAbgehakt;
             teilnehmer.AbgehaktAm = dto.IstAbgehakt ? DateTime.UtcNow : null;
 
-            fahrt.Status = ResolveStatus(fahrt);
+            ApplyStatus(fahrt);
 
             await db.SaveChangesAsync();
             await db.Database.CommitTransactionAsync();
@@ -66,7 +66,8 @@ public static partial class FahrtenEndpoints
                 teilnehmer.IstAbgehakt,
                 teilnehmer.AbgehaktAm,
                 FahrtStatus = fahrt.Status,
-                fahrt.Endzeit
+                fahrt.Endzeit,
+                fahrt.AbgeschlossenAm
             });
         })
         .RequireAuthorization();

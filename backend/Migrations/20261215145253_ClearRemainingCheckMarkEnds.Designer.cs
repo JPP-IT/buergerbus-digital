@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace BuergerbusAPI.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261214071222_ClearCheckMarkEnds")]
-    partial class ClearCheckMarkEnds
+    [Migration("20261215145253_ClearRemainingCheckMarkEnds")]
+    partial class ClearRemainingCheckMarkEnds
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -474,6 +474,13 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("FahrtId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("HatBegleitperson")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Hilfsmittel")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<bool>("IstAbgehakt")
                         .HasColumnType("tinyint(1)");
 
@@ -507,6 +514,9 @@ namespace BuergerbusAPI.Migrations
                         .HasColumnType("int");
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("AbgeschlossenAm")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<DateTime>("AngelegtAm")
                         .HasColumnType("datetime(6)");
@@ -1018,6 +1028,11 @@ namespace BuergerbusAPI.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Art")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<DateTime?>("Endzeit")
                         .HasColumnType("datetime(6)");
 
@@ -1039,6 +1054,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("Status")
                         .HasColumnType("longtext");
 
+                    b.Property<DateTime?>("Terminzeit")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("Zieladresse")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -1049,7 +1067,7 @@ namespace BuergerbusAPI.Migrations
 
                     b.HasIndex("FahrtTeilnehmerId");
 
-                    b.HasIndex("FahrtId", "FahrgastId")
+                    b.HasIndex("FahrtId", "FahrgastId", "Art")
                         .IsUnique();
 
                     b.ToTable("Teilstrecken");

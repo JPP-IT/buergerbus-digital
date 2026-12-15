@@ -1,51 +1,57 @@
 import type { RideOccupancy, RideType } from '../../../types/DashboardRide'
 import type { RideFormState } from '../types/rideFormTypes'
-import { calculateDefaultRideEnd } from './defaultRideEnd.ts'
-import { getNextDayLimit, getPassengerTimes, getRideStart } from './rideEditing.ts'
-import { hasPassengerDraftContent } from './rideFormUtils.ts'
+import { getDepartureTime, getPassengerLegs, hasPassengerDraftContent } from './rideFormUtils.ts'
+import { getPlannedRideEnd, getSeatIntervals, isDateValue, toRideTimestamp } from './rideTimes.ts'
+
+export const RIDE_END_BEFORE_DEPARTURE =
+  'Das Fahrtende muss nach der Abfahrt liegen. Endet die Fahrt erst am Folgetag, bitte „Ende am Folgetag“ ankreuzen.'
 
 type OccupancyPreview = {
   occupancy: RideOccupancy | null
   error?: string
 }
 
+/**
+ * The seats taken while the ride is entered, by the same rules as the server: a passenger takes a seat from
+ * the pickup until the drop-off or the appointment, without them until the way back or the end of the ride.
+ */
 export function getRideOccupancyPreview(
   ride: RideFormState,
   capacity: number,
   defaultRideDurationMinutes: number,
   type?: RideType,
 ): OccupancyPreview {
-  if (!ride.date) return { occupancy: null }
+  if (!isDateValue(ride.date)) return { occupancy: null }
 
+  const departureTime = getDepartureTime(ride)
+  if (!departureTime) return { occupancy: null }
+
+  // In a theme ride the destination is also in an empty row, which is not saved.
   const passengers = ride.passengers.filter((passenger) => hasPassengerDraftContent(passenger, type))
-  if (!ride.endTime && passengers.every((passenger) => !passenger.time)) return { occupancy: null }
+  const legsByPassenger = passengers.map(passenger => getPassengerLegs(passenger, ride.date, departureTime))
+  const start = `${ride.date}T${departureTime}:00`
+  const statedEnd = toRideTimestamp(ride.date, departureTime, ride.endTime, ride.endOnFollowingDay)
+  if (statedEnd && statedEnd <= start) return { occupancy: null, error: RIDE_END_BEFORE_DEPARTURE }
 
-  // The same times as they are saved.
-  const endDate = ride.endDate || ride.date
-  const enteredEnd = ride.endTime ? `${endDate}T${ride.endTime}:00` : null
-  const nextDayLimit = getNextDayLimit(passengers, ride.date, enteredEnd, ride.loadedRide)
-  const start = getRideStart(passengers, ride.date, ride.loadedRide, nextDayLimit)
-  const defaultEnd = calculateDefaultRideEnd(ride.date, start.slice(11, 16), defaultRideDurationMinutes)
-  const end = enteredEnd ?? (defaultEnd && `${defaultEnd.date}T${defaultEnd.time}:00`)
-  if (!end) return { occupancy: null }
-
-  if (end <= start) return { occupancy: null, error: 'Das Fahrtende muss nach der ersten Abholung liegen.' }
+  const end = getPlannedRideEnd(start, statedEnd, legsByPassenger.flat(), defaultRideDurationMinutes)
 
   // Collect seat changes at each boundary. Alighting and boarding at the
   // same instant contribute to the new section together.
   const changes = new Map<string, number>([[start, 0], [end, 0]])
-  for (const passenger of passengers) {
-    const times = getPassengerTimes(passenger, ride.date, endDate, ride.loadedRide, nextDayLimit)
-    const pickup = times.startzeit ?? start
-    const dropOff = times.endzeit ?? end
-    if (pickup < start || dropOff <= pickup || dropOff > end) {
-      const name = passenger.name.trim() || 'Fahrgast ohne Namen'
-      return { occupancy: null, error: `${name}\u2009–\u2009Einstieg und Ausstieg müssen in dieser Reihenfolge innerhalb der Fahrt liegen.` }
-    }
-
+  for (const [index, passenger] of passengers.entries()) {
     const seats = passenger.hatBegleitperson ? 2 : 1
-    changes.set(pickup, (changes.get(pickup) ?? 0) + seats)
-    changes.set(dropOff, (changes.get(dropOff) ?? 0) - seats)
+    let previousEnd = start
+
+    for (const interval of getSeatIntervals(legsByPassenger[index], start, end)) {
+      if (interval.start < previousEnd || interval.end <= interval.start || interval.end > end) {
+        const name = passenger.name.trim() || 'Fahrgast ohne Namen'
+        return { occupancy: null, error: `${name}\u2009–\u2009Abholung, Termin, Ausstieg und Rückfahrt müssen in dieser Reihenfolge innerhalb der Fahrt liegen.` }
+      }
+
+      changes.set(interval.start, (changes.get(interval.start) ?? 0) + seats)
+      changes.set(interval.end, (changes.get(interval.end) ?? 0) - seats)
+      previousEnd = interval.end
+    }
   }
 
   const boundaries = [...changes.keys()].sort()

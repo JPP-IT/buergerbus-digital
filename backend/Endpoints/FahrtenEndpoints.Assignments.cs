@@ -55,7 +55,7 @@ public static partial class FahrtenEndpoints
 
             var previous = fahrt.FahrerId;
             fahrt.FahrerId = fahrerId;
-            fahrt.Status = ResolveStatus(fahrt);
+            ApplyStatus(fahrt);
 
             await db.SaveChangesAsync();
 
@@ -300,7 +300,8 @@ public static partial class FahrtenEndpoints
             {
                 var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
                     fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId);
-                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp));
+                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp),
+                    fahrt.Teilnehmer.SelectMany(p => p.Teilstrecken).Select(RideLegTimes.Of));
                 if (conflict is not null)
                     return Results.Conflict(conflict);
             }

@@ -20,6 +20,7 @@ public static partial class FahrtenEndpoints
             HttpContext httpContext,
             AuditService audit,
             RideTimeValidationService timeValidation,
+            RideConflictService conflictService,
             SystemSettingsService settings
         ) =>
         {
@@ -35,7 +36,7 @@ public static partial class FahrtenEndpoints
             }
 
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, settings);
+                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, conflictService, settings);
             if (refusal is not null)
             {
                 return refusal;
@@ -54,6 +55,7 @@ public static partial class FahrtenEndpoints
             HttpContext httpContext,
             AuditService audit,
             RideTimeValidationService timeValidation,
+            RideConflictService conflictService,
             SystemSettingsService settings
         ) =>
         {
@@ -70,7 +72,7 @@ public static partial class FahrtenEndpoints
 
             var passenger = ride.Teilnehmer.Single(item => item.Id == id);
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, settings);
+                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, conflictService, settings);
             if (refusal is not null)
             {
                 return refusal;
@@ -197,7 +199,7 @@ public static partial class FahrtenEndpoints
         try
         {
             await change();
-            ride.Status = ResolveStatus(ride);
+            ApplyStatus(ride);
             await db.SaveChangesAsync();
             await writeLog();
 
@@ -306,9 +308,11 @@ public static partial class FahrtenEndpoints
         segment.Abholadresse = request.Abholadresse.Trim();
         segment.Zieladresse = request.Zieladresse.Trim();
         segment.Startzeit = request.Startzeit;
+        segment.Terminzeit = request.Terminzeit;
         segment.Endzeit = request.Endzeit;
         segment.Reihenfolge = request.Reihenfolge ?? segment.Reihenfolge;
         segment.Status = request.Status ?? segment.Status;
+        var wayBack = ApplyWayBack(db, ride, passenger, segment, request);
 
         // Regular passengers are deactivated when their last ride is long ago, so an old ride must not set this back.
         if (passenger.Fahrgast is { } travelling && !(travelling.LetzteNutzung >= ride.Startzeit))
@@ -318,10 +322,49 @@ public static partial class FahrtenEndpoints
 
         // The cleanup skips passengers it has already made anonymous. It has to look at new data again.
         if (passenger.AnonymisiertAm.HasValue
-            && (db.Entry(passenger).State != EntityState.Unchanged || db.Entry(segment).State != EntityState.Unchanged))
+            && (db.Entry(passenger).State != EntityState.Unchanged || db.Entry(segment).State != EntityState.Unchanged
+                || (wayBack is not null && db.Entry(wayBack).State != EntityState.Unchanged)))
         {
             passenger.AnonymisiertAm = null;
         }
+    }
+
+    // Like the other details, a way back that is not sent is removed. It belongs to the same regular passenger as the way there.
+    private static Teilstrecke? ApplyWayBack(AppDbContext db, Fahrten ride, FahrtTeilnehmer passenger, Teilstrecke wayThere, CreateFahrtTeilnehmerDto request)
+    {
+        var wayBack = WayBack(passenger);
+        if (request.Rueckfahrt is not { } back)
+        {
+            if (wayBack is not null)
+            {
+                passenger.Teilstrecken.Remove(wayBack);
+                db.Teilstrecken.Remove(wayBack);
+            }
+
+            return null;
+        }
+
+        if (wayBack is null)
+        {
+            wayBack = new Teilstrecke
+            {
+                Fahrt = ride,
+                Art = TeilstreckenArt.Rueckfahrt,
+                Abholadresse = string.Empty,
+                Zieladresse = string.Empty,
+                Reihenfolge = wayThere.Reihenfolge
+            };
+            passenger.Teilstrecken.Add(wayBack);
+        }
+
+        wayBack.Abholadresse = back.Abholadresse?.Trim() ?? string.Empty;
+        wayBack.Zieladresse = back.Zieladresse?.Trim() ?? string.Empty;
+        wayBack.Startzeit = back.Startzeit;
+        wayBack.Endzeit = back.Endzeit;
+        wayBack.Status = request.Status ?? wayBack.Status;
+        wayBack.FahrgastId = passenger.FahrgastId;
+        wayBack.Fahrgast = passenger.Fahrgast;
+        return wayBack;
     }
 
     // After a lost connection the form may be sent again. Then the regular passenger is already in the ride.
@@ -352,8 +395,15 @@ public static partial class FahrtenEndpoints
     private static bool HasName(CreateFahrtTeilnehmerDto request)
         => !string.IsNullOrWhiteSpace(request.Vorname) && !string.IsNullOrWhiteSpace(request.Nachname);
 
+    // The way there. Older rides can have further route segments, which stay as they are.
     private static Teilstrecke? FirstSegment(FahrtTeilnehmer passenger)
-        => passenger.Teilstrecken.OrderBy(segment => segment.Startzeit).FirstOrDefault();
+        => passenger.Teilstrecken.Where(segment => segment.Art == TeilstreckenArt.Hinfahrt).OrderBy(segment => segment.Startzeit).FirstOrDefault();
+
+    private static Teilstrecke? WayBack(FahrtTeilnehmer passenger)
+        => passenger.Teilstrecken.FirstOrDefault(segment => segment.Art == TeilstreckenArt.Rueckfahrt);
+
+    private static IEnumerable<Teilstrecke> FurtherSegments(FahrtTeilnehmer passenger)
+        => passenger.Teilstrecken.Where(segment => segment != FirstSegment(passenger) && segment != WayBack(passenger));
 
     private static bool IsSameText(string? first, string? second)
         => (first ?? string.Empty).Trim() == (second ?? string.Empty).Trim();

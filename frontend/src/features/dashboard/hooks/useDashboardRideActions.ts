@@ -24,13 +24,13 @@ import type {
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { RideFormState } from "../types/rideFormTypes";
 
-import { normalizeDate, toDateInputValue } from "../utils/dateUtils";
+import { parseDateInputValue, toDateInputValue } from "../utils/dateUtils";
 
 import {
-  getEarliestPassengerTime,
   getRideStatusByType,
   normalizePassengerText,
 } from "../utils/rideDisplayUtils";
+import { getDepartureTime, MISSING_DEPARTURE_ERROR } from "../utils/rideFormUtils";
 
 import {
   canManagePassengerChecksForRide,
@@ -244,7 +244,7 @@ export function useDashboardRideActions({
             : rentalTimeFrom || rentalTimeTo;
 
         if (rideInEditId !== null) {
-          const editedDate = normalizeDate(new Date(rentalDateFrom));
+          const editedDate = parseDateInputValue(rentalDateFrom);
 
           const existingRide = calendarRides.find(
             (ride) => ride.id === rideInEditId,
@@ -253,7 +253,7 @@ export function useDashboardRideActions({
           const editedRentalRide: CalendarRideDraft = {
             id: rideInEditId,
             date: editedDate,
-            dateBis: normalizeDate(new Date(rentalDateTo)),
+            dateBis: parseDateInputValue(rentalDateTo),
             type: "rental",
             status: statusOverride ?? "rental",
             title: rentalName.trim() || "Vermietung",
@@ -306,8 +306,8 @@ export function useDashboardRideActions({
           return;
         }
 
-        const fromDate = normalizeDate(new Date(rentalDateFrom));
-        const toDate = normalizeDate(new Date(rentalDateTo));
+        const fromDate = parseDateInputValue(rentalDateFrom);
+        const toDate = parseDateInputValue(rentalDateTo);
 
         const startsAfterEnds = fromDate.getTime() > toDate.getTime();
         const startDate = startsAfterEnds ? toDate : fromDate;
@@ -398,6 +398,15 @@ export function useDashboardRideActions({
 
       const endTime = normalizePassengerText(activeRideForm.endTime).trim();
 
+      // Only a draft may go without departure and pickup; midnight is no stand-in for a missing time.
+      if (
+        (statusOverride ?? getRideStatusByType(rideType, selectedFahrerId)) !== "saved" &&
+        !getDepartureTime(activeRideForm)
+      ) {
+        setRideSaveError(MISSING_DEPARTURE_ERROR);
+        return;
+      }
+
       const destination = rideType === "theme"
         ? activeRideForm.themeDestination.trim()
         : getRideDestination(passengers, loadedRide);
@@ -410,14 +419,13 @@ export function useDashboardRideActions({
           (ride) => ride.id === rideInEditId,
         );
 
-        const rideTime = getEarliestPassengerTime(passengers);
+        const rideTime = getDepartureTime(activeRideForm);
 
         const tempRide: CalendarRideDraft = {
           id: rideInEditId,
-          date: normalizeDate(new Date(activeRideForm.date || toDateInputValue(selectedDate))),
-          dateBis: activeRideForm.endDate && activeRideForm.endDate !== activeRideForm.date
-            ? normalizeDate(new Date(activeRideForm.endDate))
-            : null,
+          date: parseDateInputValue(activeRideForm.date || toDateInputValue(selectedDate)),
+          // The server learns a later end date from the end time.
+          dateBis: null,
           type: rideType,
           status: baseStatus,
           title:
@@ -427,6 +435,7 @@ export function useDashboardRideActions({
               : "Standardfahrt",
           time: rideTime,
           endTime,
+          endOnFollowingDay: activeRideForm.endOnFollowingDay,
           driverName,
           createdByName:
             existingRide?.createdByName ?? currentCreatorDisplayName,
@@ -440,7 +449,6 @@ export function useDashboardRideActions({
         const payload = mapCalendarRideToBackendWriteDto(
           tempRide,
           selectedInitiativeId,
-          loadedRide,
         );
 
         let response;
@@ -469,14 +477,12 @@ export function useDashboardRideActions({
       const baseStatus =
         statusOverride ?? getRideStatusByType(rideType, selectedFahrerId);
 
-      const rideTime = getEarliestPassengerTime(passengers);
+      const rideTime = getDepartureTime(activeRideForm);
 
       const nextRide: CalendarRideDraft = {
         id: nextRideId,
-        date: normalizeDate(new Date(activeRideForm.date || toDateInputValue(selectedDate))),
-        dateBis: activeRideForm.endDate && activeRideForm.endDate !== activeRideForm.date
-          ? normalizeDate(new Date(activeRideForm.endDate))
-          : null,
+        date: parseDateInputValue(activeRideForm.date || toDateInputValue(selectedDate)),
+        dateBis: null,
         type: rideType,
         status: baseStatus,
         title:
@@ -486,6 +492,7 @@ export function useDashboardRideActions({
             : "Standardfahrt",
         time: rideTime,
         endTime,
+        endOnFollowingDay: activeRideForm.endOnFollowingDay,
         driverName,
         createdByName: currentCreatorDisplayName,
         fahrerId: selectedFahrerId,

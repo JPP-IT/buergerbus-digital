@@ -40,7 +40,7 @@ public static partial class FahrtenEndpoints
         Zielort: string.Empty,
         Fahrttyp: ride.Fahrttyp,
         Startzeit: ride.Startzeit,
-        Endzeit: ride.Endzeit ?? LastPassengerTime(ride),
+        Endzeit: ride.Endzeit,
         Bemerkung: null,
         Status: ride.Status,
         AngelegtAm: ride.AngelegtAm,
@@ -53,15 +53,8 @@ public static partial class FahrtenEndpoints
         AnzahlFahrgaeste: ride.AnzahlFahrgaeste,
         FahrerEingetragen: ride.FahrerEingetragen,
         NurUebersicht: true,
-        Belegung: null);
-
-    // Older rides can be without an end. The calendar shows the last arrival or pickup then, but cannot
-    // find it without the passengers.
-    private static DateTime? LastPassengerTime(FahrtenDto ride)
-    {
-        var segments = ride.Teilnehmer.SelectMany(passenger => passenger.Teilstrecken).ToList();
-        return segments.Max(segment => segment.Endzeit) ?? segments.Max(segment => segment.Startzeit);
-    }
+        Belegung: null,
+        GeplantesEnde: ride.GeplantesEnde);
 
     // The whole ride, but only those details of the passengers that are needed to pick them up.
     private static FahrtenDto ToOwnRide(FahrtenDto ride)
@@ -90,7 +83,9 @@ public static partial class FahrtenEndpoints
             Reihenfolge: segment.Reihenfolge,
             Status: segment.Status,
             FahrgastId: null,
-            Fahrgast: null)).ToList(),
+            Fahrgast: null,
+            Art: segment.Art,
+            Terminzeit: segment.Terminzeit)).ToList(),
         HatBegleitperson: passenger.HatBegleitperson,
         Hilfsmittel: passenger.Hilfsmittel);
 }

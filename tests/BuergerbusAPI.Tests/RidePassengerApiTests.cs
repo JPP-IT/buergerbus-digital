@@ -31,7 +31,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
         var saved = await SaveAsync(Edit(before) with { Fahrt = Edit(before).Fahrt with { Bemerkung = "Neue Bemerkung", Endzeit = end } }, ride.Id);
 
-        AssertSame(before with { Bemerkung = "Neue Bemerkung", Endzeit = end, Belegung = saved.Belegung }, saved);
+        AssertSame(before with { Bemerkung = "Neue Bemerkung", Endzeit = end, GeplantesEnde = end, Belegung = saved.Belegung }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
     }
 
@@ -308,6 +308,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var longAgo = DateTime.UtcNow.AddDays(-30);
         await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id || item.Id == open.Id).ExecuteUpdateAsync(setters => setters
             .SetProperty(item => item.Datum, longAgo.Date).SetProperty(item => item.Startzeit, longAgo).SetProperty(item => item.Endzeit, longAgo.AddHours(2))));
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, longAgo.AddHours(2))));
         await api.WithDbAsync(db => db.Teilstrecken.Where(item => item.FahrtId == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Startzeit, longAgo)));
         var (before, openBefore) = (await ReadRideAsync(ride.Id), await ReadRideAsync(open.Id));
 
@@ -848,13 +849,23 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
     {
         var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
         await CheckOffAsync(ride.Teilnehmer[0].Id);
+        // The moment of completion goes with the status, whichever way it changes.
+        Task<DateTime?> CompletedAtAsync() => api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).Select(item => item.AbgeschlossenAm).SingleAsync());
 
         Assert.Equal("Abgeschlossen", (await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[1].Id))).Status);
+        var completedAt = await CompletedAtAsync();
+        Assert.NotNull(completedAt);
         Assert.Equal("Offen", (await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Cora")))).Status);
+        Assert.Null(await CompletedAtAsync());
 
         var request = Edit(await ReadRideAsync(ride.Id));
         var saved = await SaveAsync(request with { Teilnehmer = [.. request.Teilnehmer.Where(item => item.Id == ride.Teilnehmer[0].Id)] }, ride.Id);
         Assert.Equal((1, "Abgeschlossen"), (saved.Teilnehmer.Count, saved.Status));
+        var completedAgain = await CompletedAtAsync();
+        Assert.True(completedAgain >= completedAt);
+        // Saving it again does not complete it again.
+        await SaveAsync(Edit(saved) with { Fahrt = Edit(saved).Fahrt with { Bemerkung = "Später ergänzt" } }, ride.Id);
+        Assert.Equal(completedAgain, await CompletedAtAsync());
     }
 
     [MariaDbFact]
@@ -908,14 +919,18 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
             ("Vorname und Nachname", Passenger("Cora") with { Nachname = "" }),
             ("Abholadresse", Passenger("Cora") with { Abholadresse = " " }),
             ("Zieladresse", Passenger("Cora") with { Zieladresse = "" }),
-            ("nicht vor Beginn der Fahrt", Passenger("Cora") with { Startzeit = ride.Startzeit.AddMinutes(-1) }),
+            ("Abholzeit von Cora Testgast darf nicht vor der Abfahrt", Passenger("Cora") with { Startzeit = ride.Startzeit.AddMinutes(-1) }),
             ("nach dem Ende der Fahrt", Passenger("Cora") with { Startzeit = ride.Endzeit!.Value.AddMinutes(1) }),
             ("nicht vor der Abholzeit", Passenger("Cora") with { Startzeit = ride.Startzeit.AddMinutes(10), Endzeit = ride.Startzeit.AddMinutes(5) }),
-            ("vor Beginn der Fahrt", Passenger("Cora") with { Endzeit = ride.Startzeit.AddMinutes(-1) }),
+            ("vor der Abfahrt", Passenger("Cora") with { Endzeit = ride.Startzeit.AddMinutes(-1) }),
+            ("Termin- bzw. Ankunftszeit von Cora Testgast darf nicht vor der Abfahrt", Passenger("Cora") with { Terminzeit = ride.Startzeit.AddMinutes(-1) }),
             ("nach dem Ende der Fahrt", Passenger("Cora") with { Endzeit = ride.Endzeit!.Value.AddMinutes(1) }),
             ("nach dem Einstieg", Passenger("Cora") with { Startzeit = ride.Startzeit.AddMinutes(10), Endzeit = ride.Startzeit.AddMinutes(10) }),
             ("höchstens 200 Zeichen", Passenger("Cora") with { Hilfsmittel = new string('x', 201) }),
-            ("nur einmal", Passenger("Cora") with { FahrgastId = regular })
+            ("nur einmal", Passenger("Cora") with { FahrgastId = regular }),
+            ("fehlt die Abholzeit", Passenger("Cora") with { Rueckfahrt = new CreateRueckfahrtDto("Testziel", "Abholstelle Cora", null, null) }),
+            ("Abholort und Ziel", Passenger("Cora") with { Rueckfahrt = new CreateRueckfahrtDto(" ", "", ride.Startzeit.AddMinutes(30), null) }),
+            ("nach der Ankunft der Hinfahrt", Passenger("Cora") with { Startzeit = ride.Startzeit.AddMinutes(30), Rueckfahrt = new CreateRueckfahrtDto("Testziel", "Abholstelle Cora", ride.Startzeit.AddMinutes(20), null) })
         ];
 
         foreach (var (reason, passenger) in cases)
@@ -964,17 +979,20 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1 Fahrgastplätze", await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", tooMany with { Fahrt = tooMany.Fahrt with { FahrzeugId = smaller } }));
     }
 
-    // Otherwise the draft could not be saved any more as it is.
+    // Without an end the ride lasts until its last time, for one passenger as for the whole ride, but not
+    // into the day after next.
     [MariaDbFact]
-    public async Task ADraftWithoutAnEndTakesAsLongAsUsualForOnePassengerToo()
+    public async Task ARideWithoutAnEndGrowsWithOnePassengerToo()
     {
         var ride = await CreateRideAsync(Passenger("Anna"));
         ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Status = "Gespeichert", Endzeit = null } }, ride.Id);
         var bert = Passenger("Bert") with { Startzeit = ride.Startzeit.AddHours(5) };
+        var tooLate = bert with { Startzeit = ride.Datum.AddDays(2) };
 
-        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nach dem Ende der Fahrt", await PutAsync(Edit(ride) with { Teilnehmer = [.. Edit(ride).Teilnehmer, bert] }, ride.Id));
-        await AssertRefusedAsync(HttpStatusCode.BadRequest, "nach dem Ende der Fahrt", await AddAsync(ride.Id, bert));
-        var saved = await ReadAnswerAsync(await AddAsync(ride.Id, bert with { Startzeit = ride.Startzeit.AddMinutes(5) }));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "außerhalb des zulässigen Fahrtdatums", await PutAsync(Edit(ride) with { Teilnehmer = [.. Edit(ride).Teilnehmer, tooLate] }, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "außerhalb des zulässigen Fahrtdatums", await AddAsync(ride.Id, tooLate));
+        var saved = await ReadAnswerAsync(await AddAsync(ride.Id, bert));
+        Assert.Equal((null, bert.Startzeit!.Value.AddHours(1)), (saved.Endzeit, saved.GeplantesEnde));
         AssertSame(saved, await SaveAsync(Edit(saved), ride.Id));
     }
 

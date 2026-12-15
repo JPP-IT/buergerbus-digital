@@ -1,15 +1,62 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
-import { ChevronDown, ChevronUp, Clock3, Phone, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
+import {
+  formatReturnTrip,
+  formatRideClockTime,
+  formatTimeLabels,
+  getPassengerTimeLabels,
+  getReturnTripSummary,
+  getRideTimeLabels,
+  hasReturnTrips,
+  RIDE_TIME_LABELS,
+} from "../utils/rideTimeLabels";
 import { normalizeName } from "../utils/nameUtils";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 type DayRole = "dispo" | "fahrer";
 
 const statusMetadata = rideStatusMetadata;
+
+// Abfahrt and end, as "Abfahrt 09:00 Uhr · Ende ca. 10:00 Uhr, geplant".
+function getRideTimesText(ride: CalendarRide) {
+  if (ride.type === "rental") return getRideTimeSummary(ride);
+  return formatTimeLabels(getRideTimeLabels(ride)) || getRideTimeSummary(ride);
+}
+
+function ReturnTripBadge({ ride }: { ride: CalendarRide }) {
+  if (ride.isOverview || !hasReturnTrips(ride)) return null;
+
+  return (
+    <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-900">
+      <Undo2 className="h-4 w-4" aria-hidden="true" />
+      Mit Rückfahrt
+    </span>
+  );
+}
+
+function ReturnTripDetails({ passenger, departureTime }: { passenger: CalendarRide["passengers"][number]; departureTime: string }) {
+  const returnTrip = getReturnTripSummary(passenger, departureTime);
+  if (!returnTrip) return null;
+
+  return (
+    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+      <div className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-800">
+        <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+        Rückfahrt
+      </div>
+      <div className="mt-1 break-words text-base font-medium">
+        {returnTrip.from || "-"} → {returnTrip.to || "-"}
+      </div>
+      {returnTrip.times.length > 0 ? (
+        <div className="mt-1 text-sm">{formatTimeLabels(returnTrip.times)}</div>
+      ) : null}
+    </div>
+  );
+}
 
 function RideDispatchDetails({ ride }: { ride: CalendarRide }) {
   if (ride.isOverview) return null;
@@ -218,7 +265,7 @@ export function DayDialog({
                           </h3>
                           <p className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-sm leading-6 text-slate-500 sm:text-lg">
                             <span className="break-words">
-                              {getRideTimeSummary(ride)}
+                              {getRideTimesText(ride)}
                             </span>
                             <span className="text-slate-300">•</span>
                             <span className="break-words">
@@ -244,6 +291,7 @@ export function DayDialog({
                         </div>
 
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                          <ReturnTripBadge ride={ride} />
                           <span
                             className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                           >
@@ -321,6 +369,13 @@ export function DayDialog({
                             ride.passengers.map((passenger, passengerIndex) => {
                               const canEditChecks =
                                 canManagePassengerChecks(ride);
+                              const furtherTimes = getPassengerTimeLabels(
+                                passenger,
+                                ride.time,
+                              ).filter(
+                                (entry) =>
+                                  entry.label !== RIDE_TIME_LABELS.pickup,
+                              );
 
                               return (
                                 <div
@@ -359,13 +414,14 @@ export function DayDialog({
                                         className="h-4 w-4"
                                         aria-hidden="true"
                                       />
-                                      {passenger.time || "-"} Uhr
+                                      {RIDE_TIME_LABELS.pickup}{" "}
+                                      {formatRideClockTime(passenger.time, ride.time, passenger.followingDay?.time) || "-"}
                                     </span>
                                   </div>
-                                  {passenger.hatBegleitperson || passenger.endTime ? (
+                                  {passenger.hatBegleitperson || furtherTimes.length > 0 ? (
                                     <p className="mt-2 text-sm text-slate-700">
-                                      {passenger.endTime ? `Ausstieg ${passenger.endTime} Uhr${passenger.endsOnRideEndDate ? " am Enddatum" : ""}` : null}
-                                      {passenger.endTime && passenger.hatBegleitperson ? " · " : null}
+                                      {formatTimeLabels(furtherTimes)}
+                                      {furtherTimes.length > 0 && passenger.hatBegleitperson ? " · " : null}
                                       {passenger.hatBegleitperson ? "Mit Begleitperson" : null}
                                     </p>
                                   ) : null}
@@ -373,7 +429,7 @@ export function DayDialog({
                                   <div className="mt-3 grid gap-2 md:grid-cols-3">
                                     <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
                                       <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                                        Abholung
+                                        Abholort
                                       </div>
                                       <div className="mt-1 break-words text-lg font-medium text-slate-800">
                                         {passenger.pickupAddress || "-"}
@@ -400,6 +456,10 @@ export function DayDialog({
                                       </div>
                                     </div>
                                   </div>
+                                  <ReturnTripDetails
+                                    passenger={passenger}
+                                    departureTime={ride.time}
+                                  />
                                 </div>
                               );
                             })
@@ -419,9 +479,10 @@ export function DayDialog({
                             {ride.title}
                           </h3>
                           <p className="mt-1 break-words text-sm text-slate-500 sm:text-base">
-                            {getRideTimeSummary(ride)}
+                            {getRideTimesText(ride)}
                           </p>
                         </div>
+                        <ReturnTripBadge ride={ride} />
                         <span
                           className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                         >
@@ -455,12 +516,14 @@ export function DayDialog({
                               {ride.driverName ||
                                 (ride.hasDriver ? "Fahrer eingetragen" : "-")}
                             </div>
-                            <div className="min-w-0 break-words">
-                              <span className="font-semibold text-slate-700">
-                                Geschätzte Endzeit:
-                              </span>{" "}
-                              {ride.endTime || "-"}
-                            </div>
+                            {getRideTimeLabels(ride).map((entry) => (
+                              <div key={entry.label} className="min-w-0 break-words">
+                                <span className="font-semibold text-slate-700">
+                                  {entry.label}:
+                                </span>{" "}
+                                {entry.value}
+                              </div>
+                            ))}
                           </>
                         ) : null}
                         {!ride.isOverview ? (
@@ -536,7 +599,7 @@ export function DayDialog({
                                             |
                                           </span>
                                           <span className="break-words">
-                                            Abholung:{" "}
+                                            Abholort:{" "}
                                             {passenger.pickupAddress || "-"}
                                           </span>
                                           <span className="hidden text-slate-300 sm:inline">
@@ -551,11 +614,11 @@ export function DayDialog({
                                             |
                                           </span>
                                           <span className="break-words">
-                                            Einstieg: {passenger.time || "-"}
+                                            {formatTimeLabels(getPassengerTimeLabels(passenger, ride.time)) || `${RIDE_TIME_LABELS.pickup}: -`}
                                           </span>
-                                          {passenger.endTime ? (
-                                            <span className="break-words">
-                                              Ausstieg: {passenger.endTime}{passenger.endsOnRideEndDate ? " (Enddatum)" : ""}
+                                          {passenger.hasReturnTrip ? (
+                                            <span className="break-words font-semibold text-amber-800">
+                                              Rückfahrt: {formatReturnTrip(passenger, ride.time)}
                                             </span>
                                           ) : null}
                                           {passenger.hatBegleitperson ? (

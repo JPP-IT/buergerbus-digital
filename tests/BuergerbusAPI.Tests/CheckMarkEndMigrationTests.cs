@@ -10,9 +10,10 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "F07")]
 public sealed class CheckMarkEndMigrationTests
 {
-    private const string PreviousMigration = "20261213095738_MoveVehicleRecordsToVehicleInitiative";
+    private const string PreviousMigration = "20261214211101_AddRideTimesAndReturnTrips";
 
-    // The last check mark used to enter its own moment as the end, in UTC. Planned times have no seconds.
+    // The last check mark used to enter its own moment as the end, in UTC. AddRideTimesAndReturnTrips moves it only
+    // where the ride is still completed. Planned times have no seconds.
     [MariaDbFact]
     public async Task OnlyPlannedEndTimesRemain()
     {
@@ -29,11 +30,11 @@ public sealed class CheckMarkEndMigrationTests
             await database.Database.ExecuteSqlAsync($"INSERT INTO Initiativen (Id, Name, AngelegtAm) VALUES (1, 'Test', {start})");
             foreach (var end in ends)
                 await database.Database.ExecuteSqlAsync(
-                    $"SET FOREIGN_KEY_CHECKS = 0; INSERT INTO Fahrten (Titel, Datum, Zielort, Fahrttyp, Startzeit, Endzeit, Status, AngelegtAm, AngelegtVonUserId, InitiativeId) VALUES ('Test', {start.Date}, 'Testziel', 'standard', {start}, {end}, 'Abgeschlossen', {start}, 1, 1); SET FOREIGN_KEY_CHECKS = 1");
+                    $"SET FOREIGN_KEY_CHECKS = 0; INSERT INTO Fahrten (Titel, Datum, Zielort, Fahrttyp, Startzeit, Endzeit, Status, AngelegtAm, AngelegtVonUserId, InitiativeId) VALUES ('Test', {start.Date}, 'Testziel', 'standard', {start}, {end}, 'Zugewiesen', {start}, 1, 1); SET FOREIGN_KEY_CHECKS = 1");
 
             await database.Database.MigrateAsync();
 
-            Assert.Equal([ends[0], null, null, null], await database.Fahrten.OrderBy(ride => ride.Id).Select(ride => ride.Endzeit).ToListAsync());
+            Assert.Equal([ends[0], null, null, null], await database.Fahrten.IgnoreQueryFilters().OrderBy(ride => ride.Id).Select(ride => ride.Endzeit).ToListAsync());
         }
         finally
         {

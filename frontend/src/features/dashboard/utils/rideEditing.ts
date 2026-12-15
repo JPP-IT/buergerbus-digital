@@ -1,5 +1,5 @@
 import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
-import { toDateInputValue } from './dateUtils.ts'
+import { getPassengerTimestamps } from './rideFormUtils.ts'
 
 const msPerDay = 86_400_000
 
@@ -20,7 +20,7 @@ function splitName({ name: typedName, stored }: PassengerForm) {
 
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}/.test(value)
 
-/** Moves a date, with or without a time, by as many days as the ride has been moved. */
+/** Moves a date by as many days as another one has been moved, for example the end of a rental with its start. */
 export function moveDay(value: string, from: string, to: string) {
   // Either field can be empty, or have too many digits while somebody types.
   if (!isDay(value) || !isDay(to)) return value
@@ -30,71 +30,7 @@ export function moveDay(value: string, from: string, to: string) {
   return new Date(days * msPerDay).toISOString().slice(0, 10) + value.slice(10)
 }
 
-const nextDay = (date: string) => moveDay('1970-01-02', '1970-01-01', date)
-
-function getMiddle(...times: [string, string]) {
-  const [first, second] = times.map((time) => Date.parse(`1970-01-01T${time}Z`))
-  return new Date((first + second) / 2).toISOString().slice(11, 16)
-}
-
-/**
- * The form shows no day next to a pickup time. If the ride ends on the next day, a pickup up to this time is
- * on that day too. Empty if everybody is picked up on the first day.
- */
-export function getNextDayLimit(passengers: PassengerForm[], date: string, end: string | null, loadedRide: CalendarRide | null) {
-  if (end?.slice(0, 10) !== nextDay(date)) return ''
-
-  const endTime = end.slice(11, 16)
-  const start = loadedRide?.stored?.start.slice(11, 16) ?? '00:00'
-  // Between the end and the start, a pickup belongs to the day on which it is closer to the ride.
-  if (start > endTime) return getMiddle(endTime, start)
-  // The start is not known in a new ride and in a draft without a pickup time. A ride that started after midnight
-  // may now start before it. Any other ride takes longer than a day. There a pickup could be on either day, so it
-  // stays on the first one.
-  const isNightRide = endTime < (start === '00:00' ? '12:00' : '06:00')
-  return isNightRide && passengers.some(({ time }) => time > endTime) ? endTime : ''
-}
-
-function getPickup({ stored, time }: PassengerForm, date: string, loadedRide: CalendarRide | null, nextDayLimit: string) {
-  // Not built from the field, because that has no day: the pickup can be after midnight.
-  if (stored && loadedRide && stored.time === time) return stored.startzeit && moveDay(stored.startzeit, toDateInputValue(loadedRide.date), date)
-
-  return time ? `${time <= nextDayLimit ? nextDay(date) : date}T${time}:00` : null
-}
-
-/** When somebody gets in and out. After a pickup on the next day, getting out is on that day too. */
-export function getPassengerTimes(passenger: PassengerForm, date: string, endDate: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
-  const { stored, endTime, endsOnRideEndDate = false } = passenger
-  const startzeit = getPickup(passenger, date, loadedRide, nextDayLimit)
-  if (stored && loadedRide && stored.endTime === endTime && stored.endsOnRideEndDate === endsOnRideEndDate) {
-    const loadedDate = toDateInputValue(loadedRide.date)
-    const loadedEndDate = toDateInputValue(loadedRide.dateBis ?? loadedRide.date)
-    // With another end date, the last day of the ride is not the one that is stored.
-    if (endDate === moveDay(loadedEndDate, loadedDate, date)) return { startzeit, endzeit: stored.endzeit && moveDay(stored.endzeit, loadedDate, date) }
-  }
-
-  const endsLater = endsOnRideEndDate || (startzeit !== null && `${date}T${endTime}:00` < startzeit)
-  return { startzeit, endzeit: endTime ? `${endsLater ? endDate : date}T${endTime}:00` : null }
-}
-
-/** The form has no field for the start. It follows the first pickup, but only if that has changed. */
-export function getRideStart(passengers: PassengerForm[], date: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
-  const getFirstPickup = (list: PassengerForm[]) => list
-    .map((passenger) => getPickup(passenger, date, loadedRide, nextDayLimit))
-    .filter((time) => time !== null)
-    .sort()[0]
-
-  const pickup = getFirstPickup(passengers)
-  if (!loadedRide?.stored) return pickup ?? `${date}T00:00:00`
-
-  const start = moveDay(loadedRide.stored.start, toDateInputValue(loadedRide.date), date)
-  const remaining = new Set(passengers.map((passenger) => passenger.stored?.id))
-  const previousPickup = getFirstPickup(loadedRide.passengers.filter((passenger) => remaining.has(passenger.id)))
-  // A ride starts on its date, also if everybody is picked up after midnight.
-  return !pickup?.startsWith(date) || (pickup === previousPickup && pickup >= start) ? start : pickup
-}
-
-/** The destination of a ride that is not a theme ride has no field either. */
+/** The destination of a ride that is not a theme ride has no field. */
 export function getRideDestination(passengers: PassengerForm[], loadedRide: CalendarRide | null) {
   const normalize = (value: string) => value.trim().toLowerCase()
   const destination = loadedRide?.stored?.destination ?? ''
@@ -115,7 +51,8 @@ export function renamePassenger(passenger: PassengerForm, name: string): Passeng
 }
 
 /** Passengers keep their id, so the server leaves everything else about them as it is. */
-export function toPassengerWriteDto(passenger: PassengerForm, date: string, endDate: string, loadedRide: CalendarRide | null, nextDayLimit = '') {
+export function toPassengerWriteDto(passenger: PassengerForm, rideDate: string, departureTime: string) {
+  const times = getPassengerTimestamps(passenger, rideDate, departureTime)
   return {
     id: passenger.stored?.id ?? null,
     fahrgastId: passenger.sourceGuestId ?? null,
@@ -127,7 +64,18 @@ export function toPassengerWriteDto(passenger: PassengerForm, date: string, endD
     hilfsmittel: passenger.hilfsmittel?.trim() || null,
     abholadresse: passenger.pickupAddress,
     zieladresse: passenger.destinationAddress,
-    ...getPassengerTimes(passenger, date, endDate, loadedRide, nextDayLimit),
+    startzeit: times.pickup,
+    terminzeit: times.appointment,
+    endzeit: times.dropOff,
+    // Without it the server removes a stored way back.
+    rueckfahrt: passenger.hasReturnTrip
+      ? {
+          abholadresse: (passenger.returnPickupAddress ?? '').trim(),
+          zieladresse: (passenger.returnDestinationAddress ?? '').trim(),
+          startzeit: times.returnPickup,
+          endzeit: times.returnArrival,
+        }
+      : null,
     // Empty means unchanged, and for a new passenger the last place.
     reihenfolge: null,
     status: null,

@@ -30,7 +30,7 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
         };
 
         var saved = await SaveAsync(Edit(changed), ride.Id);
-        AssertSame(changed with { Belegung = saved.Belegung }, saved);
+        AssertSame(changed with { Belegung = saved.Belegung, GeplantesEnde = changed.Endzeit }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
 
         // And back, with everything that may be empty.
@@ -80,7 +80,7 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
             ("aus der Liste", request with { Fahrt = request.Fahrt with { FahrerId = int.MaxValue } }, true),
             ("Endzeit muss nach", request with { Fahrt = request.Fahrt with { Endzeit = ride.Startzeit } }, true),
             ("Enddatum darf nicht", request with { Fahrt = request.Fahrt with { DatumBis = ride.Datum.AddDays(-1) } }, true),
-            ("Startzeit muss am Fahrtdatum", request with { Fahrt = request.Fahrt with { Datum = ride.Datum.AddDays(1) } }, true),
+            ("Abfahrtszeit muss am Fahrtdatum", request with { Fahrt = request.Fahrt with { Datum = ride.Datum.AddDays(1) } }, true),
             ("Abholzeit von Bert Testgast liegt nach dem Ende", request with { Teilnehmer = [request.Teilnehmer[0], late] }, true),
             ("Titel ist erforderlich", new UpdateFahrtRequest(request.Fahrt with { Fahrttyp = "rental", Titel = "" }, []), true)
         ];

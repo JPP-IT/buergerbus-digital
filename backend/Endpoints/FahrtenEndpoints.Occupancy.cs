@@ -35,7 +35,7 @@ public static partial class FahrtenEndpoints
                     ride.Startzeit,
                     ride.Endzeit,
                     ride.DatumBis,
-                    LastPassengerTime = ride.Teilstrecken.Max(segment => segment.Endzeit ?? segment.Startzeit)
+                    Legs = ride.Teilstrecken.Select(segment => new { segment.Startzeit, segment.Terminzeit, segment.Endzeit }).ToList()
                 })
                 .ToListAsync();
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
@@ -45,17 +45,13 @@ public static partial class FahrtenEndpoints
                 .Select(ride => new FahrzeugBelegungDto(
                     ride.FahrzeugId,
                     ride.Startzeit,
-                    PlannedEnd(ride.Startzeit, ride.Endzeit) ?? (IsRentalRide(ride.Fahrttyp)
-                        ? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
-                        : EndOfRide(ride.Startzeit.AddMinutes(defaultDuration), ride.LastPassengerTime)))));
+                    ride.Endzeit > ride.Startzeit
+                        ? ride.Endzeit.Value
+                        : IsRentalRide(ride.Fahrttyp)
+                            ? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
+                            : RideTimes.PlannedEnd(ride.Startzeit, null, ride.Legs.Select(segment =>
+                                new RideLegTimes(segment.Startzeit, segment.Terminzeit, segment.Endzeit)), defaultDuration))));
         })
         .RequireAuthorization();
     }
-
-    // Older rides can have an end before the start.
-    private static DateTime? PlannedEnd(DateTime start, DateTime? end) => end > start ? end : null;
-
-    // Older rides can be without an end. Their passengers may still be on the way after the usual duration.
-    private static DateTime EndOfRide(DateTime usualEnd, DateTime? lastPassengerTime)
-        => lastPassengerTime > usualEnd ? lastPassengerTime.Value : usualEnd;
 }

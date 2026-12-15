@@ -233,6 +233,21 @@ public static partial class FahrtenEndpoints
         .RequireAuthorization();
     }
 
+    // Sets the status and, with it, the moment the ride was completed. The last check mark completes a ride,
+    // but so can removing the last passenger who was not checked off yet.
+    private static void ApplyStatus(Fahrten ride)
+    {
+        ride.Status = ResolveStatus(ride);
+        if (string.Equals(ride.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase))
+        {
+            ride.AbgeschlossenAm ??= DateTime.UtcNow;
+        }
+        else
+        {
+            ride.AbgeschlossenAm = null;
+        }
+    }
+
     // The status follows from the ride itself. Only drafts and cancelled rides keep theirs.
     private static string ResolveStatus(Fahrten ride)
     {
@@ -266,7 +281,9 @@ public static partial class FahrtenEndpoints
         ride.DatumBis = meta.DatumBis;
         ride.Zielort = meta.Zielort;
         ride.Fahrttyp = meta.Fahrttyp;
-        ride.Startzeit = meta.Startzeit;
+        // Only a draft gets here without a departure, see RideTimeValidationService. It is kept at midnight of
+        // its day, which the dashboard reads as a draft without departure.
+        ride.Startzeit = meta.Startzeit == default ? meta.Datum.Date : meta.Startzeit;
         ride.Endzeit = meta.Endzeit;
         ride.Bemerkung = meta.Bemerkung;
         ride.Status = IsSavedRideStatus(meta.Status) ? "Gespeichert" : "Offen";

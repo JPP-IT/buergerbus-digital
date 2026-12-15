@@ -148,6 +148,7 @@ function DashboardPage() {
     updatePassengerField,
     autofillPassengerFromKnownGuest,
     updatePassengerSaveAsGuest,
+    setFollowingDay,
     autofillFahrer,
     autofillFahrzeug,
   } = useRideDialogState({
@@ -542,6 +543,7 @@ function DashboardPage() {
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
         updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+        setFollowingDay={setFollowingDay}
         autofillFahrer={autofillFahrer}
         autofillFahrzeug={autofillFahrzeug}
         addPassengerField={addPassengerField}
