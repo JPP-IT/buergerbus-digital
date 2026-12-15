@@ -1,6 +1,7 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
+import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
@@ -15,6 +16,7 @@ import {
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
 import { normalizeName } from "../utils/nameUtils";
+import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
@@ -27,6 +29,12 @@ const statusMetadata = rideStatusMetadata;
 function getRideTimesText(ride: CalendarRide) {
   if (ride.type === "rental") return getRideTimeSummary(ride);
   return formatTimeLabels(getRideTimeLabels(ride)) || getRideTimeSummary(ride);
+}
+
+// A driver sees passengers only on the own rides; other rides only say so.
+function getDriverDetailsToggleLabel(ride: CalendarRide, isOpen: boolean) {
+  const subject = ride.isOverview ? "Details" : "Fahrgäste";
+  return `${subject} ${isOpen ? "ausblenden" : "anzeigen"}`;
 }
 
 function ReturnTripBadge({ ride }: { ride: CalendarRide }) {
@@ -46,7 +54,7 @@ function ReturnTripDetails({ passenger, departureTime }: { passenger: CalendarRi
 
   return (
     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
-      <div className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-800">
+      <div className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.2em] text-amber-800">
         <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
         Rückfahrt
       </div>
@@ -143,6 +151,11 @@ export function DayDialog({
   togglePassengerCompleted,
 }: DayDialogProps) {
   const [actionError, setActionError] = useState<string | null>(null);
+  const headingId = useId();
+  // Escape first leaves the question whether to delete a ride, then the day.
+  const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(
+    ridePendingDelete ? cancelDeleteRide : closeDayDialog,
+  );
 
   async function runAction(action: () => void | Promise<void>) {
     setActionError(null);
@@ -159,14 +172,20 @@ export function DayDialog({
       onClick={closeDayDialog}
     >
       <section
-        className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="shrink-0 bg-[#0053a0] px-4 py-4 text-white sm:px-8 sm:py-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-start justify-between gap-3 sm:flex-1">
               <div className="min-w-0">
-                <h2 className="break-words text-2xl font-semibold tracking-tight leading-tight sm:text-4xl">
+                <h2 id={headingId} className="break-words text-2xl font-semibold tracking-tight leading-tight sm:text-4xl">
                   {dialogHeading}
                 </h2>
                 <p className="mt-1 text-sm text-white/80 sm:text-base">
@@ -177,8 +196,8 @@ export function DayDialog({
               <button
                 type="button"
                 onClick={closeDayDialog}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white transition hover:bg-white/10"
-                aria-label="Dialog schliessen"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white transition hover:bg-white/10"
+                aria-label="Dialog schließen"
               >
                 <X className="h-6 w-6" aria-hidden="true" />
               </button>
@@ -189,7 +208,7 @@ export function DayDialog({
                 <div className="inline-flex w-full rounded-2xl bg-white/20 p-1 sm:w-auto">
                   <button
                     type="button"
-                    className="min-h-10 w-full rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 sm:w-auto"
+                    className="min-h-11 w-full rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 sm:w-auto"
                     disabled
                   >
                     Übersicht
@@ -199,7 +218,7 @@ export function DayDialog({
                 <div className="inline-flex w-full rounded-2xl bg-white/20 p-1 sm:w-auto">
                   <button
                     type="button"
-                    className="min-h-10 w-full rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 sm:w-auto"
+                    className="min-h-11 w-full rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 sm:w-auto"
                     disabled
                   >
                     Fahrer
@@ -210,7 +229,7 @@ export function DayDialog({
                   <button
                     type="button"
                     onClick={() => setDayRole("dispo")}
-                    className={`min-h-10 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
+                    className={`min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
                       dayRole === "dispo"
                         ? "bg-white text-slate-700"
                         : "text-white/75 hover:text-white"
@@ -221,7 +240,7 @@ export function DayDialog({
                   <button
                     type="button"
                     onClick={() => setDayRole("fahrer")}
-                    className={`min-h-10 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
+                    className={`min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
                       dayRole === "fahrer"
                         ? "bg-white text-slate-700"
                         : "text-white/75 hover:text-white"
@@ -260,7 +279,8 @@ export function DayDialog({
                 >
                   {dayRole === "fahrer" && ride.type !== "rental" ? (
                     <>
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      {/* Title above the actions up to tablet width: side by side the title would be squeezed. */}
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                         <div className="min-w-0 flex-1">
                           <h3 className="break-words text-2xl font-semibold tracking-tight text-slate-800 sm:text-3xl">
                             {ride.title}
@@ -292,7 +312,7 @@ export function DayDialog({
                           </p>
                         </div>
 
-                        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:max-w-[55%] lg:justify-end">
                           <ReturnTripBadge ride={ride} />
                           <RidePlanBadges ride={ride} />
                           <span
@@ -308,7 +328,7 @@ export function DayDialog({
                                   toggleDriverSelfAssignment(ride),
                                 )
                               }
-                              className={`min-h-10 rounded-xl px-3 py-2 text-sm font-semibold transition ${
+                              className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition ${
                                 (ride.status === "assigned" ||
                                   ride.status === "theme") &&
                                 normalizeName(ride.driverName) ===
@@ -325,15 +345,13 @@ export function DayDialog({
                                 : "Anmelden"}
                             </button>
                           ) : null}
+                          {/* Despite the name, collapsedDriverRideIds holds the rides shown open. */}
                           <button
                             type="button"
                             onClick={() => toggleDriverRideCollapsed(ride.id)}
-                            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 sm:h-8 sm:w-8"
-                            aria-label={
-                              collapsedDriverRideIds.includes(ride.id)
-                                ? "Fahrt einklappen"
-                                : "Fahrt ausklappen"
-                            }
+                            aria-expanded={collapsedDriverRideIds.includes(ride.id)}
+                            aria-label={`${getDriverDetailsToggleLabel(ride, collapsedDriverRideIds.includes(ride.id))}: ${ride.title}`}
+                            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             {collapsedDriverRideIds.includes(ride.id) ? (
                               <ChevronUp
@@ -346,6 +364,7 @@ export function DayDialog({
                                 aria-hidden="true"
                               />
                             )}
+                            {getDriverDetailsToggleLabel(ride, collapsedDriverRideIds.includes(ride.id))}
                           </button>
                         </div>
                       </div>
@@ -369,9 +388,11 @@ export function DayDialog({
                             </div>
                           </div>
                           {ride.passengers.length > 0 ? (
-                            ride.passengers.map((passenger, passengerIndex) => {
+                            <ul className="space-y-3" aria-label={`Fahrgäste: ${ride.title}`}>
+                            {ride.passengers.map((passenger, passengerIndex) => {
                               const canEditChecks =
                                 canManagePassengerChecks(ride);
+                              const phoneHref = toTelHref(passenger.phone);
                               const furtherTimes = getPassengerTimeLabels(
                                 passenger,
                                 ride.time,
@@ -381,12 +402,12 @@ export function DayDialog({
                               );
 
                               return (
-                                <div
+                                <li
                                   key={passenger.id}
                                   className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-3 transition ${passenger.istAbgehakt ? "opacity-70" : ""}`}
                                 >
                                   <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <label className="inline-flex min-w-0 items-start gap-2 text-lg font-semibold text-slate-800 sm:text-2xl">
+                                    <label className="inline-flex min-h-11 min-w-0 items-center gap-3 text-lg font-semibold text-slate-800 sm:text-2xl">
                                       <input
                                         type="checkbox"
                                         checked={Boolean(passenger.istAbgehakt)}
@@ -399,7 +420,7 @@ export function DayDialog({
                                             ),
                                           )
                                         }
-                                        className={`h-6 w-6 rounded-md border-slate-300 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
+                                        className={`h-6 w-6 shrink-0 rounded-md border-slate-300 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
                                       />
                                       <span
                                         className={`min-w-0 break-words ${
@@ -431,7 +452,7 @@ export function DayDialog({
 
                                   <div className="mt-3 grid gap-2 md:grid-cols-3">
                                     <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
-                                      <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                                      <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         Abholort
                                       </div>
                                       <div className="mt-1 break-words text-lg font-medium text-slate-800">
@@ -439,7 +460,7 @@ export function DayDialog({
                                       </div>
                                     </div>
                                     <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
-                                      <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                                      <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         Ziel
                                       </div>
                                       <div className="mt-1 break-words text-lg font-medium text-slate-800">
@@ -447,25 +468,36 @@ export function DayDialog({
                                       </div>
                                     </div>
                                     <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
-                                      <div className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                                      <div className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         <Phone
                                           className="h-3.5 w-3.5"
                                           aria-hidden="true"
                                         />
                                         Telefon
                                       </div>
-                                      <div className="mt-1 break-all text-lg font-medium text-slate-800">
-                                        {passenger.phone || "-"}
-                                      </div>
+                                      {phoneHref ? (
+                                        // On phones the number opens the dialler directly.
+                                        <a
+                                          href={phoneHref}
+                                          className="mt-1 inline-flex min-h-11 max-w-full items-center break-all text-lg font-medium text-[#0053a0] underline underline-offset-4 hover:text-[#003d73]"
+                                        >
+                                          {passenger.phone}
+                                        </a>
+                                      ) : (
+                                        <div className="mt-1 break-all text-lg font-medium text-slate-800">
+                                          {passenger.phone || "-"}
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                   <ReturnTripDetails
                                     passenger={passenger}
                                     departureTime={ride.time}
                                   />
-                                </div>
+                                </li>
                               );
-                            })
+                            })}
+                            </ul>
                           ) : (
                             <p className="text-sm text-slate-500">
                               Keine Fahrgäste hinterlegt.
@@ -560,7 +592,7 @@ export function DayDialog({
                           <button
                             type="button"
                             onClick={() => toggleRideExpanded(ride.id)}
-                            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             {expandedRideIds.includes(ride.id) ? (
                               <ChevronUp
@@ -648,14 +680,14 @@ export function DayDialog({
                           <button
                             type="button"
                             onClick={() => requestDeleteRide(ride)}
-                            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+                            className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
                           >
                             Löschen
                           </button>
                           <button
                             type="button"
                             onClick={() => openEditRideDialog(ride)}
-                            className="rounded-xl bg-[#0053a0] px-3 py-2 text-sm font-semibold text-white transition hover:brightness-105"
+                            className="min-h-11 rounded-xl bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105"
                           >
                             Bearbeiten
                           </button>
