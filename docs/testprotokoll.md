@@ -103,6 +103,11 @@ SHOW INDEX FROM NotificationRecipients;
 | Fahrt ab 24 Stunden | Fahrt von 08:00 Uhr bis 08:30 Uhr am Folgetag mit Rückfahrt am Folgetag unverändert gespeichert: alle Zeiten behalten ihren Tag, „Ende am Folgetag“ ist angekreuzt | ✅ | F08.2, lokal am 15.12.2026 |
 | Fahrt ohne Abfahrt und Abholung | Nur mit Termin: „Fahrt erstellen“ meldet die fehlende Abfahrt, „Entwurf speichern“ geht; der Entwurf zeigt „Keine Zeit angegeben“ statt 00:00 Uhr und verplant kein Fahrzeug | ✅ | F08.3, lokal am 15.12.2026 |
 | Zeitumstellung 28.03.2027 | 02:00 bis 02:59 Uhr werden abgelehnt, Dauern zählen in echter Zeit | ⬜ | F08.7, automatisiert getestet |
+| Wöchentliche Serie anlegen | Wiederholung „Wöchentlich“ an zwei Wochentagen mit Anzahl oder Enddatum: Das Formular zeigt die Termine vorab, jeder Termin erscheint als eigene Fahrt mit „Serie“ | ⬜ | F09.1, F09.2, automatisiert getestet |
+| Termin einer Serie ändern | „Nur diesen Termin“ ändert nur ihn und markiert ihn als einzeln geändert; „Diesen und alle folgenden“ übernimmt nur die geänderten Angaben, abgeschlossene und abgehakte Termine bleiben | ⬜ | F09.3, automatisiert getestet |
+| Serie löschen | Ein Termin, dieser und die folgenden oder die ganze Serie; abgeschlossene und abgehakte Termine bleiben | ⬜ | F09.3, automatisiert getestet |
+| Überschneidung als Hinweis | Fahrzeug oder Fahrer doppelt verplant: Der Dialog zeigt den Hinweis mit der anderen Fahrt, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F09.4, automatisiert getestet |
+| Fahrzeugtour | Zwei Fahrten derselben Tour mit demselben Fahrzeug am selben Tag überschneiden sich ohne Hinweis, außer mit verschiedenen Fahrern | ⬜ | F09.5, automatisiert getestet |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 
@@ -112,10 +117,12 @@ Zeitarten (F08): Die Abfahrt ist der Beginn der Fahrt, die Abholung die Zeit je 
 
 Alle Zeiten sind Ortszeit Europe/Berlin. Eine Uhrzeit vor der Abfahrt gilt als Folgetag, wenn sie damit höchstens 12 Stunden nach der Abfahrt liegt (Fahrt über Mitternacht); sonst bleibt sie am Fahrtdatum und das Formular meldet den Widerspruch. Den Tag einer Zeit kann man im Formular ausdrücklich wählen („Ende am Folgetag“, bei Fahrten über Mitternacht auch je Fahrgast); gespeicherte Tage bleiben beim Bearbeiten erhalten, auch bei Fahrten ab 24 Stunden. Eine Fahrt (außer Vermietungen) endet spätestens am Folgetag. Ohne Abfahrt und ohne Abholzeit lässt sich eine Fahrt nur als Entwurf speichern; der Server legt ihn um 00:00 Uhr des Fahrtdatums ab, die Oberfläche zeigt ihn ohne Uhrzeit, und Entwürfe verplanen weder Fahrzeug noch Fahrer. Dauern zählen in echter Zeit: Am 28.03.2027 sind 01:30 Uhr plus 60 Minuten 03:30 Uhr, Zeiten zwischen 02:00 und 02:59 Uhr werden abgelehnt. Zeiten in der doppelten Stunde am 31.10.2027 gelten als Winterzeit.
 
+Serien (F09): Jeder Termin einer Serie ist eine eigene Fahrt. Die Regel (täglich, wöchentlich an gewählten Tagen oder monatlich, mit Abstand und Ende nach Datum oder Anzahl, 2 bis 366 Termine) lässt sich nachträglich nicht ändern; dafür die folgenden Termine löschen und neu anlegen. Eine Überschneidung von Fahrzeug oder Fahrer, auch mit einer Vermietung, hält das Speichern nur an, bis sie bestätigt ist. Fahrten derselben Tour teilen sich ihr Fahrzeug; die Plätze rechnet die Anwendung weiter je Fahrt.
+
 Mit einer lokalen MariaDB und den unter „Tests“ in der [README](../README.md) beschriebenen Umgebungsvariablen lassen sich die Rechenregeln und die API gezielt prüfen.
 
 ```powershell
-dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~RideTime|FullyQualifiedName~MariaDbSmokeTests"
+dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~RideTime|FullyQualifiedName~RideSeries|FullyQualifiedName~RideOverlap|FullyQualifiedName~MariaDbSmokeTests"
 ```
 
 Die Zeitregeln im Frontend prüfen Tests mit Node, unabhängig von der Zeitzone des Rechners:

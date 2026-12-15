@@ -33,12 +33,14 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 | --- | --- | --- | --- |
 | Datum, Zeiten, Art, Status, Fahrzeug | ja | ja | ja |
 | Zahl der Fahrgäste | ja | ja | ja |
+| Tour des Fahrzeugs, Regel der Serie | ja | ja | ja |
 | Ist ein Fahrer eingetragen? | ja | ja | ja |
 | Titel | ja | ja | nur bei Themenfahrten |
 | Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein |
 | Name, Telefon, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein |
 | Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung) | ja | nein | nein |
 
+- Die Tour eines Fahrzeugs (F09) sehen alle Fahrer wie den Titel einer Themenfahrt. Sie darf deshalb keine Namen enthalten.
 - Der Titel einer Vermietung ist der Name des Mieters, das Ziel einer Rückfahrt oft eine Wohnadresse. Deshalb fehlen beide in der Übersicht. Der Titel einer Themenfahrt richtet sich an alle und darf keine Namen enthalten.
 - `nurUebersicht` sagt der Oberfläche, dass Angaben fehlen. Sie lässt diese Felder weg und zeigt beim Aufklappen einer Standard- oder Themenfahrt einen Hinweis.
 - Ältere Fahrten können ohne Ende gespeichert sein, weil der erste Haken es früher gelöscht hat. In der Übersicht steht dann die letzte Ankunfts- oder Abholzeit, wie sie auch der Kalender für die eigene Fahrt zeigt.
