@@ -90,3 +90,8 @@ assertEqual(
   getRideOccupancyPreview({ ...moved, endOnFollowingDay: true }, 2, 60).occupancy?.abschnitte.at(-1)?.endzeit,
   '2026-07-17T10:00:00',
 )
+
+// In a theme ride the destination is also in an empty row, which is not saved.
+const emptyThemeRow = { ...ride, passengers: [{ ...createEmptyPassenger(1), time: '09:00' }, { ...createEmptyPassenger(2), destinationAddress: 'Markt' }] }
+assertEqual(getRideOccupancyPreview(emptyThemeRow, 2, 60, 'theme').occupancy?.maximaleBelegung, 1)
+assertEqual(getRideOccupancyPreview(emptyThemeRow, 2, 60, 'standard').occupancy?.maximaleBelegung, 2)

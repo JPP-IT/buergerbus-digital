@@ -12,7 +12,7 @@ import {
 } from "../../utils/rideFormUtils";
 import { dateOfTimestamp, timeOfTimestamp } from "../../utils/rideTimes";
 
-import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormField, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
@@ -38,7 +38,7 @@ type RegularRideFormProps = {
   defaultRideDurationMinutes: number;
 
   updateRideField: (
-    field: keyof Omit<RideFormState, "passengers">,
+    field: RideFormField,
     value: string,
   ) => void;
 
@@ -82,7 +82,7 @@ export function RegularRideForm({
   const isDriverAssigned = Boolean(activeRideForm?.fahrerId);
   const driverQuery = (activeRideForm?.driverName ?? "").trim().toLowerCase();
   const occupancyPreview = activeRideForm && selectedRideVehicle
-    ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes)
+    ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes, rideType)
     : null;
   const endIsOnFollowingDay = activeRideForm ? isRideEndOnFollowingDay(activeRideForm) : false;
   const firstPickupTime = activeRideForm ? getEarliestPickupTime(activeRideForm.passengers) : "";

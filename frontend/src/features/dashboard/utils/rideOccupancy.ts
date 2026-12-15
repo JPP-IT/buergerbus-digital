@@ -1,4 +1,4 @@
-import type { RideOccupancy } from '../../../types/DashboardRide'
+import type { RideOccupancy, RideType } from '../../../types/DashboardRide'
 import type { RideFormState } from '../types/rideFormTypes'
 import { getDepartureTime, getPassengerLegs, hasPassengerDraftContent } from './rideFormUtils.ts'
 import { getPlannedRideEnd, getSeatIntervals, isDateValue, toRideTimestamp } from './rideTimes.ts'
@@ -19,13 +19,15 @@ export function getRideOccupancyPreview(
   ride: RideFormState,
   capacity: number,
   defaultRideDurationMinutes: number,
+  type?: RideType,
 ): OccupancyPreview {
   if (!isDateValue(ride.date)) return { occupancy: null }
 
   const departureTime = getDepartureTime(ride)
   if (!departureTime) return { occupancy: null }
 
-  const passengers = ride.passengers.filter(hasPassengerDraftContent)
+  // In a theme ride the destination is also in an empty row, which is not saved.
+  const passengers = ride.passengers.filter((passenger) => hasPassengerDraftContent(passenger, type))
   const legsByPassenger = passengers.map(passenger => getPassengerLegs(passenger, ride.date, departureTime))
   const start = `${ride.date}T${departureTime}:00`
   const statedEnd = toRideTimestamp(ride.date, departureTime, ride.endTime, ride.endOnFollowingDay)

@@ -9,9 +9,7 @@ namespace BuergerbusAPI.Services;
 /// </summary>
 public sealed class RideTimeValidationService
 {
-    public string? Validate(
-        FahrtMetaDto ride, IEnumerable<CreateFahrtTeilnehmerDto> participants, bool isDraft, bool isRental,
-        int defaultDurationMinutes)
+    public string? Validate(FahrtMetaDto ride, IEnumerable<CreateFahrtTeilnehmerDto> participants, bool isDraft, bool isRental, int defaultDurationMinutes)
     {
         var participantList = participants.ToList();
 
@@ -29,7 +27,7 @@ public sealed class RideTimeValidationService
             .Concat(participantList.SelectMany(p => RideLegTimes.Of(p).SelectMany(leg => new[] { leg.Abholung, leg.Termin, leg.Ausstieg })))
             .FirstOrDefault(time => time.HasValue && RideTimes.IsSkippedByClockChange(time.Value));
         if (skippedTime is { } skipped)
-            return $"Die Uhrzeit {skipped:HH\\:mm} gibt es am {skipped:dd.MM.yyyy} wegen der Umstellung auf Sommerzeit nicht.";
+            return SkippedTimeError(skipped);
 
         if (ride.Endzeit.HasValue && ride.Endzeit.Value <= ride.Startzeit)
             return "Die Endzeit muss nach der Abfahrtszeit liegen.";
@@ -55,6 +53,27 @@ public sealed class RideTimeValidationService
 
         return null;
     }
+
+    /// <summary>
+    /// For one passenger who is added or changed without the rest of the ride. The ride keeps its times; the
+    /// other passengers count only for the planned end of a ride without a stated end.
+    /// </summary>
+    public string? ValidatePassenger(
+        FahrtMetaDto ride, CreateFahrtTeilnehmerDto participant, IEnumerable<RideLegTimes> otherLegs, bool isDraft,
+        int defaultDurationMinutes)
+    {
+        var legs = RideLegTimes.Of(participant).ToList();
+        var skippedTime = legs.SelectMany(leg => new[] { leg.Abholung, leg.Termin, leg.Ausstieg })
+            .FirstOrDefault(time => time.HasValue && RideTimes.IsSkippedByClockChange(time.Value));
+        if (skippedTime is { } skipped)
+            return SkippedTimeError(skipped);
+
+        var plannedEnd = RideTimes.PlannedEnd(ride.Startzeit, ride.Endzeit, otherLegs.Concat(legs), defaultDurationMinutes);
+        return ValidateParticipant(ride, participant, isDraft, isRental: false, plannedEnd, ride.Datum.Date.AddDays(2));
+    }
+
+    private static string SkippedTimeError(DateTime skipped)
+        => $"Die Uhrzeit {skipped:HH\\:mm} gibt es am {skipped:dd.MM.yyyy} wegen der Umstellung auf Sommerzeit nicht.";
 
     private static string? ValidateParticipant(
         FahrtMetaDto ride, CreateFahrtTeilnehmerDto participant, bool isDraft, bool isRental,
@@ -136,5 +155,5 @@ public sealed class RideTimeValidationService
     private static string DisplayName(CreateFahrtTeilnehmerDto participant)
         => string.Join(' ', new[] { participant.Vorname, participant.Nachname }.Where(value => !string.IsNullOrWhiteSpace(value))).Trim() is { Length: > 0 } name
             ? name
-            : "des Teilnehmers";
+            : "einem Fahrgast ohne Namen";
 }

@@ -23,21 +23,13 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var teilnehmer = await db.FahrtTeilnehmer
-                .Include(tp => tp.Fahrt)
-                .FirstOrDefaultAsync(tp => tp.Id == id);
-
-            if (teilnehmer is null)
+            var fahrt = await LoadRideOfPassengerAsync(db, id);
+            if (fahrt is null)
             {
                 return Results.NotFound("Fahrtteilnehmer wurde nicht gefunden.");
             }
 
-            if (teilnehmer.Fahrt is null)
-                return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Fahrtteilnehmer-Datensatz");
-
-            await db.Entry(teilnehmer.Fahrt).Collection(f => f.Teilnehmer).LoadAsync();
-
-            var access = ValidateRideAccess(user, teilnehmer.Fahrt);
+            var access = ValidateRideAccess(user, fahrt);
             if (access is not null)
             {
                 return access;
@@ -46,42 +38,26 @@ public static partial class FahrtenEndpoints
             if (!canManage)
             {
                 var currentFahrerId = await ResolveFahrerIdAsync(db, AuthUtils.GetUserId(user));
-                if (!currentFahrerId.HasValue || teilnehmer.Fahrt.FahrerId != currentFahrerId.Value)
+                if (!currentFahrerId.HasValue || fahrt.FahrerId != currentFahrerId.Value)
                 {
                     return Results.Forbid();
                 }
             }
 
             // Checking off changes the status and would publish the draft without the checks of a real ride.
-            if (IsDraft(teilnehmer.Fahrt.Status))
+            if (IsDraft(fahrt.Status))
             {
                 return Results.BadRequest("In einem Entwurf können Fahrgäste nicht abgehakt werden.");
             }
 
+            var teilnehmer = fahrt.Teilnehmer.Single(tp => tp.Id == id);
             teilnehmer.IstAbgehakt = dto.IstAbgehakt;
             teilnehmer.AbgehaktAm = dto.IstAbgehakt ? DateTime.UtcNow : null;
 
-            var alleAbgehakt = teilnehmer.Fahrt.Teilnehmer.All(tp =>
-                tp.Id == teilnehmer.Id ? dto.IstAbgehakt : tp.IstAbgehakt);
-
-            if (alleAbgehakt)
-            {
-                teilnehmer.Fahrt.Status = "Abgeschlossen";
-                // The moment of the last check mark is not the end of the ride: the planned end stays for the
-                // calendar, the occupancy and the conflict checks.
-                teilnehmer.Fahrt.AbgeschlossenAm ??= DateTime.UtcNow;
-            }
-            else
-            {
-                teilnehmer.Fahrt.Status = teilnehmer.Fahrt.FahrerId.HasValue
-                    ? "Zugewiesen"
-                    : IsThemeRide(teilnehmer.Fahrt.Fahrttyp)
-                        ? "Themenfahrt"
-                        : "Offen";
-                teilnehmer.Fahrt.AbgeschlossenAm = null;
-            }
+            ApplyStatus(fahrt);
 
             await db.SaveChangesAsync();
+            await db.Database.CommitTransactionAsync();
 
             return Results.Ok(new
             {
@@ -89,9 +65,9 @@ public static partial class FahrtenEndpoints
                 teilnehmer.FahrtId,
                 teilnehmer.IstAbgehakt,
                 teilnehmer.AbgehaktAm,
-                FahrtStatus = teilnehmer.Fahrt.Status,
-                teilnehmer.Fahrt.Endzeit,
-                teilnehmer.Fahrt.AbgeschlossenAm
+                FahrtStatus = fahrt.Status,
+                fahrt.Endzeit,
+                fahrt.AbgeschlossenAm
             });
         })
         .RequireAuthorization();

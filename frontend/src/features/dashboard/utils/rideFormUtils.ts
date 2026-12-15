@@ -1,4 +1,4 @@
-import type { PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
+import type { PassengerForm, PassengerTimeField, RideType } from '../../../types/DashboardRide'
 import type { FollowingDayTarget, RideFormState, RideFormType } from '../types/rideFormTypes'
 import {
   getPlannedRideEnd,
@@ -25,13 +25,14 @@ export function createEmptyPassenger(id: number): PassengerForm {
   }
 }
 
-export function hasPassengerDraftContent(passenger: PassengerForm) {
+/** Empty rows are not saved in a draft. In a theme ride the destination belongs to the ride and is in every row. */
+export function hasPassengerDraftContent(passenger: PassengerForm, type?: RideType) {
   return Boolean(
     passenger.sourceGuestId ||
     passenger.name.trim() ||
     passenger.phone.trim() ||
     passenger.pickupAddress.trim() ||
-    passenger.destinationAddress.trim() ||
+    (type !== 'theme' && passenger.destinationAddress.trim()) ||
     passenger.time.trim() ||
     passenger.appointmentTime?.trim() ||
     passenger.endTime?.trim() ||
@@ -141,7 +142,7 @@ export function getPlannedEndOfForm(ride: RideFormState, defaultDurationMinutes:
   if (!isDateValue(ride.date) || !departureTime) return null
 
   const legs = ride.passengers
-    .filter(hasPassengerDraftContent)
+    .filter(passenger => hasPassengerDraftContent(passenger))
     .flatMap(passenger => getPassengerLegs(passenger, ride.date, departureTime))
 
   return getPlannedRideEnd(
@@ -172,6 +173,7 @@ function createRideFormState(): RideFormState {
     themeDestination: '',
     remarks: '',
     passengers: [createEmptyPassenger(1)],
+    loadedRide: null,
   }
 }
 

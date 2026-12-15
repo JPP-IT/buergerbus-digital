@@ -1,4 +1,4 @@
-import type { PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
+import type { CalendarRide, PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
 
 export type RideFormType = 'standard' | 'theme'
 
@@ -17,7 +17,11 @@ export type RideFormState = {
   themeDestination: string
   remarks: string
   passengers: PassengerForm[]
+  // The ride as it was when the form was opened.
+  loadedRide: CalendarRide | null
 }
+
+export type RideFormField = keyof Omit<RideFormState, 'passengers' | 'loadedRide'>
 
 // A time in the form whose day can be chosen: the end of the ride or a time of a passenger.
 export type FollowingDayTarget = 'rideEnd' | { passengerId: number; field: PassengerTimeField }

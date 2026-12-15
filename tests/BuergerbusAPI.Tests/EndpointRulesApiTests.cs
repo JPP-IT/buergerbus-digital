@@ -95,6 +95,9 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PATCH /api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", Planners) { Path = [of => of.RideAsync(), of => of.VehicleAsync()] },
         new("POST /api/v1/rides/{fahrtId:int}/self-registration", Drivers) { Path = [of => of.RideWithoutDriverAsync()] },
         new("DELETE /api/v1/rides/{fahrtId:int}/self-registration", Drivers) { Path = [of => of.RideAsync()] },
+        new("POST /api/v1/rides/{fahrtId:int}/participants", Planners) { Path = [of => of.RideAsync()], Body = of => of.NewRide().Teilnehmer[0] with { Startzeit = null, Endzeit = null } },
+        new("PUT /api/v1/participants/{id:int}", Planners) { Path = [of => of.ParticipantAsync()], Body = of => of.NewRide().Teilnehmer[0] with { Startzeit = null, Endzeit = null } },
+        new("DELETE /api/v1/participants/{id:int}", Planners) { Path = [of => of.ParticipantAsync()] },
         new("PATCH /api/v1/participants/{id:int}/completion", PlannersAndDrivers) { Path = [of => of.ParticipantAsync()], Body = _ => new FahrtTeilnehmerCheckDto(true) },
 
         new("GET /api/v1/admin/initiatives", Admins),
@@ -375,11 +378,16 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             => TestData.RideRequest("Testfahrt Rechte", new DateTime(2031, 1, 1, 9, 0, 0).AddDays(Interlocked.Increment(ref lastDay)),
                 "Offen", driverId, initiativeKey == TestAccounts.InitiativeA ? api.Data.VehicleA : api.Data.VehicleB, InitiativeId);
 
-        public async Task<string> RideAsync() => $"{(await AddRideAsync(DriverId)).Id}";
+        public async Task<string> RideAsync() => $"{(await AddRideAsync(NewRide(DriverId))).Id}";
 
-        public async Task<string> RideWithoutDriverAsync() => $"{(await AddRideAsync(null)).Id}";
+        public async Task<string> RideWithoutDriverAsync() => $"{(await AddRideAsync(NewRide())).Id}";
 
-        public async Task<string> ParticipantAsync() => $"{(await AddRideAsync(DriverId)).Teilnehmer.Single().Id}";
+        // One of two, because the last passenger of a ride cannot be removed.
+        public async Task<string> ParticipantAsync()
+        {
+            var ride = NewRide(DriverId);
+            return $"{(await AddRideAsync(ride with { Teilnehmer = [.. ride.Teilnehmer, .. ride.Teilnehmer] })).Teilnehmer[0].Id}";
+        }
 
         public async Task<string> InitiativeAsync() => $"{await api.AddDeletableInitiativeAsync()}";
 
@@ -421,10 +429,10 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             Status = "Einsatzbereit", Aktiv = true, Betriebsaufnahme = new DateTime(2026, 1, 1)
         };
 
-        private async Task<FahrtenDto> AddRideAsync(int? driverId)
+        private async Task<FahrtenDto> AddRideAsync(CreateFahrtRequest ride)
         {
             var dispatcher = await api.ClientAsync(initiativeKey == TestAccounts.InitiativeA ? TestAccounts.DisponentA : TestAccounts.DisponentB);
-            using var response = await dispatcher.PostAsJsonAsync("/api/v1/rides", NewRide(driverId));
+            using var response = await dispatcher.PostAsJsonAsync("/api/v1/rides", ride);
             await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
             return (await response.Content.ReadFromJsonAsync<FahrtenDto>())!;
         }

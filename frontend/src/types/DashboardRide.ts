@@ -38,6 +38,14 @@ export type PassengerForm = {
   hilfsmittel?: string | null
   istAbgehakt?: boolean
   abgehaktAm?: string | null
+  // Who the server has in this row. Missing for a passenger who is not saved yet.
+  stored?: {
+    id: number
+    fahrgastId: number | null
+    vorname: string
+    nachname: string
+    name: string
+  }
 }
 
 export type RideOccupancy = {
@@ -78,9 +86,11 @@ export type CalendarRide = {
   hasDriver: boolean
   // The server left out all personal data, because it is not the driver's own ride.
   isOverview: boolean
+  // What the server has and the calendar does not show.
+  stored?: { destination: string }
   // Only in the calendar of the guests, which shows occupied vehicles instead of rides.
   vehicleColor?: string
 }
 
 // A ride while it is edited, before the server has answered.
-export type CalendarRideDraft = Omit<CalendarRide, 'passengerCount' | 'hasDriver' | 'isOverview'>
+export type CalendarRideDraft = Omit<CalendarRide, 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored'> & { destination: string }

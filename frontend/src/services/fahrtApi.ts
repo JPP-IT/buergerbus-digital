@@ -2,6 +2,13 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from './dashboardState'
 
+// The server explains a refusal with a JSON string. Anything else, such as the error page
+// of a proxy, is nothing for the user.
+async function readErrorMessage(res: Response, fallback: string) {
+  const message: unknown = await res.json().catch(() => null)
+  return typeof message === 'string' && message ? message : fallback
+}
+
 /* =========================
    CREATE
 ========================= */
@@ -20,8 +27,7 @@ export async function createFahrt(data: BackendFahrtWriteDto): Promise<BackendFa
   })
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Erstellen der Fahrt')
+    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht gespeichert werden.'))
   }
 
   return await res.json()
@@ -35,8 +41,7 @@ export async function getFahrten(initiativeId?: number | null): Promise<BackendF
   const res = await apiFetch(`${API_BASE_URL}/api/v1/rides${buildInitiativeQuery(initiativeId)}`)
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Laden der Fahrten')
+    throw new Error(await readErrorMessage(res, 'Die Fahrten konnten nicht geladen werden.'))
   }
 
   return await res.json()
@@ -50,8 +55,7 @@ export async function getFahrt(id: number): Promise<BackendFahrtDto> {
   const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${id}`)
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Laden der Fahrt')
+    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht geladen werden.'))
   }
 
   return await res.json()
@@ -71,8 +75,7 @@ export async function updateFahrt(id: number, data: BackendFahrtWriteDto): Promi
   })
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Aktualisieren der Fahrt')
+    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht gespeichert werden.'))
   }
 
   return await res.json()
@@ -88,18 +91,10 @@ export async function deleteFahrt(id: number) {
   })
 
   if (!res.ok) {
-    const err = await res.text()
-    throw new Error(err || 'Fehler beim Löschen der Fahrt')
+    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht gelöscht werden.'))
   }
 
   return true
-}
-
-// The server explains a refusal with a JSON string. Anything else, such as the error page
-// of a proxy, is nothing for the user.
-async function readErrorMessage(res: Response, fallback: string) {
-  const message: unknown = await res.json().catch(() => null)
-  return typeof message === 'string' && message ? message : fallback
 }
 
 export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boolean) {

@@ -3,7 +3,6 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
-using System.Data;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -18,7 +17,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == id);
+            var fahrt = await LoadRideAsync(db, id);
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
@@ -56,11 +55,12 @@ public static partial class FahrtenEndpoints
 
             var previous = fahrt.FahrerId;
             fahrt.FahrerId = fahrerId;
-            fahrt.Status = "Zugewiesen";
+            ApplyStatus(fahrt);
 
             await db.SaveChangesAsync();
 
             await audit.WriteAsync("DriverAssigned", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, previousDriverId = previous, driverId = fahrerId });
+            await db.Database.CommitTransactionAsync();
 
             // If assignment changed, notify new driver
             if (previous != fahrerId)
@@ -99,7 +99,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == fahrtId);
+            var fahrt = await LoadRideAsync(db, fahrtId);
             if (fahrt is null)
             {
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
@@ -164,6 +164,7 @@ public static partial class FahrtenEndpoints
             await db.SaveChangesAsync();
 
             await audit.WriteAsync("DriverSelfRegistered", "Ride", "Success", userId, fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, driverId = fahrer.Id });
+            await db.Database.CommitTransactionAsync();
 
             if (previousFahrerId != fahrer.Id)
             {
@@ -205,7 +206,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var fahrt = await db.Fahrten.FirstOrDefaultAsync(f => f.Id == fahrtId);
+            var fahrt = await LoadRideAsync(db, fahrtId);
             if (fahrt is null)
             {
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
@@ -250,6 +251,7 @@ public static partial class FahrtenEndpoints
             await db.SaveChangesAsync();
 
             await audit.WriteAsync("DriverSelfRegistrationCancelled", "Ride", "Success", userId, fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, driverId = fahrerId.Value });
+            await db.Database.CommitTransactionAsync();
 
             return Results.Ok(new
             {
@@ -269,12 +271,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-            await RideOccupancyService.LockRideAsync(db, id);
-            var fahrt = await db.Fahrten
-                .Include(f => f.Teilnehmer)
-                    .ThenInclude(p => p.Teilstrecken)
-                .FirstOrDefaultAsync(f => f.Id == id);
+            var fahrt = await LoadRideAsync(db, id);
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
@@ -312,7 +309,7 @@ public static partial class FahrtenEndpoints
             fahrt.FahrzeugId = fahrzeugId;
 
             await db.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await db.Database.CommitTransactionAsync();
 
             return Results.Ok("Fahrzeug wurde zugewiesen.");
         })

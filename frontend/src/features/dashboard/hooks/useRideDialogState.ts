@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -21,6 +22,7 @@ import {
 } from "../utils/rideFormUtils";
 import type {
   FollowingDayTarget,
+  RideFormField,
   RideFormState,
   RideFormType,
 } from "../types/rideFormTypes";
@@ -29,6 +31,7 @@ import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { toDateInputValue } from "../utils/dateUtils";
+import { moveDay, renamePassenger } from "../utils/rideEditing";
 import { apiFetch } from "../../../services/httpClient";
 
 type UseRideDialogStateParams = {
@@ -36,7 +39,6 @@ type UseRideDialogStateParams = {
   selectedInitiativeId: number | null;
   canManageInitiatives: boolean;
   knownGuests: Fahrgast[];
-  knownGuestsLoaded: boolean;
   fahrerListe: FahrerListItem[];
   fahrzeugListe: Fahrzeug[];
 };
@@ -58,9 +60,9 @@ type UseRideDialogStateResult = {
   rentalName: string;
   setRentalName: Dispatch<SetStateAction<string>>;
   rentalDateFrom: string;
-  setRentalDateFrom: Dispatch<SetStateAction<string>>;
+  setRentalDateFrom: (value: string) => void;
   rentalDateTo: string;
-  setRentalDateTo: Dispatch<SetStateAction<string>>;
+  setRentalDateTo: (value: string) => void;
   rentalTimeFrom: string;
   setRentalTimeFrom: Dispatch<SetStateAction<string>>;
   rentalTimeTo: string;
@@ -80,7 +82,7 @@ type UseRideDialogStateResult = {
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
   updateRideField: (
-    field: keyof Omit<RideFormState, "passengers">,
+    field: RideFormField,
     value: string,
   ) => void;
   updatePassengerField: (
@@ -114,13 +116,13 @@ export function useRideDialogState({
   selectedInitiativeId,
   canManageInitiatives,
   knownGuests,
-  knownGuestsLoaded,
   fahrerListe,
   fahrzeugListe,
 }: UseRideDialogStateParams): UseRideDialogStateResult {
   const [isRideDialogOpen, setIsRideDialogOpen] = useState(false);
   const [rideInEditId, setRideInEditId] = useState<number | null>(null);
   const [defaultRideDurationMinutes, setDefaultRideDurationMinutes] = useState(60);
+  const rentalPeriod = useRef({ from: "", to: "" });
 
   useEffect(() => {
     void apiFetch("/api/v1/app-settings")
@@ -174,54 +176,6 @@ export function useRideDialogState({
     return rideFormsByType[rideType];
   }, [rideFormsByType, rideType]);
 
-  useEffect(() => {
-    if (!knownGuestsLoaded) {
-      return;
-    }
-
-    const allowedGuestIds = new Set(knownGuests.map((guest) => guest.id));
-
-    setRideFormsByType((currentState) => {
-      let hasChanges = false;
-
-      const nextState = Object.entries(currentState).reduce<
-        Record<RideFormType, RideFormState>
-      >(
-        (accumulator, [rideFormKey, rideForm]) => {
-          const sanitizedPassengers = rideForm.passengers.map((passenger) => {
-            if (
-              passenger.sourceGuestId == null ||
-              allowedGuestIds.has(passenger.sourceGuestId)
-            ) {
-              return passenger;
-            }
-
-            hasChanges = true;
-
-            return {
-              ...passenger,
-              sourceGuestId: null,
-              saveAsGuest: false,
-              name: "",
-              phone: "",
-              pickupAddress: "",
-            };
-          });
-
-          accumulator[rideFormKey as RideFormType] = {
-            ...rideForm,
-            passengers: sanitizedPassengers,
-          };
-
-          return accumulator;
-        },
-        {} as Record<RideFormType, RideFormState>,
-      );
-
-      return hasChanges ? nextState : currentState;
-    });
-  }, [knownGuests, knownGuestsLoaded]);
-
   const resetRideForms = useCallback(() => {
     setRideFormsByType(createInitialRideForms());
   }, []);
@@ -231,6 +185,7 @@ export function useRideDialogState({
     setRentalRemarks("");
     setRentalDateFrom(dateValue);
     setRentalDateTo(dateValue);
+    rentalPeriod.current = { from: dateValue, to: dateValue };
     setRentalTimeFrom("");
     setRentalTimeTo("");
     setRentalVehicleId(null);
@@ -239,6 +194,22 @@ export function useRideDialogState({
   const clearRideMessages = useCallback(() => {
     setRideSaveError(null);
   }, []);
+
+  // The end stays, unless the rental would start after it. Then it moves along, so the rental keeps its length.
+  // That is the length before somebody started to type, because the field is empty or far in the past meanwhile.
+  const changeRentalDateFrom = useCallback((value: string) => {
+    const { from, to } = rentalPeriod.current;
+    setRentalDateTo(value > to ? moveDay(to, from, value) : to);
+    setRentalDateFrom(value);
+  }, []);
+
+  const changeRentalDateTo = useCallback(
+    (value: string) => {
+      rentalPeriod.current = { from: rentalDateFrom < value ? rentalDateFrom : value, to: value };
+      setRentalDateTo(value);
+    },
+    [rentalDateFrom],
+  );
 
   const openRideDialog = useCallback(
     (dateValue: string, initialVehicleId: number | null) => {
@@ -276,9 +247,9 @@ export function useRideDialogState({
         resetRentalForm(rideDateValue);
         setRentalName(ride.title);
         setRentalRemarks(ride.remarks);
-        setRentalDateTo(
-          ride.dateBis ? toDateInputValue(ride.dateBis) : rideDateValue,
-        );
+        const rentalEnd = ride.dateBis ? toDateInputValue(ride.dateBis) : rideDateValue;
+        setRentalDateTo(rentalEnd);
+        rentalPeriod.current = { from: rideDateValue, to: rentalEnd };
         setRentalTimeFrom(getRentalStartTime(ride.time));
         setRentalTimeTo(
           normalizePassengerText(ride.endTime).trim() ||
@@ -291,12 +262,16 @@ export function useRideDialogState({
 
       const rideDateValue = toDateInputValue(ride.date);
       const seededForms = createInitialRideForms();
+      const rideFormKey: RideFormType =
+        ride.type === "theme" ? "theme" : "standard";
+      const themeDestination =
+        rideFormKey === "theme"
+          ? ride.stored?.destination || (ride.passengers[0]?.destinationAddress ?? "")
+          : "";
       const passengersForEdit =
         ride.passengers.length > 0
           ? ride.passengers
-          : [createEmptyPassenger(1)];
-      const rideFormKey: RideFormType =
-        ride.type === "theme" ? "theme" : "standard";
+          : applyThemeDestinationToPassengers([createEmptyPassenger(1)], themeDestination);
 
       const departureTime = normalizePassengerText(ride.time).trim();
 
@@ -305,19 +280,18 @@ export function useRideDialogState({
         // A departure at the first pickup stays empty, so that it moves along when the pickups change.
         departureTime:
           departureTime === getEarliestPickupTime(ride.passengers) ? "" : departureTime,
-        driverName: ride.driverName,
+        // Somebody who has been deactivated is not in the list, but stays in the ride until the field is emptied.
+        driverName: ride.driverName || (ride.fahrerId ? "Fahrer nicht in der Liste" : ""),
         fahrerId: ride.fahrerId,
         fahrzeugId: ride.fahrzeugId,
         endTime: normalizePassengerText(ride.endTime).trim(),
         // Kept as saved, so that a ride ending on the following day, also after 24 hours, keeps its end.
         endOnFollowingDay: ride.endOnFollowingDay ?? null,
         themeTitle: rideFormKey === "theme" ? ride.title : "",
-        themeDestination:
-          rideFormKey === "theme"
-            ? (ride.passengers[0]?.destinationAddress ?? "")
-            : "",
+        themeDestination,
         remarks: ride.remarks,
         passengers: passengersForEdit,
+        loadedRide: ride,
       };
 
       resetRentalForm(rideDateValue);
@@ -391,7 +365,7 @@ export function useRideDialogState({
   );
 
   const updateRideField = useCallback(
-    (field: keyof Omit<RideFormState, "passengers">, value: string) => {
+    (field: RideFormField, value: string) => {
       if (rideType === "rental") {
         return;
       }
@@ -456,7 +430,10 @@ export function useRideDialogState({
             return setPassengerReturnTrip(passenger, Boolean(value));
           }
 
-          return { ...passenger, ...(field === "name" ? { sourceGuestId: null } : {}), [field]: passengerValue };
+          return {
+            ...(field === "name" && typeof value === "string" ? renamePassenger(passenger, value) : passenger),
+            [field]: passengerValue,
+          };
         });
 
         return {
@@ -634,9 +611,9 @@ export function useRideDialogState({
     rentalName,
     setRentalName,
     rentalDateFrom,
-    setRentalDateFrom,
+    setRentalDateFrom: changeRentalDateFrom,
     rentalDateTo,
-    setRentalDateTo,
+    setRentalDateTo: changeRentalDateTo,
     rentalTimeFrom,
     setRentalTimeFrom,
     rentalTimeTo,

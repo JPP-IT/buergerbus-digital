@@ -219,6 +219,10 @@ public static class FahrgastEndpoints
                 targetInitiativeId = claimInitiativeId.Value;
             }
 
+            // Somebody may be deleting the passenger at this moment.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {id} FOR UPDATE");
+
             var fahrgast = await db.Fahrgaeste
                 .Include(f => f.Initiative)
                 .FirstOrDefaultAsync(f => f.Id == id);
@@ -231,6 +235,12 @@ public static class FahrgastEndpoints
             if (!isAdmin && fahrgast.InitiativeId != claimInitiativeId)
             {
                 return Results.Forbid();
+            }
+
+            // An older form still has the data.
+            if (fahrgast is { Aktiv: false, Vorname: DeletedFirstName, Nachname: DeletedLastName, Adresse: "" })
+            {
+                return Results.Conflict("Dieser Fahrgast wurde gelöscht und lässt sich nicht mehr ändern. Bitte lade die Seite neu.");
             }
 
             var initiative = await db.Initiativen
@@ -250,10 +260,15 @@ public static class FahrgastEndpoints
             fahrgast.Bemerkung = request.Bemerkung;
             fahrgast.GeaendertAm = DateTime.UtcNow;
             fahrgast.InitiativeId = targetInitiativeId;
-            fahrgast.LetzteNutzung = DateTime.UtcNow;
+            // A ride in the future counts until then.
+            if (!(fahrgast.LetzteNutzung > DateTime.UtcNow))
+            {
+                fahrgast.LetzteNutzung = DateTime.UtcNow;
+            }
             fahrgast.Aktiv = request.Aktiv;
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             fahrgast.Initiative = initiative;
 
@@ -281,6 +296,20 @@ public static class FahrgastEndpoints
                 return Results.Forbid();
             }
 
+            // Somebody may be entering the passenger in a ride at this moment. That request locks the ride first
+            // and then the passenger, so the order is the same here.
+            var rideIds = await db.FahrtTeilnehmer.AcrossInitiatives()
+                .Where(passenger => passenger.FahrgastId == id)
+                .Select(passenger => passenger.FahrtId)
+                .Distinct().Order().ToListAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            foreach (var rideId in rideIds)
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrten WHERE Id = {rideId} FOR UPDATE");
+            }
+
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {id} FOR UPDATE");
+
             var fahrgast = await db.Fahrgaeste
                 .FirstOrDefaultAsync(f => f.Id == id);
 
@@ -295,6 +324,7 @@ public static class FahrgastEndpoints
             }
 
             await SoftDeleteFahrgastAsync(id, fahrgast, db);
+            await transaction.CommitAsync();
 
             return Results.Ok("Fahrgast wurde deaktiviert und anonymisiert.");
         })
@@ -303,10 +333,13 @@ public static class FahrgastEndpoints
         return app;
     }
 
+    private const string DeletedFirstName = "Gelöschter";
+    private const string DeletedLastName = "Fahrgast";
+
     private static async Task SoftDeleteFahrgastAsync(int fahrgastId, Fahrgast fahrgast, AppDbContext db)
     {
-        fahrgast.Vorname = "Gelöschter";
-        fahrgast.Nachname = "Fahrgast";
+        fahrgast.Vorname = DeletedFirstName;
+        fahrgast.Nachname = DeletedLastName;
         fahrgast.Adresse = string.Empty;
         fahrgast.Email = null;
         fahrgast.Telefonnummer = string.Empty;
@@ -315,39 +348,20 @@ public static class FahrgastEndpoints
         fahrgast.GeaendertAm = DateTime.UtcNow;
 
         // The passenger may have moved. Rides of the former initiative must not keep personal data either.
-        var fahrtenTeilnehmer = await db.FahrtTeilnehmer.AcrossInitiatives()
-            .Where(tp => tp.FahrgastId == fahrgastId)
-            .ToListAsync();
-
-        foreach (var teilnehmer in fahrtenTeilnehmer)
-        {
-            teilnehmer.Vorname = "Gelöschter";
-            teilnehmer.Nachname = "Fahrgast";
-            teilnehmer.Adresse = string.Empty;
-            teilnehmer.Telefonnummer = string.Empty;
-        }
-
-        var teilstrecken = await db.Teilstrecken.AcrossInitiatives()
-            .Where(ts => ts.FahrgastId == fahrgastId)
-            .ToListAsync();
-
-        foreach (var teilstrecke in teilstrecken)
-        {
-            teilstrecke.Abholadresse = string.Empty;
-            teilstrecke.Zieladresse = string.Empty;
-            teilstrecke.FahrgastId = fahrgastId;
-            if (teilstrecke.Fahrgast is not null)
-            {
-                teilstrecke.Fahrgast.Vorname = "Gelöschter";
-                teilstrecke.Fahrgast.Nachname = "Fahrgast";
-                teilstrecke.Fahrgast.Adresse = string.Empty;
-                teilstrecke.Fahrgast.Email = null;
-                teilstrecke.Fahrgast.Telefonnummer = string.Empty;
-                teilstrecke.Fahrgast.Bemerkung = null;
-                teilstrecke.Fahrgast.Aktiv = false;
-                teilstrecke.Fahrgast.GeaendertAm = DateTime.UtcNow;
-            }
-        }
+        // Written directly, because a ride can have been changed since the passenger was locked.
+        await db.Teilstrecken.AcrossInitiatives()
+            .Where(segment => segment.FahrgastId == fahrgastId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(segment => segment.Abholadresse, string.Empty)
+                .SetProperty(segment => segment.Zieladresse, string.Empty));
+        await db.FahrtTeilnehmer.AcrossInitiatives()
+            .Where(passenger => passenger.FahrgastId == fahrgastId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(passenger => passenger.Vorname, fahrgast.Vorname)
+                .SetProperty(passenger => passenger.Nachname, fahrgast.Nachname)
+                .SetProperty(passenger => passenger.Adresse, string.Empty)
+                .SetProperty(passenger => passenger.Telefonnummer, string.Empty)
+                .SetProperty(passenger => passenger.Hilfsmittel, (string?)null));
 
         await db.SaveChangesAsync();
     }

@@ -1,5 +1,5 @@
 import type { CalendarRide } from "../../../types/DashboardRide";
-import { normalizeName } from "./nameUtils";
+import { normalizeName } from "./nameUtils.ts";
 
 export function isRideAssignedToDriver(
   ride: CalendarRide,
@@ -31,13 +31,11 @@ export function canToggleDriverAssignmentForRide(
   );
 }
 
+// Drivers get all details only for their own rides. The status does not matter: the last check mark
+// completes the ride, and it has to be possible to take it back.
 export function canManagePassengerChecksForRide(
   ride: CalendarRide,
-  driverIdentity: string,
   canManageAsStaff: boolean,
 ) {
-  return (
-    ride.status !== "saved" &&
-    (canManageAsStaff || isRideAssignedToDriver(ride, driverIdentity))
-  );
+  return ride.status !== "saved" && (canManageAsStaff || !ride.isOverview);
 }

@@ -97,7 +97,6 @@ function DashboardPage() {
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    knownGuestsLoaded,
     isDashboardHydrated,
     reloadFahrten,
   } = useDashboardData({
@@ -157,7 +156,6 @@ function DashboardPage() {
     selectedInitiativeId,
     canManageInitiatives,
     knownGuests,
-    knownGuestsLoaded,
     fahrerListe,
     fahrzeugListe,
   });
