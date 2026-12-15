@@ -52,6 +52,17 @@ public sealed class PasswordLinkTests
         => AssertRejection("Das Passwort wurde schon gesetzt",
             new PasswordResetToken { UsedAt = Now.AddDays(-1), ExpiresAt = Now.AddSeconds(secondsLeft) });
 
+    // An older invitation stays open after the account became active through a newer one, because it had
+    // expired already. Asking for a new invitation would not work then.
+    [Fact]
+    public void ExpiredInvitationOfAnActiveAccountSaysThePasswordIsSet()
+        => AssertRejection("Das Passwort wurde schon gesetzt", new PasswordResetToken
+        {
+            Purpose = PasswordResetTokenPurpose.Invitation,
+            ExpiresAt = Now.AddDays(-1),
+            Benutzer = new Benutzer { Nutzername = "test", Email = "test@example.invalid", PasswortHash = "x", AktiviertAm = Now.AddHours(-1) }
+        });
+
     [Fact]
     public void UnknownLinkIsInvalid() => AssertRejection("Der Link ist ungültig", null);
 

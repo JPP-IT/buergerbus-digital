@@ -7,6 +7,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -75,6 +76,50 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     }
 
     [MariaDbFact]
+    public async Task SavingWithoutAChangeLeavesNoEntry()
+    {
+        var settings = await GetSettingsAsync();
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var entriesBefore = await SettingsEntriesAsync();
+
+        using var response = await admin.PutAsJsonAsync("/api/v1/admin/settings", settings);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        Assert.Equal(entriesBefore, await SettingsEntriesAsync());
+    }
+
+    // A shorter period without its proof would delete without a trace of who allowed it.
+    [MariaDbFact]
+    public async Task APeriodChangesOnlyTogetherWithItsProof()
+    {
+        var before = await GetSettingsAsync();
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER TestRefusesSettingsProof BEFORE INSERT ON AuditLogs FOR EACH ROW "
+            + "IF NEW.Action = 'SETTINGS_CHANGED' THEN SIGNAL SQLSTATE '45000'; END IF"));
+        try
+        {
+            using var response = await admin.PutAsJsonAsync("/api/v1/admin/settings",
+                before with { AuditLogRetentionDays = before.AuditLogRetentionDays + 1 });
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER IF EXISTS TestRefusesSettingsProof"));
+        }
+
+        try
+        {
+            Assert.Equal(before.AuditLogRetentionDays, (await GetSettingsAsync()).AuditLogRetentionDays);
+        }
+        finally
+        {
+            using var restored = await admin.PutAsJsonAsync("/api/v1/admin/settings", before);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, restored);
+        }
+    }
+
+    [MariaDbFact]
     public async Task ProofsOfChangedSettingsAndOfDeletionsOutlastThePeriod()
     {
         var settingsChanged = await AddAuditLogAsync(Now.AddDays(-181), action: "SETTINGS_CHANGED");
@@ -105,13 +150,17 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     [MariaDbFact]
     public async Task ThePeriodCountsToTheHour()
     {
-        var justOutside = await AddAuditLogAsync(Now.AddDays(-180).AddHours(-1));
-        var justInside = await AddAuditLogAsync(Now.AddDays(-180).AddHours(1));
+        // Midday, so a period cut or rounded to whole days falls on the wrong side of one entry.
+        var now = Now.Date.AddHours(12);
+        var justOutside = await AddAuditLogAsync(now.AddDays(-180).AddHours(-1));
+        var justInside = await AddAuditLogAsync(now.AddDays(-180).AddHours(1));
 
-        await CleanupAsync();
+        await CleanupAsync(now);
 
         Assert.False(await AuditLogExistsAsync(justOutside));
         Assert.True(await AuditLogExistsAsync(justInside));
+        // Relative to the other tests it may be due already.
+        await api.WithDbAsync(db => db.AuditLogs.Where(item => item.EntityId == justInside).ExecuteDeleteAsync());
     }
 
     [MariaDbFact]
@@ -346,6 +395,31 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     }
 
     [MariaDbFact]
+    public async Task RenewingOrSigningOutWithASessionThatEndedLeavesItToTheDailyRun()
+    {
+        var (user, _) = await api.CreateExtraAccountAsync();
+        var renewToken = Guid.NewGuid().ToString("N");
+        var signOutToken = Guid.NewGuid().ToString("N");
+        var renewed = await AddSessionAsync(user, expires: Now.AddDays(-40), token: renewToken);
+        var signedOut = await AddSessionAsync(user, expires: Now.AddDays(-40), token: signOutToken);
+
+        await api.WithScopeAsync(async services =>
+        {
+            var sessions = services.GetRequiredService<RefreshSessionService>();
+            Assert.Null(await sessions.RotateAsync(renewToken, new DefaultHttpContext()));
+            await sessions.RevokeAsync(signOutToken, "logout");
+            return true;
+        });
+
+        await api.WithDbAsync(async db =>
+        {
+            Assert.Null((await db.RefreshSessions.AsNoTracking().SingleAsync(item => item.Id == renewed)).RevokedAtUtc);
+            Assert.Null((await db.RefreshSessions.AsNoTracking().SingleAsync(item => item.Id == signedOut)).RevokedAtUtc);
+            return true;
+        });
+    }
+
+    [MariaDbFact]
     public async Task NewLinksAndNewPasswordsLeaveLinksThatAlreadyEndedToTheDailyRun()
     {
         var (user, email) = await api.CreateExtraAccountAsync();
@@ -394,6 +468,63 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
 
         await CleanupAsync();
         Assert.False(await NotificationExistsAsync(notification));
+    }
+
+    // The proof names what is gone for good, also when a later batch fails.
+    [MariaDbFact]
+    public async Task AStepThatFailsHalfwayCountsWhatItAlreadyDeleted()
+    {
+        await CleanupAsync();
+        var marker = Guid.NewGuid().ToString("N");
+        await api.WithDbAsync(async db =>
+        {
+            db.AuditLogs.AddRange(Enumerable.Range(0, 1000).Select(_ => NewAuditLog(Now.AddDays(-400), marker)));
+            db.AuditLogs.Add(NewAuditLog(Now.AddDays(-400), "refused-by-trigger"));
+            return await db.SaveChangesAsync();
+        });
+        await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER TestRefusesOneAuditLogDelete BEFORE DELETE ON AuditLogs FOR EACH ROW "
+            + "IF OLD.EntityId = 'refused-by-trigger' THEN SIGNAL SQLSTATE '45000'; END IF"));
+        RetentionCleanupResult result;
+        try
+        {
+            result = await CleanupAsync();
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER IF EXISTS TestRefusesOneAuditLogDelete"));
+        }
+
+        Assert.Equal(new[] { "auditLogs" }, result.Failed);
+        Assert.Equal(1000, result.AuditLogs);
+        using var metadata = JsonDocument.Parse((await LatestRunAsync()).MetadataJson!);
+        Assert.Equal(1000, metadata.RootElement.GetProperty("auditLogs").GetInt32());
+
+        await CleanupAsync();
+        Assert.False(await AuditLogExistsAsync("refused-by-trigger"));
+    }
+
+    [MariaDbFact]
+    public async Task ARunThatIsStoppedStillLeavesItsProof()
+    {
+        await CleanupAsync();
+        var old = await AddAuditLogAsync(Now.AddDays(-400));
+        using var stop = new CancellationTokenSource();
+        await using var scope = api.Host.Services.CreateAsyncScope();
+        var options = new DbContextOptionsBuilder<AppDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>())
+            .AddInterceptors(new AfterDeleting(stop.Cancel))
+            .Options;
+        await using var db = new AppDbContext(options);
+        var service = new RetentionCleanupService(db, new SystemSettingsService(db, new MemoryCache(new MemoryCacheOptions())),
+            new AuditService(db, new HttpContextAccessor()), NullLogger<RetentionCleanupService>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.CleanupAsync(Now, stop.Token));
+
+        Assert.False(await AuditLogExistsAsync(old));
+        var entry = await LatestRunAsync();
+        Assert.Equal("cancelled", entry.Result);
+        using var metadata = JsonDocument.Parse(entry.MetadataJson!);
+        Assert.True(metadata.RootElement.GetProperty("auditLogs").GetInt32() >= 1);
     }
 
     [MariaDbFact]
@@ -472,8 +603,13 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         }
     }
 
-    private Task<RetentionCleanupResult> CleanupAsync()
-        => api.WithScopeAsync(services => services.GetRequiredService<RetentionCleanupService>().CleanupAsync(Now));
+    private Task<RetentionCleanupResult> CleanupAsync() => CleanupAsync(Now);
+
+    private Task<RetentionCleanupResult> CleanupAsync(DateTime now)
+        => api.WithScopeAsync(services => services.GetRequiredService<RetentionCleanupService>().CleanupAsync(now));
+
+    private Task<int> SettingsEntriesAsync()
+        => api.WithDbAsync(db => db.AuditLogs.CountAsync(item => item.Action == "SETTINGS_CHANGED"));
 
     private Task<AuditLog> LatestRunAsync() => api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
         .Where(item => item.Action == "RETENTION_CLEANUP").OrderByDescending(item => item.Id).FirstAsync());
@@ -563,11 +699,12 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     private Task<bool> NoticeExistsAsync(Guid id)
         => api.WithDbAsync(db => db.AdminNotifications.AnyAsync(item => item.Id == id));
 
-    private async Task<Guid> AddSessionAsync(int userId, DateTime expires, DateTime? revoked = null)
+    private async Task<Guid> AddSessionAsync(int userId, DateTime expires, DateTime? revoked = null, string? token = null)
     {
         var session = new RefreshSession
         {
-            Id = Guid.NewGuid(), UserId = userId, TokenHash = Guid.NewGuid().ToString("N"),
+            // The cookie is stored as the same hash as a password link.
+            Id = Guid.NewGuid(), UserId = userId, TokenHash = token is null ? Guid.NewGuid().ToString("N") : PasswordResetTokenHelper.HashToken(token),
             CreatedAtUtc = expires.AddDays(-14), ExpiresAtUtc = expires, RevokedAtUtc = revoked
         };
         await api.WithDbAsync(async db =>
@@ -594,6 +731,18 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     }
 
     // Lets the daily run delete in between, just before the changes of a request are saved.
+    // Stops the run right after its first deletion, as a shutdown would.
+    private sealed class AfterDeleting(Action stop) : DbCommandInterceptor
+    {
+        public override ValueTask<int> NonQueryExecutedAsync(
+            System.Data.Common.DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
+                stop();
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private sealed class BeforeSaving(Func<Task> action) : SaveChangesInterceptor
     {
         private bool done;

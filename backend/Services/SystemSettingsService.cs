@@ -49,6 +49,9 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         return settings;
     }
 
+    /// <summary>Needed after the transaction around a change: until then another request may have read the old values again.</summary>
+    public void Forget() => cache.Remove(CacheKey);
+
     public static SystemSettingsDto ToDto(SystemSettings item)
     {
         var normalized = Normalize(item);

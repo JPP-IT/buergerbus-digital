@@ -28,10 +28,14 @@ Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrga
   Löschen des Mailverlaufs ab. Die Einstellungsseite zeigt dann einen Hinweis.
 - **Sitzungen und Links** bleiben einen Monat über ihren Ablauf hinaus, damit ein schon benutzter Link noch
   „Passwort schon gesetzt“ meldet statt „ungültig“. Danach sind sie für niemanden mehr nutzbar; ein gelöschter
-  Link meldet „ungültig“ und verweist auf „Passwort vergessen“. Abmelden, neue Passwörter und neue Links
-  ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht in die Quere.
+  Link meldet „ungültig“ und verweist auf „Passwort vergessen“. Anmeldung verlängern, abmelden, neue Passwörter
+  und neue Links ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht
+  in die Quere. Eine abgelaufene Einladung eines schon aktiven Kontos meldet „Passwort schon gesetzt“.
 - **Nachweise:** Einträge `SETTINGS_CHANGED` und `RETENTION_CLEANUP` belegen, wer eine Frist geändert hat und
-  was gelöscht wurde. Sie bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage.
+  was gelöscht wurde. Sie bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine Änderung
+  und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung schreibt keinen.
+- **Verkürzen:** Die Einstellungsseite vergleicht vor dem Speichern mit den Werten auf dem Server und fragt nach,
+  wenn eine Frist kürzer wird.
 
 ## Ablauf
 
@@ -42,7 +46,8 @@ nach einer Übernahme) keine Tabelle lange.
 
 Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
 Änderungsprotokoll. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
-`failure` und nennt sie unter `failed`, der nächste Lauf versucht es erneut.
+`failure` und nennt sie unter `failed`, der nächste Lauf versucht es erneut. Wird die Anwendung mitten im Lauf
+beendet, lautet das Ergebnis `cancelled`. Gezählt wird immer, was schon endgültig gelöscht ist.
 
 Bestehende Datenbanken bekommen bei der Migration die Startwerte (nicht 0). Fehlt ein Wert trotzdem, gilt der
 Startwert; eine fehlende Frist bedeutet nie „alles löschen“.
@@ -51,5 +56,7 @@ Startwert; eine fehlende Frist bedeutet nie „alles löschen“.
 
 `tests/BuergerbusAPI.Tests/RetentionCleanupTests.cs`: Startwerte, Grenzen, Protokoll der Änderung in der
 Detailansicht, je Datenart alt gelöscht und innerhalb der Frist behalten (auch auf die Stunde), eigene Frist je
-Datenart, Nachweise, offene Mails, großer Rückstand, ein scheiternder Schritt, gleichzeitiges Abmelden und neue
-Passwörter, Lauf beim Start, Werte nach der Migration und fehlende Werte.
+Datenart, Nachweise, offene Mails, großer Rückstand, ein scheiternder Schritt (auch mittendrin), Abbruch,
+Änderung nur zusammen mit ihrem Nachweis, gleichzeitiges Abmelden und neue Passwörter, Lauf beim Start, Werte
+nach der Migration und fehlende Werte. `frontend/src/features/settings/retention.test.ts` (`npm run
+test:settings`): wann die Einstellungsseite nachfragt.

@@ -33,7 +33,8 @@ public sealed class RefreshSessionService(AppDbContext db)
         var user = old.Benutzer;
         if (user is null || old.ExpiresAtUtc <= DateTime.UtcNow || !user.Aktiv || old.AuthVersion != user.AuthVersion)
         {
-            if (!old.RevokedAtUtc.HasValue)
+            // A session that already ended needs no revoking; the daily cleanup may delete it at the same moment.
+            if (!old.RevokedAtUtc.HasValue && old.ExpiresAtUtc > DateTime.UtcNow)
             {
                 old.RevokedAtUtc = DateTime.UtcNow;
                 old.RevokedReason = "invalid";
@@ -62,7 +63,7 @@ public sealed class RefreshSessionService(AppDbContext db)
         var session = await db.RefreshSessions.FirstOrDefaultAsync(x => x.TokenHash == Hash(token), ct);
         // The browser may still hold the previous cookie if the answer with the new one got lost.
         if (session is { RevokedAtUtc: not null }) session = await FindReplacementAsync(session, ct);
-        if (session is null) return;
+        if (session is null || session.ExpiresAtUtc <= DateTime.UtcNow) return;
 
         session.RevokedAtUtc = DateTime.UtcNow;
         session.RevokedReason = reason;

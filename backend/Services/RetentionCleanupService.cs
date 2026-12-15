@@ -33,69 +33,93 @@ public sealed class RetentionCleanupService(AppDbContext db, SystemSettingsServi
         var notificationCutoff = nowUtc.AddDays(-settings.NotificationRetentionDays);
         var emailCutoff = nowUtc.AddDays(-settings.EmailHistoryRetentionDays);
         var expiryCutoff = nowUtc.AddDays(-DaysAfterExpiry);
+        var counts = new Dictionary<string, int>();
         var failed = new List<string>();
 
-        // One kind of data that cannot be deleted today must not keep the others.
-        async Task<int> StepAsync(string name, Func<Task<int>> step)
+        // One kind of data that cannot be deleted today must not keep the others. The count grows with each
+        // batch, so it is right even if a later batch fails.
+        async Task StepAsync(string name, Func<Action<int>, Task> step)
         {
+            counts[name] = 0;
             try
             {
-                return await step();
+                await step(deleted => counts[name] += deleted);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failed.Add(name);
-                logger.LogError(ex, "Löschfristen: {Step} konnten nicht gelöscht werden.", name);
-                return 0;
+                logger.LogError(ex, "Löschfristen: {Step} konnten nicht vollständig gelöscht werden.", name);
             }
         }
 
-        // Each batch deletes by primary key only, so a large backlog never locks the whole table.
-        var auditLogs = await StepAsync("auditLogs", () => DeleteInBatchesAsync(
-            () => db.AuditLogs.Where(item => item.TimestampUtc < auditLogCutoff
-                    && (!ProofActions.Contains(item.Action) || item.TimestampUtc < proofCutoff))
-                .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
-            ids => db.AuditLogs.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken)));
+        RetentionCleanupResult Result() => new(
+            counts.GetValueOrDefault("auditLogs"), counts.GetValueOrDefault("notifications"), counts.GetValueOrDefault("dashboardNotices"),
+            counts.GetValueOrDefault("sessions"), counts.GetValueOrDefault("links"), counts.GetValueOrDefault("emails"), failed);
 
-        // The recipients go with their notification (foreign key with cascade). A notification whose mails
-        // are still to be sent stays, so the sending can record its result.
-        var notifications = await StepAsync("notifications", () => DeleteInBatchesAsync(
-            () => db.Notifications.Where(item => item.CreatedAt < notificationCutoff
-                    && !db.EmailOutbox.Any(mail => mail.NotificationId == item.Id && (mail.Status == "Pending" || mail.Status == "Processing")))
-                .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
-            ids => db.Notifications.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken)));
-
-        // A notice with an end counts from its end. Without an end it stays while it is switched on;
-        // switched off, it counts from its last change or its start, whichever is later.
-        var dashboardNotices = await StepAsync("dashboardNotices", () => DeleteInBatchesAsync(
-            () => db.AdminNotifications.Where(item =>
-                    (item.ValidUntilUtc != null && item.ValidUntilUtc < notificationCutoff)
-                    || (item.ValidUntilUtc == null && !item.IsActive && item.ValidFromUtc < notificationCutoff
-                        && (item.UpdatedAtUtc ?? item.CreatedAtUtc) < notificationCutoff))
-                .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
-            ids => db.AdminNotifications.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken)));
-
-        // Mails still to be sent stay whatever their age.
-        var emails = !settings.EnableEmailHistoryCleanup ? 0 : await StepAsync("emails", () => DeleteInBatchesAsync(
-            () => db.EmailOutbox.Where(item => (item.Status == "Sent" || item.Status == "Failed" || item.Status == "Cancelled")
-                    && item.CreatedAtUtc < emailCutoff)
-                .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
-            ids => db.EmailOutbox.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken)));
-
-        var sessions = await StepAsync("sessions", () => DeleteInBatchesAsync(
-            () => db.RefreshSessions.Where(item => item.ExpiresAtUtc < expiryCutoff)
-                .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
-            ids => db.RefreshSessions.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken)));
-
-        var links = await StepAsync("links", () => DeleteInBatchesAsync(
-            () => db.PasswordResetTokens.Where(item => item.ExpiresAt < expiryCutoff)
-                .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
-            ids => db.PasswordResetTokens.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken)));
-
-        var result = new RetentionCleanupResult(auditLogs, notifications, dashboardNotices, sessions, links, emails, failed);
-        if (result.Total > 0 || failed.Count > 0)
+        try
         {
-            await audit.WriteAsync("RETENTION_CLEANUP", "Retention", failed.Count == 0 ? "success" : "failure", metadata: new
+            // Each batch deletes by primary key only, so a large backlog never locks the whole table.
+            await StepAsync("auditLogs", counted => DeleteInBatchesAsync(
+                () => db.AuditLogs.Where(item => item.TimestampUtc < auditLogCutoff
+                        && (!ProofActions.Contains(item.Action) || item.TimestampUtc < proofCutoff))
+                    .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
+                ids => db.AuditLogs.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken), counted));
+
+            // The recipients go with their notification (foreign key with cascade). A notification whose mails
+            // are still to be sent stays, so the sending can record its result.
+            await StepAsync("notifications", counted => DeleteInBatchesAsync(
+                () => db.Notifications.Where(item => item.CreatedAt < notificationCutoff
+                        && !db.EmailOutbox.Any(mail => mail.NotificationId == item.Id && (mail.Status == "Pending" || mail.Status == "Processing")))
+                    .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
+                ids => db.Notifications.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken), counted));
+
+            // A notice with an end counts from its end. Without an end it stays while it is switched on;
+            // switched off, it counts from its last change or its start, whichever is later.
+            await StepAsync("dashboardNotices", counted => DeleteInBatchesAsync(
+                () => db.AdminNotifications.Where(item =>
+                        (item.ValidUntilUtc != null && item.ValidUntilUtc < notificationCutoff)
+                        || (item.ValidUntilUtc == null && !item.IsActive && item.ValidFromUtc < notificationCutoff
+                            && (item.UpdatedAtUtc ?? item.CreatedAtUtc) < notificationCutoff))
+                    .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
+                ids => db.AdminNotifications.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken), counted));
+
+            // Mails still to be sent stay whatever their age.
+            if (settings.EnableEmailHistoryCleanup)
+            {
+                await StepAsync("emails", counted => DeleteInBatchesAsync(
+                    () => db.EmailOutbox.Where(item => (item.Status == "Sent" || item.Status == "Failed" || item.Status == "Cancelled")
+                            && item.CreatedAtUtc < emailCutoff)
+                        .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
+                    ids => db.EmailOutbox.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken), counted));
+            }
+
+            await StepAsync("sessions", counted => DeleteInBatchesAsync(
+                () => db.RefreshSessions.Where(item => item.ExpiresAtUtc < expiryCutoff)
+                    .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
+                ids => db.RefreshSessions.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken), counted));
+
+            await StepAsync("links", counted => DeleteInBatchesAsync(
+                () => db.PasswordResetTokens.Where(item => item.ExpiresAt < expiryCutoff)
+                    .OrderBy(item => item.Id).Select(item => item.Id).Take(BatchSize).ToListAsync(cancellationToken),
+                ids => db.PasswordResetTokens.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken), counted));
+        }
+        catch (OperationCanceledException)
+        {
+            // The application is stopping. What is gone already still needs its proof.
+            await WriteProofAsync(Result(), "cancelled");
+            throw;
+        }
+
+        var result = Result();
+        await WriteProofAsync(result, failed.Count == 0 ? "success" : "failure");
+        return result;
+    }
+
+    private async Task WriteProofAsync(RetentionCleanupResult result, string outcome)
+    {
+        if (result.Total > 0 || result.Failed.Count > 0)
+        {
+            await audit.WriteAsync("RETENTION_CLEANUP", "Retention", outcome, metadata: new
             {
                 auditLogs = result.AuditLogs,
                 notifications = result.Notifications,
@@ -103,30 +127,28 @@ public sealed class RetentionCleanupService(AppDbContext db, SystemSettingsServi
                 emails = result.Emails,
                 sessions = result.Sessions,
                 links = result.Links,
-                failed = string.Join(", ", failed)
+                failed = string.Join(", ", result.Failed)
             });
         }
 
         logger.LogInformation(
-            "Löschfristen: {AuditLogs} Protokolleinträge, {Notifications} Benachrichtigungen, {DashboardNotices} Hinweise, {Emails} Mails, {Sessions} Sitzungen, {Links} Links gelöscht.",
-            result.AuditLogs, result.Notifications, result.DashboardNotices, result.Emails, result.Sessions, result.Links);
-        return result;
+            "Löschfristen ({Outcome}): {AuditLogs} Protokolleinträge, {Notifications} Benachrichtigungen, {DashboardNotices} Hinweise, {Emails} Mails, {Sessions} Sitzungen, {Links} Links gelöscht.",
+            outcome, result.AuditLogs, result.Notifications, result.DashboardNotices, result.Emails, result.Sessions, result.Links);
     }
 
-    private static async Task<int> DeleteInBatchesAsync<TKey>(Func<Task<List<TKey>>> nextBatch, Func<List<TKey>, Task<int>> delete)
+    private static async Task DeleteInBatchesAsync<TKey>(Func<Task<List<TKey>>> nextBatch, Func<List<TKey>, Task<int>> delete, Action<int> counted)
     {
-        var total = 0;
         while (true)
         {
             var ids = await nextBatch();
             if (ids.Count == 0)
-                return total;
+                return;
 
             var deleted = await delete(ids);
-            total += deleted;
+            counted(deleted);
             // Nothing deleted means someone else was faster; the next run picks up the rest.
             if (deleted == 0 || ids.Count < BatchSize)
-                return total;
+                return;
         }
     }
 }

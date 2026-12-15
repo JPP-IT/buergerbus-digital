@@ -83,5 +83,7 @@ jobs:
         env:
           # The runner uses UTC, which has no change of the clock.
           TZ: Europe/Berlin
+      - name: Settings test
+        run: npm run test:settings
       - name: Build
         run: npm run build

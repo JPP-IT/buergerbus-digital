@@ -10,6 +10,8 @@ public static class PasswordResetTokenHelper
     public const int ResetLifetimeMinutes = 60;
     public const string InvalidLinkMessage = "Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail oder nutze „Passwort vergessen“.";
 
+    private const string AlreadySetMessage = "Das Passwort wurde schon gesetzt, der Link gilt nicht mehr. Bitte melde dich an oder nutze „Passwort vergessen“.";
+
     public static string GenerateToken()
     {
         var bytes = RandomNumberGenerator.GetBytes(32);
@@ -34,8 +36,10 @@ public static class PasswordResetTokenHelper
     public static string? GetRejection(PasswordResetToken? link, DateTime now) => link switch
     {
         null => InvalidLinkMessage,
-        { UsedAt: not null } => "Das Passwort wurde schon gesetzt, der Link gilt nicht mehr. Bitte melde dich an oder nutze „Passwort vergessen“.",
+        { UsedAt: not null } => AlreadySetMessage,
         _ when link.ExpiresAt > now => null,
+        // An older invitation that had expired before the account became active through a newer one.
+        { Purpose: PasswordResetTokenPurpose.Invitation, Benutzer.AktiviertAm: not null } => AlreadySetMessage,
         { Purpose: PasswordResetTokenPurpose.Invitation } => "Die Einladung ist abgelaufen. Bitte lass dir eine neue schicken oder nutze „Passwort vergessen“.",
         _ => "Der Link ist abgelaufen. Bitte fordere über „Passwort vergessen“ einen neuen an."
     };

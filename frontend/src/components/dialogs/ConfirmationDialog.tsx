@@ -23,6 +23,7 @@ export function ConfirmationDialog({
   tone = 'danger',
 }: ConfirmationDialogProps) {
   const titleId = useId()
+  const descriptionId = useId()
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onCancel, isOpen)
 
   if (!isOpen) return null
@@ -38,13 +39,14 @@ export function ConfirmationDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={descriptionId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
         className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
       >
         <h2 id={titleId} className="text-xl font-bold text-slate-900">{title}</h2>
-        <p className="mt-3 text-sm leading-6 text-slate-600">{description}</p>
+        <p id={descriptionId} className="mt-3 text-sm leading-6 text-slate-600">{description}</p>
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button type="button" onClick={onCancel} disabled={isConfirming} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             Abbrechen
