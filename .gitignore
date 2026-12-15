@@ -16,6 +16,11 @@ frontend/.nyc_output
 frontend/.eslintcache
 frontend/*.tsbuildinfo
 
+# Playwright (mobile tests, F15)
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+
 frontend/docker-compose.override.yml
 
 # logs

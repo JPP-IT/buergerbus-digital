@@ -19,6 +19,7 @@
 | ------------------------- | --------------------------------------------- | -------- | --------- |
 | Frontend Lint             | `npm run lint`                                | ⬜       |           |
 | Frontend Build            | `npm run build`                               | ⬜       |           |
+| Frontend mobil            | `npm run test:mobile`                         | ⬜       | F15, Smartphone 360 px und Tablet 768 px |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
 | Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
@@ -132,6 +133,24 @@ cd frontend; npm run test:ride-time
 ```
 
 In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und Bearbeiten von Fahrten, die Anzeige im API-Kalender, den Fahrzeugwechsel und eine Verringerung der Fahrzeugkapazität.
+
+### Mobile Bedienung (F15)
+
+| Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |
+| -------- | ------------------- | -------- | --------- |
+| Login auf dem Smartphone | Anmelden, Passwort anzeigen und „Passwort vergessen“ lassen sich antippen; ein falsches Passwort zeigt die Meldung lesbar | ⬜ | F15.1, automatisiert getestet |
+| Monat, Woche und Tag | Bei 360 px Breite ist nichts abgeschnitten und nichts scrollt seitlich; der Monat zeigt Fahrten als Punkte, die Woche als Liste je Tag | ⬜ | F15.2, automatisiert getestet |
+| Navigation | Das Menü öffnet sich mit einem Knopf von 44 × 44 px und passt auf den Bildschirm | ⬜ | F15.2, automatisiert getestet |
+| Eigene Fahrt | Im Tagesplan öffnet „Fahrgäste anzeigen“ die Fahrgäste mit Abholzeit, Adressen und Rückfahrt; die Telefonnummer öffnet die Telefon-App, Fahrgäste lassen sich abhaken | ⬜ | F15.3, automatisiert getestet |
+| Verfügbarkeit | Eine offene Fahrt lässt sich auf dem Smartphone übernehmen und wieder abgeben; die Profilseite passt auf den Bildschirm | ⬜ | F15.4, automatisiert getestet |
+| Tablet | Dieselben Abläufe bei 768 px Breite; im Tagesplan steht der Titel einer Fahrt über den Knöpfen | ⬜ | F15.5, automatisiert getestet |
+| Echtes Smartphone und Tablet | Die Abläufe oben auf je einem Gerät mit Android oder iOS durchgespielt | ⬜ | F15.5, manuell |
+
+Die Tests laufen mit Playwright in Chromium und beantworten jede Anfrage an die API im Browser mit künstlichen Daten. In jeder Ansicht prüfen sie, dass nichts seitlich übersteht, kein Text in eine schmale Spalte gedrückt wird, Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px. Eingabefelder auf der Profilseite haben auf dem Smartphone 16 px Schrift, damit iOS beim Antippen nicht heranzoomt.
+
+```powershell
+cd frontend; npx playwright install chromium; npm run test:mobile
+```
 
 ---
 

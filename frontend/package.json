@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test:ride-time": "node --experimental-strip-types --test src/features/dashboard/utils/rideTimes.test.ts src/features/dashboard/utils/rideFormTimes.test.ts src/features/dashboard/utils/rideOccupancy.test.ts src/features/dashboard/utils/vehicleOccupancy.test.ts src/features/dashboard/utils/rideEditing.test.ts src/features/dashboard/utils/driverAssignmentUtils.test.ts src/features/dashboard/utils/rideSeries.test.ts src/features/dashboard/hooks/rideDialog.test.ts src/features/dashboard/utils/phoneLink.test.ts",
+    "test:mobile": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.0",
     "@types/node": "^24.12.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
