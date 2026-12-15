@@ -34,7 +34,7 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
 
     // The same ride again, as the form sends it when nothing was changed.
     protected static UpdateFahrtRequest Edit(FahrtenDto ride) => new(
-        new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, ride.Zielort, ride.Fahrttyp, ride.Startzeit, ride.Endzeit, ride.Bemerkung, ride.Status, ride.FahrerId, ride.FahrzeugId, null),
+        new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, ride.Zielort, ride.Fahrttyp, ride.Startzeit, ride.Endzeit, ride.Bemerkung, ride.Status, ride.FahrerId, ride.FahrzeugId, null, ride.Tour),
         [.. ride.Teilnehmer.Select(Edit)]);
 
     protected static CreateFahrtTeilnehmerDto Edit(FahrtTeilnehmerDto passenger)
@@ -131,6 +131,20 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
         {
             await ApiAssert.StatusAsync(status, response);
             Assert.Contains(reason, await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    // The hint about overlaps that a write gets until it is confirmed: one sentence and every other ride concerned.
+    protected static async Task<List<RideOverlapDto>> ReadOverlapsAsync(HttpResponseMessage response, string? summary = null)
+    {
+        using (response)
+        {
+            await ApiAssert.StatusAsync(HttpStatusCode.Conflict, response);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("Mögliche Überschneidung", body.RootElement.GetProperty("title").GetString());
+            if (summary is not null)
+                Assert.Equal(summary, body.RootElement.GetProperty("detail").GetString());
+            return body.RootElement.GetProperty("ueberschneidungen").Deserialize<List<RideOverlapDto>>(JsonSerializerOptions.Web)!;
         }
     }
 
