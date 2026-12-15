@@ -52,15 +52,16 @@ export function PasswordChangeForm({
             autoComplete="current-password"
             value={passwordForm.currentPassword}
             onChange={(event) => onPasswordFormChange('currentPassword', event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-12 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
 
           <button
             type="button"
             onClick={onToggleCurrentPassword}
-            className="absolute right-3 top-9 text-slate-500 hover:text-slate-700"
+            aria-label={showCurrentPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
+            className="absolute right-0 top-5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:text-slate-700"
           >
-            {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            {showCurrentPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
 
@@ -75,15 +76,16 @@ export function PasswordChangeForm({
             autoComplete="new-password"
             value={passwordForm.newPassword}
             onChange={(event) => onPasswordFormChange('newPassword', event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-12 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
 
           <button
             type="button"
             onClick={onToggleNewPassword}
-            className="absolute right-3 top-9 text-slate-500 hover:text-slate-700"
+            aria-label={showNewPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
+            className="absolute right-0 top-5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:text-slate-700"
           >
-            {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            {showNewPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
 
@@ -101,15 +103,16 @@ export function PasswordChangeForm({
             autoComplete="new-password"
             value={passwordForm.confirmNewPassword}
             onChange={(event) => onPasswordFormChange('confirmNewPassword', event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-12 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
 
           <button
             type="button"
             onClick={onToggleConfirmPassword}
-            className="absolute right-3 top-9 text-slate-500 hover:text-slate-700"
+            aria-label={showConfirmPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
+            className="absolute right-0 top-5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:text-slate-700"
           >
-            {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            {showConfirmPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
 
@@ -129,7 +132,7 @@ export function PasswordChangeForm({
           <button
             type="submit"
             disabled={isChangingPassword}
-            className={`inline-flex items-center gap-2 rounded-lg bg-[#0053a0] px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:brightness-105 ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#0053a0] px-5 py-2 text-sm font-semibold text-white shadow-md transition hover:brightness-105 ${
               isChangingPassword ? 'cursor-not-allowed opacity-60' : ''
             }`}
           >

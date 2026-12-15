@@ -13,7 +13,7 @@ export function ProfileActions({
         type="button"
         onClick={onSaveProfile}
         disabled={isSaving}
-        className={`ml-auto inline-flex items-center gap-2 rounded-lg bg-[#0053a0] px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:brightness-105 ${
+        className={`ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#0053a0] px-5 py-2 text-sm font-semibold text-white shadow-md transition hover:brightness-105 ${
           isSaving ? 'opacity-60 cursor-not-allowed' : ''
         }`}
       >
