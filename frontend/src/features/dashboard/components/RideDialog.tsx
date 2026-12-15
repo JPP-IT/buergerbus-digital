@@ -1,16 +1,20 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { X } from "lucide-react";
 
-import type { FollowingDayTarget, RideFormField, RideFormState } from "../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
+import type { WriteOptions } from "../../../services/fahrtApi";
+import type { RideOverlapWarning } from "../hooks/useRideDialogState";
 
 import { RentalRideForm } from "./ride-dialog/RentalRideForm";
 import { RideTypeTabs } from "./ride-dialog/RideTypeTabs";
 import { ThemeRideForm } from "./ride-dialog/ThemeRideForm";
 import { RegularRideForm } from "./ride-dialog/RegularRideForm";
+import { RideSeriesSection } from "./ride-dialog/RideSeriesSection";
+import { RideOverlapNotice } from "./ride-dialog/RideOverlapNotice";
 
 type RideDialogProps = {
   isOpen: boolean;
@@ -23,6 +27,7 @@ type RideDialogProps = {
   activeRideForm: RideFormState | null;
 
   rideSaveError: string | null;
+  rideOverlapWarning: RideOverlapWarning | null;
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
@@ -69,6 +74,7 @@ type RideDialogProps = {
 
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
   setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
+  updateRideSeries: (change: RideSeriesChange) => void;
 
   autofillFahrer: (selectedFahrerId: number) => void;
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
@@ -76,7 +82,7 @@ type RideDialogProps = {
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
 
-  saveRide: (statusOverride?: RideStatus) => void | Promise<void>;
+  saveRide: (statusOverride?: RideStatus, options?: WriteOptions) => void | Promise<void>;
 };
 
 export function RideDialog({
@@ -88,6 +94,7 @@ export function RideDialog({
   setRideType,
   activeRideForm,
   rideSaveError,
+  rideOverlapWarning,
   closeRideDialog,
   visibleFahrzeuge,
   fahrerListe,
@@ -113,6 +120,7 @@ export function RideDialog({
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
   setFollowingDay,
+  updateRideSeries,
   autofillFahrer,
   autofillFahrzeug,
   addPassengerField,
@@ -125,10 +133,16 @@ export function RideDialog({
     return null;
   }
 
-  async function save(status?: RideStatus) {
+  const isRegularRide = rideType !== "rental";
+  const isNewSeries = isRegularRide && rideInEditId === null
+    && activeRideForm !== null && activeRideForm.series.repeat !== "none";
+  const changesFollowingDates = isRegularRide && rideInEditId !== null
+    && Boolean(activeRideForm?.loadedRide?.series) && activeRideForm?.seriesScope === "following";
+
+  async function save(status?: RideStatus, options?: WriteOptions) {
     setIsSaving(true);
     try {
-      await saveRide(status);
+      await saveRide(status, options);
     } finally {
       setIsSaving(false);
     }
@@ -176,17 +190,26 @@ export function RideDialog({
             <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
           ) : null}
 
-          {rideType !== "rental" ? (
+          {isRegularRide ? (
             <label className="mt-6 block text-sm font-semibold text-slate-700">
-              Datum der Fahrt
+              {isNewSeries ? "Datum des ersten Termins" : "Datum der Fahrt"}
               <input
                 type="date"
                 value={activeRideForm?.date ?? ""}
                 onChange={(event) => updateRideField("date", event.target.value)}
+                disabled={changesFollowingDates}
                 required
-                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15 disabled:bg-slate-100 disabled:text-slate-500"
               />
             </label>
+          ) : null}
+
+          {isRegularRide ? (
+            <RideSeriesSection
+              activeRideForm={activeRideForm}
+              isNewRide={rideInEditId === null}
+              updateRideSeries={updateRideSeries}
+            />
           ) : null}
 
           {rideType === "theme" ? (
@@ -262,6 +285,14 @@ export function RideDialog({
         </div>
 
         <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4">
+          {/* Next to the buttons, where the planner looks after saving. */}
+          {rideOverlapWarning ? (
+            <RideOverlapNotice
+              warning={rideOverlapWarning}
+              isSaving={isSaving}
+              onConfirm={() => save(rideOverlapWarning.status, { confirmOverlaps: true })}
+            />
+          ) : null}
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             <button
               type="button"
@@ -287,8 +318,12 @@ export function RideDialog({
               className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 sm:w-auto"
             >
               {rideInEditId !== null
-                ? "Änderungen übernehmen"
-                : "Fahrt erstellen"}
+                ? changesFollowingDates
+                  ? "Ab diesem Termin übernehmen"
+                  : "Änderungen übernehmen"
+                : isNewSeries
+                  ? "Serie erstellen"
+                  : "Fahrt erstellen"}
             </button>
           </div>
         </footer>

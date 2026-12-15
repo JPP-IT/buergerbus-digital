@@ -1,12 +1,78 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from './dashboardState'
+import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
 
-// The server explains a refusal with a JSON string. Anything else, such as the error page
-// of a proxy, is nothing for the user.
-async function readErrorMessage(res: Response, fallback: string) {
-  const message: unknown = await res.json().catch(() => null)
-  return typeof message === 'string' && message ? message : fallback
+// Another ride that needs the same vehicle or driver at the same time. Termin is the date of a series it concerns.
+export type RideOverlap = {
+  art: 'Fahrzeug' | 'Fahrer'
+  hinweis: string
+  fahrtId: number
+  startzeit: string
+  ende: string
+  termin?: string | null
+}
+
+// The server saves an overlap only once the planner has seen it and confirms it.
+export class RideOverlapError extends Error {
+  overlaps: RideOverlap[]
+
+  constructor(message: string, overlaps: RideOverlap[]) {
+    super(message)
+    this.name = 'RideOverlapError'
+    this.overlaps = overlaps
+  }
+}
+
+export type WriteOptions = { confirmOverlaps?: boolean }
+
+export type BackendFahrtSerieDto = {
+  id: number
+  initiativeId: number
+  regel: SeriesRuleDto
+  fahrten: BackendFahrtDto[]
+  // Dates left as they were: changed on their own, completed or with a passenger checked off.
+  unveraendert: number
+}
+
+export type BackendFahrtSerieGeloeschtDto = { geloescht: number; behalten: number }
+
+// The server explains a refusal with a JSON string, or with the details of a problem. Anything else, such as the
+// error page of a proxy, is nothing for the user.
+async function readError(res: Response, fallback: string): Promise<Error> {
+  const body: unknown = await res.json().catch(() => null)
+  if (typeof body === 'string' && body) return new Error(body)
+
+  if (body && typeof body === 'object') {
+    const { detail, ueberschneidungen } = body as { detail?: unknown; ueberschneidungen?: unknown }
+    const message = typeof detail === 'string' && detail ? detail : null
+    if (res.status === 409 && Array.isArray(ueberschneidungen)) {
+      return new RideOverlapError(message ?? 'Mögliche Überschneidung', ueberschneidungen as RideOverlap[])
+    }
+    if (message) return new Error(message)
+  }
+
+  return new Error(fallback)
+}
+
+function withConfirmation(url: string, options?: WriteOptions) {
+  return options?.confirmOverlaps ? `${url}?confirmOverlaps=true` : url
+}
+
+async function sendJson<T>(url: string, method: string, data: unknown, fallback: string): Promise<T> {
+  const res = await apiFetch(url, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(data),
+  })
+
+  if (!res.ok) {
+    throw await readError(res, fallback)
+  }
+
+  return await res.json()
 }
 
 /* =========================
@@ -17,31 +83,27 @@ function buildInitiativeQuery(initiativeId?: number | null) {
   return initiativeId ? `?initiativeId=${initiativeId}` : ''
 }
 
-export async function createFahrt(data: BackendFahrtWriteDto): Promise<BackendFahrtDto> {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(data),
-  })
+export function createFahrt(data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
+  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/rides`, options), 'POST', data, 'Die Fahrt konnte nicht gespeichert werden.')
+}
 
-  if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht gespeichert werden.'))
-  }
-
-  return await res.json()
+// A ride and the further dates of its series, each a ride of its own.
+export function createFahrtSerie(
+  data: BackendFahrtWriteDto & { regel: SeriesRuleDto },
+  options?: WriteOptions,
+): Promise<BackendFahrtSerieDto> {
+  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/ride-series`, options), 'POST', data, 'Die Serie konnte nicht gespeichert werden.')
 }
 
 /* =========================
-   GET ALL 
+   GET ALL
 ========================= */
 
 export async function getFahrten(initiativeId?: number | null): Promise<BackendFahrtDto[]> {
   const res = await apiFetch(`${API_BASE_URL}/api/v1/rides${buildInitiativeQuery(initiativeId)}`)
 
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Fahrten konnten nicht geladen werden.'))
+    throw await readError(res, 'Die Fahrten konnten nicht geladen werden.')
   }
 
   return await res.json()
@@ -55,7 +117,7 @@ export async function getFahrt(id: number): Promise<BackendFahrtDto> {
   const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${id}`)
 
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht geladen werden.'))
+    throw await readError(res, 'Die Fahrt konnte nicht geladen werden.')
   }
 
   return await res.json()
@@ -65,20 +127,17 @@ export async function getFahrt(id: number): Promise<BackendFahrtDto> {
    UPDATE
 ========================= */
 
-export async function updateFahrt(id: number, data: BackendFahrtWriteDto): Promise<BackendFahrtDto> {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${id}`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(data),
-  })
+export function updateFahrt(id: number, data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
+  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/rides/${id}`, options), 'PUT', data, 'Die Fahrt konnte nicht gespeichert werden.')
+}
 
-  if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht gespeichert werden.'))
-  }
-
-  return await res.json()
+// This date of a series and the following ones, as far as the form changes them.
+export function updateFahrtSerie(
+  id: number,
+  data: BackendFahrtWriteDto & { einzelnGeaenderteEinbeziehen: boolean },
+  options?: WriteOptions,
+): Promise<BackendFahrtSerieDto> {
+  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/rides/${id}/series`, options), 'PUT', data, 'Die Serie konnte nicht gespeichert werden.')
 }
 
 /* =========================
@@ -91,10 +150,23 @@ export async function deleteFahrt(id: number) {
   })
 
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Fahrt konnte nicht gelöscht werden.'))
+    throw await readError(res, 'Die Fahrt konnte nicht gelöscht werden.')
   }
 
   return true
+}
+
+// This date and the following ones, or the whole series. Completed and checked off dates stay.
+export async function deleteFahrtSerie(id: number, all: boolean): Promise<BackendFahrtSerieGeloeschtDto> {
+  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${id}/series${all ? '?all=true' : ''}`, {
+    method: 'DELETE',
+  })
+
+  if (!res.ok) {
+    throw await readError(res, 'Die Serie konnte nicht gelöscht werden.')
+  }
+
+  return await res.json()
 }
 
 export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boolean) {
@@ -107,7 +179,7 @@ export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boo
   })
 
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Der Haken konnte nicht gespeichert werden.'))
+    throw await readError(res, 'Der Haken konnte nicht gespeichert werden.')
   }
 
   return await res.json()
@@ -119,7 +191,7 @@ export async function meldeFahrerAn(fahrtId: number) {
   })
 
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.'))
+    throw await readError(res, 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.')
   }
 
   return await res.json()
@@ -131,7 +203,7 @@ export async function meldeFahrerAb(fahrtId: number) {
   })
 
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.'))
+    throw await readError(res, 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.')
   }
 
   return await res.json()

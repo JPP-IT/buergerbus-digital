@@ -17,6 +17,8 @@ import {
 import { normalizeName } from "../utils/nameUtils";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
+import { RidePlanBadges } from "./RidePlanBadges";
+import type { DeleteScope } from "../hooks/useDashboardRideActions";
 type DayRole = "dispo" | "fahrer";
 
 const statusMetadata = rideStatusMetadata;
@@ -102,7 +104,7 @@ type DayDialogProps = {
   openEditRideDialog: (ride: CalendarRide) => void;
   requestDeleteRide: (ride: CalendarRide) => void;
   cancelDeleteRide: () => void;
-  confirmDeleteRide: () => void | Promise<void>;
+  confirmDeleteRide: (scope?: DeleteScope) => void | Promise<void>;
 
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
@@ -292,6 +294,7 @@ export function DayDialog({
 
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                           <ReturnTripBadge ride={ride} />
+                          <RidePlanBadges ride={ride} />
                           <span
                             className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                           >
@@ -483,6 +486,7 @@ export function DayDialog({
                           </p>
                         </div>
                         <ReturnTripBadge ride={ride} />
+                        <RidePlanBadges ride={ride} />
                         <span
                           className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                         >
@@ -689,8 +693,19 @@ export function DayDialog({
                 </span>{" "}
                 wird dauerhaft aus dem Kalender entfernt.
               </p>
+              {ridePendingDelete.series ? (
+                <p className="mt-2 text-sm text-slate-600">
+                  Sie gehört zu einer Serie. Mit den folgenden Terminen oder der ganzen Serie bleiben
+                  abgeschlossene Termine und Termine mit abgehakten Fahrgästen erhalten.
+                </p>
+              ) : null}
+              {actionError ? (
+                <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
+                  {actionError}
+                </p>
+              ) : null}
 
-              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                 <button
                   type="button"
                   onClick={cancelDeleteRide}
@@ -698,14 +713,20 @@ export function DayDialog({
                 >
                   Abbrechen
                 </button>
-                <button
-                  type="button"
-                  onClick={confirmDeleteRide}
-                  disabled={isRideCrudRestricted}
-                  className="min-h-11 rounded-xl border border-rose-200 bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700"
-                >
-                  Endgültig löschen
-                </button>
+                {(ridePendingDelete.series
+                  ? ([["single", "Nur diesen Termin"], ["following", "Diesen und alle folgenden"], ["all", "Ganze Serie"]] as Array<[DeleteScope, string]>)
+                  : ([["single", "Endgültig löschen"]] as Array<[DeleteScope, string]>)
+                ).map(([scope, label]) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => runAction(() => confirmDeleteRide(scope))}
+                    disabled={isRideCrudRestricted}
+                    className="min-h-11 rounded-xl border border-rose-200 bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700"
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </section>
           </div>

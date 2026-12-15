@@ -137,6 +137,9 @@ function DashboardPage() {
     rentalVehicleId,
     rideSaveError,
     setRideSaveError,
+    rideOverlapWarning,
+    setRideOverlapWarning,
+    currentFormKey,
     defaultRideDurationMinutes,
     visibleFahrzeuge,
     openRideDialog,
@@ -149,6 +152,7 @@ function DashboardPage() {
     autofillPassengerFromKnownGuest,
     updatePassengerSaveAsGuest,
     setFollowingDay,
+    updateRideSeries,
     autofillFahrer,
     autofillFahrzeug,
   } = useRideDialogState({
@@ -223,6 +227,8 @@ function DashboardPage() {
 
     setExpandedRideIds,
     setRideSaveError,
+    setRideOverlapWarning,
+    currentFormKey,
 
     currentDriverIdentity,
     currentCreatorDisplayName,
@@ -519,6 +525,7 @@ function DashboardPage() {
         setRideType={setRideType}
         activeRideForm={activeRideForm}
         rideSaveError={rideSaveError}
+        rideOverlapWarning={rideOverlapWarning}
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
         fahrerListe={fahrerListe}
@@ -544,6 +551,7 @@ function DashboardPage() {
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
         updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
         setFollowingDay={setFollowingDay}
+        updateRideSeries={updateRideSeries}
         autofillFahrer={autofillFahrer}
         autofillFahrzeug={autofillFahrzeug}
         addPassengerField={addPassengerField}
