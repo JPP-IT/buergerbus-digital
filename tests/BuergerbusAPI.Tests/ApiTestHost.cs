@@ -62,7 +62,8 @@ internal sealed class ApiTestHost(
             var workers = services.Where(service => service.ServiceType == typeof(IHostedService) &&
                 (service.ImplementationType == typeof(EmailBackgroundWorker) ||
                  service.ImplementationType == typeof(FahrgastCleanupService) ||
-                 service.ImplementationType == typeof(TemporaryParticipantCleanupBackgroundService)));
+                 service.ImplementationType == typeof(TemporaryParticipantCleanupBackgroundService) ||
+                 service.ImplementationType == typeof(RetentionCleanupBackgroundService)));
 
             foreach (var worker in workers.ToArray())
                 services.Remove(worker);

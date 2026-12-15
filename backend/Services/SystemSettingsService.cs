@@ -11,6 +11,10 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
     private const string CacheKey = "system-settings";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
 
+    /// <summary>The change log keeps at least a month, so failed sign-ins stay traceable.</summary>
+    public const int MinAuditLogRetentionDays = 30;
+    public const int MaxRetentionDays = 3650;
+
     public async Task<SystemSettings> GetAsync(CancellationToken cancellationToken = default) =>
         Normalize(await cache.GetOrCreateAsync(CacheKey, async entry =>
         {
@@ -21,7 +25,9 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
 
     public async Task<SystemSettings> UpdateAsync(SystemSettingsDto request, int userId, CancellationToken cancellationToken)
     {
-        if (request.TemporaryParticipantRetentionDays is < 1 or > 365 || request.DefaultRideDurationMinutes is < 15 or > 1440 || request.MaxEmailAttempts is < 1 or > 5 || request.EmailHistoryRetentionDays is < 1 or > 3650 || request.MaxEmailsPerMinute is < 1 or > 500)
+        if (request.TemporaryParticipantRetentionDays is < 1 or > 365 || request.DefaultRideDurationMinutes is < 15 or > 1440 || request.MaxEmailAttempts is < 1 or > 5 || request.EmailHistoryRetentionDays is < 1 or > 3650 || request.MaxEmailsPerMinute is < 1 or > 500
+            || request.AuditLogRetentionDays < MinAuditLogRetentionDays || request.AuditLogRetentionDays > MaxRetentionDays
+            || request.NotificationRetentionDays is < 1 or > MaxRetentionDays)
             throw new ArgumentOutOfRangeException(nameof(request), "Die Einstellungen liegen außerhalb der erlaubten Grenzen.");
         var settings = await db.SystemSettings.SingleOrDefaultAsync(cancellationToken);
         if (settings is null) { settings = new SystemSettings(); db.SystemSettings.Add(settings); }
@@ -34,6 +40,8 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         settings.EmailHistoryRetentionDays = request.EmailHistoryRetentionDays;
         settings.MaxEmailsPerMinute = request.MaxEmailsPerMinute;
         settings.EnableEmailHistoryCleanup = request.EnableEmailHistoryCleanup;
+        settings.AuditLogRetentionDays = request.AuditLogRetentionDays;
+        settings.NotificationRetentionDays = request.NotificationRetentionDays;
         settings.UpdatedAtUtc = DateTime.UtcNow;
         settings.UpdatedByUserId = userId;
         await db.SaveChangesAsync(cancellationToken);
@@ -44,7 +52,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
     public static SystemSettingsDto ToDto(SystemSettings item)
     {
         var normalized = Normalize(item);
-        return new(normalized.TemporaryParticipantRetentionDays, normalized.EnableDriverAssignmentEmails, normalized.EnableSelfRegistrationEmails, normalized.DefaultRideDurationMinutes, normalized.ShowDashboardNotifications, normalized.MaxEmailAttempts, normalized.EmailHistoryRetentionDays, normalized.MaxEmailsPerMinute, normalized.EnableEmailHistoryCleanup, normalized.UpdatedAtUtc);
+        return new(normalized.TemporaryParticipantRetentionDays, normalized.EnableDriverAssignmentEmails, normalized.EnableSelfRegistrationEmails, normalized.DefaultRideDurationMinutes, normalized.ShowDashboardNotifications, normalized.MaxEmailAttempts, normalized.EmailHistoryRetentionDays, normalized.MaxEmailsPerMinute, normalized.EnableEmailHistoryCleanup, normalized.AuditLogRetentionDays, normalized.NotificationRetentionDays, normalized.UpdatedAtUtc);
     }
 
     private static SystemSettings Normalize(SystemSettings settings)
@@ -56,6 +64,9 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         if (settings.EmailHistoryRetentionDays < 1) settings.EmailHistoryRetentionDays = 180;
         if (settings.MaxEmailsPerMinute < 1) settings.MaxEmailsPerMinute = 100;
         if (legacyOutboxDefaults) settings.EnableEmailHistoryCleanup = true;
+        // A missing period must never mean "delete everything".
+        if (settings.AuditLogRetentionDays < 1) settings.AuditLogRetentionDays = SystemSettings.DefaultRetentionDays;
+        if (settings.NotificationRetentionDays < 1) settings.NotificationRetentionDays = SystemSettings.DefaultRetentionDays;
         return settings;
     }
 }

@@ -67,7 +67,9 @@ Einladung. Das dürfen Administration und Disposition, die Disposition nur in de
 
 ## Noch erforderliche Ausbaustufen
 
-MFA, Datenschutz-Aufbewahrung, Concurrency-Tokens
-und ein externer Address-Provider benötigen migrations- und betriebsspezifische Entscheidungen
-(z. B. Schlüsselverwaltung, Provider-Vertrag und Datenaufbewahrungsfristen). Sie sind nicht
-ohne diese produktionsrelevanten Festlegungen sicher aktivierbar.
+MFA, Concurrency-Tokens und ein externer Address-Provider benötigen migrations- und betriebsspezifische
+Entscheidungen (z. B. Schlüsselverwaltung und Provider-Vertrag). Sie sind nicht ohne diese
+produktionsrelevanten Festlegungen sicher aktivierbar.
+
+Löschfristen stellt die Administration selbst ein, siehe [data-retention.md](data-retention.md).
+Die Fristen für Stammgäste gehören zur Fahrgastverwaltung und folgen dort.
