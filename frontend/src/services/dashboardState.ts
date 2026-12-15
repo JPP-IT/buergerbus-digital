@@ -1,9 +1,17 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
-import type { CalendarRide, CalendarRideDraft, PassengerForm, RideOccupancy, RideStatus, RideType } from '../types/DashboardRide'
+import type {
+  CalendarRide,
+  CalendarRideDraft,
+  PassengerForm,
+  PassengerTimeField,
+  RideOccupancy,
+  RideStatus,
+  RideType,
+} from '../types/DashboardRide'
 import type { FahrerListItem } from '../types/FahrerListItem'
 import { getDepartureTime, getPassengerTimestamps, hasPassengerDraftContent } from '../features/dashboard/utils/rideFormUtils'
-import { dateOfTimestamp, toRideTimestamp } from '../features/dashboard/utils/rideTimes'
+import { dateOfTimestamp, getExplicitDay, toRideTimestamp } from '../features/dashboard/utils/rideTimes'
 
 type DashboardStateSnapshot = {
   rides: CalendarRide[]
@@ -78,7 +86,8 @@ export type BackendFahrtWriteDto = {
     datumBis: string | null
     zielort: string
     fahrttyp: string
-    startzeit: string
+    // Left out for a ride without departure: the server keeps a draft without it and refuses any other ride.
+    startzeit?: string
     endzeit: string | null
     bemerkung: string | null
     status: string
@@ -185,7 +194,22 @@ function mapRideStatusToBackendStatus(status: RideStatus): string {
   return mapping[status]
 }
 
-function mapTeilnehmerToPassengers(teilnehmer?: BackendFahrtTeilnehmerDto[] | null): PassengerForm[] {
+type ExplicitDayOf = (timestamp: string | null | undefined) => boolean | undefined
+
+// The days of the times that the departure does not imply, see getExplicitDay.
+function explicitDaysOf(entries: Array<[PassengerTimeField, string | null | undefined]>, explicitDayOf: ExplicitDayOf) {
+  const days: Partial<Record<PassengerTimeField, boolean>> = {}
+  for (const [field, timestamp] of entries) {
+    const day = explicitDayOf(timestamp)
+    if (day !== undefined) days[field] = day
+  }
+  return Object.keys(days).length > 0 ? days : undefined
+}
+
+function mapTeilnehmerToPassengers(
+  teilnehmer?: BackendFahrtTeilnehmerDto[] | null,
+  explicitDayOf: ExplicitDayOf = () => undefined,
+): PassengerForm[] {
   if (!teilnehmer) return []
 
   return teilnehmer.map((item) => {
@@ -193,8 +217,7 @@ function mapTeilnehmerToPassengers(teilnehmer?: BackendFahrtTeilnehmerDto[] | nu
     const wayThere = segments.find(segment => (segment.art ?? 'Hinfahrt') === 'Hinfahrt') ?? segments[0]
     const wayBack = segments.find(segment => segment.art === 'Rueckfahrt')
     const fullName = `${safeText(item.vorname)} ${safeText(item.nachname)}`.trim()
-
-    return {
+    const passenger: PassengerForm = {
       id: item.id,
       sourceGuestId: item.fahrgastId ?? null,
       saveAsGuest: item.alsStammgastGespeichert,
@@ -210,16 +233,26 @@ function mapTeilnehmerToPassengers(teilnehmer?: BackendFahrtTeilnehmerDto[] | nu
       returnDestinationAddress: safeText(wayBack?.zieladresse),
       returnTime: extractHourMinute(wayBack?.startzeit),
       returnEndTime: extractHourMinute(wayBack?.endzeit),
+      followingDay: explicitDaysOf([
+        ['time', wayThere?.startzeit],
+        ['appointmentTime', wayThere?.terminzeit],
+        ['endTime', wayThere?.endzeit],
+        ['returnTime', wayBack?.startzeit],
+        ['returnEndTime', wayBack?.endzeit],
+      ], explicitDayOf),
       hatBegleitperson: item.hatBegleitperson ?? false,
       hilfsmittel: item.hilfsmittel ?? null,
       istAbgehakt: item.istAbgehakt,
       abgehaktAm: item.abgehaktAm ?? null,
     }
-  }).sort((left, right) => {
-    const leftTime = extractHourMinute(left.time) || '99:99'
-    const rightTime = extractHourMinute(right.time) || '99:99'
-    return leftTime.localeCompare(rightTime) || left.name.localeCompare(right.name, 'de') || left.id - right.id
-  })
+
+    // By the whole pickup time, so that 00:10 comes after 23:50 of the day before.
+    return { passenger, sortKey: wayThere?.startzeit || '9999' }
+  }).sort((left, right) =>
+    left.sortKey.localeCompare(right.sortKey)
+    || left.passenger.name.localeCompare(right.passenger.name, 'de')
+    || left.passenger.id - right.passenger.id,
+  ).map(entry => entry.passenger)
 }
 
 function toLocalDateString(date: Date) {
@@ -231,8 +264,19 @@ function toLocalDateString(date: Date) {
 
 export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: FahrerListItem[] = []): CalendarRide {
   const type = mapBackendTypeToRideType(dto.fahrttyp)
+  const status = mapBackendStatusToRideStatus(dto.status, type, dto.fahrerEingetragen)
   const safeFahrerListe = Array.isArray(fahrerListe) ? fahrerListe : []
   const normalizedEndTime = extractHourMinute(dto.endzeit)
+  const startTime = extractHourMinute(dto.startzeit)
+  // The server keeps a draft without departure at midnight of its day: such a draft has no departure yet, and
+  // its planned end and seats, counted from midnight, mean nothing.
+  const departure = status === 'saved' && startTime === '00:00' ? '' : startTime
+  const hasDeparture = type === 'rental' || Boolean(departure)
+  // Days that the departure does not imply are kept, so that saving the ride unchanged keeps them.
+  const rideDate = dateOfTimestamp(dto.datum)
+  const departureTime = getDepartureTime({ departureTime: departure, passengers: mapTeilnehmerToPassengers(dto.teilnehmer) })
+  const explicitDayOf: ExplicitDayOf = timestamp =>
+    type === 'rental' ? undefined : getExplicitDay(rideDate, departureTime, timestamp)
 
   const fahrer = safeFahrerListe.find(
     (f) => f.fahrerId === dto.fahrerId,
@@ -243,19 +287,20 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
     date: parseLocalDate(dto.datum),
     dateBis: dto.datumBis ? parseLocalDate(dto.datumBis) : null,
     type,
-    status: mapBackendStatusToRideStatus(dto.status, type, dto.fahrerEingetragen),
+    status,
     title: dto.titel,
     time: type === 'rental'
       ? buildRentalTimeRange(dto.startzeit, dto.endzeit)
-      : extractHourMinute(dto.startzeit),
+      : departure,
     endTime: normalizedEndTime || null,
-    plannedEnd: dto.geplantesEnde ?? null,
+    endOnFollowingDay: explicitDayOf(dto.endzeit) ?? null,
+    plannedEnd: hasDeparture ? dto.geplantesEnde ?? null : null,
     driverName: fahrer?.name ?? '',
     createdByName: safeText(dto.angelegtVonUserName),
     fahrerId: dto.fahrerId ?? null,
     fahrzeugId: dto.fahrzeugId ?? null,
-    passengers: mapTeilnehmerToPassengers(dto.teilnehmer),
-    occupancy: dto.nurUebersicht ? null : dto.belegung ?? null,
+    passengers: mapTeilnehmerToPassengers(dto.teilnehmer, explicitDayOf),
+    occupancy: dto.nurUebersicht || !hasDeparture ? null : dto.belegung ?? null,
     remarks: dto.bemerkung ?? '',
     passengerCount: dto.anzahlFahrgaeste,
     hasDriver: dto.fahrerEingetragen,
@@ -269,9 +314,9 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
     ? ride.passengers.filter(hasPassengerDraftContent)
     : ride.passengers
   const firstPassenger = writablePassengers[0]
-  // Abfahrt: as entered, otherwise the first pickup. A time before it is on the following day.
+  // Abfahrt: as entered, otherwise the first pickup. A time before it may be on the following day.
   const departureTime = getDepartureTime({ departureTime: ride.time, passengers: writablePassengers })
-  const rideEnd = toRideTimestamp(rideDate, departureTime, ride.endTime)
+  const rideEnd = toRideTimestamp(rideDate, departureTime, ride.endTime, ride.endOnFollowingDay)
   const rideEndDate = dateOfTimestamp(rideEnd)
 
   if (ride.type === 'rental') {
@@ -320,7 +365,8 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
       datumBis: rideEndDate && rideEndDate !== rideDate ? rideEndDate : null,
       zielort: firstPassenger?.destinationAddress || '',
       fahrttyp: ride.type,
-      startzeit: `${rideDate}T${departureTime || '00:00'}:00`,
+      // Never midnight in place of a missing departure: that would block the vehicle from 00:00.
+      ...(departureTime ? { startzeit: `${rideDate}T${departureTime}:00` } : {}),
       endzeit: rideEnd,
       bemerkung: safeText(ride.remarks).trim() || null,
       status: mapRideStatusToBackendStatus(ride.status),

@@ -30,7 +30,7 @@ import {
   getRideStatusByType,
   normalizePassengerText,
 } from "../utils/rideDisplayUtils";
-import { getDepartureTime } from "../utils/rideFormUtils";
+import { getDepartureTime, MISSING_DEPARTURE_ERROR } from "../utils/rideFormUtils";
 
 import {
   canManagePassengerChecksForRide,
@@ -386,6 +386,15 @@ export function useDashboardRideActions({
 
       const endTime = normalizePassengerText(activeRideForm.endTime).trim();
 
+      // Only a draft may go without departure and pickup; midnight is no stand-in for a missing time.
+      if (
+        (statusOverride ?? getRideStatusByType(rideType, effectiveFahrerId)) !== "saved" &&
+        !getDepartureTime(activeRideForm)
+      ) {
+        setRideSaveError(MISSING_DEPARTURE_ERROR);
+        return;
+      }
+
       const passengers = activeRideForm.passengers.map((passenger, index) => ({
         ...passenger,
         id: index + 1,
@@ -415,6 +424,7 @@ export function useDashboardRideActions({
               : "Standardfahrt",
           time: rideTime,
           endTime,
+          endOnFollowingDay: activeRideForm.endOnFollowingDay,
           driverName,
           createdByName:
             existingRide?.createdByName ?? currentCreatorDisplayName,
@@ -476,6 +486,7 @@ export function useDashboardRideActions({
             : "Standardfahrt",
         time: rideTime,
         endTime,
+        endOnFollowingDay: activeRideForm.endOnFollowingDay,
         driverName,
         createdByName: currentCreatorDisplayName,
         fahrerId: effectiveFahrerId,

@@ -1,4 +1,4 @@
-import { getRideOccupancyPreview } from './rideOccupancy.ts'
+import { getRideOccupancyPreview, RIDE_END_BEFORE_DEPARTURE } from './rideOccupancy.ts'
 import { createEmptyPassenger, createInitialRideForms } from './rideFormUtils.ts'
 
 function assertEqual(actual: unknown, expected: unknown) {
@@ -80,4 +80,13 @@ const tooEarly = { ...doctor, passengers: [{ ...doctor.passengers[0], returnTime
 assertEqual(getRideOccupancyPreview(tooEarly, 1, 60).occupancy, null)
 
 // An end at the departure is no end.
-assertEqual(getRideOccupancyPreview({ ...ride, endTime: '09:00' }, 2, 60).error, 'Das Fahrtende muss nach der Abfahrt liegen.')
+assertEqual(getRideOccupancyPreview({ ...ride, endTime: '09:00' }, 2, 60).error, RIDE_END_BEFORE_DEPARTURE)
+
+// A ride from 09:00 to 10:00 moved to 13:00 with the end forgotten does not take the vehicle for 21 hours.
+const moved = { ...ride, departureTime: '13:00', passengers: [{ ...createEmptyPassenger(1), time: '13:10', endTime: '13:40' }] }
+assertEqual(getRideOccupancyPreview(moved, 2, 60), { occupancy: null, error: RIDE_END_BEFORE_DEPARTURE })
+// Ending on the following day has to be chosen then.
+assertEqual(
+  getRideOccupancyPreview({ ...moved, endOnFollowingDay: true }, 2, 60).occupancy?.abschnitte.at(-1)?.endzeit,
+  '2026-07-17T10:00:00',
+)

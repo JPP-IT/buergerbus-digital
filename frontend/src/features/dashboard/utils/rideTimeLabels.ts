@@ -1,4 +1,4 @@
-import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
+import type { CalendarRide, PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
 import { toDateKey } from './dateUtils.ts'
 import { dateOfTimestamp, isOnFollowingDay, isTimeValue, timeOfTimestamp } from './rideTimes.ts'
 
@@ -20,23 +20,26 @@ export const RIDE_TIME_LABELS = {
 } as const
 
 /** "09:10 Uhr", or "00:20 Uhr (Folgetag)" for a time after midnight of a ride that left the evening before. */
-export function formatRideClockTime(time: string | null | undefined, departureTime: string) {
+export function formatRideClockTime(time: string | null | undefined, departureTime: string, explicitDay?: boolean | null) {
   if (!isTimeValue(time)) return ''
-  return isOnFollowingDay(departureTime, time) ? `${time} Uhr (Folgetag)` : `${time} Uhr`
+  return isOnFollowingDay(departureTime, time, explicitDay) ? `${time} Uhr (Folgetag)` : `${time} Uhr`
 }
 
-function labelsOf(entries: Array<[string, string | null | undefined]>, departureTime: string): TimeLabel[] {
+function labelsOf(passenger: PassengerForm, entries: Array<[string, PassengerTimeField]>, departureTime: string): TimeLabel[] {
   return entries
-    .map(([label, time]) => ({ label, value: formatRideClockTime(time, departureTime) }))
+    .map(([label, field]) => ({
+      label,
+      value: formatRideClockTime(passenger[field], departureTime, passenger.followingDay?.[field]),
+    }))
     .filter(entry => entry.value)
 }
 
 /** Abholung, Termin/Ankunft and Ausstieg of the way there, as far as they are known. */
 export function getPassengerTimeLabels(passenger: PassengerForm, departureTime: string) {
-  return labelsOf([
-    [RIDE_TIME_LABELS.pickup, passenger.time],
-    [RIDE_TIME_LABELS.appointment, passenger.appointmentTime],
-    [RIDE_TIME_LABELS.dropOff, passenger.endTime],
+  return labelsOf(passenger, [
+    [RIDE_TIME_LABELS.pickup, 'time'],
+    [RIDE_TIME_LABELS.appointment, 'appointmentTime'],
+    [RIDE_TIME_LABELS.dropOff, 'endTime'],
   ], departureTime)
 }
 
@@ -53,9 +56,9 @@ export function getReturnTripSummary(passenger: PassengerForm, departureTime: st
   return {
     from: passenger.returnPickupAddress?.trim() ?? '',
     to: passenger.returnDestinationAddress?.trim() ?? '',
-    times: labelsOf([
-      [RIDE_TIME_LABELS.returnPickup, passenger.returnTime],
-      [RIDE_TIME_LABELS.returnArrival, passenger.returnEndTime],
+    times: labelsOf(passenger, [
+      [RIDE_TIME_LABELS.returnPickup, 'returnTime'],
+      [RIDE_TIME_LABELS.returnArrival, 'returnEndTime'],
     ], departureTime),
   }
 }
@@ -68,14 +71,16 @@ export function hasReturnTrips(ride: Pick<CalendarRide, 'passengers'>) {
  * Abfahrt and end of a ride. Without an entered end it shows the end the server planned with the standard
  * duration, marked as planned.
  */
-export function getRideTimeLabels(ride: Pick<CalendarRide, 'date' | 'time' | 'endTime' | 'plannedEnd'>): TimeLabel[] {
+export function getRideTimeLabels(
+  ride: Pick<CalendarRide, 'date' | 'time' | 'endTime' | 'endOnFollowingDay' | 'plannedEnd'>,
+): TimeLabel[] {
   const departureTime = ride.time.trim()
   const labels: TimeLabel[] = []
   const departure = formatRideClockTime(departureTime, departureTime)
   if (departure) labels.push({ label: RIDE_TIME_LABELS.departure, value: departure })
 
   if (isTimeValue(ride.endTime)) {
-    labels.push({ label: RIDE_TIME_LABELS.end, value: formatRideClockTime(ride.endTime, departureTime) })
+    labels.push({ label: RIDE_TIME_LABELS.end, value: formatRideClockTime(ride.endTime, departureTime, ride.endOnFollowingDay) })
   } else if (ride.plannedEnd) {
     const plannedTime = timeOfTimestamp(ride.plannedEnd)
     const nextDay = dateOfTimestamp(ride.plannedEnd) > toDateKey(ride.date) ? ' (Folgetag)' : ''

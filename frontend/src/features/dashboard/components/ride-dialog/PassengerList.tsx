@@ -3,7 +3,7 @@ import { Users } from "lucide-react";
 import { PassengerRow } from "./PassengerRow";
 import { getDepartureTime } from "../../utils/rideFormUtils";
 
-import type { RideFormState } from "../../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
@@ -29,6 +29,9 @@ type PassengerListProps = {
     selectedGuestId: number,
   ) => void;
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
+  // The ride ends on the following day: every time of a passenger then offers the choice of its day.
+  rideEndsOnFollowingDay: boolean;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
 
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
@@ -42,6 +45,8 @@ export function PassengerList({
   updatePassengerField,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
+  rideEndsOnFollowingDay,
+  setFollowingDay,
   addPassengerField,
   removePassengerField,
 }: PassengerListProps) {
@@ -73,6 +78,8 @@ export function PassengerList({
             updatePassengerField={updatePassengerField}
             autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
             updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+            rideEndsOnFollowingDay={rideEndsOnFollowingDay}
+            setFollowingDay={setFollowingDay}
             removePassengerField={removePassengerField}
           />
         ))}

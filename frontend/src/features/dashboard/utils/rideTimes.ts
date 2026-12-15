@@ -14,6 +14,8 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
+// A ride that crosses midnight runs at most this long past its departure, see isOnFollowingDay.
+const LONGEST_RIDE_INTO_NEXT_DAY_MINUTES = 12 * 60
 
 const berlinClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Berlin',
@@ -38,18 +40,49 @@ export function addDaysToDate(date: string, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
 }
 
-/**
- * A ride may run past midnight. A clock time before the departure therefore belongs to the following day,
- * as 00:20 for a ride that leaves at 23:40.
- */
-export function isOnFollowingDay(departureTime: string, time: string | null | undefined) {
-  return isTimeValue(departureTime) && isTimeValue(time) && time < departureTime
+function minutesOfDay(time: string) {
+  const [hours, minutes] = time.split(':').map(Number)
+  return hours * 60 + minutes
 }
 
-export function toRideTimestamp(rideDate: string, departureTime: string, time: string | null | undefined): RideTimestamp | null {
+/**
+ * Whether a clock time of a ride lies on the following day. A ride may run past midnight, so a time before
+ * the departure belongs to the following day, as 00:20 for a ride that leaves at 23:40, but only if that puts
+ * it at most 12 hours after the departure. 10:00 for a ride that leaves at 14:00 stays on the day of the
+ * ride, before the departure, and the form reports the contradiction.
+ *
+ * A day given explicitly, chosen in the form or kept from the saved ride, overrides this rule.
+ */
+export function isOnFollowingDay(departureTime: string, time: string | null | undefined, explicitDay?: boolean | null) {
+  if (!isTimeValue(time)) return false
+  if (typeof explicitDay === 'boolean') return explicitDay
+  if (!isTimeValue(departureTime) || time >= departureTime) return false
+  return minutesOfDay(time) + 24 * 60 - minutesOfDay(departureTime) <= LONGEST_RIDE_INTO_NEXT_DAY_MINUTES
+}
+
+export function toRideTimestamp(
+  rideDate: string,
+  departureTime: string,
+  time: string | null | undefined,
+  explicitDay?: boolean | null,
+): RideTimestamp | null {
   if (!isDateValue(rideDate) || !isTimeValue(time)) return null
-  const date = isOnFollowingDay(departureTime, time) ? addDaysToDate(rideDate, 1) : rideDate
+  const date = isOnFollowingDay(departureTime, time, explicitDay) ? addDaysToDate(rideDate, 1) : rideDate
   return `${date}T${time}:00`
+}
+
+/**
+ * The explicit day to keep for a saved time, so that saving the ride unchanged keeps every day, also on a
+ * ride of 24 hours or more: undefined where the departure implies the day anyway, otherwise true for the
+ * following day and false for the day of the ride.
+ */
+export function getExplicitDay(rideDate: string, departureTime: string, timestamp: string | null | undefined) {
+  const time = timeOfTimestamp(timestamp)
+  const date = dateOfTimestamp(timestamp)
+  if (!isTimeValue(time) || !isDateValue(date)) return undefined
+
+  const onFollowingDay = date > rideDate
+  return onFollowingDay === isOnFollowingDay(departureTime, time) ? undefined : onFollowingDay
 }
 
 export function timeOfTimestamp(timestamp: string | null | undefined) {

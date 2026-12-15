@@ -1,4 +1,5 @@
 import {
+  chooseFollowingDay,
   createEmptyPassenger,
   createInitialRideForms,
   getDepartureTime,
@@ -6,6 +7,8 @@ import {
   getPassengerTimestamps,
   getPlannedEndOfForm,
   hasPassengerDraftContent,
+  isPassengerTimeOnFollowingDay,
+  isRideEndOnFollowingDay,
   setPassengerReturnTrip,
 } from './rideFormUtils.ts'
 import {
@@ -37,6 +40,12 @@ const ride = { ...createInitialRideForms().standard, date: '2026-07-16', passeng
 assertEqual(getDepartureTime(ride), '09:10', 'Abfahrt ist die erste Abholung')
 assertEqual(getDepartureTime({ ...ride, departureTime: '08:50' }), '08:50', 'angegebene Abfahrt')
 assertEqual(getDepartureTime({ ...ride, passengers: [createEmptyPassenger(1)] }), '', 'ohne Abholung keine Abfahrt')
+// A ride without departure and pickup has no departure, also with an appointment: it is saved only as a draft.
+assertEqual(
+  getDepartureTime({ ...ride, passengers: [{ ...createEmptyPassenger(1), appointmentTime: '10:00' }] }),
+  '',
+  'ein Termin allein gibt keine Abfahrt',
+)
 
 // The way back starts where the way there ended and leads back to the pickup.
 const withReturn = setPassengerReturnTrip(passenger, true)
@@ -82,10 +91,47 @@ assertEqual(getPlannedEndOfForm({ ...ride, passengers: [backHome] }, 60), '2026-
 assertEqual(getPlannedEndOfForm({ ...ride, endTime: '11:00' }, 60), '2026-07-16T11:00:00', 'angegebene Endzeit')
 assertEqual(getPlannedEndOfForm({ ...ride, departureTime: '23:30', endTime: '00:30' }, 60), '2026-07-17T00:30:00', 'Endzeit am Folgetag')
 assertEqual(getPlannedEndOfForm({ ...ride, date: '' }, 60), null, 'ohne Datum')
+assertEqual(
+  getPlannedEndOfForm({ ...ride, departureTime: '08:00', endTime: '08:30', endOnFollowingDay: true }, 60),
+  '2026-07-17T08:30:00',
+  'Endzeit ausdrücklich am Folgetag',
+)
+
+// The day of a time can be chosen; a choice that matches the rule is not kept.
+const longRide = { ...ride, departureTime: '08:00', endTime: '08:30' }
+const endNextDay = chooseFollowingDay(longRide, 'rideEnd', true)
+assertEqual([endNextDay.endOnFollowingDay, isRideEndOnFollowingDay(endNextDay)], [true, true], 'Ende am Folgetag gewählt')
+assertEqual(chooseFollowingDay(endNextDay, 'rideEnd', false).endOnFollowingDay, null, 'zurück zur Regel')
+const overnightRide = { ...ride, departureTime: '23:40', endTime: '00:30' }
+assertEqual(isRideEndOnFollowingDay(overnightRide), true, 'Ende nach Mitternacht')
+assertEqual(chooseFollowingDay(overnightRide, 'rideEnd', true).endOnFollowingDay, null, 'Folgetag nach der Regel wird nicht gespeichert')
+const returnNextDay = chooseFollowingDay(
+  { ...endNextDay, passengers: [backHome] },
+  { passengerId: backHome.id, field: 'returnTime' },
+  true,
+)
+assertEqual(returnNextDay.passengers[0].followingDay, { returnTime: true }, 'Rückfahrt am Folgetag gewählt')
+assertEqual(isPassengerTimeOnFollowingDay(returnNextDay.passengers[0], 'returnTime', '08:00'), true, 'Rückfahrt am Folgetag')
+assertEqual(
+  getPassengerTimestamps(returnNextDay.passengers[0], '2026-07-16', '08:00').returnPickup,
+  '2026-07-17T12:00:00',
+  'Rückfahrt am Folgetag wird so gesendet',
+)
+assertEqual(
+  chooseFollowingDay(returnNextDay, { passengerId: backHome.id, field: 'returnTime' }, false).passengers[0].followingDay,
+  {},
+  'Rückfahrt zurück am Fahrtdatum',
+)
 
 // Labels in the day view.
 assertEqual(formatRideClockTime('00:20', '23:40'), '00:20 Uhr (Folgetag)', 'Folgetag kenntlich')
 assertEqual(formatRideClockTime('', '23:40'), '', 'leere Uhrzeit')
+assertEqual(formatRideClockTime('08:30', '08:00', true), '08:30 Uhr (Folgetag)', 'ausdrücklich am Folgetag')
+assertEqual(
+  formatTimeLabels(getPassengerTimeLabels({ ...passenger, followingDay: { appointmentTime: true } }, '09:10')),
+  'Abholung 09:10 Uhr · Termin/Ankunft 09:40 Uhr (Folgetag)',
+  'Termin am Folgetag',
+)
 assertEqual(
   formatTimeLabels(getPassengerTimeLabels({ ...passenger, endTime: '09:35' }, '09:10')),
   'Abholung 09:10 Uhr · Termin/Ankunft 09:40 Uhr · Ausstieg 09:35 Uhr',
@@ -113,6 +159,11 @@ assertEqual(
   formatTimeLabels(getRideTimeLabels({ ...calendarRide, endTime: '11:15' })),
   'Abfahrt 09:00 Uhr · Ende 11:15 Uhr',
   'angegebene Endzeit',
+)
+assertEqual(
+  formatTimeLabels(getRideTimeLabels({ ...calendarRide, endTime: '09:30', endOnFollowingDay: true })),
+  'Abfahrt 09:00 Uhr · Ende 09:30 Uhr (Folgetag)',
+  'Endzeit nach mehr als 24 Stunden',
 )
 assertEqual(hasReturnTrips(calendarRide), true, 'Fahrt mit Rückfahrt')
 assertEqual(hasReturnTrips({ passengers: [passenger] }), false, 'Fahrt ohne Rückfahrt')

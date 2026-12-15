@@ -3,6 +3,9 @@ import type { RideFormState } from '../types/rideFormTypes'
 import { getDepartureTime, getPassengerLegs, hasPassengerDraftContent } from './rideFormUtils.ts'
 import { getPlannedRideEnd, getSeatIntervals, isDateValue, toRideTimestamp } from './rideTimes.ts'
 
+export const RIDE_END_BEFORE_DEPARTURE =
+  'Das Fahrtende muss nach der Abfahrt liegen. Endet die Fahrt erst am Folgetag, bitte „Ende am Folgetag“ ankreuzen.'
+
 type OccupancyPreview = {
   occupancy: RideOccupancy | null
   error?: string
@@ -25,8 +28,8 @@ export function getRideOccupancyPreview(
   const passengers = ride.passengers.filter(hasPassengerDraftContent)
   const legsByPassenger = passengers.map(passenger => getPassengerLegs(passenger, ride.date, departureTime))
   const start = `${ride.date}T${departureTime}:00`
-  const statedEnd = toRideTimestamp(ride.date, departureTime, ride.endTime)
-  if (statedEnd && statedEnd <= start) return { occupancy: null, error: 'Das Fahrtende muss nach der Abfahrt liegen.' }
+  const statedEnd = toRideTimestamp(ride.date, departureTime, ride.endTime, ride.endOnFollowingDay)
+  if (statedEnd && statedEnd <= start) return { occupancy: null, error: RIDE_END_BEFORE_DEPARTURE }
 
   const end = getPlannedRideEnd(start, statedEnd, legsByPassenger.flat(), defaultRideDurationMinutes)
 

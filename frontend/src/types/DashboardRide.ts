@@ -8,6 +8,8 @@ export type RideStatus =
   | 'rental'
   | 'saved'
 
+export type PassengerTimeField = 'time' | 'appointmentTime' | 'endTime' | 'returnTime' | 'returnEndTime'
+
 export type PassengerForm = {
   id: number
   sourceGuestId?: number | null
@@ -29,6 +31,9 @@ export type PassengerForm = {
   returnDestinationAddress?: string
   returnTime?: string
   returnEndTime?: string
+  // The day of a time above, where it was chosen or saved explicitly and differs from the rule of
+  // isOnFollowingDay: true for the following day, false for the day of the ride.
+  followingDay?: Partial<Record<PassengerTimeField, boolean>>
   hatBegleitperson?: boolean
   hilfsmittel?: string | null
   istAbgehakt?: boolean
@@ -57,6 +62,8 @@ export type CalendarRide = {
   time: string
   // The end as it was entered, empty when the ride has none.
   endTime?: string | null
+  // The explicit day of the end, as PassengerForm.followingDay.
+  endOnFollowingDay?: boolean | null
   // The planned end the server computed, also for a ride without an end: "YYYY-MM-DDTHH:mm:00".
   plannedEnd?: string | null
   fahrerId: number | null

@@ -1,8 +1,9 @@
-import type { PassengerForm } from '../../../types/DashboardRide'
-import type { RideFormState, RideFormType } from '../types/rideFormTypes'
+import type { PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
+import type { FollowingDayTarget, RideFormState, RideFormType } from '../types/rideFormTypes'
 import {
   getPlannedRideEnd,
   isDateValue,
+  isOnFollowingDay,
   isTimeValue,
   toRideTimestamp,
   type RideLegTimes,
@@ -56,6 +57,9 @@ export function getEarliestPickupTime(passengers: PassengerForm[]) {
   return passengers.map(passenger => passenger.time).filter(isTimeValue).sort()[0] ?? ''
 }
 
+export const MISSING_DEPARTURE_ERROR =
+  'Bitte die Abfahrt oder bei einem Fahrgast die Abholzeit eintragen. Ohne Uhrzeit lässt sich die Fahrt nur als Entwurf speichern.'
+
 /** The departure of the ride: as entered, otherwise the first pickup. */
 export function getDepartureTime(ride: Pick<RideFormState, 'departureTime' | 'passengers'>) {
   return isTimeValue(ride.departureTime) ? ride.departureTime : getEarliestPickupTime(ride.passengers)
@@ -69,16 +73,53 @@ export type PassengerTimestamps = {
   returnArrival: RideTimestamp | null
 }
 
-/** The times of a passenger as ride timestamps; a time before the departure is on the following day. */
+/** Whether a time of a passenger lies on the following day, by its explicit day or by the rule. */
+export function isPassengerTimeOnFollowingDay(passenger: PassengerForm, field: PassengerTimeField, departureTime: string) {
+  return isOnFollowingDay(departureTime, passenger[field], passenger.followingDay?.[field])
+}
+
+/** The times of a passenger as ride timestamps, each on its day (see isOnFollowingDay). */
 export function getPassengerTimestamps(passenger: PassengerForm, rideDate: string, departureTime: string): PassengerTimestamps {
-  const at = (time: string | null | undefined) => toRideTimestamp(rideDate, departureTime, time)
+  const at = (field: PassengerTimeField) =>
+    toRideTimestamp(rideDate, departureTime, passenger[field], passenger.followingDay?.[field])
 
   return {
-    pickup: at(passenger.time),
-    appointment: at(passenger.appointmentTime),
-    dropOff: at(passenger.endTime),
-    returnPickup: passenger.hasReturnTrip ? at(passenger.returnTime) : null,
-    returnArrival: passenger.hasReturnTrip ? at(passenger.returnEndTime) : null,
+    pickup: at('time'),
+    appointment: at('appointmentTime'),
+    dropOff: at('endTime'),
+    returnPickup: passenger.hasReturnTrip ? at('returnTime') : null,
+    returnArrival: passenger.hasReturnTrip ? at('returnEndTime') : null,
+  }
+}
+
+/** Whether the entered end of the ride lies on the following day. */
+export function isRideEndOnFollowingDay(ride: Pick<RideFormState, 'departureTime' | 'passengers' | 'endTime' | 'endOnFollowingDay'>) {
+  return isOnFollowingDay(getDepartureTime(ride), ride.endTime, ride.endOnFollowingDay)
+}
+
+/**
+ * Puts a time of the form on the following day or on the day of the ride. A choice that matches the rule of
+ * isOnFollowingDay is not kept, so that the time follows the departure again when that changes.
+ */
+export function chooseFollowingDay(ride: RideFormState, target: FollowingDayTarget, onFollowingDay: boolean): RideFormState {
+  const departureTime = getDepartureTime(ride)
+  const explicitDay = (time: string | null | undefined) =>
+    onFollowingDay === isOnFollowingDay(departureTime, time) ? undefined : onFollowingDay
+
+  if (target === 'rideEnd') return { ...ride, endOnFollowingDay: explicitDay(ride.endTime) ?? null }
+
+  return {
+    ...ride,
+    passengers: ride.passengers.map(passenger => {
+      if (passenger.id !== target.passengerId) return passenger
+
+      const followingDay = { ...passenger.followingDay }
+      const day = explicitDay(passenger[target.field])
+      if (day === undefined) delete followingDay[target.field]
+      else followingDay[target.field] = day
+
+      return { ...passenger, followingDay }
+    }),
   }
 }
 
@@ -105,7 +146,7 @@ export function getPlannedEndOfForm(ride: RideFormState, defaultDurationMinutes:
 
   return getPlannedRideEnd(
     `${ride.date}T${departureTime}:00`,
-    toRideTimestamp(ride.date, departureTime, ride.endTime),
+    toRideTimestamp(ride.date, departureTime, ride.endTime, ride.endOnFollowingDay),
     legs,
     defaultDurationMinutes,
   )
@@ -126,6 +167,7 @@ function createRideFormState(): RideFormState {
     fahrzeugId: null,
     driverName: '',
     endTime: '',
+    endOnFollowingDay: null,
     themeTitle: '',
     themeDestination: '',
     remarks: '',

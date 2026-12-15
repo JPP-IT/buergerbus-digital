@@ -6,17 +6,13 @@ import { RideOccupancyOverview } from "../RideOccupancyOverview";
 import { PassengerList } from "./PassengerList";
 import { getRideOccupancyPreview } from "../../utils/rideOccupancy";
 import {
-  getDepartureTime,
   getEarliestPickupTime,
   getPlannedEndOfForm,
+  isRideEndOnFollowingDay,
 } from "../../utils/rideFormUtils";
-import {
-  dateOfTimestamp,
-  isOnFollowingDay,
-  timeOfTimestamp,
-} from "../../utils/rideTimes";
+import { dateOfTimestamp, timeOfTimestamp } from "../../utils/rideTimes";
 
-import type { RideFormState } from "../../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
@@ -57,6 +53,7 @@ type RegularRideFormProps = {
   ) => void;
 
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
 
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
@@ -76,6 +73,7 @@ export function RegularRideForm({
   autofillFahrzeug,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
+  setFollowingDay,
   addPassengerField,
   removePassengerField,
 }: RegularRideFormProps) {
@@ -86,7 +84,7 @@ export function RegularRideForm({
   const occupancyPreview = activeRideForm && selectedRideVehicle
     ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes)
     : null;
-  const departureTime = activeRideForm ? getDepartureTime(activeRideForm) : "";
+  const endIsOnFollowingDay = activeRideForm ? isRideEndOnFollowingDay(activeRideForm) : false;
   const firstPickupTime = activeRideForm ? getEarliestPickupTime(activeRideForm.passengers) : "";
   const plannedEnd = activeRideForm && !activeRideForm.endTime
     ? getPlannedEndOfForm(activeRideForm, defaultRideDurationMinutes)
@@ -255,7 +253,7 @@ export function RegularRideForm({
             />
             <p className="mt-1 text-xs text-slate-500">
               {activeRideForm?.departureTime
-                ? "Beginn der Fahrt. Abholungen davor gelten als Folgetag."
+                ? "Beginn der Fahrt. Bei Fahrten über Mitternacht gelten frühere Uhrzeiten als Folgetag."
                 : `Leer: erste Abholung${firstPickupTime ? ` (${firstPickupTime} Uhr)` : ""}. Bei Fahrten über Mitternacht bitte angeben.`}
             </p>
           </fieldset>
@@ -269,11 +267,20 @@ export function RegularRideForm({
               label="Endzeit"
               onChange={(nextValue) => updateRideField("endTime", nextValue)}
             />
+            {activeRideForm?.endTime ? (
+              <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={endIsOnFollowingDay}
+                  onChange={(event) => setFollowingDay("rideEnd", event.target.checked)}
+                  className="h-4 w-4 accent-[#0053a0]"
+                />
+                Ende am Folgetag
+              </label>
+            ) : null}
             <p className="mt-1 text-xs text-slate-500">
               {activeRideForm?.endTime
-                ? isOnFollowingDay(departureTime, activeRideForm.endTime)
-                  ? "Die Fahrt endet am Folgetag."
-                  : "Bis dahin sind Fahrzeug und Fahrer verplant."
+                ? "Bis dahin sind Fahrzeug und Fahrer verplant."
                 : plannedEnd
                   ? `Ohne Endzeit verplant bis ca. ${timeOfTimestamp(plannedEnd)} Uhr${plannedEndIsOnFollowingDay ? " am Folgetag" : ""}: ${defaultRideDurationMinutes} Minuten ab Abfahrt, mindestens bis zum letzten Ausstieg, Termin oder Ende der Rückfahrt.`
                   : `Ohne Endzeit gilt die Standarddauer von ${defaultRideDurationMinutes} Minuten ab Abfahrt.`}
@@ -290,6 +297,8 @@ export function RegularRideForm({
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
         updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+        rideEndsOnFollowingDay={endIsOnFollowingDay}
+        setFollowingDay={setFollowingDay}
         addPassengerField={addPassengerField}
         removePassengerField={removePassengerField}
       />

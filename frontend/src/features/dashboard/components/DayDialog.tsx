@@ -415,7 +415,7 @@ export function DayDialog({
                                         aria-hidden="true"
                                       />
                                       {RIDE_TIME_LABELS.pickup}{" "}
-                                      {formatRideClockTime(passenger.time, ride.time) || "-"}
+                                      {formatRideClockTime(passenger.time, ride.time, passenger.followingDay?.time) || "-"}
                                     </span>
                                   </div>
                                   {passenger.hatBegleitperson || furtherTimes.length > 0 ? (

@@ -13,12 +13,17 @@ import {
 import { normalizePassengerText } from "../utils/rideDisplayUtils";
 import {
   applyThemeDestinationToPassengers,
+  chooseFollowingDay,
   createEmptyPassenger,
   createInitialRideForms,
   getEarliestPickupTime,
   setPassengerReturnTrip,
 } from "../utils/rideFormUtils";
-import type { RideFormState, RideFormType } from "../types/rideFormTypes";
+import type {
+  FollowingDayTarget,
+  RideFormState,
+  RideFormType,
+} from "../types/rideFormTypes";
 import type { CalendarRide, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
@@ -91,6 +96,7 @@ type UseRideDialogStateResult = {
     selectedGuestId: number,
   ) => void;
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
   autofillFahrer: (selectedFahrerId: number) => void;
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
 };
@@ -303,6 +309,8 @@ export function useRideDialogState({
         fahrerId: ride.fahrerId,
         fahrzeugId: ride.fahrzeugId,
         endTime: normalizePassengerText(ride.endTime).trim(),
+        // Kept as saved, so that a ride ending on the following day, also after 24 hours, keeps its end.
+        endOnFollowingDay: ride.endOnFollowingDay ?? null,
         themeTitle: rideFormKey === "theme" ? ride.title : "",
         themeDestination:
           rideFormKey === "theme"
@@ -459,6 +467,27 @@ export function useRideDialogState({
           },
         };
       });
+    },
+    [rideType],
+  );
+
+  const setFollowingDay = useCallback(
+    (target: FollowingDayTarget, onFollowingDay: boolean) => {
+      if (rideType === "rental") {
+        return;
+      }
+
+      const rideFormKey: RideFormType =
+        rideType === "theme" ? "theme" : "standard";
+
+      setRideFormsByType((currentState) => ({
+        ...currentState,
+        [rideFormKey]: chooseFollowingDay(
+          currentState[rideFormKey],
+          target,
+          onFollowingDay,
+        ),
+      }));
     },
     [rideType],
   );
@@ -630,6 +659,7 @@ export function useRideDialogState({
     updatePassengerField,
     autofillPassengerFromKnownGuest,
     updatePassengerSaveAsGuest,
+    setFollowingDay,
     autofillFahrer,
     autofillFahrzeug,
   };
