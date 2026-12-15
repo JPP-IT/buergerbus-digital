@@ -65,6 +65,12 @@ export function formatDialogHeading(date: Date) {
   return heading.charAt(0).toUpperCase() + heading.slice(1);
 }
 
+// The name of a day in the calendar for screen readers and tests: "Dienstag, 15. Dezember 2026, 2 Fahrten".
+export function formatCalendarDayLabel(date: Date, rideCount: number) {
+  const rides = rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
+  return `${dayDialogFormatter.format(date)}, ${rides}`;
+}
+
 export function formatHourLabel(hour: number) {
   return `${String(hour).padStart(2, "0")}:00`;
 }

@@ -97,7 +97,7 @@ export function DayTimelineCalendar({
               {dayTimelineHourMarkers.map((hour) => (
                 <div
                   key={hour}
-                  className="absolute right-2 -translate-y-1/2 text-[10px] font-semibold text-slate-400 sm:right-3 sm:text-xs"
+                  className="absolute right-2 -translate-y-1/2 text-xs font-semibold text-slate-500 sm:right-3"
                   style={{
                     top: `${
                       hour * DAY_TIMELINE_HOUR_HEIGHT +
@@ -177,8 +177,8 @@ export function DayTimelineCalendar({
                         <span
                           className={`block rounded-full border border-white/30 bg-white/15 text-center font-semibold text-white backdrop-blur-[1px] ${
                             showFullRentalPeriod
-                              ? "whitespace-normal break-words px-2 py-1 text-[9px] leading-tight"
-                              : "truncate px-1.5 py-0.5 text-[9px] leading-none"
+                              ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
+                              : "truncate px-1.5 py-0.5 text-xs leading-tight"
                           }`}
                         >
                           {displayTime || "---"}
@@ -191,7 +191,7 @@ export function DayTimelineCalendar({
 
                           {ride.type !== "rental" &&
                           ride.passengerCount !== null ? (
-                            <div className="mt-1 text-[10px] text-white/80 sm:text-xs">
+                            <div className="mt-1 text-xs text-white/90">
                               {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
                                 ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
                                 : `${ride.passengerCount} Fahrgäste`}
@@ -224,7 +224,7 @@ export function DayTimelineCalendar({
                 title={getRideCalendarTitle(ride)}
               >
                 <span
-                  className="block truncate rounded-full border border-white/30 bg-white/15 px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white backdrop-blur-[1px]"
+                  className="block truncate rounded-full border border-white/30 bg-white/15 px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white backdrop-blur-[1px]"
                 >
                   Ohne Uhrzeit
                 </span>
