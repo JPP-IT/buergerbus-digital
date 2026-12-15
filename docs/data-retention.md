@@ -35,7 +35,9 @@ Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrga
   was gelöscht wurde. Sie bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine Änderung
   und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung schreibt keinen.
 - **Verkürzen:** Die Einstellungsseite vergleicht vor dem Speichern mit den Werten auf dem Server und fragt nach,
-  wenn eine Frist kürzer wird.
+  wenn eine Frist kürzer wird. Gespeichert wird genau das, was die Rückfrage nennt.
+- **Zwischenspeicher:** Einstellungsseite, Nachweis und Löschlauf lesen die Fristen direkt aus der Datenbank,
+  nicht aus dem Zwischenspeicher der Einstellungen.
 
 ## Ablauf
 
@@ -57,6 +59,6 @@ Startwert; eine fehlende Frist bedeutet nie „alles löschen“.
 `tests/BuergerbusAPI.Tests/RetentionCleanupTests.cs`: Startwerte, Grenzen, Protokoll der Änderung in der
 Detailansicht, je Datenart alt gelöscht und innerhalb der Frist behalten (auch auf die Stunde), eigene Frist je
 Datenart, Nachweise, offene Mails, großer Rückstand, ein scheiternder Schritt (auch mittendrin), Abbruch,
-Änderung nur zusammen mit ihrem Nachweis, gleichzeitiges Abmelden und neue Passwörter, Lauf beim Start, Werte
+Änderung nur zusammen mit ihrem Nachweis, veralteter Zwischenspeicher, gleichzeitiges Abmelden und neue Passwörter, Lauf beim Start, Werte
 nach der Migration und fehlende Werte. `frontend/src/features/settings/retention.test.ts` (`npm run
 test:settings`): wann die Einstellungsseite nachfragt.

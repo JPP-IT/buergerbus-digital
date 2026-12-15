@@ -19,11 +19,16 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         Normalize(await cache.GetOrCreateAsync(CacheKey, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-            return await db.SystemSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
-                ?? new SystemSettings { UpdatedAtUtc = DateTime.UtcNow };
+            return await ReadAsync(cancellationToken);
         }) ?? new SystemSettings { UpdatedAtUtc = DateTime.UtcNow });
 
-    public async Task<SystemSettings> UpdateAsync(SystemSettingsDto request, int userId, CancellationToken cancellationToken)
+    /// <summary>Past the cache: the administration and the daily cleanup must not act on a period that is no longer set.</summary>
+    public async Task<SystemSettings> ReadAsync(CancellationToken cancellationToken = default) =>
+        Normalize(await db.SystemSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
+            ?? new SystemSettings { UpdatedAtUtc = DateTime.UtcNow });
+
+    /// <summary>Returns the values it replaced as well, read from the database and not from the cache.</summary>
+    public async Task<(SystemSettingsDto Before, SystemSettings After)> UpdateAsync(SystemSettingsDto request, int userId, CancellationToken cancellationToken)
     {
         if (request.TemporaryParticipantRetentionDays is < 1 or > 365 || request.DefaultRideDurationMinutes is < 15 or > 1440 || request.MaxEmailAttempts is < 1 or > 5 || request.EmailHistoryRetentionDays is < 1 or > 3650 || request.MaxEmailsPerMinute is < 1 or > 500
             || request.AuditLogRetentionDays < MinAuditLogRetentionDays || request.AuditLogRetentionDays > MaxRetentionDays
@@ -31,6 +36,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
             throw new ArgumentOutOfRangeException(nameof(request), "Die Einstellungen liegen außerhalb der erlaubten Grenzen.");
         var settings = await db.SystemSettings.SingleOrDefaultAsync(cancellationToken);
         if (settings is null) { settings = new SystemSettings(); db.SystemSettings.Add(settings); }
+        var before = ToDto(settings);
         settings.TemporaryParticipantRetentionDays = request.TemporaryParticipantRetentionDays;
         settings.EnableDriverAssignmentEmails = request.EnableDriverAssignmentEmails;
         settings.EnableSelfRegistrationEmails = request.EnableSelfRegistrationEmails;
@@ -46,7 +52,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         settings.UpdatedByUserId = userId;
         await db.SaveChangesAsync(cancellationToken);
         cache.Remove(CacheKey);
-        return settings;
+        return (before, settings);
     }
 
     /// <summary>Needed after the transaction around a change: until then another request may have read the old values again.</summary>

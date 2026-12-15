@@ -119,6 +119,46 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         }
     }
 
+    // Somebody else may have saved in the meantime, or the cache may still hold the old values. The administration
+    // has to see and confirm the real period, and the proof has to name it.
+    [MariaDbFact]
+    public async Task AnOutdatedCacheHidesNeitherThePeriodNorItsChange()
+    {
+        var before = await GetSettingsAsync();
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        await WithSettingsAsync(before with { NotificationRetentionDays = before.NotificationRetentionDays + 1 }, async () =>
+        {
+            await api.WithScopeAsync(services => services.GetRequiredService<SystemSettingsService>().GetAsync());
+            await api.WithDbAsync(db => db.SystemSettings.ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AuditLogRetentionDays, 365)));
+
+            var shown = await GetSettingsAsync();
+            using var response = await admin.PutAsJsonAsync("/api/v1/admin/settings", shown with { AuditLogRetentionDays = before.AuditLogRetentionDays });
+
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+            var proof = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
+                .Where(item => item.Action == "SETTINGS_CHANGED").OrderByDescending(item => item.Id).FirstAsync());
+            using var metadata = JsonDocument.Parse(proof.MetadataJson!);
+            Assert.Equal($"365 → {before.AuditLogRetentionDays}", metadata.RootElement.TryGetProperty("auditLogRetentionDays", out var change) ? change.GetString() : null);
+            Assert.Equal(365, shown.AuditLogRetentionDays);
+        });
+    }
+
+    [MariaDbFact]
+    public async Task TheDailyRunNeverDeletesByAPeriodThatIsNoLongerSet()
+    {
+        var before = await GetSettingsAsync();
+        await WithSettingsAsync(before with { AuditLogRetentionDays = 30 }, async () =>
+        {
+            await api.WithScopeAsync(services => services.GetRequiredService<SystemSettingsService>().GetAsync());
+            await api.WithDbAsync(db => db.SystemSettings.ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AuditLogRetentionDays, 365)));
+            var entry = await AddAuditLogAsync(Now.AddDays(-100));
+
+            await CleanupAsync();
+
+            Assert.True(await AuditLogExistsAsync(entry));
+        });
+    }
+
     [MariaDbFact]
     public async Task ProofsOfChangedSettingsAndOfDeletionsOutlastThePeriod()
     {
@@ -175,7 +215,6 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
             var recentNotification = await AddNotificationAsync(Now.AddDays(-10), user);
             await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
                 "UPDATE SystemSettings SET AuditLogRetentionDays = 0, NotificationRetentionDays = 0"));
-            api.Host.Services.GetRequiredService<IMemoryCache>().Remove("system-settings");
 
             await CleanupAsync();
 

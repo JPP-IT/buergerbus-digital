@@ -9,16 +9,15 @@ public static class AdminSettingsEndpoints
 {
  public static IEndpointRouteBuilder MapAdminSettingsEndpoints(this IEndpointRouteBuilder app)
  {
-  app.MapGet("/api/v1/admin/settings", async (SystemSettingsService service, CancellationToken ct) => Results.Ok(SystemSettingsService.ToDto(await service.GetAsync(ct)))).RequireAuthorization("AdminOnly");
+  app.MapGet("/api/v1/admin/settings", async (SystemSettingsService service, CancellationToken ct) => Results.Ok(SystemSettingsService.ToDto(await service.ReadAsync(ct)))).RequireAuthorization("AdminOnly");
   app.MapPut("/api/v1/admin/settings", async (SystemSettingsDto request, HttpContext context, AppDbContext db, SystemSettingsService service, AuditService audit, CancellationToken ct) =>
   {
    if (!int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Results.Forbid();
    try
    {
-    var before = SystemSettingsService.ToDto(await service.GetAsync(ct));
     // Together or not at all: a shorter period must not delete without a trace of who allowed it.
     await using var transaction = await db.Database.BeginTransactionAsync(ct);
-    var settings = await service.UpdateAsync(request, userId, ct);
+    var (before, settings) = await service.UpdateAsync(request, userId, ct);
     var after = SystemSettingsService.ToDto(settings);
     // Who changed which value, e.g. a retention period, stays traceable with the old and the new value.
     var changes = Changes(before, after);

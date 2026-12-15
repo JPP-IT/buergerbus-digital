@@ -27,7 +27,7 @@ public sealed class RetentionCleanupService(AppDbContext db, SystemSettingsServi
 
     public async Task<RetentionCleanupResult> CleanupAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        var settings = await settingsService.GetAsync(cancellationToken);
+        var settings = await settingsService.ReadAsync(cancellationToken);
         var auditLogCutoff = nowUtc.AddDays(-settings.AuditLogRetentionDays);
         var proofCutoff = nowUtc.AddDays(-SystemSettingsService.MaxRetentionDays);
         var notificationCutoff = nowUtc.AddDays(-settings.NotificationRetentionDays);
