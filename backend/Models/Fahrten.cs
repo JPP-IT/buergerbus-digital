@@ -8,8 +8,12 @@
         public DateTime Datum { get; set; }
         public string Zielort { get; set; } = string.Empty;
         public string Fahrttyp { get; set; } = string.Empty;
+        // Abfahrtszeit: Beginn der Fahrt, als Ortszeit Europe/Berlin wie alle Zeiten einer Fahrt.
         public DateTime Startzeit { get; set; }
+        // Optional. Ohne Endzeit gilt das geplante Ende aus RideTimes.PlannedEnd.
         public DateTime? Endzeit { get; set; }
+        // Zeitpunkt des letzten Hakens in UTC. Er ist nicht das Ende der Fahrt.
+        public DateTime? AbgeschlossenAm { get; set; }
         public string? Bemerkung { get; set; }
         public string Status { get; set; } = string.Empty;
         public DateTime AngelegtAm {  get; set; }

@@ -9,9 +9,6 @@ public readonly record struct RideOccupancyInterval(DateTime? Startzeit, DateTim
 
 public static class RideOccupancyService
 {
-    public static DateTime EffectiveEnd(DateTime start, DateTime? end, int defaultDurationMinutes) =>
-        end ?? start.AddMinutes(defaultDurationMinutes);
-
     public static FahrtBelegungDto Calculate(
         DateTime rideStart, DateTime rideEnd, int capacity, IEnumerable<RideOccupancyInterval> participants)
     {
@@ -56,30 +53,38 @@ public static class RideOccupancyService
             string.Equals(ride.Fahrttyp, "rental", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var end = EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes);
+        var legs = ride.Teilnehmer.SelectMany(p => p.Teilstrecken).ToList();
+        var end = RideTimes.PlannedEnd(ride, legs, defaultDurationMinutes);
         if (end <= ride.Startzeit)
             return null;
 
         return Calculate(ride.Startzeit, end, capacity, ride.Teilnehmer.SelectMany(p =>
-            GetStoredIntervals(p, ride.Startzeit, end)));
+            SeatIntervals(p.Teilstrecken.Select(RideLegTimes.Of), p.HatBegleitperson, ride.Startzeit, end)));
     }
 
-    private static IEnumerable<RideOccupancyInterval> GetStoredIntervals(
-        FahrtTeilnehmer participant, DateTime rideStart, DateTime rideEnd)
+    /// <summary>
+    /// The times one passenger takes a seat, on the way there and back. A seat is taken from the pickup until the
+    /// drop-off or the appointment. Without them it stays taken until the way back begins or the ride ends.
+    /// Overlapping legs use only one seat.
+    /// </summary>
+    public static IEnumerable<RideOccupancyInterval> SeatIntervals(
+        IEnumerable<RideLegTimes> legs, bool hatBegleitperson, DateTime rideStart, DateTime rideEnd)
     {
-        var intervals = participant.Teilstrecken
-            .Select(t => (Start: t.Startzeit ?? rideStart, End: t.Endzeit ?? rideEnd))
+        var known = legs
+            .Select(leg => (Start: leg.Abholung ?? rideStart, End: leg.Ausstieg ?? leg.Termin))
             .OrderBy(t => t.Start)
+            .ToList();
+        var intervals = known
+            .Select((leg, index) => (leg.Start, End: leg.End ?? (index + 1 < known.Count ? known[index + 1].Start : rideEnd)))
             .ToList();
 
         // Unknown or contradictory historical times reserve the seat for the whole ride.
         if (intervals.Count == 0 || intervals.Any(t => t.Start < rideStart || t.End > rideEnd || t.End <= t.Start))
         {
-            yield return new(rideStart, rideEnd, participant.HatBegleitperson);
+            yield return new(rideStart, rideEnd, hatBegleitperson);
             yield break;
         }
 
-        // Some historical participants have multiple legs. Overlapping legs still use only one seat per person.
         var (start, end) = intervals[0];
         foreach (var next in intervals.Skip(1))
         {
@@ -90,10 +95,10 @@ public static class RideOccupancyService
                 continue;
             }
 
-            yield return new(start, end, participant.HatBegleitperson);
+            yield return new(start, end, hatBegleitperson);
             (start, end) = next;
         }
-        yield return new(start, end, participant.HatBegleitperson);
+        yield return new(start, end, hatBegleitperson);
     }
 
     // Both ride writes and vehicle capacity changes hold this lock until they complete validation and save.

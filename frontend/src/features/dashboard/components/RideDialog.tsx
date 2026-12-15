@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { X } from "lucide-react";
 
-import type { RideFormState } from "../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormState } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
@@ -68,6 +68,7 @@ type RideDialogProps = {
   ) => void;
 
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
 
   autofillFahrer: (selectedFahrerId: number) => void;
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
@@ -111,6 +112,7 @@ export function RideDialog({
   updatePassengerField,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
+  setFollowingDay,
   autofillFahrer,
   autofillFahrzeug,
   addPassengerField,
@@ -210,6 +212,7 @@ export function RideDialog({
               autofillFahrzeug={autofillFahrzeug}
               autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
               updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+              setFollowingDay={setFollowingDay}
               addPassengerField={addPassengerField}
               removePassengerField={removePassengerField}
             />

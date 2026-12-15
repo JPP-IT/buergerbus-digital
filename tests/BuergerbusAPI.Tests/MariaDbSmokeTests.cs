@@ -159,7 +159,7 @@ public sealed class MariaDbSmokeTests
         var explicitStart = new DateTime(2030, 7, 25, 8, 30, 0);
         var explicitEnd = explicitStart.AddMinutes(45);
 
-        // Historic bookings were stored without an end time. New bookings still require it.
+        // Historic bookings were stored without an end time. Since F08 new bookings may leave it out as well.
         db.Fahrten.AddRange(
             StoredRide(morningStart),
             StoredRide(overnightStart),
@@ -171,8 +171,10 @@ public sealed class MariaDbSmokeTests
         // 08:30 plus the configured 90 minutes blocks until 10:00.
         await AssertCreateAsync(morningStart.AddMinutes(89), HttpStatusCode.Conflict);
         await AssertCreateAsync(morningStart.AddMinutes(90), HttpStatusCode.OK);
-        await AssertCreateAsync(morningStart.Date.AddHours(15), HttpStatusCode.BadRequest, includeEnd: false);
-        await AssertCreateAsync(morningStart.Date.AddHours(15), HttpStatusCode.OK);
+        // A new ride without an end blocks the usual 90 minutes as well.
+        await AssertCreateAsync(morningStart.Date.AddHours(15), HttpStatusCode.OK, includeEnd: false);
+        await AssertCreateAsync(morningStart.Date.AddHours(16), HttpStatusCode.Conflict);
+        await AssertCreateAsync(morningStart.Date.AddHours(16).AddMinutes(30), HttpStatusCode.OK);
 
         // Default duration can run past midnight and the boundary is exclusive.
         await AssertCreateAsync(overnightStart.AddMinutes(89), HttpStatusCode.Conflict);

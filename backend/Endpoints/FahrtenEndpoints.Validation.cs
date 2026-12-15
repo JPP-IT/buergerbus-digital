@@ -219,7 +219,8 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest("Fahrer ist inaktiv.");
         }
 
-        var conflictError = await conflictService.ValidateAsync(meta, targetInitiativeId.Value, ignoreRideId, isRental);
+        var conflictError = await conflictService.ValidateAsync(meta, targetInitiativeId.Value, ignoreRideId, isRental,
+            teilnehmer.SelectMany(RideLegTimes.Of));
         if (conflictError is not null)
             return Results.Conflict(conflictError);
 
@@ -234,6 +235,10 @@ public static partial class FahrtenEndpoints
 
             if (string.IsNullOrWhiteSpace(participant.Zieladresse))
                 return Results.BadRequest("Teilnehmer benötigen eine Zieladresse.");
+
+            if (participant.Rueckfahrt is { } wayBack &&
+                (string.IsNullOrWhiteSpace(wayBack.Abholadresse) || string.IsNullOrWhiteSpace(wayBack.Zieladresse)))
+                return Results.BadRequest("Für eine Rückfahrt werden Abholort und Ziel benötigt.");
 
             if (participant.AlsStammgastSpeichern &&
                 string.IsNullOrWhiteSpace(participant.Adresse) &&
@@ -259,12 +264,17 @@ public static partial class FahrtenEndpoints
     }
 
     private static bool ExceedsCapacity(FahrtMetaDto ride, List<CreateFahrtTeilnehmerDto> participants,
-        int capacity, int defaultDurationMinutes) =>
-        ride.Startzeit != default &&
-        RideOccupancyService.Calculate(ride.Startzeit,
-            RideOccupancyService.EffectiveEnd(ride.Startzeit, ride.Endzeit, defaultDurationMinutes), capacity,
-            participants.Select(p => new RideOccupancyInterval(p.Startzeit, p.Endzeit, p.HatBegleitperson)))
-            .MaximaleBelegung > capacity;
+        int capacity, int defaultDurationMinutes)
+    {
+        if (ride.Startzeit == default)
+            return false;
+
+        var end = RideTimes.PlannedEnd(ride.Startzeit, ride.Endzeit, participants.SelectMany(RideLegTimes.Of), defaultDurationMinutes);
+        return end > ride.Startzeit &&
+            RideOccupancyService.Calculate(ride.Startzeit, end, capacity, participants.SelectMany(p =>
+                RideOccupancyService.SeatIntervals(RideLegTimes.Of(p), p.HatBegleitperson, ride.Startzeit, end)))
+                .MaximaleBelegung > capacity;
+    }
 
     private static string CapacityError(int capacity) =>
         $"Auf mindestens einem Fahrtabschnitt sind mehr als {capacity} Fahrgastplätze belegt.";

@@ -8,6 +8,8 @@ export type RideStatus =
   | 'rental'
   | 'saved'
 
+export type PassengerTimeField = 'time' | 'appointmentTime' | 'endTime' | 'returnTime' | 'returnEndTime'
+
 export type PassengerForm = {
   id: number
   sourceGuestId?: number | null
@@ -16,9 +18,22 @@ export type PassengerForm = {
   phone: string
   pickupAddress: string
   destinationAddress: string
+  // Abholung. All times are wall-clock times in Europe/Berlin; a time before the departure of the ride is on
+  // the following day.
   time: string
+  // The fixed appointment or arrival at the destination.
+  appointmentTime?: string | null
+  // Ausstieg.
   endTime?: string | null
-  endsOnRideEndDate?: boolean
+  // The way back is part of the same ride, with its own place and time of pickup.
+  hasReturnTrip?: boolean
+  returnPickupAddress?: string
+  returnDestinationAddress?: string
+  returnTime?: string
+  returnEndTime?: string
+  // The day of a time above, where it was chosen or saved explicitly and differs from the rule of
+  // isOnFollowingDay: true for the following day, false for the day of the ride.
+  followingDay?: Partial<Record<PassengerTimeField, boolean>>
   hatBegleitperson?: boolean
   hilfsmittel?: string | null
   istAbgehakt?: boolean
@@ -43,8 +58,14 @@ export type CalendarRide = {
   type: RideType
   status: RideStatus
   title: string
+  // The departure (Abfahrt); for a rental the range "HH:mm-HH:mm".
   time: string
+  // The end as it was entered, empty when the ride has none.
   endTime?: string | null
+  // The explicit day of the end, as PassengerForm.followingDay.
+  endOnFollowingDay?: boolean | null
+  // The planned end the server computed, also for a ride without an end: "YYYY-MM-DDTHH:mm:00".
+  plannedEnd?: string | null
   fahrerId: number | null
   fahrzeugId: number | null
   driverName: string

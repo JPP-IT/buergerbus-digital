@@ -1,12 +1,18 @@
-import { Bus, Check, UserRound } from "lucide-react";
+import { Bus, Check, Clock3, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 import { RideOccupancyOverview } from "../RideOccupancyOverview";
 import { PassengerList } from "./PassengerList";
 import { getRideOccupancyPreview } from "../../utils/rideOccupancy";
+import {
+  getEarliestPickupTime,
+  getPlannedEndOfForm,
+  isRideEndOnFollowingDay,
+} from "../../utils/rideFormUtils";
+import { dateOfTimestamp, timeOfTimestamp } from "../../utils/rideTimes";
 
-import type { RideFormState } from "../../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
@@ -47,6 +53,7 @@ type RegularRideFormProps = {
   ) => void;
 
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
 
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
@@ -66,6 +73,7 @@ export function RegularRideForm({
   autofillFahrzeug,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
+  setFollowingDay,
   addPassengerField,
   removePassengerField,
 }: RegularRideFormProps) {
@@ -76,6 +84,14 @@ export function RegularRideForm({
   const occupancyPreview = activeRideForm && selectedRideVehicle
     ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes)
     : null;
+  const endIsOnFollowingDay = activeRideForm ? isRideEndOnFollowingDay(activeRideForm) : false;
+  const firstPickupTime = activeRideForm ? getEarliestPickupTime(activeRideForm.passengers) : "";
+  const plannedEnd = activeRideForm && !activeRideForm.endTime
+    ? getPlannedEndOfForm(activeRideForm, defaultRideDurationMinutes)
+    : null;
+  const plannedEndIsOnFollowingDay = Boolean(
+    plannedEnd && activeRideForm && dateOfTimestamp(plannedEnd) > activeRideForm.date,
+  );
 
   const matchingDrivers =
     driverQuery.length > 0
@@ -219,24 +235,58 @@ export function RegularRideForm({
         ) : null}
       </div>
 
-      <div className="mt-6">
-        <label className="block text-sm font-semibold text-slate-700">
-          Enddatum
-          <input
-            type="date"
-            value={activeRideForm?.endDate ?? ""}
-            onChange={(event) => updateRideField("endDate", event.target.value)}
-            className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
-          />
-        </label>
-        <label className="block text-sm font-semibold text-slate-700">
-          Geschätzte Endzeit
-        </label>
+      <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/50 p-3">
+        <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <Clock3 className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
+          Zeiten der Fahrt
+        </p>
 
-        <FiveMinuteTimeField
-          value={activeRideForm?.endTime ?? ""}
-          onChange={(nextValue) => updateRideField("endTime", nextValue)}
-        />
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <fieldset className="min-w-0">
+            <legend className="text-sm font-semibold text-slate-700">
+              Abfahrt
+            </legend>
+            <FiveMinuteTimeField
+              value={activeRideForm?.departureTime ?? ""}
+              label="Abfahrt"
+              onChange={(nextValue) => updateRideField("departureTime", nextValue)}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              {activeRideForm?.departureTime
+                ? "Beginn der Fahrt. Bei Fahrten über Mitternacht gelten frühere Uhrzeiten als Folgetag."
+                : `Leer: erste Abholung${firstPickupTime ? ` (${firstPickupTime} Uhr)` : ""}. Bei Fahrten über Mitternacht bitte angeben.`}
+            </p>
+          </fieldset>
+
+          <fieldset className="min-w-0">
+            <legend className="text-sm font-semibold text-slate-700">
+              Endzeit (optional)
+            </legend>
+            <FiveMinuteTimeField
+              value={activeRideForm?.endTime ?? ""}
+              label="Endzeit"
+              onChange={(nextValue) => updateRideField("endTime", nextValue)}
+            />
+            {activeRideForm?.endTime ? (
+              <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={endIsOnFollowingDay}
+                  onChange={(event) => setFollowingDay("rideEnd", event.target.checked)}
+                  className="h-4 w-4 accent-[#0053a0]"
+                />
+                Ende am Folgetag
+              </label>
+            ) : null}
+            <p className="mt-1 text-xs text-slate-500">
+              {activeRideForm?.endTime
+                ? "Bis dahin sind Fahrzeug und Fahrer verplant."
+                : plannedEnd
+                  ? `Ohne Endzeit verplant bis ca. ${timeOfTimestamp(plannedEnd)} Uhr${plannedEndIsOnFollowingDay ? " am Folgetag" : ""}: ${defaultRideDurationMinutes} Minuten ab Abfahrt, mindestens bis zum letzten Ausstieg, Termin oder Ende der Rückfahrt.`
+                  : `Ohne Endzeit gilt die Standarddauer von ${defaultRideDurationMinutes} Minuten ab Abfahrt.`}
+            </p>
+          </fieldset>
+        </div>
       </div>
 
       <PassengerList
@@ -247,6 +297,8 @@ export function RegularRideForm({
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
         updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+        rideEndsOnFollowingDay={endIsOnFollowingDay}
+        setFollowingDay={setFollowingDay}
         addPassengerField={addPassengerField}
         removePassengerField={removePassengerField}
       />

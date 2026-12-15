@@ -9,6 +9,7 @@ import {
 import {
   isSameDay,
 } from './dateUtils'
+import { timeOfTimestamp } from './rideTimes'
 
 // Formatters
 const statusMetadata = rideStatusMetadata
@@ -35,7 +36,7 @@ export function getEarliestPassengerTime(passengers: PassengerForm[]) {
     })[0] ?? ''
 }
 
-type TimeRangeRide = Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers'>
+type TimeRangeRide = Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers'> & Partial<Pick<CalendarRide, 'plannedEnd'>>
 
 function getValidTimes(values: Array<string | null | undefined>) {
   return values
@@ -45,8 +46,8 @@ function getValidTimes(values: Array<string | null | undefined>) {
 
 /**
  * Determines the display range once for month, week, day, and detail views.
- * Passenger pickup times define the start; arrival times, then the ride end,
- * define the end. The latest pickup is only an end-time fallback.
+ * The departure defines the start; the entered end, otherwise the end the
+ * server planned, defines the end. Passenger times are only a fallback.
  */
 export function getTripTimeRange(ride: TimeRangeRide) {
   if (ride.type === 'rental') {
@@ -62,7 +63,7 @@ export function getTripTimeRange(ride: TimeRangeRide) {
     ?? pickupTimes.sort((left, right) => parseTimeToMinutes(left)! - parseTimeToMinutes(right)!)[0]
     ?? ''
   const arrivalTimes = getValidTimes(ride.passengers.map((passenger) => passenger.endTime))
-  const end = getValidTimes([ride.endTime])[0]
+  const end = getValidTimes([ride.endTime, timeOfTimestamp(ride.plannedEnd)])[0]
     ?? arrivalTimes.sort((left, right) => parseTimeToMinutes(right)! - parseTimeToMinutes(left)!)[0]
     ?? pickupTimes.sort((left, right) => parseTimeToMinutes(right)! - parseTimeToMinutes(left)!)[0]
     ?? ''
@@ -83,7 +84,7 @@ export function getRideDisplayTime(ride: Pick<CalendarRide, 'type' | 'time' | 'p
     return normalizePassengerText(ride.time).trim()
   }
 
-  return getEarliestPassengerTime(ride.passengers) || normalizePassengerText(ride.time).trim()
+  return normalizePassengerText(ride.time).trim() || getEarliestPassengerTime(ride.passengers)
 }
 
 export function getRideCalendarDisplayTime(ride: Pick<CalendarRide, 'type' | 'time' | 'passengers'>) {
@@ -95,7 +96,7 @@ export function getRideCalendarDisplayTime(ride: Pick<CalendarRide, 'type' | 'ti
 }
 
 export function getDayTimelineRideDisplayTime(
-  ride: Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers' | 'date' | 'dateBis'>,
+  ride: Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers' | 'date' | 'dateBis'> & Partial<Pick<CalendarRide, 'plannedEnd'>>,
   startMinutes: number,
   endMinutes: number,
 ) {

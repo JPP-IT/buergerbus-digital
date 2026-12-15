@@ -302,7 +302,9 @@ public static partial class FahrtenEndpoints
         ride.DatumBis = meta.DatumBis;
         ride.Zielort = meta.Zielort;
         ride.Fahrttyp = meta.Fahrttyp;
-        ride.Startzeit = meta.Startzeit;
+        // Only a draft gets here without a departure, see RideTimeValidationService. It is kept at midnight of
+        // its day, which the dashboard reads as a draft without departure.
+        ride.Startzeit = meta.Startzeit == default ? meta.Datum.Date : meta.Startzeit;
         ride.Endzeit = meta.Endzeit;
         ride.Bemerkung = meta.Bemerkung;
         ride.Status = ResolveWriteStatus(meta);
@@ -418,19 +420,7 @@ public static partial class FahrtenEndpoints
                 : participantRequest.Hilfsmittel.Trim();
             ride.Teilnehmer.Add(savedParticipant);
 
-            savedParticipant.Teilstrecken.Add(new Teilstrecke
-            {
-                Fahrt = ride,
-                FahrtTeilnehmer = savedParticipant,
-                Abholadresse = participantRequest.Abholadresse.Trim(),
-                Zieladresse = participantRequest.Zieladresse.Trim(),
-                Startzeit = participantRequest.Startzeit,
-                Endzeit = participantRequest.Endzeit,
-                Reihenfolge = participantRequest.Reihenfolge ?? index + 1,
-                Status = participantRequest.Status,
-                Fahrgast = savedGuest,
-                FahrgastId = savedGuest != null && savedGuest.Id > 0 ? savedGuest.Id : null,
-            });
+            savedParticipant.Teilstrecken.AddRange(BuildLegs(ride, savedParticipant, savedGuest, participantRequest, index));
         }
 
         if (!existingRideId.HasValue)
@@ -441,5 +431,45 @@ public static partial class FahrtenEndpoints
         await db.SaveChangesAsync();
 
         return ride;
+    }
+
+    // The way there and, if given, the way back of one passenger. Both legs keep the link to the guest.
+    private static IEnumerable<Teilstrecke> BuildLegs(
+        Fahrten ride, FahrtTeilnehmer participant, Fahrgast? guest, CreateFahrtTeilnehmerDto request, int index)
+    {
+        var order = request.Reihenfolge ?? index + 1;
+        yield return new Teilstrecke
+        {
+            Fahrt = ride,
+            FahrtTeilnehmer = participant,
+            Art = TeilstreckenArt.Hinfahrt,
+            Abholadresse = request.Abholadresse.Trim(),
+            Zieladresse = request.Zieladresse.Trim(),
+            Startzeit = request.Startzeit,
+            Terminzeit = request.Terminzeit,
+            Endzeit = request.Endzeit,
+            Reihenfolge = order,
+            Status = request.Status,
+            Fahrgast = guest,
+            FahrgastId = guest != null && guest.Id > 0 ? guest.Id : null,
+        };
+
+        if (request.Rueckfahrt is not { } wayBack)
+            yield break;
+
+        yield return new Teilstrecke
+        {
+            Fahrt = ride,
+            FahrtTeilnehmer = participant,
+            Art = TeilstreckenArt.Rueckfahrt,
+            Abholadresse = wayBack.Abholadresse?.Trim() ?? string.Empty,
+            Zieladresse = wayBack.Zieladresse?.Trim() ?? string.Empty,
+            Startzeit = wayBack.Startzeit,
+            Endzeit = wayBack.Endzeit,
+            Reihenfolge = order,
+            Status = request.Status,
+            Fahrgast = guest,
+            FahrgastId = guest != null && guest.Id > 0 ? guest.Id : null,
+        };
     }
 }

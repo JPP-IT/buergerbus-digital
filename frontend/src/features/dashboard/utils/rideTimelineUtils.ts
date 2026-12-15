@@ -16,6 +16,7 @@ export function getRideTimelineRange(
     | "type"
     | "time"
     | "endTime"
+    | "plannedEnd"
     | "passengers"
     | "title"
     | "remarks"

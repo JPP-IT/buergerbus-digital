@@ -512,6 +512,9 @@ namespace BuergerbusAPI.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("AbgeschlossenAm")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime>("AngelegtAm")
                         .HasColumnType("datetime(6)");
 
@@ -1022,6 +1025,11 @@ namespace BuergerbusAPI.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Art")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<DateTime?>("Endzeit")
                         .HasColumnType("datetime(6)");
 
@@ -1043,6 +1051,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("Status")
                         .HasColumnType("longtext");
 
+                    b.Property<DateTime?>("Terminzeit")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("Zieladresse")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -1053,7 +1064,7 @@ namespace BuergerbusAPI.Migrations
 
                     b.HasIndex("FahrtTeilnehmerId");
 
-                    b.HasIndex("FahrtId", "FahrgastId")
+                    b.HasIndex("FahrtId", "FahrgastId", "Art")
                         .IsUnique();
 
                     b.ToTable("Teilstrecken");

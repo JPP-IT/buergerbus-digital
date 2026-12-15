@@ -1,9 +1,11 @@
-import { Trash2 } from "lucide-react";
+import { Trash2, Undo2 } from "lucide-react";
 
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
+import { isPassengerTimeOnFollowingDay } from "../../utils/rideFormUtils";
+import { isTimeValue } from "../../utils/rideTimes";
 
-import type { RideFormState } from "../../types/rideFormTypes";
-import type { RideType } from "../../../../types/DashboardRide";
+import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
+import type { PassengerTimeField, RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 
 type PassengerForm = RideFormState["passengers"][number];
@@ -18,7 +20,10 @@ type PassengerRowProps = {
   passenger: PassengerForm;
   passengerIndex: number;
   rideType: RideType;
-  hasLaterRideEndDate: boolean;
+  // Abfahrt of the ride: a time before it may be on the following day.
+  departureTime: string;
+  rideEndsOnFollowingDay: boolean;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
   knownGuests: Fahrgast[];
   updatePassengerField: UpdatePassengerField;
   autofillPassengerFromKnownGuest: (
@@ -30,12 +35,15 @@ type PassengerRowProps = {
 };
 
 const timeFieldClassName = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 outline-none";
+const textFieldClassName = "w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15";
 
 export function PassengerRow({
   passenger,
   passengerIndex,
   rideType,
-  hasLaterRideEndDate,
+  departureTime,
+  rideEndsOnFollowingDay,
+  setFollowingDay,
   knownGuests,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
@@ -57,6 +65,51 @@ export function PassengerRow({
           })
           .slice(0, 6)
       : [];
+
+  // The day of a time can be chosen once the ride runs into the following day; the box is ticked for a time
+  // after midnight.
+  function renderFollowingDayChoice(field: PassengerTimeField, ariaLabel: string) {
+    const onFollowingDay = isPassengerTimeOnFollowingDay(passenger, field, departureTime);
+    const offersChoice = isTimeValue(passenger[field]) &&
+      (onFollowingDay || passenger.followingDay?.[field] !== undefined || rideEndsOnFollowingDay);
+    if (!offersChoice) return null;
+
+    return (
+      <label
+        className={`mt-1 flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold ${
+          onFollowingDay ? "text-amber-700" : "text-slate-600"
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={onFollowingDay}
+          aria-label={`${ariaLabel} Fahrgast ${passengerIndex + 1} am Folgetag`}
+          onChange={(event) =>
+            setFollowingDay({ passengerId: passenger.id, field }, event.target.checked)
+          }
+          className="h-4 w-4 accent-amber-600"
+        />
+        Folgetag (nach Mitternacht)
+      </label>
+    );
+  }
+
+  function renderTimeField(field: PassengerTimeField, legend: string, ariaLabel: string) {
+    return (
+      <fieldset className="min-w-0">
+        <legend className="text-sm font-semibold text-slate-700">{legend}</legend>
+        <FiveMinuteTimeField
+          value={passenger[field] ?? ""}
+          label={`${ariaLabel} Fahrgast ${passengerIndex + 1}`}
+          onChange={(nextValue) =>
+            updatePassengerField(passenger.id, field, nextValue)
+          }
+          fieldClassName={timeFieldClassName}
+        />
+        {renderFollowingDayChoice(field, ariaLabel)}
+      </fieldset>
+    );
+  }
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3">
@@ -161,41 +214,57 @@ export function PassengerRow({
           />
         )}
 
-        <fieldset className="min-w-0">
-          <legend className="text-sm font-semibold text-slate-700">Einstieg</legend>
-          <FiveMinuteTimeField
-            value={passenger.time ?? ""}
-            label={`Einstieg Fahrgast ${passengerIndex + 1}`}
-            onChange={(nextValue) =>
-              updatePassengerField(passenger.id, "time", nextValue)
-            }
-            fieldClassName={timeFieldClassName}
-          />
-        </fieldset>
+        <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
+          {renderTimeField("time", "Abholung", "Abholung")}
+          {renderTimeField("appointmentTime", "Termin/Ankunft (optional)", "Termin oder Ankunft")}
+          {renderTimeField("endTime", "Ausstieg (optional)", "Ausstieg")}
+        </div>
 
-        <fieldset className="min-w-0">
-          <legend className="text-sm font-semibold text-slate-700">Ausstieg (optional)</legend>
-          <FiveMinuteTimeField
-            value={passenger.endTime ?? ""}
-            label={`Ausstieg Fahrgast ${passengerIndex + 1}`}
-            onChange={(nextValue) =>
-              updatePassengerField(passenger.id, "endTime", nextValue)
-            }
-            fieldClassName={timeFieldClassName}
-          />
-          {hasLaterRideEndDate && passenger.endTime ? (
-            <label className="mt-2 flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={Boolean(passenger.endsOnRideEndDate)}
-                onChange={(event) =>
-                  updatePassengerField(passenger.id, "endsOnRideEndDate", event.target.checked)
-                }
-              />
-              Ausstieg am Enddatum der Fahrt
-            </label>
+        <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          <label className="flex items-center gap-3 text-sm font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={Boolean(passenger.hasReturnTrip)}
+              onChange={(event) =>
+                updatePassengerField(passenger.id, "hasReturnTrip", event.target.checked)
+              }
+              className="h-4 w-4 rounded border-slate-300"
+            />
+            <Undo2 className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
+            Rückfahrt in dieser Fahrt
+          </label>
+
+          {passenger.hasReturnTrip ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <label className="min-w-0 text-sm font-semibold text-slate-700">
+                Abholort Rückfahrt
+                <input
+                  type="text"
+                  value={passenger.returnPickupAddress ?? ""}
+                  onChange={(event) =>
+                    updatePassengerField(passenger.id, "returnPickupAddress", event.target.value)
+                  }
+                  placeholder="z. B. Arztpraxis"
+                  className={`mt-2 font-normal ${textFieldClassName}`}
+                />
+              </label>
+              <label className="min-w-0 text-sm font-semibold text-slate-700">
+                Ziel Rückfahrt
+                <input
+                  type="text"
+                  value={passenger.returnDestinationAddress ?? ""}
+                  onChange={(event) =>
+                    updatePassengerField(passenger.id, "returnDestinationAddress", event.target.value)
+                  }
+                  placeholder="z. B. Wohnadresse"
+                  className={`mt-2 font-normal ${textFieldClassName}`}
+                />
+              </label>
+              {renderTimeField("returnTime", "Abholung Rückfahrt", "Abholung Rückfahrt")}
+              {renderTimeField("returnEndTime", "Ankunft Rückfahrt (optional)", "Ankunft Rückfahrt")}
+            </div>
           ) : null}
-        </fieldset>
+        </div>
 
         <label className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700">
           <input
