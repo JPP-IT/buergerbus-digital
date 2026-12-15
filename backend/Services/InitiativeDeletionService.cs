@@ -123,6 +123,10 @@ public class InitiativeDeletionService
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);
 
+            await db.FahrtSerien
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteDeleteAsync(cancellationToken);
+
             await db.Fahrgaeste
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);

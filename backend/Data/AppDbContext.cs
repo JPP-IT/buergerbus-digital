@@ -37,6 +37,7 @@ namespace BuergerbusAPI.Data
         public DbSet<Fahrten> Fahrten { get; set; }
         public DbSet<FahrtTeilnehmer> FahrtTeilnehmer { get; set; }
         public DbSet<Teilstrecke> Teilstrecken { get; set; }
+        public DbSet<FahrtSerie> FahrtSerien { get; set; }
 
         // Fahrer
         public DbSet<Fahrer> Fahrer { get; set; }
@@ -309,6 +310,28 @@ namespace BuergerbusAPI.Data
 
             modelBuilder.Entity<Fahrten>()
                 .HasIndex(f => new { f.InitiativeId, f.Datum });
+
+            modelBuilder.Entity<Fahrten>()
+                .Property(f => f.Tour)
+                .HasMaxLength(60);
+
+            // Serie -> Fahrten (1:n). A ride stays when its series goes.
+
+            modelBuilder.Entity<Fahrten>()
+                .HasOne(f => f.Serie)
+                .WithMany(s => s.Fahrten)
+                .HasForeignKey(f => f.SerieId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<FahrtSerie>()
+                .HasOne(s => s.Initiative)
+                .WithMany()
+                .HasForeignKey(s => s.InitiativeId);
+
+            modelBuilder.Entity<FahrtSerie>()
+                .Property(s => s.Regel)
+                .HasConversion<string>()
+                .HasMaxLength(20);
 
             // Initiative -> Fahrzeuge (1:n)
 

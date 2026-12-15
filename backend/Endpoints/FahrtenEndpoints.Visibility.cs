@@ -54,7 +54,12 @@ public static partial class FahrtenEndpoints
         FahrerEingetragen: ride.FahrerEingetragen,
         NurUebersicht: true,
         Belegung: null,
-        GeplantesEnde: ride.GeplantesEnde);
+        GeplantesEnde: ride.GeplantesEnde,
+        // A tour has a name without people, like the title of a theme ride. The rule of a series names nobody.
+        Tour: ride.Tour,
+        SerieId: ride.SerieId,
+        SerieEinzelnGeaendert: ride.SerieEinzelnGeaendert,
+        Serie: ride.Serie);
 
     // The whole ride, but only those details of the passengers that are needed to pick them up.
     private static FahrtenDto ToOwnRide(FahrtenDto ride)

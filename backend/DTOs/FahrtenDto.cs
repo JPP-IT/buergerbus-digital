@@ -22,4 +22,9 @@ public record FahrtenDto(
     bool NurUebersicht,
     FahrtBelegungDto? Belegung = null,
     // Endzeit if stated, otherwise the end assumed for planning vehicle and driver.
-    DateTime? GeplantesEnde = null);
+    DateTime? GeplantesEnde = null,
+    string? Tour = null,
+    // The series this ride is a date of, with its rule.
+    int? SerieId = null,
+    bool SerieEinzelnGeaendert = false,
+    SerienRegelDto? Serie = null);

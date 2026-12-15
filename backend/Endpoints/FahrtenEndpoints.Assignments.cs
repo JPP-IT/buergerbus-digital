@@ -55,6 +55,7 @@ public static partial class FahrtenEndpoints
 
             var previous = fahrt.FahrerId;
             fahrt.FahrerId = fahrerId;
+            fahrt.SerieEinzelnGeaendert |= fahrt.SerieId.HasValue && previous != fahrerId;
             ApplyStatus(fahrt);
 
             await db.SaveChangesAsync();
@@ -264,7 +265,7 @@ public static partial class FahrtenEndpoints
 
         app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (
             int id, int fahrzeugId, AppDbContext db, HttpContext httpContext,
-            SystemSettingsService settings, RideConflictService conflictService) =>
+            SystemSettingsService settings, RideConflictService conflictService, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -299,13 +300,14 @@ public static partial class FahrtenEndpoints
             if (!IsDraft(fahrt.Status) && !IsCancelledRideStatus(fahrt.Status))
             {
                 var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
-                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId);
-                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp),
-                    fahrt.Teilnehmer.SelectMany(p => p.Teilstrecken).Select(RideLegTimes.Of));
-                if (conflict is not null)
-                    return Results.Conflict(conflict);
+                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId, fahrt.Tour);
+                var refusal = OverlapRefusal(await conflictService.FindAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp),
+                    fahrt.Teilnehmer.SelectMany(p => p.Teilstrecken).Select(RideLegTimes.Of)), confirmOverlaps == true, IsRental(fahrt.Fahrttyp));
+                if (refusal is not null)
+                    return refusal;
             }
 
+            fahrt.SerieEinzelnGeaendert |= fahrt.SerieId.HasValue && fahrt.FahrzeugId != fahrzeugId;
             fahrt.FahrzeugId = fahrzeugId;
 
             await db.SaveChangesAsync();

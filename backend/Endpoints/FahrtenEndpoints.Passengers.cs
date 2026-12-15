@@ -21,7 +21,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            bool? confirmOverlaps
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -36,7 +37,7 @@ public static partial class FahrtenEndpoints
             }
 
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, conflictService, settings);
+                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, conflictService, settings, confirmOverlaps == true);
             if (refusal is not null)
             {
                 return refusal;
@@ -56,7 +57,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            bool? confirmOverlaps
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -72,7 +74,7 @@ public static partial class FahrtenEndpoints
 
             var passenger = ride.Teilnehmer.Single(item => item.Id == id);
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, conflictService, settings);
+                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, conflictService, settings, confirmOverlaps == true);
             if (refusal is not null)
             {
                 return refusal;
@@ -198,7 +200,9 @@ public static partial class FahrtenEndpoints
         await using var transaction = db.Database.CurrentTransaction ?? await db.Database.BeginTransactionAsync();
         try
         {
+            var before = ride.SerieId.HasValue ? SeriesFingerprint(ride) : null;
             await change();
+            MarkChangedOnItsOwn(ride, before);
             ApplyStatus(ride);
             await db.SaveChangesAsync();
             await writeLog();
