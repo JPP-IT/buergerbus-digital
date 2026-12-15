@@ -143,6 +143,37 @@ public sealed class RideTimesApiTests(SeededApiFixture fixture) : IClassFixture<
     }
 
     [MariaDbFact]
+    public async Task OnlyADraftMayGoWithoutDepartureAndItBlocksNothing()
+    {
+        var dispatcher = await fixture.ClientAsync(TestAccounts.DisponentA);
+        var vehicleId = await AddVehicleAsync();
+        var day = new DateTime(2031, 3, 8);
+        // An appointment alone gives no departure, and the form no longer sends midnight in its place.
+        var passenger = Passenger("Ada", null) with { Terminzeit = day.AddHours(10) };
+        var ride = Ride(day, null, vehicleId);
+
+        using (var rejected = await PostWithoutDepartureAsync(dispatcher, new CreateFahrtRequest(ride, [passenger])))
+        {
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
+            Assert.Contains("Abfahrtszeit ist erforderlich", await rejected.Content.ReadAsStringAsync());
+        }
+
+        using var created = await PostWithoutDepartureAsync(dispatcher,
+            new CreateFahrtRequest(ride with { Status = "Gespeichert" }, [passenger]));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
+        var draft = await dispatcher.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{(await created.Content.ReadFromJsonAsync<FahrtenDto>())!.Id}");
+        Assert.NotNull(draft);
+        Assert.Equal(("Gespeichert", day), (draft.Status, draft.Startzeit));
+
+        // The draft neither occupies the vehicle nor keeps another ride from it.
+        var morning = day.AddHours(8);
+        await CreateRideAsync(dispatcher, new CreateFahrtRequest(Ride(morning, null, vehicleId), [Passenger("Bea", morning.AddMinutes(10))]));
+        var guest = await fixture.ClientAsync(TestAccounts.GastA);
+        var occupancy = await guest.GetFromJsonAsync<FahrzeugBelegungDto[]>("/api/v1/vehicles/occupancy");
+        Assert.Equal(new[] { morning }, occupancy!.Where(item => item.FahrzeugId == vehicleId).Select(item => item.Von));
+    }
+
+    [MariaDbFact]
     public async Task RidesAroundMidnightAndOnTheDaysOfTheClockChangeKeepTheirClockTimes()
     {
         var dispatcher = await fixture.ClientAsync(TestAccounts.DisponentA);
@@ -216,6 +247,14 @@ public sealed class RideTimesApiTests(SeededApiFixture fixture) : IClassFixture<
         using var response = await client.PatchAsJsonAsync($"/api/v1/participants/{participantId}/completion", new FahrtTeilnehmerCheckDto(done));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    // As the form sends a ride without departure: without the field.
+    private static Task<HttpResponseMessage> PostWithoutDepartureAsync(HttpClient client, CreateFahrtRequest request)
+    {
+        var body = JsonSerializer.SerializeToNode(request, JsonSerializerOptions.Web)!;
+        body["fahrt"]!.AsObject().Remove("startzeit");
+        return client.PostAsJsonAsync("/api/v1/rides", body);
     }
 
     private static async Task AssertRejectedAsync(HttpClient client, FahrtMetaDto meta, CreateFahrtTeilnehmerDto passenger, string message)

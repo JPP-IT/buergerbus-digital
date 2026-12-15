@@ -302,7 +302,9 @@ public static partial class FahrtenEndpoints
         ride.DatumBis = meta.DatumBis;
         ride.Zielort = meta.Zielort;
         ride.Fahrttyp = meta.Fahrttyp;
-        ride.Startzeit = meta.Startzeit;
+        // Only a draft gets here without a departure, see RideTimeValidationService. It is kept at midnight of
+        // its day, which the dashboard reads as a draft without departure.
+        ride.Startzeit = meta.Startzeit == default ? meta.Datum.Date : meta.Startzeit;
         ride.Endzeit = meta.Endzeit;
         ride.Bemerkung = meta.Bemerkung;
         ride.Status = ResolveWriteStatus(meta);

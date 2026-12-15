@@ -34,6 +34,10 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
                 (!ignoreRideId.HasValue || f.Id != ignoreRideId.Value) &&
                 f.Status != "Storniert" && f.Status != "Cancelled" &&
                 f.Status != "Gelöscht" && f.Status != "Deleted" &&
+                // A draft plans nothing yet, as in the occupancy of the vehicles; one without departure is
+                // kept at midnight and must not block the day from 00:00.
+                f.Status != "Gespeichert" && f.Status != "Saved" &&
+                f.Status != "Entwurf" && f.Status != "Draft" &&
                 (f.FahrzeugId == vehicleId || (driverId.HasValue && f.FahrerId == driverId.Value)) &&
                 f.Startzeit < exclusiveEnd &&
                 ((f.Endzeit != null && f.Endzeit > ride.Startzeit) ||
