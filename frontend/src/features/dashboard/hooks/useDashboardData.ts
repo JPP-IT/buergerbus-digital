@@ -36,7 +36,6 @@ type UseDashboardDataResult = {
   fahrzeugListe: Fahrzeug[];
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
-  knownGuestsLoaded: boolean;
   isDashboardHydrated: boolean;
   reloadFahrten: () => Promise<void>;
 };
@@ -57,7 +56,6 @@ export function useDashboardData({
 }: UseDashboardDataParams): UseDashboardDataResult {
   const [calendarRides, setCalendarRides] = useState<CalendarRide[]>([]);
   const [knownGuests, setKnownGuests] = useState<Fahrgast[]>([]);
-  const [knownGuestsLoaded, setKnownGuestsLoaded] = useState(false);
   const [fahrerListe, setFahrerListe] = useState<FahrerListItem[]>([]);
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
   const [initiativeListe, setInitiativeListe] = useState<Initiative[]>([]);
@@ -182,15 +180,12 @@ export function useDashboardData({
     async function loadKnownGuests() {
       if (!canManagePassengers) {
         setKnownGuests([]);
-        setKnownGuestsLoaded(true);
         return;
       }
 
       try {
-        setKnownGuestsLoaded(false);
         setKnownGuests([]);
         if (canManageInitiatives && selectedInitiativeId == null) {
-          setKnownGuestsLoaded(true);
           return;
         }
 
@@ -198,12 +193,10 @@ export function useDashboardData({
 
         if (!isCancelled) {
           setKnownGuests(guests.filter((guest) => guest.aktiv));
-          setKnownGuestsLoaded(true);
         }
       } catch {
         if (!isCancelled) {
           setKnownGuests([]);
-          setKnownGuestsLoaded(true);
         }
       }
     }
@@ -256,7 +249,6 @@ export function useDashboardData({
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    knownGuestsLoaded,
     isDashboardHydrated,
     reloadFahrten,
   };

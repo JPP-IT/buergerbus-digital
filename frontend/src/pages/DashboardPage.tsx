@@ -97,7 +97,6 @@ function DashboardPage() {
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    knownGuestsLoaded,
     isDashboardHydrated,
     reloadFahrten,
   } = useDashboardData({
@@ -149,6 +148,7 @@ function DashboardPage() {
     updatePassengerField,
     autofillPassengerFromKnownGuest,
     updatePassengerSaveAsGuest,
+    setFollowingDay,
     autofillFahrer,
     autofillFahrzeug,
   } = useRideDialogState({
@@ -156,7 +156,6 @@ function DashboardPage() {
     selectedInitiativeId,
     canManageInitiatives,
     knownGuests,
-    knownGuestsLoaded,
     fahrerListe,
     fahrzeugListe,
   });
@@ -544,6 +543,7 @@ function DashboardPage() {
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
         updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+        setFollowingDay={setFollowingDay}
         autofillFahrer={autofillFahrer}
         autofillFahrzeug={autofillFahrzeug}
         addPassengerField={addPassengerField}

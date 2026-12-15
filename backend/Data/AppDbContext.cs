@@ -147,6 +147,11 @@ namespace BuergerbusAPI.Data
                 .HasForeignKey(t => t.FahrtTeilnehmerId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            modelBuilder.Entity<Teilstrecke>()
+                .Property(t => t.Art)
+                .HasConversion<string>()
+                .HasMaxLength(20);
+
             // Fahrgast -> Teilstrecke (1:n)
 
             modelBuilder.Entity<Teilstrecke>()
@@ -333,10 +338,10 @@ namespace BuergerbusAPI.Data
                 .WithMany(i => i.Schaeden)
                 .HasForeignKey(s => s.InitiativeId);
 
-            // Legacy: Fahrgast darf pro Fahrt nur einmal vorkommen.
+            // Ein Stammgast hat je Fahrt höchstens eine Hinfahrt und eine Rückfahrt.
 
             modelBuilder.Entity<Teilstrecke>()
-                .HasIndex(t => new { t.FahrtId, t.FahrgastId })
+                .HasIndex(t => new { t.FahrtId, t.FahrgastId, t.Art })
                 .IsUnique();
 
             AddInitiativeFilters(modelBuilder);

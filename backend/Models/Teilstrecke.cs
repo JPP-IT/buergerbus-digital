@@ -7,9 +7,15 @@
         public required string Abholadresse { get; set; }
         public required string Zieladresse { get; set; }
 
-        // Optional für Planung
+        // Hinfahrt oder Rückfahrt eines Fahrgasts. Ältere Teilstrecken sind Hinfahrten.
+        public TeilstreckenArt Art { get; set; } = TeilstreckenArt.Hinfahrt;
+
+        // Optional für Planung, als Ortszeit Europe/Berlin: Startzeit ist die Abholung, Endzeit der Ausstieg.
         public DateTime? Startzeit { get; set; }
         public DateTime? Endzeit { get; set; }
+
+        // Feste Termin- bzw. Ankunftszeit am Ziel; der Ausstieg liegt spätestens dann.
+        public DateTime? Terminzeit { get; set; }
 
         // Optional Fahrer entscheidet selbst
         public int? Reihenfolge { get; set; }

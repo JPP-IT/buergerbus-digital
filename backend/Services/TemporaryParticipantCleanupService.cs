@@ -38,7 +38,7 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
                 t.AnonymisiertAm == null &&
                 t.Fahrt != null &&
                 t.Fahrt.Status == FahrtAbgeschlossenStatus &&
-                (t.Fahrt.Endzeit ?? t.Fahrt.Startzeit) <= grenze)
+                (t.Fahrt.AbgeschlossenAm ?? t.Fahrt.Endzeit ?? t.Fahrt.Startzeit) <= grenze)
             .ToListAsync(cancellationToken);
 
         var anzahlTeilnehmer = teilnehmer.Count;

@@ -1,9 +1,9 @@
-import type { RideFormState } from "../../types/rideFormTypes";
+import type { RideFormField, RideFormState } from "../../types/rideFormTypes";
 
 type ThemeRideFormProps = {
   activeRideForm: RideFormState | null;
   updateRideField: (
-    field: keyof Omit<RideFormState, "passengers">,
+    field: RideFormField,
     value: string,
   ) => void;
 };

@@ -883,7 +883,9 @@ public static class FahrzeugServiceEndpoints
         int defaultDurationMinutes)
     {
         // Ride times in the database are local clock times from the planning form.
-        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        var localNow = RideTimes.LocalNow();
+        // A ride without an end can last until the day after its date, see RideTimeValidationService.
+        var earliestOpenStart = localNow.Date.AddDays(-3);
         var rides = await db.Fahrten.AsNoTracking()
             .Where(ride => ride.FahrzeugId == vehicle.Id && ride.InitiativeId == vehicle.InitiativeId
                 && ride.Fahrttyp != "Vermietung" && ride.Fahrttyp != "rental"
@@ -892,12 +894,15 @@ public static class FahrzeugServiceEndpoints
                 && ride.Status != "Abgeschlossen" && ride.Status != "Completed"
                 && ride.Status != "Gespeichert" && ride.Status != "Saved"
                 && ride.Status != "Entwurf" && ride.Status != "Draft"
-                && (ride.Endzeit ?? ride.Startzeit.AddMinutes(defaultDurationMinutes)) > localNow)
+                && ((ride.Endzeit != null && ride.Endzeit > localNow)
+                    || (ride.Endzeit == null && ride.Startzeit >= earliestOpenStart)))
             .Include(ride => ride.Teilnehmer)
                 .ThenInclude(participant => participant.Teilstrecken)
             .ToListAsync();
 
-        return rides.Any(ride => RideOccupancyService.ForRide(ride, newCapacity, defaultDurationMinutes)?.MaximaleBelegung > newCapacity)
+        return rides.Any(ride =>
+            RideTimes.PlannedEnd(ride, ride.Teilnehmer.SelectMany(participant => participant.Teilstrecken), defaultDurationMinutes) > localNow
+            && RideOccupancyService.ForRide(ride, newCapacity, defaultDurationMinutes)?.MaximaleBelegung > newCapacity)
             ? $"Die Kapazität kann nicht auf {newCapacity} Fahrgastplätze gesenkt werden. Eine laufende oder geplante Fahrt benötigt mehr Plätze."
             : null;
     }

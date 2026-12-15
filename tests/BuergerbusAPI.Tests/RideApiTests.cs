@@ -1,0 +1,140 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
+using BuergerbusAPI.Tests.Seed;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+/// <summary>What the tests of rides have in common: creating, changing and comparing them.</summary>
+public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<SeededApiFixture>
+{
+    private static int lastDay;
+    protected readonly SeededApiFixture api = fixture;
+
+    protected static async Task<List<HttpStatusCode>> TogetherAsync(params Task<HttpResponseMessage>[] requests)
+    {
+        var responses = await Task.WhenAll(requests);
+        var codes = responses.Select(response => response.StatusCode).Order().ToList();
+        foreach (var response in responses)
+            response.Dispose();
+        return codes;
+    }
+
+    protected static DateTime NextStart() => new DateTime(2033, 1, 1, 9, 0, 0).AddDays(Interlocked.Increment(ref lastDay));
+
+    protected static CreateFahrtTeilnehmerDto Passenger(string firstName)
+        => new(null, firstName, "Testgast", null, "+49 000 100", false, $"Abholstelle {firstName}", "Testziel", null, null, null, null);
+
+    protected CreateFahrtRequest Request(DateTime start, params CreateFahrtTeilnehmerDto[] passengers) => new(
+        new FahrtMetaDto("Testfahrt", start.Date, null, "Testziel", "standard", start, start.AddHours(2), "Testbemerkung", "Offen", null, api.Data.VehicleA, null),
+        [.. passengers.Select((passenger, index) => passenger with { Startzeit = start.AddMinutes(10 * index) })]);
+
+    // The same ride again, as the form sends it when nothing was changed.
+    protected static UpdateFahrtRequest Edit(FahrtenDto ride) => new(
+        new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, ride.Zielort, ride.Fahrttyp, ride.Startzeit, ride.Endzeit, ride.Bemerkung, ride.Status, ride.FahrerId, ride.FahrzeugId, null),
+        [.. ride.Teilnehmer.Select(Edit)]);
+
+    protected static CreateFahrtTeilnehmerDto Edit(FahrtTeilnehmerDto passenger)
+    {
+        var segment = passenger.Teilstrecken[0];
+        var wayBack = passenger.Teilstrecken.SingleOrDefault(leg => leg.Art == "Rueckfahrt");
+        return new CreateFahrtTeilnehmerDto(passenger.FahrgastId, passenger.Vorname, passenger.Nachname, null, passenger.Telefonnummer, false,
+            segment.Abholadresse, segment.Zieladresse, segment.Startzeit, segment.Endzeit, null, null, passenger.HatBegleitperson, passenger.Hilfsmittel,
+            segment.Terminzeit, wayBack is null ? null : new CreateRueckfahrtDto(wayBack.Abholadresse, wayBack.Zieladresse, wayBack.Startzeit, wayBack.Endzeit),
+            passenger.Id);
+    }
+
+    protected Task<HttpClient> DispatcherAsync() => api.ClientAsync(TestAccounts.DisponentA);
+
+    protected async Task<FahrtenDto> CreateRideAsync(params CreateFahrtTeilnehmerDto[] passengers)
+    {
+        using var response = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", Request(NextStart(), passengers));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        return await ReadRideAsync((await response.Content.ReadFromJsonAsync<FahrtenDto>())!.Id);
+    }
+
+    protected async Task<FahrtenDto> ReadRideAsync(int id)
+        => (await (await DispatcherAsync()).GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{id}"))!;
+
+    private protected async Task<HttpResponseMessage> PutAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null)
+        => await (await api.ClientAsync(account ?? TestAccounts.DisponentA)).PutAsJsonAsync($"/api/v1/rides/{rideId}", request);
+
+    private protected async Task<FahrtenDto> SaveAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null)
+        => await ReadAnswerAsync(await PutAsync(request, rideId, account));
+
+    protected async Task<HttpResponseMessage> AddAsync(int rideId, CreateFahrtTeilnehmerDto passenger)
+        => await (await DispatcherAsync()).PostAsJsonAsync($"/api/v1/rides/{rideId}/participants", passenger);
+
+    protected async Task<HttpResponseMessage> ChangeAsync(int passengerId, CreateFahrtTeilnehmerDto passenger)
+        => await (await DispatcherAsync()).PutAsJsonAsync($"/api/v1/participants/{passengerId}", passenger);
+
+    protected async Task<HttpResponseMessage> RemoveAsync(int passengerId)
+        => await (await DispatcherAsync()).DeleteAsync($"/api/v1/participants/{passengerId}");
+
+    protected async Task<HttpResponseMessage> AssignAsync(int rideId, string what)
+        => await (await DispatcherAsync()).PatchAsync($"/api/v1/rides/{rideId}/{what}", null);
+
+    protected async Task<HttpResponseMessage> RegisterAsync(int rideId)
+        => await (await api.ClientAsync(TestAccounts.FahrerA)).PostAsync($"/api/v1/rides/{rideId}/self-registration", null);
+
+    protected async Task<HttpResponseMessage> DeleteAsync(int rideId)
+        => await (await DispatcherAsync()).DeleteAsync($"/api/v1/rides/{rideId}");
+
+    protected static async Task<FahrtenDto> ReadAnswerAsync(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+            return (await response.Content.ReadFromJsonAsync<FahrtenDto>())!;
+        }
+    }
+
+    protected async Task<HttpResponseMessage> CheckAsync(int passengerId, bool isChecked = true)
+        => await (await DispatcherAsync()).PatchAsJsonAsync($"/api/v1/participants/{passengerId}/completion", new FahrtTeilnehmerCheckDto(isChecked));
+
+    protected async Task CheckOffAsync(int passengerId, bool isChecked = true)
+    {
+        using var response = await CheckAsync(passengerId, isChecked);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+    }
+
+    protected Task<int> AddRegularPassengerAsync(string? firstName = null, string? lastName = null) => api.WithDbAsync(async db =>
+    {
+        var passenger = new Fahrgast
+        {
+            InitiativeId = api.Data.InitiativeA, Vorname = firstName ?? "Testgast", Nachname = lastName ?? $"Stamm {Guid.NewGuid():N}", Adresse = "Teststraße 1, 00000 Testort",
+            Telefonnummer = "+49 000 111", Aktiv = true, AngelegtAm = DateTime.UtcNow
+        };
+        db.Fahrgaeste.Add(passenger);
+        await db.SaveChangesAsync();
+        return passenger.Id;
+    });
+
+    protected Task<int> AddVehicleAsync(byte capacity, bool isActive = true) => api.WithDbAsync(async db =>
+    {
+        var vehicle = new Fahrzeug
+        {
+            InitiativeId = api.Data.InitiativeA, Kennzeichen = $"T-{Guid.NewGuid():N}"[..10], Bezeichnung = "Testbus", Kapazitaet = capacity,
+            Status = "Einsatzbereit", Aktiv = isActive, Betriebsaufnahme = new DateTime(2026, 1, 1)
+        };
+        db.Fahrzeuge.Add(vehicle);
+        await db.SaveChangesAsync();
+        return vehicle.Id;
+    });
+
+    protected static async Task AssertRefusedAsync(HttpStatusCode status, string reason, HttpResponseMessage response)
+    {
+        using (response)
+        {
+            await ApiAssert.StatusAsync(status, response);
+            Assert.Contains(reason, await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    // Compares every field, also of the passengers and their route segments.
+    protected static void AssertSame<T>(T expected, T actual)
+        => Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
+}

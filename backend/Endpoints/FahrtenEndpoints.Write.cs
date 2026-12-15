@@ -4,7 +4,6 @@ using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
-using System.Security.Claims;
 
 namespace BuergerbusAPI.Endpoints;
 
@@ -28,7 +27,12 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            // Nobody is in the ride yet, so there are no ids to keep.
+            request = request with { Teilnehmer = request.Teilnehmer.Select(passenger => passenger with { Id = null }).ToList() };
+
+            await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await LockRegularPassengersAsync(db, request.Teilnehmer);
+
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration);
             if (validation is not null)
@@ -36,59 +40,56 @@ public static partial class FahrtenEndpoints
                 return validation;
             }
 
-            try
+            var userId = AuthUtils.GetUserId(httpContext.User)!.Value;
+            var ride = new Fahrten
             {
-                var ride = await MaterializeRideAsync(db, httpContext.User, request);
-                await transaction.CommitAsync();
+                InitiativeId = AuthUtils.IsAdmin(httpContext.User) && request.Fahrt.InitiativeId.HasValue
+                    ? request.Fahrt.InitiativeId.Value
+                    : AuthUtils.GetInitiativeId(httpContext.User)!.Value,
+                AngelegtVonUserId = userId,
+                AngelegtAm = DateTime.UtcNow
+            };
 
-                var loaded = await db.Fahrten
-                    .Include(f => f.Fahrzeug)
-                    .Include(f => f.Teilnehmer)
-                        .ThenInclude(tp => tp.Fahrgast)
-                    .Include(f => f.Teilnehmer)
-                        .ThenInclude(tp => tp.Teilstrecken)
-                            .ThenInclude(t => t.Fahrgast)
-                    .Include(f => f.Teilstrecken)
-                        .ThenInclude(t => t.Fahrgast)
-                    .FirstAsync(f => f.Id == ride.Id);
+            var saved = await SaveRideAsync(db, httpContext, ride, async () =>
+            {
+                db.Fahrten.Add(ride);
+                ApplyRideMetadata(ride, request.Fahrt);
+                await ApplyPassengersAsync(db, ride, request.Teilnehmer);
+            }, () => audit.WriteAsync("Created", "Ride", "Success", userId, ride.Id.ToString(), ride.InitiativeId, new
+            {
+                title = ride.Titel,
+                date = ride.Datum.ToString("yyyy-MM-dd"),
+                status = ride.Status,
+                driverId = ride.FahrerId,
+                vehicleId = ride.FahrzeugId,
+                participantCount = ride.Teilnehmer.Count
+            }));
+            if (saved is null)
+            {
+                return Results.Problem(NotSaved);
+            }
 
-                await audit.WriteAsync("Created", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), loaded.Id.ToString(), loaded.InitiativeId, new
-                {
-                    title = loaded.Titel,
-                    date = loaded.Datum.ToString("yyyy-MM-dd"),
-                    status = loaded.Status,
-                    driverId = loaded.FahrerId,
-                    vehicleId = loaded.FahrzeugId,
-                    participantCount = loaded.Teilnehmer.Count
-                });
-
-                // If a driver was assigned during creation, notify them
-                if (request.Fahrt.FahrerId.HasValue && !IsSavedRideStatus(loaded.Status))
+            // If a driver was assigned during creation, notify them
+            if (ride.FahrerId.HasValue && !IsSavedRideStatus(ride.Status))
+            {
+                try
                 {
                     var assignedDriver = await db.Fahrer
                         .Include(f => f.Benutzer)
-                        .FirstOrDefaultAsync(f => f.Id == request.Fahrt.FahrerId.Value);
+                        .FirstOrDefaultAsync(f => f.Id == ride.FahrerId.Value);
 
                     if (assignedDriver is not null)
                     {
-                        try
-                        {
-                            await tripEmailService.SendTripDriverAssignedEmailAsync(loaded, assignedDriver, httpContext.User);
-                        }
-                        catch (Exception)
-                        {
-                            // Swallow to avoid breaking the primary operation
-                        }
+                        await tripEmailService.SendTripDriverAssignedEmailAsync(ride, assignedDriver, httpContext.User);
                     }
                 }
+                catch (Exception)
+                {
+                    // Swallow to avoid breaking the primary operation
+                }
+            }
 
-                return Results.Ok((await ToDtosAsync(db, [loaded], defaultDuration)).Single());
-            }
-            catch (Exception)
-            {
-                await transaction.RollbackAsync();
-                return Results.Problem("Fahrt konnte nicht gespeichert werden.");
-            }
+            return Results.Ok(saved);
         })
         .RequireAuthorization();
 
@@ -109,125 +110,85 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-            await RideOccupancyService.LockRideAsync(db, id);
-            var existing = await db.Fahrten
-                .Include(f => f.Teilnehmer)
-                    .ThenInclude(tp => tp.Teilstrecken)
-                .FirstOrDefaultAsync(f => f.Id == id);
-
-            if (existing is null)
+            var ride = await LoadRideAsync(db, id, request.Teilnehmer);
+            if (ride is null)
             {
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = ValidateRideAccess(httpContext.User, existing, request.Fahrt.InitiativeId);
+            var access = ValidateRideAccess(httpContext.User, ride, request.Fahrt.InitiativeId);
             if (access is not null)
             {
                 return access;
             }
 
             // Without a stated initiative the ride stays where it is, also for an admin of another one.
-            request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? existing.InitiativeId } };
+            request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? ride.InitiativeId } };
 
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
-            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, id);
+            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, ride);
             if (writeValidation is not null)
             {
                 return writeValidation;
             }
 
             // Capture old relevant values to decide whether to send change notifications
-            var oldSnapshot = new
+            var old = new { ride.Fahrttyp, ride.Datum, ride.Startzeit, ride.Endzeit, ride.Zielort, ride.FahrzeugId, ride.Status, ride.FahrerId };
+            var changedFields = new List<string>();
+
+            var saved = await SaveRideAsync(db, httpContext, ride, async () =>
             {
-                Fahrttyp = existing.Fahrttyp,
-                Datum = existing.Datum,
-                Startzeit = existing.Startzeit,
-                Endzeit = existing.Endzeit,
-                Zielort = existing.Zielort,
-                FahrzeugId = existing.FahrzeugId,
-                Status = existing.Status,
-                FahrerId = existing.FahrerId
-            };
+                ApplyRideMetadata(ride, request.Fahrt);
+                await ApplyPassengersAsync(db, ride, request.Teilnehmer);
+            }, () =>
+            {
+                if (old.Datum != ride.Datum) changedFields.Add($"Datum: {old.Datum:dd.MM.yyyy} → {ride.Datum:dd.MM.yyyy}");
+                // The times have a date too. If only the day changes, they are still the same for the driver.
+                if (old.Startzeit - old.Datum.Date != ride.Startzeit - ride.Datum.Date) changedFields.Add($"Startzeit: {old.Startzeit:HH\\:mm} → {ride.Startzeit:HH\\:mm}");
+                if (old.Endzeit - old.Datum.Date != ride.Endzeit - ride.Datum.Date) changedFields.Add("Endzeit wurde geändert");
+                if (!string.Equals(old.Zielort, ride.Zielort, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Ziel wurde geändert");
+                if (!string.Equals(old.Fahrttyp, ride.Fahrttyp, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Fahrtart wurde geändert");
+                if (old.FahrzeugId != ride.FahrzeugId) changedFields.Add("Fahrzeug wurde geändert");
+                if (!string.Equals(old.Status, ride.Status, StringComparison.OrdinalIgnoreCase)) changedFields.Add($"Status: {old.Status ?? "nicht angegeben"} → {ride.Status ?? "nicht angegeben"}");
+
+                return audit.WriteAsync("Updated", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), ride.Id.ToString(), ride.InitiativeId, new
+                {
+                    title = ride.Titel,
+                    changes = changedFields,
+                    driverChanged = old.FahrerId != ride.FahrerId,
+                    participantCount = ride.Teilnehmer.Count
+                });
+            });
+            if (saved is null)
+            {
+                return Results.Problem(NotSaved);
+            }
 
             try
             {
-                db.Teilstrecken.RemoveRange(existing.Teilstrecken);
-                db.FahrtTeilnehmer.RemoveRange(existing.Teilnehmer);
-                await db.SaveChangesAsync();
-
-                var updatedRide = await MaterializeRideAsync(db, httpContext.User, new CreateFahrtRequest(request.Fahrt, request.Teilnehmer), existing.Id);
-                await transaction.CommitAsync();
-
-                var loaded = await db.Fahrten
-                    .Include(f => f.Fahrzeug)
-                    .Include(f => f.Teilnehmer)
-                        .ThenInclude(tp => tp.Fahrgast)
-                    .Include(f => f.Teilnehmer)
-                        .ThenInclude(tp => tp.Teilstrecken)
-                            .ThenInclude(t => t.Fahrgast)
-                    .Include(f => f.Teilstrecken)
-                        .ThenInclude(t => t.Fahrgast)
-                    .FirstAsync(f => f.Id == updatedRide.Id);
-
-                // Determine relevant changes
-                bool relevantChanged = !string.Equals(oldSnapshot.Fahrttyp, loaded.Fahrttyp, StringComparison.OrdinalIgnoreCase)
-                    || oldSnapshot.Datum != loaded.Datum
-                    || oldSnapshot.Startzeit != loaded.Startzeit
-                    || oldSnapshot.Endzeit != loaded.Endzeit
-                    || !string.Equals(oldSnapshot.Zielort, loaded.Zielort, StringComparison.OrdinalIgnoreCase)
-                    || oldSnapshot.FahrzeugId != loaded.FahrzeugId
-                    || !string.Equals(oldSnapshot.Status, loaded.Status, StringComparison.OrdinalIgnoreCase);
-
-                var changedFields = new List<string>();
-                if (oldSnapshot.Datum != loaded.Datum) changedFields.Add($"Datum: {oldSnapshot.Datum:dd.MM.yyyy} → {loaded.Datum:dd.MM.yyyy}");
-                if (oldSnapshot.Startzeit != loaded.Startzeit) changedFields.Add($"Startzeit: {oldSnapshot.Startzeit:HH\\:mm} → {loaded.Startzeit:HH\\:mm}");
-                if (oldSnapshot.Endzeit != loaded.Endzeit) changedFields.Add("Endzeit wurde geändert");
-                if (!string.Equals(oldSnapshot.Zielort, loaded.Zielort, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Ziel wurde geändert");
-                if (!string.Equals(oldSnapshot.Fahrttyp, loaded.Fahrttyp, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Fahrtart wurde geändert");
-                if (oldSnapshot.FahrzeugId != loaded.FahrzeugId) changedFields.Add("Fahrzeug wurde geändert");
-                if (!string.Equals(oldSnapshot.Status, loaded.Status, StringComparison.OrdinalIgnoreCase)) changedFields.Add($"Status: {oldSnapshot.Status ?? "nicht angegeben"} → {loaded.Status ?? "nicht angegeben"}");
-
-                await audit.WriteAsync("Updated", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), loaded.Id.ToString(), loaded.InitiativeId, new
+                // Drivers do not see drafts, so a ride that was one is new to them.
+                var isNewToDriver = old.FahrerId != ride.FahrerId || IsSavedRideStatus(old.Status);
+                if (ride.FahrerId.HasValue && (isNewToDriver || changedFields.Count > 0) && !IsSavedRideStatus(ride.Status))
                 {
-                    title = loaded.Titel,
-                    changes = changedFields,
-                    driverChanged = oldSnapshot.FahrerId != loaded.FahrerId,
-                    participantCount = loaded.Teilnehmer.Count
-                });
-
-                try
-                {
-                    // If driver changed and new driver assigned -> send assigned email
-                    if (oldSnapshot.FahrerId != loaded.FahrerId && loaded.FahrerId.HasValue && !IsSavedRideStatus(loaded.Status))
+                    // A driver who is blocked or has moved to another initiative stays in the ride, but gets no more data of it.
+                    var driver = await db.Fahrer.Include(f => f.Benutzer)
+                        .FirstOrDefaultAsync(f => f.Id == ride.FahrerId.Value && f.Aktiv && f.Benutzer!.InitiativeId == ride.InitiativeId);
+                    if (driver is not null && isNewToDriver)
                     {
-                        var newDriver = await db.Fahrer.Include(f => f.Benutzer).FirstOrDefaultAsync(f => f.Id == loaded.FahrerId.Value);
-                        if (newDriver is not null)
-                        {
-                            await tripEmailService.SendTripDriverAssignedEmailAsync(loaded, newDriver, httpContext.User);
-                        }
+                        await tripEmailService.SendTripDriverAssignedEmailAsync(ride, driver, httpContext.User);
                     }
-                    else if (loaded.FahrerId.HasValue && relevantChanged && !IsSavedRideStatus(loaded.Status))
+                    else if (driver is not null)
                     {
-                        var driver = await db.Fahrer.Include(f => f.Benutzer).FirstOrDefaultAsync(f => f.Id == loaded.FahrerId.Value);
-                        if (driver is not null)
-                        {
-                            await tripEmailService.SendTripUpdatedEmailAsync(loaded, driver, string.Join("\n", changedFields));
-                        }
+                        await tripEmailService.SendTripUpdatedEmailAsync(ride, driver, string.Join("\n", changedFields));
                     }
                 }
-                catch (Exception)
-                {
-                    // Do not fail the request if email notification fails
-                }
-
-                return Results.Ok((await ToDtosAsync(db, [loaded], defaultDuration)).Single());
             }
             catch (Exception)
             {
-                await transaction.RollbackAsync();
-                return Results.Problem("Fahrt konnte nicht gespeichert werden.");
+                // Do not fail the request if email notification fails
             }
+
+            return Results.Ok(saved);
         })
         .RequireAuthorization();
 
@@ -243,11 +204,7 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var ride = await db.Fahrten
-                .Include(f => f.Teilnehmer)
-                    .ThenInclude(tp => tp.Teilstrecken)
-                .FirstOrDefaultAsync(f => f.Id == id);
-
+            var ride = await LoadRideAsync(db, id);
             if (ride is null)
             {
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
@@ -269,177 +226,68 @@ public static partial class FahrtenEndpoints
                 status = ride.Status,
                 participantCount = ride.Teilnehmer.Count
             });
+            await db.Database.CommitTransactionAsync();
 
             return Results.Ok("Fahrt wurde gelöscht.");
         })
         .RequireAuthorization();
     }
 
-    private static string ResolveWriteStatus(FahrtMetaDto meta)
+    // Sets the status and, with it, the moment the ride was completed. The last check mark completes a ride,
+    // but so can removing the last passenger who was not checked off yet.
+    private static void ApplyStatus(Fahrten ride)
     {
-        if (IsSavedRideStatus(meta.Status))
+        ride.Status = ResolveStatus(ride);
+        if (string.Equals(ride.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase))
         {
-            return "Gespeichert";
+            ride.AbgeschlossenAm ??= DateTime.UtcNow;
+        }
+        else
+        {
+            ride.AbgeschlossenAm = null;
+        }
+    }
+
+    // The status follows from the ride itself. Only drafts and cancelled rides keep theirs.
+    private static string ResolveStatus(Fahrten ride)
+    {
+        if (IsDraft(ride.Status) || IsCancelledRideStatus(ride.Status))
+        {
+            return ride.Status;
         }
 
-        if (IsRentalRide(meta.Fahrttyp))
+        if (IsRentalRide(ride.Fahrttyp))
         {
             return "Vermietung";
         }
 
-        if (meta.FahrerId.HasValue)
+        if (ride.Teilnehmer.Count > 0 && ride.Teilnehmer.All(passenger => passenger.IstAbgehakt))
+        {
+            return "Abgeschlossen";
+        }
+
+        if (ride.FahrerId.HasValue)
         {
             return "Zugewiesen";
         }
 
-        return IsThemeRide(meta.Fahrttyp) ? "Themenfahrt" : "Offen";
+        return IsThemeRide(ride.Fahrttyp) ? "Themenfahrt" : "Offen";
     }
 
-    private static void ApplyRideMetadata(Fahrten ride, FahrtMetaDto meta, int initiativeId, int userId)
+    private static void ApplyRideMetadata(Fahrten ride, FahrtMetaDto meta)
     {
         ride.Titel = meta.Titel;
         ride.Datum = meta.Datum;
         ride.DatumBis = meta.DatumBis;
         ride.Zielort = meta.Zielort;
         ride.Fahrttyp = meta.Fahrttyp;
-        ride.Startzeit = meta.Startzeit;
+        // Only a draft gets here without a departure, see RideTimeValidationService. It is kept at midnight of
+        // its day, which the dashboard reads as a draft without departure.
+        ride.Startzeit = meta.Startzeit == default ? meta.Datum.Date : meta.Startzeit;
         ride.Endzeit = meta.Endzeit;
         ride.Bemerkung = meta.Bemerkung;
-        ride.Status = ResolveWriteStatus(meta);
+        ride.Status = IsSavedRideStatus(meta.Status) ? "Gespeichert" : "Offen";
         ride.FahrerId = meta.FahrerId;
         ride.FahrzeugId = meta.FahrzeugId;
-        ride.InitiativeId = initiativeId;
-        ride.AngelegtVonUserId = userId;
-        ride.AngelegtAm = DateTime.UtcNow;
-    }
-
-    private static async Task<Fahrten> MaterializeRideAsync(
-        AppDbContext db,
-        ClaimsPrincipal principal,
-        CreateFahrtRequest request,
-        int? existingRideId = null)
-    {
-        var userId = AuthUtils.GetUserId(principal)!.Value;
-        var isAdmin = AuthUtils.IsAdmin(principal);
-        var targetInitiativeId = isAdmin && request.Fahrt.InitiativeId.HasValue
-            ? request.Fahrt.InitiativeId.Value
-            : AuthUtils.GetInitiativeId(principal)!.Value;
-
-        var ride = existingRideId.HasValue
-            ? await db.Fahrten
-                .Include(f => f.Teilnehmer)
-                    .ThenInclude(tp => tp.Teilstrecken)
-                .FirstAsync(f => f.Id == existingRideId.Value)
-            : new Fahrten();
-
-        if (existingRideId.HasValue)
-        {
-            db.Teilstrecken.RemoveRange(ride.Teilstrecken);
-            db.FahrtTeilnehmer.RemoveRange(ride.Teilnehmer);
-        }
-
-        ApplyRideMetadata(ride, request.Fahrt, targetInitiativeId, userId);
-
-        ride.Teilnehmer.Clear();
-        ride.Teilstrecken.Clear();
-
-        foreach (var (participantRequest, index) in request.Teilnehmer.Select((value, index) => (value, index)))
-        {
-            FahrtTeilnehmer? savedParticipant = null;
-            Fahrgast? savedGuest = null;
-
-            if (participantRequest.FahrgastId.HasValue)
-            {
-                savedGuest = await db.Fahrgaeste.FirstAsync(f => f.Id == participantRequest.FahrgastId.Value);
-                savedGuest.LetzteNutzung = ride.Startzeit;
-
-                savedParticipant = new FahrtTeilnehmer
-                {
-                    FahrgastId = savedGuest.Id,
-                    Vorname = savedGuest.Vorname,
-                    Nachname = savedGuest.Nachname,
-                    Adresse = savedGuest.Adresse,
-                    Telefonnummer = savedGuest.Telefonnummer,
-                    IstTemporaer = false,
-                    AlsStammgastGespeichert = false,
-                };
-            }
-            else if (participantRequest.AlsStammgastSpeichern)
-            {
-                var stammgastAdresse = !string.IsNullOrWhiteSpace(participantRequest.Adresse)
-                    ? participantRequest.Adresse.Trim()
-                    : participantRequest.Abholadresse.Trim();
-
-                savedGuest = new Fahrgast
-                {
-                    Vorname = participantRequest.Vorname.Trim(),
-                    Nachname = participantRequest.Nachname.Trim(),
-                    Adresse = stammgastAdresse,
-                    Email = null,
-                    Telefonnummer = string.IsNullOrWhiteSpace(participantRequest.Telefonnummer) ? null : participantRequest.Telefonnummer.Trim(),
-                    Bemerkung = null,
-                    AngelegtAm = DateTime.UtcNow,
-                    GeaendertAm = null,
-                    LetzteNutzung = ride.Startzeit,
-                    Aktiv = true,
-                    InitiativeId = targetInitiativeId,
-                };
-
-                db.Fahrgaeste.Add(savedGuest);
-
-                savedParticipant = new FahrtTeilnehmer
-                {
-                    Fahrgast = savedGuest,
-                    Vorname = savedGuest.Vorname,
-                    Nachname = savedGuest.Nachname,
-                    Adresse = stammgastAdresse,
-                    Telefonnummer = savedGuest.Telefonnummer,
-                    IstTemporaer = false,
-                    AlsStammgastGespeichert = true,
-                };
-            }
-            else
-            {
-                savedParticipant = new FahrtTeilnehmer
-                {
-                    FahrgastId = null,
-                    Vorname = participantRequest.Vorname.Trim(),
-                    Nachname = participantRequest.Nachname.Trim(),
-                    Adresse = string.IsNullOrWhiteSpace(participantRequest.Adresse) ? null : participantRequest.Adresse.Trim(),
-                    Telefonnummer = string.IsNullOrWhiteSpace(participantRequest.Telefonnummer) ? null : participantRequest.Telefonnummer.Trim(),
-                    IstTemporaer = true,
-                    AlsStammgastGespeichert = false,
-                };
-            }
-
-            savedParticipant.HatBegleitperson = participantRequest.HatBegleitperson;
-            savedParticipant.Hilfsmittel = string.IsNullOrWhiteSpace(participantRequest.Hilfsmittel)
-                ? null
-                : participantRequest.Hilfsmittel.Trim();
-            ride.Teilnehmer.Add(savedParticipant);
-
-            savedParticipant.Teilstrecken.Add(new Teilstrecke
-            {
-                Fahrt = ride,
-                FahrtTeilnehmer = savedParticipant,
-                Abholadresse = participantRequest.Abholadresse.Trim(),
-                Zieladresse = participantRequest.Zieladresse.Trim(),
-                Startzeit = participantRequest.Startzeit,
-                Endzeit = participantRequest.Endzeit,
-                Reihenfolge = participantRequest.Reihenfolge ?? index + 1,
-                Status = participantRequest.Status,
-                Fahrgast = savedGuest,
-                FahrgastId = savedGuest != null && savedGuest.Id > 0 ? savedGuest.Id : null,
-            });
-        }
-
-        if (!existingRideId.HasValue)
-        {
-            db.Fahrten.Add(ride);
-        }
-
-        await db.SaveChangesAsync();
-
-        return ride;
     }
 }

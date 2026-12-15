@@ -41,7 +41,7 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 
 - Der Titel einer Vermietung ist der Name des Mieters, das Ziel einer Rückfahrt oft eine Wohnadresse. Deshalb fehlen beide in der Übersicht. Der Titel einer Themenfahrt richtet sich an alle und darf keine Namen enthalten.
 - `nurUebersicht` sagt der Oberfläche, dass Angaben fehlen. Sie lässt diese Felder weg und zeigt beim Aufklappen einer Standard- oder Themenfahrt einen Hinweis.
-- Eine laufende Fahrt hat kein Ende mehr, sobald der erste Fahrgast abgehakt ist. In der Übersicht steht dann die letzte Ankunfts- oder Abholzeit, wie sie auch der Kalender für die eigene Fahrt zeigt.
+- Ältere Fahrten können ohne Ende gespeichert sein, weil der erste Haken es früher gelöscht hat. In der Übersicht steht dann die letzte Ankunfts- oder Abholzeit, wie sie auch der Kalender für die eigene Fahrt zeigt.
 - Alte Fahrten ohne Teilstrecke haben die Abholadresse nur beim Fahrgast. Nur dann bekommt der Fahrer sie von dort.
 - Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten.
 
@@ -50,7 +50,7 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die Fahrt dahinter. `GET /api/v1/vehicles/occupancy` liefert je Eintrag nur Fahrzeug, Beginn und Ende. Wer dort ein Feld ergänzt, zeigt es allen Gästen.
 
 - Entwürfe, stornierte Fahrten und Fahrten ohne Fahrzeug stehen nicht darin.
-- Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt, sobald bei mehreren Fahrgästen der erste abgehakt ist. Beim letzten Haken trägt der Server dessen Zeitpunkt als Ende ein, der hier nicht zählt.
+- Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt nur bei älteren Fahrten. Haken ändern die geplanten Zeiten nicht mehr.
 - Die Oberfläche zeigt je Fahrzeug eine Farbe. Ein Klick auf einen Tag öffnet die Tagesansicht.
 
 ## Neue Endpunkte

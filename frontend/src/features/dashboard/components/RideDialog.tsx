@@ -1,7 +1,7 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { X } from "lucide-react";
 
-import type { RideFormState } from "../types/rideFormTypes";
+import type { FollowingDayTarget, RideFormField, RideFormState } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
@@ -32,9 +32,9 @@ type RideDialogProps = {
   rentalName: string;
   setRentalName: Dispatch<SetStateAction<string>>;
   rentalDateFrom: string;
-  setRentalDateFrom: Dispatch<SetStateAction<string>>;
+  setRentalDateFrom: (value: string) => void;
   rentalDateTo: string;
-  setRentalDateTo: Dispatch<SetStateAction<string>>;
+  setRentalDateTo: (value: string) => void;
   rentalTimeFrom: string;
   setRentalTimeFrom: Dispatch<SetStateAction<string>>;
   rentalTimeTo: string;
@@ -49,7 +49,7 @@ type RideDialogProps = {
   defaultRideDurationMinutes: number;
 
   updateRideField: (
-    field: keyof Omit<RideFormState, "passengers">,
+    field: RideFormField,
     value: string,
   ) => void;
 
@@ -68,6 +68,7 @@ type RideDialogProps = {
   ) => void;
 
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
+  setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
 
   autofillFahrer: (selectedFahrerId: number) => void;
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
@@ -111,14 +112,26 @@ export function RideDialog({
   updatePassengerField,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
+  setFollowingDay,
   autofillFahrer,
   autofillFahrzeug,
   addPassengerField,
   removePassengerField,
   saveRide,
 }: RideDialogProps) {
+  const [isSaving, setIsSaving] = useState(false);
+
   if (!isOpen) {
     return null;
+  }
+
+  async function save(status?: RideStatus) {
+    setIsSaving(true);
+    try {
+      await saveRide(status);
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -158,7 +171,10 @@ export function RideDialog({
             </div>
           ) : null}
 
-          <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
+          {/* Another type starts with an empty form. Saving that would delete the passengers of the ride. */}
+          {rideInEditId === null ? (
+            <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
+          ) : null}
 
           {rideType !== "rental" ? (
             <label className="mt-6 block text-sm font-semibold text-slate-700">
@@ -210,6 +226,7 @@ export function RideDialog({
               autofillFahrzeug={autofillFahrzeug}
               autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
               updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}
+              setFollowingDay={setFollowingDay}
               addPassengerField={addPassengerField}
               removePassengerField={removePassengerField}
             />
@@ -255,8 +272,8 @@ export function RideDialog({
             </button>
             <button
               type="button"
-              onClick={() => saveRide("saved")}
-              disabled={isRideCrudRestricted}
+              onClick={() => save("saved")}
+              disabled={isRideCrudRestricted || isSaving}
               className="min-h-11 w-full rounded-2xl border border-[#0053a0]/30 bg-[#0053a0]/8 px-5 py-2.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/15 sm:w-auto"
             >
               {rideInEditId !== null
@@ -265,8 +282,8 @@ export function RideDialog({
             </button>
             <button
               type="button"
-              onClick={() => saveRide()}
-              disabled={isRideCrudRestricted}
+              onClick={() => save()}
+              disabled={isRideCrudRestricted || isSaving}
               className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 sm:w-auto"
             >
               {rideInEditId !== null

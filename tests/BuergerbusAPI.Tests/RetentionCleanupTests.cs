@@ -804,7 +804,7 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
 [Trait("Anforderung", "F14")]
 public sealed class RetentionSettingsMigrationTests
 {
-    private const string PreviousMigration = "20261214100722_AddRideParticipantCapacity";
+    private const string PreviousMigration = "20261215145253_ClearRemainingCheckMarkEnds";
 
     [MariaDbFact]
     public async Task ExistingSettingsGetTheProposedPeriods()

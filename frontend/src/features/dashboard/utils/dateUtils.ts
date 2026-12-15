@@ -28,12 +28,24 @@ export function isSameDay(left: Date, right: Date) {
     && left.getDate() === right.getDate()
 }
 
+/** The calendar day of a local date as "YYYY-MM-DD". Not toISOString, which gives the day in UTC. */
 export function toDateKey(date: Date) {
-  return date.toISOString().slice(0, 10)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
-const dateInputFormatter = new Intl.DateTimeFormat('en-CA')
+/**
+ * Reads "YYYY-MM-DD" from a date input as local midnight. new Date("YYYY-MM-DD") would read it as midnight
+ * in UTC, which is the previous day west of Greenwich.
+ */
+export function parseDateInputValue(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return normalizeDate(new Date(value))
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
 
 export function toDateInputValue(date: Date) {
-  return dateInputFormatter.format(date)
+  return toDateKey(date)
 }
