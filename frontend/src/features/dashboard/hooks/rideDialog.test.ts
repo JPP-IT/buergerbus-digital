@@ -397,8 +397,16 @@ const notice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
 }))
 assertEqual(['Termin am 23.12.2026: Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', 'Trotzdem speichern'].map((text) => notice.includes(text)), [true, true], 'Hinweis nennt den Termin')
-// Only the list scrolls; the button stays below it, also with many overlaps on a phone.
-assertEqual([notice.indexOf('<ul class="mt-2 max-h-48') >= 0, notice.indexOf('</ul>') < notice.indexOf('Trotzdem speichern'), notice.match(/overflow-y-auto/g)?.length],
+// Only the list scrolls; the button stays below it, also with many overlaps on a phone held sideways, where
+// the list takes a fifth of the height at most.
+assertEqual([notice.indexOf('<ul class="mt-2 max-h-[min(12rem,20dvh)]') >= 0, notice.indexOf('</ul>') < notice.indexOf('Trotzdem speichern'), notice.match(/overflow-y-auto/g)?.length],
   [true, true, 1], 'Hinweis: nur die Liste scrollt')
+// While saving, the button keeps the focus: it is marked, not disabled.
+const savingNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
+  isSaving: true, onConfirm: nothing,
+  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [] },
+}))
+assertEqual([savingNotice.includes('aria-disabled="true"'), /\sdisabled=""/.test(savingNotice), /\sdisabled=""|aria-disabled="/.test(notice)],
+  [true, false, false], 'Hinweis: beim Speichern nur aria-disabled')
 
 await vite.close()

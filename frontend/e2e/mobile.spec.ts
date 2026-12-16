@@ -246,7 +246,7 @@ test.describe('F15 keyboard', () => {
     const day = await openToday(page)
     await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
     const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
-    await expect(form.getByRole('button', { name: 'Dialog schliessen' })).toBeFocused()
+    await expect(form.getByRole('button', { name: 'Dialog schließen' })).toBeFocused()
 
     for (let tab = 0; tab < 60; tab++) await page.keyboard.press('Tab')
     expect(await form.evaluate(element => element.contains(document.activeElement))).toBe(true)

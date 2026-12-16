@@ -11,7 +11,8 @@ type RideOverlapNoticeProps = {
 };
 
 // Overlaps are a hint, not a refusal (F09): the planner checks them and saves anyway, or changes the ride.
-// Only the list scrolls, so that the button stays in sight also with many overlaps and on a phone.
+// Only the list scrolls, so that the button stays in sight also with many overlaps and on a phone held
+// sideways, where a fifth of the screen height is all the list may take.
 export function RideOverlapNotice({ warning, isSaving, onConfirm }: RideOverlapNoticeProps) {
   return (
     <div
@@ -22,7 +23,7 @@ export function RideOverlapNotice({ warning, isSaving, onConfirm }: RideOverlapN
         <AlertTriangle className="h-4 w-4" aria-hidden="true" />
         Mögliche Überschneidung: {warning.message}
       </p>
-      <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+      <ul className="mt-2 max-h-[min(12rem,20dvh)] list-disc space-y-1 overflow-y-auto pl-5">
         {warning.overlaps.map((overlap, index) => (
           <li key={`${overlap.termin ?? ""}-${overlap.fahrtId}-${overlap.art}-${index}`}>
             {overlap.termin ? `Termin am ${formatGermanDate(overlap.termin)}: ` : ""}
@@ -37,8 +38,8 @@ export function RideOverlapNotice({ warning, isSaving, onConfirm }: RideOverlapN
         <button
           type="button"
           onClick={onConfirm}
-          disabled={isSaving}
-          className="min-h-11 shrink-0 rounded-2xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700"
+          aria-disabled={isSaving || undefined}
+          className="min-h-11 shrink-0 rounded-2xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700 aria-disabled:opacity-60"
         >
           Trotzdem speichern
         </button>

@@ -1,4 +1,4 @@
-import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { X } from "lucide-react";
 
 import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange } from "../types/rideFormTypes";
@@ -129,6 +129,9 @@ export function RideDialog({
   saveRide,
 }: RideDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
+  // While saving, the buttons are only marked with aria-disabled: the focus stays on them and in the dialog.
+  // The ref keeps a second tap from saving twice before the state has been rendered.
+  const savingRuns = useRef(false);
   const headingId = useId();
   // The keyboard stays in the form instead of reaching the day behind it. Escape does not close it, because
   // all entries would be gone.
@@ -147,10 +150,16 @@ export function RideDialog({
     && Boolean(activeRideForm?.loadedRide?.series) && activeRideForm?.seriesScope === "following";
 
   async function save(status?: RideStatus, options?: WriteOptions) {
+    if (savingRuns.current || isRideCrudRestricted) {
+      return;
+    }
+
+    savingRuns.current = true;
     setIsSaving(true);
     try {
       await saveRide(status, options);
     } finally {
+      savingRuns.current = false;
       setIsSaving(false);
     }
   }
@@ -184,7 +193,7 @@ export function RideDialog({
               type="button"
               onClick={closeRideDialog}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white transition hover:bg-white/15"
-              aria-label="Dialog schliessen"
+              aria-label="Dialog schließen"
             >
               <X className="h-7 w-7" aria-hidden="true" />
             </button>
@@ -317,8 +326,9 @@ export function RideDialog({
             <button
               type="button"
               onClick={() => save("saved")}
-              disabled={isRideCrudRestricted || isSaving}
-              className="min-h-11 w-full rounded-2xl border border-[#0053a0]/30 bg-[#0053a0]/8 px-5 py-2.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/15 sm:w-auto"
+              disabled={isRideCrudRestricted}
+              aria-disabled={isSaving || undefined}
+              className="min-h-11 w-full rounded-2xl border border-[#0053a0]/30 bg-[#0053a0]/8 px-5 py-2.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/15 aria-disabled:opacity-60 sm:w-auto"
             >
               {rideInEditId !== null
                 ? "Entwurf speichern"
@@ -327,8 +337,9 @@ export function RideDialog({
             <button
               type="button"
               onClick={() => save()}
-              disabled={isRideCrudRestricted || isSaving}
-              className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 sm:w-auto"
+              disabled={isRideCrudRestricted}
+              aria-disabled={isSaving || undefined}
+              className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 aria-disabled:opacity-60 sm:w-auto"
             >
               {rideInEditId !== null
                 ? changesFollowingDates
