@@ -47,7 +47,8 @@ function ProfilePage() {
   })
 
   const [phoneError, setPhoneError] = useState('')
-  // After saving, the profile is loaded again: the messages stay, they are only for another user gone.
+  // The form is filled once for each user. After saving, the profile is loaded again: what has been typed in
+  // the meantime stays, and so do the messages. They are only gone for another user.
   const shownUserId = useRef<number | null>(null)
 
   useEffect(() => {
@@ -56,6 +57,11 @@ function ProfilePage() {
       return
     }
 
+    if (shownUserId.current === currentUser.id) {
+      return
+    }
+
+    shownUserId.current = currentUser.id
     setFormData({
       username: currentUser.username ?? '',
       email: currentUser.email ?? '',
@@ -70,12 +76,6 @@ function ProfilePage() {
       city: currentUser.ort ?? '',
       remarks: currentUser.bemerkung ?? '',
     })
-
-    if (shownUserId.current === currentUser.id) {
-      return
-    }
-
-    shownUserId.current = currentUser.id
     setSaveError(null)
     setSaveSuccess(null)
     setChangePasswordError(null)
