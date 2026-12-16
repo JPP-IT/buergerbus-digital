@@ -37,7 +37,7 @@ export function DashboardToolbar({
               className={`min-h-11 min-w-0 rounded-xl px-2 py-2 text-sm font-semibold transition sm:px-4 ${
                 selectedView === view
                   ? "bg-white text-slate-700 shadow-sm"
-                  : "text-slate-400 hover:text-slate-600"
+                  : "text-slate-600 hover:text-slate-800"
               }`}
             >
               {view}

@@ -101,7 +101,7 @@ export function DayTimelineCalendar({
 
   return (
     <div className="mt-4 sm:mt-5">
-      <div className="mb-3 text-center text-xs font-semibold capitalize text-slate-500 sm:mb-4 sm:text-sm">
+      <div className="mb-3 text-center text-sm font-semibold capitalize text-slate-600 sm:mb-4">
         {dayHeaderLabel}, {dayHeaderDateLabel}
       </div>
 
@@ -115,7 +115,7 @@ export function DayTimelineCalendar({
               {dayTimelineHourMarkers.map((hour) => (
                 <div
                   key={hour}
-                  className="absolute right-2 -translate-y-1/2 text-xs font-semibold text-slate-500 sm:right-3"
+                  className="absolute right-2 -translate-y-1/2 text-sm font-semibold text-slate-600 sm:right-3"
                   style={{
                     top: `${
                       hour * DAY_TIMELINE_HOUR_HEIGHT +
@@ -168,6 +168,9 @@ export function DayTimelineCalendar({
                     startMinutes,
                     endMinutes,
                   );
+                  // Time and title fit into the shortest chip of 44 px at 14 px; from 48 px, an hour, the
+                  // title reads at 16 px.
+                  const roomy = height >= 48;
                   const showFullRentalPeriod =
                     ride.type === "rental" &&
                     !!ride.dateBis &&
@@ -193,10 +196,10 @@ export function DayTimelineCalendar({
                     >
                       <div className="space-y-0.5">
                         <span
-                          className={`block rounded-full border border-white/30 bg-white/15 text-center font-semibold text-white backdrop-blur-[1px] ${
+                          className={`block rounded-full border border-white/30 bg-black/15 text-center font-semibold text-white ${
                             showFullRentalPeriod
                               ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
-                              : `truncate py-0.5 text-xs leading-tight sm:px-1.5 ${columnCount > 2 ? "px-0" : "px-1.5"}`
+                              : `truncate py-0 text-xs leading-tight sm:px-1.5 ${columnCount > 2 ? "px-0" : "px-1.5"}`
                           }`}
                         >
                           {columnCount > 2 && !showFullRentalPeriod ? (
@@ -211,7 +214,7 @@ export function DayTimelineCalendar({
 
                         <div className="min-w-0">
                           <div
-                            className="truncate text-xs font-semibold text-white sm:text-sm sm:leading-4"
+                            className={`truncate font-semibold text-white ${roomy ? "text-sm leading-5" : "text-xs leading-tight"}`}
                             data-may-truncate
                           >
                             {ride.title}
@@ -220,7 +223,7 @@ export function DayTimelineCalendar({
                           {height >= 72 &&
                           ride.type !== "rental" &&
                           ride.passengerCount !== null ? (
-                            <div className="mt-1 text-xs text-white/90">
+                            <div className="mt-1 text-xs leading-tight text-white">
                               {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
                                 ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
                                 : `${ride.passengerCount} Fahrgäste`}
@@ -253,7 +256,7 @@ export function DayTimelineCalendar({
                 title={getRideCalendarTitle(ride)}
               >
                 <span
-                  className="block truncate rounded-full border border-white/30 bg-white/15 px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white backdrop-blur-[1px]"
+                  className="block truncate rounded-full border border-white/30 bg-black/15 px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white"
                 >
                   Ohne Uhrzeit
                 </span>

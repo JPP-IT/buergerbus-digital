@@ -206,7 +206,7 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
               <button
                 type="submit"
                 disabled={isSubmitting || !token || Boolean(successMessage)}
-                className="w-full rounded-full bg-sky-600 px-6 py-4 text-base font-semibold text-white shadow-[0_18px_40px_rgba(2,132,199,0.15)] transition hover:bg-sky-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-full bg-sky-700 px-6 py-4 text-base font-semibold text-white shadow-[0_18px_40px_rgba(2,132,199,0.15)] transition hover:bg-sky-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting ? 'Passwort wird gesetzt...' : text.submit}
               </button>

@@ -4,7 +4,7 @@ import { getPublicFooter } from '../api/footerApi'
 import type { PublicFooterLink } from '../types'
 
 // At least 44 x 44 px, so that a link can be tapped on a phone.
-const linkClassName = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl px-2 font-medium text-[#0053a0] transition hover:text-[#003d73] hover:underline'
+const linkClassName = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl bg-white px-2 font-medium text-[#0053a0] transition hover:text-[#003d73] hover:underline'
 
 function LoginFooter() {
   const [links, setLinks] = useState<PublicFooterLink[]>([])

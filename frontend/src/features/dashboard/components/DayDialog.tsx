@@ -326,7 +326,7 @@ export function DayDialog({
                     className={`min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
                       dayRole === "dispo"
                         ? "bg-white text-slate-700"
-                        : "text-white/75 hover:text-white"
+                        : "text-white hover:bg-white/10"
                     }`}
                   >
                     Dispo
@@ -337,7 +337,7 @@ export function DayDialog({
                     className={`min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
                       dayRole === "fahrer"
                         ? "bg-white text-slate-700"
-                        : "text-white/75 hover:text-white"
+                        : "text-white hover:bg-white/10"
                     }`}
                   >
                     Fahrer

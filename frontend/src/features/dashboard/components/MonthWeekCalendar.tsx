@@ -39,6 +39,17 @@ function describeRide(ride: CalendarRide, day: Date) {
   return `${formatTripTimeRange(ride, day)} ${ride.title}`;
 }
 
+// What a screen reader announces for a day: the full date, the number of rides and, where the
+// calendar shows titles, time and title of each ride. The visible short forms beside it are hidden from
+// it. Without an aria-label the visible text need not be part of the name (WCAG 2.5.3, F20).
+function DayName({ day, rides, withRides }: { day: Date; rides: CalendarRide[]; withRides: boolean }) {
+  return (
+    <span className="sr-only">
+      {formatCalendarDayLabel(day, rides.length, withRides ? rides.map((ride) => describeRide(ride, day)) : [])}
+    </span>
+  );
+}
+
 // The start of the ride in a readable size; the whole range only where a day is wide enough for it.
 function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; title?: string }) {
   return (
@@ -71,21 +82,17 @@ function WeekAgenda({
             <button
               type="button"
               onClick={() => openDayDialog(day.date)}
-              aria-label={formatCalendarDayLabel(
-                day.date,
-                ridesForDay.length,
-                ridesForDay.map((ride) => describeRide(ride, day.date)),
-              )}
               className={`flex min-h-11 w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition ${dayCellClassName(day, isSelected)}`}
             >
-              <span className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
+              <DayName day={day.date} rides={ridesForDay} withRides />
+              <span aria-hidden="true" className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
                 {weekdayShortFormatter.format(day.date)}
               </span>
               {ridesForDay.length === 0 ? (
-                <span className="text-sm text-slate-500">Keine Fahrten</span>
+                <span aria-hidden="true" className="text-sm text-slate-500">Keine Fahrten</span>
               ) : (
                 ridesForDay.map((ride) => (
-                  <span key={ride.id} className="flex min-w-0 items-start gap-2 text-sm text-slate-700">
+                  <span key={ride.id} aria-hidden="true" className="flex min-w-0 items-start gap-2 text-sm text-slate-700">
                     <span
                       className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${getRideColor(ride)}`}
                       aria-hidden="true"
@@ -149,24 +156,21 @@ export function MonthWeekCalendar({
               key={day.date.toISOString()}
               type="button"
               onClick={() => openDayDialog(day.date)}
-              aria-label={formatCalendarDayLabel(
-                day.date,
-                ridesForDay.length,
-                isWeek ? ridesForDay.map((ride) => describeRide(ride, day.date)) : [],
-              )}
               className={`flex min-w-0 flex-col justify-between rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
                 selectedView === "Monat"
                   ? "min-h-16 sm:min-h-22 lg:min-h-24"
                   : "min-h-24 sm:min-h-32"
               } ${dayCellClassName(day, isSelected)}`}
             >
+              <DayName day={day.date} rides={ridesForDay} withRides={isWeek} />
               <span
+                aria-hidden="true"
                 className={`text-sm font-semibold ${
                   day.isCurrentMonth
                     ? isSelected
                       ? "text-[#0053a0]"
                       : "text-slate-700"
-                    : "text-slate-400"
+                    : "text-slate-500"
                 }`}
               >
                 {dayLabel}
@@ -179,12 +183,12 @@ export function MonthWeekCalendar({
                     <span key={ride.id} className={`h-2.5 w-2.5 rounded-full ${getRideColor(ride)}`} />
                   ))}
                   {hiddenMarkers > 0 ? (
-                    <span className="text-xs font-semibold leading-none text-slate-500">+{hiddenMarkers}</span>
+                    <span className="text-xs font-semibold leading-none text-slate-600">+{hiddenMarkers}</span>
                   ) : null}
                 </span>
               ) : null}
 
-              <div className="hidden space-y-1 sm:block">
+              <div className="hidden space-y-1 sm:block" aria-hidden="true">
                 {visibleMarkers.map((ride) => {
                   if (selectedView === "Monat") {
                     return (
@@ -208,7 +212,7 @@ export function MonthWeekCalendar({
                 })}
 
                 {hiddenMarkers > 0 ? (
-                  <span className="block text-xs font-semibold text-slate-500">
+                  <span className="block text-xs font-semibold text-slate-600">
                     +{hiddenMarkers}
                   </span>
                 ) : null}
