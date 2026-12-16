@@ -162,8 +162,9 @@ export function getStatusBadgeClasses(status: string) {
   switch (status) {
     case 'Einsatzbereit':
       return `${base} bg-emerald-100 text-emerald-700`
+    // The status is free text, so a value typed without umlauts gets the same colour.
     case 'Wartung fällig':
-    case 'Wartung faellig':
+    case 'Wartung faellig': // eslint-disable-line no-restricted-syntax
       return `${base} bg-amber-100 text-amber-700`
     case 'Werkstatt':
       return `${base} bg-amber-100 text-amber-800`

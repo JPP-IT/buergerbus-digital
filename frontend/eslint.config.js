@@ -5,6 +5,29 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+// German text shown to users must use real umlauts. The first pattern finds text that
+// was saved in the wrong encoding ("Ã¼" instead of "ü", "â€“" instead of "–"). The
+// second finds common words written with "ue", "ae" or "oe" ("ungueltig" instead of
+// "ungültig"). It only looks at text with a space, so API values such as 'Rueckfahrt'
+// or 'geaendertAm' stay allowed.
+const brokenEncoding = String.raw`Ã[\u0080-¿Œ-Ÿ–-™]|â€`
+const asciiUmlautWords = String.raw`^(?=[\s\S]*\s)[\s\S]*\b\w*(?:fuer|ueber|zurueck|moeglich|koenn|muess|aender|loesch|pruef|waehl|gueltig|kapazitaet|schaeden|faellig|naechst|spaeter|oeffn|fahrgaest|bestaetig|fuehr|zaehl|hoechst|groess|maessig|gemaess|taeglich|woechentlich)`
+const umlautRule = (pattern, flags = '') => [
+  `Literal[value=/${pattern}/${flags}]`,
+  `TemplateElement[value.raw=/${pattern}/${flags}]`,
+  `JSXText[value=/${pattern}/${flags}]`,
+]
+const umlautMessages = [
+  ...umlautRule(brokenEncoding).map((selector) => ({
+    selector,
+    message: 'Text in falscher Kodierung (z. B. "Ã¼" statt "ü"). Datei als UTF-8 speichern und den Text korrigieren.',
+  })),
+  ...umlautRule(asciiUmlautWords, 'i').map((selector) => ({
+    selector,
+    message: 'Umlaut als "ue", "ae" oder "oe" geschrieben. Bitte "ü", "ä" oder "ö" verwenden.',
+  })),
+]
+
 export default defineConfig([
   globalIgnores(['dist']),
   {
@@ -19,6 +42,7 @@ export default defineConfig([
       'react-hooks/set-state-in-effect': 'off',
       'react-refresh/only-export-components': 'off',
       'no-unsafe-finally': 'off',
+      'no-restricted-syntax': ['error', ...umlautMessages],
     },
     languageOptions: {
       globals: globals.browser,
