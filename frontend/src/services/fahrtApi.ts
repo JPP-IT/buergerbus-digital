@@ -5,7 +5,8 @@ import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
 
 // Another ride that needs the same vehicle or driver at the same time. Termin is the date of a series it concerns.
 export type RideOverlap = {
-  art: 'Fahrzeug' | 'Fahrer'
+  // Plätze: the rides of one tour take more seats together than the vehicle has.
+  art: 'Fahrzeug' | 'Fahrer' | 'Plätze'
   hinweis: string
   fahrtId: number
   startzeit: string
@@ -33,6 +34,8 @@ export type BackendFahrtSerieDto = {
   fahrten: BackendFahrtDto[]
   // Dates left as they were: changed on their own, completed or with a passenger checked off.
   unveraendert: number
+  // Dates that were changed but kept a driver of their own, for example one who entered themselves.
+  fahrerBehalten?: number
 }
 
 export type BackendFahrtSerieGeloeschtDto = { geloescht: number; behalten: number }

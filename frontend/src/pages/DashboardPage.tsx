@@ -85,6 +85,8 @@ function DashboardPage() {
 
   // Lokale ID nur als Fallback für neue UI-Objekte, echte IDs kommen vom Backend
   const [nextRideId, setNextRideId] = useState(1);
+  // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
+  const [rideNotice, setRideNotice] = useState<string | null>(null);
 
   // Aktive Initiative für Admins / initiativeübergreifende Ansicht
   const { activeInitiativeId: selectedInitiativeId, setActiveInitiativeId: setSelectedInitiativeId } = useInitiative();
@@ -187,6 +189,7 @@ function DashboardPage() {
 
   const {
     saveRide,
+    loadCurrentRide,
     confirmDeleteRide,
     toggleDriverSelfAssignment,
     canToggleDriverAssignment,
@@ -238,6 +241,7 @@ function DashboardPage() {
 
     canManageAsStaff: isAdmin || isDisponent,
     canSelfRegisterAsDriver: hasFahrerRole,
+    setRideNotice,
   });
 
   // Admins bekommen automatisch eine Initiative vorausgewählt, falls noch keine gesetzt ist
@@ -298,6 +302,7 @@ function DashboardPage() {
 
     const initialVehicleId =
       visibleFahrzeuge.length === 1 ? visibleFahrzeuge[0].id : null;
+    setRideNotice(null);
     setIsDayDialogOpen(false);
     openRideDialog(toDateInputValue(selectedDate), initialVehicleId);
   }
@@ -319,15 +324,16 @@ function DashboardPage() {
     );
   }
 
-  // Fahrt bearbeiten oder löschen
-  function openEditRideDialog(ride: CalendarRide) {
+  // Fahrt bearbeiten oder löschen. Das Formular startet mit dem aktuellen Stand der Fahrt.
+  async function openEditRideDialog(ride: CalendarRide) {
     if (isRideCrudRestricted) {
       return;
     }
 
+    setRideNotice(null);
     setSelectedDate(normalizeDate(ride.date));
     setIsDayDialogOpen(false);
-    loadRideIntoDialog(ride);
+    loadRideIntoDialog(await loadCurrentRide(ride));
   }
 
   function requestDeleteRide(ride: CalendarRide) {
@@ -451,6 +457,22 @@ function DashboardPage() {
             isRideCrudRestricted={isRideCrudRestricted}
             openRideDialogForSelection={openRideDialogForSelection}
           />
+          {rideNotice ? (
+            <div
+              role="status"
+              className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950"
+            >
+              <p className="min-w-0">{rideNotice}</p>
+              <button
+                type="button"
+                onClick={() => setRideNotice(null)}
+                className="-my-2 -mr-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl font-semibold text-amber-900 transition hover:bg-amber-100"
+                aria-label="Hinweis schließen"
+              >
+                OK
+              </button>
+            </div>
+          ) : null}
           {hasOccupancyError ? (
             <p
               role="alert"
