@@ -324,9 +324,10 @@ canManageAsStaff = true
 // A refusal keeps the form with everything that was entered, and says why.
 const refusals: Array<[string, () => Response, string]> = [
   ['Grund vom Server', () => new Response('"Derselbe Stammgast kann nur einmal mitfahren."', { status: 400 }), 'Derselbe Stammgast kann nur einmal mitfahren.'],
-  ['Fehler im Server', () => new Response('{"title":"Error","status":500}', { status: 500 }), 'Die Fahrt konnte nicht gespeichert werden.'],
-  ['Fehlerseite', () => new Response('<html></html>', { status: 502 }), 'Die Fahrt konnte nicht gespeichert werden.'],
-  ['keine Verbindung', () => { throw new TypeError('fetch failed') }, 'Keine Verbindung zum Server. Bitte versuche es noch einmal.'],
+  // F20: an error of the server may go away by itself, the message says so.
+  ['Fehler im Server', () => new Response('{"title":"Error","status":500}', { status: 500 }), 'Die Fahrt konnte nicht gespeichert werden. Bitte versuche es in ein paar Minuten noch einmal.'],
+  ['Fehlerseite', () => new Response('<html></html>', { status: 502 }), 'Die Fahrt konnte nicht gespeichert werden. Bitte versuche es in ein paar Minuten noch einmal.'],
+  ['keine Verbindung', () => { throw new TypeError('fetch failed') }, 'Keine Verbindung zum Server. Bitte prüfe die Internetverbindung und versuche es noch einmal.'],
 ]
 for (const [label, response, message] of refusals) {
   const refused = await save(nightRide, [change(22, 'phone', '+49 000 999')], undefined, response)

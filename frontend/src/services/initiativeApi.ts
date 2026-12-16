@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
+import { readErrorMessage } from './errorMessage'
 import type {
   CreateInitiativeRequest,
   Initiative,
@@ -14,8 +15,7 @@ export async function getInitiativen(): Promise<Initiative[]> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Initiativen konnten nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Initiativen konnten nicht geladen werden.'))
   }
 
   return response.json()
@@ -37,8 +37,7 @@ export async function createInitiative(request: CreateInitiativeRequest): Promis
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Initiative konnte nicht erstellt werden.')
+    throw new Error(await readErrorMessage(response, 'Initiative konnte nicht erstellt werden.'))
   }
 
   return response.json()
@@ -63,8 +62,7 @@ export async function updateInitiative(
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Initiative konnte nicht aktualisiert werden.')
+    throw new Error(await readErrorMessage(response, 'Initiative konnte nicht aktualisiert werden.'))
   }
 
   return response.json()
@@ -79,8 +77,7 @@ export async function deleteInitiative(id: number): Promise<void> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Initiative konnte nicht gelöscht werden.')
+    throw new Error(await readErrorMessage(response, 'Initiative konnte nicht gelöscht werden.'))
   }
 }
 
@@ -91,8 +88,7 @@ export async function getInitiativeDeletePreview(id: number): Promise<Initiative
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Vorschau zum Löschen konnte nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Vorschau zum Löschen konnte nicht geladen werden.'))
   }
 
   return response.json()

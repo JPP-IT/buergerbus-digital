@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import { mapDtoToFahrgast, type Fahrgast, type FahrgastBackendDto } from '../types/Fahrgast'
+import { readErrorMessage } from './errorMessage'
 
 export type FahrgastUpsertRequest = {
   vorname: string
@@ -26,7 +27,7 @@ export async function getFahrgaeste(initiativeId?: number | null): Promise<Fahrg
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error('Fehler beim Laden der Fahrgäste')
+    throw new Error('Die Fahrgäste konnten nicht geladen werden.')
   }
 
   const data = (await response.json()) as FahrgastBackendDto[]
@@ -47,8 +48,7 @@ export async function createFahrgast(payload: FahrgastUpsertRequest): Promise<Fa
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Fehler beim Erstellen')
+    throw new Error(await readErrorMessage(response, 'Der Fahrgast konnte nicht angelegt werden.'))
   }
 
   const data = (await response.json()) as FahrgastBackendDto
@@ -69,8 +69,7 @@ export async function updateFahrgast(fahrgastId: number, payload: FahrgastUpsert
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Fehler beim Aktualisieren')
+    throw new Error(await readErrorMessage(response, 'Der Fahrgast konnte nicht gespeichert werden.'))
   }
 
   const data = (await response.json()) as FahrgastBackendDto
@@ -86,8 +85,7 @@ export async function deletePassenger(fahrgastId: number): Promise<void> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Fehler beim Löschen')
+    throw new Error(await readErrorMessage(response, 'Der Fahrgast konnte nicht gelöscht werden.'))
   }
 }
 

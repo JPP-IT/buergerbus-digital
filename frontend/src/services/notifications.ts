@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
+import { readErrorMessage } from './errorMessage'
 import type {
   NotificationDetails,
   NotificationSendResult,
@@ -19,8 +20,7 @@ export async function sendNotification(
   })
 
   if (!response.ok) {
-    const errorText = await response.text()
-    throw new Error(errorText || 'Benachrichtigung konnte nicht versendet werden.')
+    throw new Error(await readErrorMessage(response, 'Benachrichtigung konnte nicht versendet werden.'))
   }
 
   return response.json()
@@ -41,8 +41,7 @@ export async function getNotifications(page = 1, pageSize = 25, status = '', typ
       throw new Error('Keine Berechtigung.')
     }
 
-    const errorText = await response.text()
-    throw new Error(errorText || 'Benachrichtigungen konnten nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Benachrichtigungen konnten nicht geladen werden.'))
   }
 
   return response.json()
@@ -64,8 +63,7 @@ export async function getNotificationDetails(id: string): Promise<NotificationDe
       throw new Error('Benachrichtigung wurde nicht gefunden.')
     }
 
-    const errorText = await response.text()
-    throw new Error(errorText || 'Benachrichtigungsdetails konnten nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Benachrichtigungsdetails konnten nicht geladen werden.'))
   }
 
   return response.json()

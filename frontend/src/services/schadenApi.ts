@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { Schaden } from '../types/Schaden'
+import { readErrorMessage } from './errorMessage'
 
 export type CreateSchadenRequest = {
   beschreibung: string
@@ -16,8 +17,7 @@ async function parseResponse<T>(response: Response, fallbackMessage: string): Pr
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || fallbackMessage)
+    throw new Error(await readErrorMessage(response, fallbackMessage))
   }
 
   return response.json()
@@ -84,7 +84,6 @@ export async function deleteSchaden(schadenId: number, userId: number): Promise<
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Schaden konnte nicht geloescht werden.')
+    throw new Error(await readErrorMessage(response, 'Schaden konnte nicht gelöscht werden.'))
   }
 }

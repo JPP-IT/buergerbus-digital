@@ -3,6 +3,7 @@ import { ArrowLeft, Eye, Menu, Pencil, RotateCcw, Save, Send, X } from 'lucide-r
 import { Link } from 'react-router-dom'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { apiFetch } from '../services/httpClient'
+import { readErrorMessage } from '../services/errorMessage'
 
 type Template = { id: number; templateType: string; displayName: string; description: string; allowedPlaceholders: string[]; requiredPlaceholders: string[]; subject: string; heading: string; intro: string; body: string; closing: string; signature: string; footer: string; updatedAtUtc: string }
 type Preview = { subject: string; html: string; plainText: string }
@@ -48,7 +49,7 @@ export default function EmailTemplatesPage() {
   const save = async () => {
     if (!edit) return
     const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit) })
-    if (!response.ok) { setError(await response.text()); return }
+    if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorlage konnte nicht gespeichert werden.')); return }
     setNotice('Vorlage gespeichert.')
     setEdit(null)
     await load()
@@ -57,7 +58,7 @@ export default function EmailTemplatesPage() {
   const reset = async (type: string) => {
     if (!confirm('Vorlage auf den Standard zurücksetzen?')) return
     const response = await apiFetch(`/api/v1/admin/email/templates/${type}/reset`, { method: 'POST' })
-    if (!response.ok) { setError(await response.text()); return }
+    if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorlage konnte nicht zurückgesetzt werden.')); return }
     setNotice('Standardvorlage aktiviert.')
     setEdit(null)
     await load()
@@ -66,14 +67,14 @@ export default function EmailTemplatesPage() {
   const showPreview = async () => {
     if (!edit) return
     const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/preview`, { method: 'POST' })
-    if (!response.ok) { setError(await response.text()); return }
+    if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorschau konnte nicht geladen werden.')); return }
     setPreview(await response.json())
   }
 
   const sendTest = async () => {
     if (!edit || !test) return
     const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/test-send?email=${encodeURIComponent(test)}`, { method: 'POST' })
-    if (!response.ok) { setError(await response.text()); return }
+    if (!response.ok) { setError(await readErrorMessage(response, 'Die Testmail konnte nicht verschickt werden.')); return }
     setNotice('Die Testmail wurde zur Versandwarteschlange hinzugefügt.')
     setTest('')
   }

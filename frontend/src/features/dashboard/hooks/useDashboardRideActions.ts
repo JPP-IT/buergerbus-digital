@@ -29,6 +29,7 @@ import type {
 } from "../../../types/DashboardRide";
 
 import type { FahrerListItem } from "../../../types/FahrerListItem";
+import { isNetworkError, NETWORK_ERROR_MESSAGE } from "../../../services/errorMessage";
 import type { RideFormState } from "../types/rideFormTypes";
 import type { RideOverlapWarning } from "./useRideDialogState";
 import { describeSeriesResult, toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
@@ -106,8 +107,8 @@ type UseDashboardRideActionsParams = {
 
 export function normalizeErrorMessage(error: unknown) {
   // fetch reports a missing connection this way, with a text that depends on the browser.
-  if (error instanceof TypeError) {
-    return "Keine Verbindung zum Server. Bitte versuche es noch einmal.";
+  if (isNetworkError(error)) {
+    return NETWORK_ERROR_MESSAGE;
   }
 
   const rawMessage =

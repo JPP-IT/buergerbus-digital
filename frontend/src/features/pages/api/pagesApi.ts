@@ -1,11 +1,7 @@
 import { API_BASE_URL } from '../../../config/apiConfig'
 import { apiFetch } from '../../../services/httpClient'
 import type { AdminPage, CreatePageRequest, PublicPage, UpdatePageRequest } from '../types'
-
-async function readErrorMessage(response: Response, fallback: string) {
-  const errorText = await response.text()
-  return errorText || fallback
-}
+import { readErrorMessage } from '../../../services/errorMessage'
 
 export async function getPublicPage(slug: string): Promise<PublicPage | null> {
   const response = await apiFetch(`${API_BASE_URL}/api/v1/public/pages/${encodeURIComponent(slug)}`, {

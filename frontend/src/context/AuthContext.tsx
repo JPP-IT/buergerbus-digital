@@ -156,7 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!response.token) {
-        throw new Error('Login fehlgeschlagen: Token fehlt.')
+        throw new Error('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.')
       }
 
       setStoredToken(response.token)
