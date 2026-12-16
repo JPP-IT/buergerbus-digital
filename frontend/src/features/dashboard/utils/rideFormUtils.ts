@@ -9,6 +9,7 @@ import {
   type RideLegTimes,
   type RideTimestamp,
 } from './rideTimes.ts'
+import { createEmptySeriesForm } from './rideSeries.ts'
 
 export function createEmptyPassenger(id: number): PassengerForm {
   return {
@@ -172,7 +173,11 @@ function createRideFormState(): RideFormState {
     themeTitle: '',
     themeDestination: '',
     remarks: '',
+    tour: '',
     passengers: [createEmptyPassenger(1)],
+    series: createEmptySeriesForm(),
+    seriesScope: 'single',
+    includeChangedDates: false,
     loadedRide: null,
   }
 }

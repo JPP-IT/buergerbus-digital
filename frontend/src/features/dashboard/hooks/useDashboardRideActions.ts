@@ -2,11 +2,18 @@ import { useCallback, type Dispatch, type SetStateAction } from "react";
 
 import {
   createFahrt,
+  createFahrtSerie,
+  getFahrt,
   updateFahrt,
+  updateFahrtSerie,
   deleteFahrt,
+  deleteFahrtSerie,
   updateFahrtteilnehmerAbgehakt,
   meldeFahrerAn,
   meldeFahrerAb,
+  RideOverlapError,
+  type BackendFahrtSerieDto,
+  type WriteOptions,
 } from "../../../services/fahrtApi";
 
 import {
@@ -23,6 +30,11 @@ import type {
 
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { RideFormState } from "../types/rideFormTypes";
+import type { RideOverlapWarning } from "./useRideDialogState";
+import { describeSeriesResult, toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
+
+// What a deletion removes: the ride, or with a series also the following dates or all of them.
+export type DeleteScope = "single" | "following" | "all";
 
 import { parseDateInputValue, toDateInputValue } from "../utils/dateUtils";
 
@@ -75,6 +87,9 @@ type UseDashboardRideActionsParams = {
 
   setExpandedRideIds: Dispatch<SetStateAction<number[]>>;
   setRideSaveError: Dispatch<SetStateAction<string | null>>;
+  setRideOverlapWarning: Dispatch<SetStateAction<RideOverlapWarning | null>>;
+  // The form as it is now, see RideOverlapWarning.
+  currentFormKey: unknown;
 
   currentDriverIdentity: string;
   currentCreatorDisplayName: string;
@@ -84,6 +99,9 @@ type UseDashboardRideActionsParams = {
 
   canManageAsStaff: boolean;
   canSelfRegisterAsDriver: boolean;
+
+  // A message for the calendar after the dialog has closed, such as the dates a change of a series left out.
+  setRideNotice?: (message: string | null) => void;
 };
 
 export function normalizeErrorMessage(error: unknown) {
@@ -124,12 +142,15 @@ export function useDashboardRideActions({
   setRidePendingDelete,
   setExpandedRideIds,
   setRideSaveError,
+  setRideOverlapWarning,
+  currentFormKey,
   currentDriverIdentity,
   currentCreatorDisplayName,
   fahrerListe,
   reloadFahrten,
   canManageAsStaff,
   canSelfRegisterAsDriver,
+  setRideNotice,
 }: UseDashboardRideActionsParams) {
   // Loads the rides again after every action, also after a refusal, because then the ride
   // has changed in the meantime. A failed reload must not hide the result of the action.
@@ -186,7 +207,9 @@ export function useDashboardRideActions({
     [runAndReload],
   );
 
-  const confirmDeleteRide = useCallback(async () => {
+  // A ride of a series goes alone, with the following dates or with the whole series. Of a series, what has
+  // happened stays: completed dates and those with a passenger checked off.
+  const confirmDeleteRide = useCallback(async (scope: DeleteScope = "single") => {
     if (isRideCrudRestricted) {
       return;
     }
@@ -197,9 +220,12 @@ export function useDashboardRideActions({
 
     const rideId = ridePendingDelete.id;
 
-    await deleteFahrt(rideId);
-
-    setCalendarRides((current) => current.filter((ride) => ride.id !== rideId));
+    if (scope === "single") {
+      await deleteFahrt(rideId);
+      setCalendarRides((current) => current.filter((ride) => ride.id !== rideId));
+    } else {
+      await runAndReload(() => deleteFahrtSerie(rideId, scope === "all"));
+    }
 
     if (rideInEditId === rideId) {
       setRideInEditId(null);
@@ -210,6 +236,7 @@ export function useDashboardRideActions({
     isRideCrudRestricted,
     ridePendingDelete,
     setCalendarRides,
+    runAndReload,
     rideInEditId,
     setRideInEditId,
     setRidePendingDelete,
@@ -224,13 +251,50 @@ export function useDashboardRideActions({
     [reloadFahrten, setRideSaveError],
   );
 
+  // Overlaps are not an error: the dialog shows them and saves again with the confirmation.
+  const showOverlaps = useCallback(
+    (error: unknown, status: RideStatus | undefined) => {
+      if (!(error instanceof RideOverlapError)) {
+        return false;
+      }
+
+      setRideSaveError(null);
+      setRideOverlapWarning({ message: error.message, overlaps: error.overlaps, status, formKey: currentFormKey });
+      return true;
+    },
+    [currentFormKey, setRideOverlapWarning, setRideSaveError],
+  );
+
+  // A series changes several rides at once, so the calendar loads them again. Dates that were left out are no
+  // error, but the planner has to know about them, or it looks as if all of them had changed.
+  const finishSeries = useCallback(async (result?: BackendFahrtSerieDto) => {
+    await reloadFahrten().catch(() => undefined);
+    setRideNotice?.(result ? describeSeriesResult(result.unveraendert ?? 0, result.fahrerBehalten ?? 0) : null);
+    setRideInEditId(null);
+    setIsRideDialogOpen(false);
+  }, [reloadFahrten, setIsRideDialogOpen, setRideInEditId, setRideNotice]);
+
+  // The form starts from the ride as it is now: a driver may have entered themselves since the calendar was
+  // loaded, and saving an older state would take them out again. Without an answer it opens with what the
+  // calendar shows; the server checks the rest when it is saved.
+  const loadCurrentRide = useCallback(async (ride: CalendarRide) => {
+    try {
+      const current = mapBackendRideToCalendarRide(await getFahrt(ride.id), fahrerListe);
+      setCalendarRides((rides) => rides.map((item) => (item.id === ride.id ? current : item)));
+      return current;
+    } catch {
+      return ride;
+    }
+  }, [fahrerListe, setCalendarRides]);
+
   const saveRide = useCallback(
-    async (statusOverride?: RideStatus) => {
+    async (statusOverride?: RideStatus, options?: WriteOptions) => {
       if (isRideCrudRestricted) {
         return;
       }
 
       setRideSaveError(null);
+      setRideOverlapWarning(null);
 
       if (rideType === "rental") {
         if (!rentalDateFrom || !rentalDateTo) {
@@ -277,9 +341,11 @@ export function useDashboardRideActions({
           let response;
 
           try {
-            response = await updateFahrt(rideInEditId, payload);
+            response = await updateFahrt(rideInEditId, payload, options);
           } catch (error) {
-            await reportRefusedChange(error);
+            if (!showOverlaps(error, statusOverride)) {
+              await reportRefusedChange(error);
+            }
             return;
           }
 
@@ -339,9 +405,11 @@ export function useDashboardRideActions({
         let createdRide;
 
         try {
-          createdRide = await createFahrt(payload);
+          createdRide = await createFahrt(payload, options);
         } catch (error) {
-          setRideSaveError(normalizeErrorMessage(error));
+          if (!showOverlaps(error, statusOverride)) {
+            setRideSaveError(normalizeErrorMessage(error));
+          }
           return;
         }
 
@@ -444,6 +512,7 @@ export function useDashboardRideActions({
           passengers,
           destination,
           remarks: normalizePassengerText(activeRideForm.remarks).trim(),
+          tour: activeRideForm.tour,
         };
 
         const payload = mapCalendarRideToBackendWriteDto(
@@ -451,12 +520,33 @@ export function useDashboardRideActions({
           selectedInitiativeId,
         );
 
+        // This date and the following ones of the series, as far as the form changes them.
+        if (loadedRide?.series && activeRideForm.seriesScope === "following") {
+          let changed;
+          try {
+            changed = await updateFahrtSerie(rideInEditId, {
+              ...payload,
+              einzelnGeaenderteEinbeziehen: activeRideForm.includeChangedDates,
+            }, options);
+          } catch (error) {
+            if (!showOverlaps(error, statusOverride)) {
+              await reportRefusedChange(error);
+            }
+            return;
+          }
+
+          await finishSeries(changed);
+          return;
+        }
+
         let response;
 
         try {
-          response = await updateFahrt(rideInEditId, payload);
+          response = await updateFahrt(rideInEditId, payload, options);
         } catch (error) {
-          await reportRefusedChange(error);
+          if (!showOverlaps(error, statusOverride)) {
+            await reportRefusedChange(error);
+          }
           return;
         }
 
@@ -500,6 +590,7 @@ export function useDashboardRideActions({
         passengers,
         destination,
         remarks: normalizePassengerText(activeRideForm.remarks).trim(),
+        tour: activeRideForm.tour,
       };
 
       const payload = mapCalendarRideToBackendWriteDto(
@@ -507,12 +598,36 @@ export function useDashboardRideActions({
         selectedInitiativeId,
       );
 
+      // The first ride and the further dates of the series at once.
+      const seriesRule = toSeriesRuleDto(activeRideForm.series);
+      if (seriesRule) {
+        const ruleError = validateSeriesRule(seriesRule, activeRideForm.date);
+        if (ruleError) {
+          setRideSaveError(ruleError);
+          return;
+        }
+
+        try {
+          await createFahrtSerie({ ...payload, regel: seriesRule }, options);
+        } catch (error) {
+          if (!showOverlaps(error, statusOverride)) {
+            setRideSaveError(normalizeErrorMessage(error));
+          }
+          return;
+        }
+
+        await finishSeries();
+        return;
+      }
+
       let createdRide;
 
       try {
-        createdRide = await createFahrt(payload);
+        createdRide = await createFahrt(payload, options);
       } catch (error) {
-        setRideSaveError(normalizeErrorMessage(error));
+        if (!showOverlaps(error, statusOverride)) {
+          setRideSaveError(normalizeErrorMessage(error));
+        }
         return;
       }
 
@@ -529,7 +644,10 @@ export function useDashboardRideActions({
     [
       isRideCrudRestricted,
       setRideSaveError,
+      setRideOverlapWarning,
       reportRefusedChange,
+      showOverlaps,
+      finishSeries,
       rideType,
       rentalTimeFrom,
       rentalTimeTo,
@@ -558,6 +676,7 @@ export function useDashboardRideActions({
 
   return {
     saveRide,
+    loadCurrentRide,
     confirmDeleteRide,
     toggleDriverSelfAssignment,
     canToggleDriverAssignment,

@@ -1,4 +1,5 @@
 import type { CalendarRide, PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
+import type { SeriesForm } from '../utils/rideSeries'
 
 export type RideFormType = 'standard' | 'theme'
 
@@ -16,12 +17,25 @@ export type RideFormState = {
   themeTitle: string
   themeDestination: string
   remarks: string
+  // Optional name of the tour of the vehicle. Rides of one tour may overlap.
+  tour: string
   passengers: PassengerForm[]
+  // A new ride only: the rule that repeats it.
+  series: SeriesForm
+  // A ride of a series only: whether saving changes this date, or this one and all following.
+  seriesScope: SeriesScope
+  // With seriesScope "following": also the dates that were changed on their own.
+  includeChangedDates: boolean
   // The ride as it was when the form was opened.
   loadedRide: CalendarRide | null
 }
 
-export type RideFormField = keyof Omit<RideFormState, 'passengers' | 'loadedRide'>
+export type SeriesScope = 'single' | 'following'
+
+// The text fields of the form. The series has its own setter.
+export type RideFormField = keyof Omit<RideFormState, 'passengers' | 'loadedRide' | 'series' | 'seriesScope' | 'includeChangedDates'>
+
+export type RideSeriesChange = Partial<Pick<RideFormState, 'seriesScope' | 'includeChangedDates'>> & { series?: Partial<SeriesForm> }
 
 // A time in the form whose day can be chosen: the end of the ride or a time of a passenger.
 export type FollowingDayTarget = 'rideEnd' | { passengerId: number; field: PassengerTimeField }

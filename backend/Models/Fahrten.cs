@@ -39,5 +39,16 @@
 
         // für Vermietung
         public DateTime? DatumBis {get; set;}
+
+        // A date of a recurring series, if it is one.
+        public int? SerieId { get; set; }
+        public FahrtSerie? Serie { get; set; }
+
+        // This date was changed on its own. A change of the whole series leaves it as it is, unless asked to.
+        public bool SerieEinzelnGeaendert { get; set; }
+
+        // Rides of the same vehicle on the same day with the same tour are planned as one trip of the vehicle.
+        // They may overlap without a notice about the vehicle. Visible to everybody, so no names.
+        public string? Tour { get; set; }
     }
 }

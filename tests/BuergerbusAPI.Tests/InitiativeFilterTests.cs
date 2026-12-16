@@ -30,6 +30,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Table.Of<PasswordResetToken>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<RefreshSession>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Fahrten>(item => item.Id, id => item => item.InitiativeId == id),
+        Table.Of<FahrtSerie>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<FahrtTeilnehmer>(item => item.Id, id => item => item.Fahrt!.InitiativeId == id),
         Table.Of<Teilstrecke>(item => item.Id, id => item => item.Fahrt!.InitiativeId == id),
         Table.Of<Fahrzeug>(item => item.Id, id => item => item.InitiativeId == id),
@@ -292,6 +293,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                     db.Wartungen.Add(new Wartungen { FahrzeugId = vehicle, InitiativeId = initiative, Ort = "Testwerkstatt", LetzterTermin = new DateTime(2026, 5, 1) });
                     db.Schaeden.Add(new Schaden { FahrzeugId = vehicle, InitiativeId = initiative, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1) });
                     db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Testhinweis", Message = "Für eine Initiative", InitiativeId = initiative });
+                    db.FahrtSerien.Add(new FahrtSerie { Regel = SerienRegel.Woechentlich, Wochentage = 1, Beginn = new DateTime(2026, 5, 4), Anzahl = 2, InitiativeId = initiative });
                 }
 
                 db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Testhinweis", Message = "Für alle Initiativen" });

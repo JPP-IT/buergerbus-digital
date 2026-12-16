@@ -19,7 +19,8 @@ public static partial class FahrtenEndpoints
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            bool? confirmOverlaps
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -34,7 +35,9 @@ public static partial class FahrtenEndpoints
             await LockRegularPassengersAsync(db, request.Teilnehmer);
 
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
-            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration);
+            var overlaps = new List<RideOverlapDto>();
+            var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, overlaps)
+                ?? OverlapRefusal(overlaps, confirmOverlaps == true);
             if (validation is not null)
             {
                 return validation;
@@ -102,7 +105,8 @@ public static partial class FahrtenEndpoints
             TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            bool? confirmOverlaps
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -126,7 +130,9 @@ public static partial class FahrtenEndpoints
             request = request with { Fahrt = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? ride.InitiativeId } };
 
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
-            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, ride);
+            var overlaps = new List<RideOverlapDto>();
+            var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, overlaps, ride)
+                ?? OverlapRefusal(overlaps, confirmOverlaps == true);
             if (writeValidation is not null)
             {
                 return writeValidation;
@@ -218,6 +224,7 @@ public static partial class FahrtenEndpoints
 
             db.Fahrten.Remove(ride);
             await db.SaveChangesAsync();
+            await RemoveSeriesWithoutRidesAsync(db, ride.SerieId);
 
             await audit.WriteAsync("Deleted", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), ride.InitiativeId, new
             {
@@ -289,5 +296,6 @@ public static partial class FahrtenEndpoints
         ride.Status = IsSavedRideStatus(meta.Status) ? "Gespeichert" : "Offen";
         ride.FahrerId = meta.FahrerId;
         ride.FahrzeugId = meta.FahrzeugId;
+        ride.Tour = IsRentalRide(meta.Fahrttyp) ? null : RideConflictService.NormalizeTour(meta.Tour);
     }
 }

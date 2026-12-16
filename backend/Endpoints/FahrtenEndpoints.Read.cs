@@ -95,9 +95,14 @@ public static partial class FahrtenEndpoints
             .Where(user => creatorIds.Contains(user.Id))
             .Select(user => new { user.Id, user.Nutzername })
             .ToDictionaryAsync(user => user.Id, user => user.Nutzername);
+        var seriesIds = rides.Select(ride => ride.SerieId).OfType<int>().Distinct().ToList();
+        var series = seriesIds.Count == 0 ? new Dictionary<int, FahrtSerie>() : await db.FahrtSerien.AsNoTracking()
+            .Where(item => seriesIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id);
 
         return rides.Select(ride => FahrtenMapper.ToDto(ride,
-            names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty), defaultDurationMinutes)).ToList();
+            names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty), defaultDurationMinutes,
+            ride.SerieId is int seriesId ? series.GetValueOrDefault(seriesId) : null)).ToList();
     }
 
     private static async Task<int?> ResolveFahrerIdAsync(AppDbContext db, int? userId)

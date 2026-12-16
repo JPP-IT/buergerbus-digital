@@ -13,6 +13,7 @@ import type { FahrerListItem } from '../types/FahrerListItem'
 import { toPassengerWriteDto } from '../features/dashboard/utils/rideEditing'
 import { getDepartureTime, hasPassengerDraftContent } from '../features/dashboard/utils/rideFormUtils'
 import { dateOfTimestamp, getExplicitDay, toRideTimestamp } from '../features/dashboard/utils/rideTimes'
+import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
 
 type DashboardStateSnapshot = {
   rides: CalendarRide[]
@@ -40,6 +41,11 @@ export type BackendFahrtDto = {
   anzahlFahrgaeste: number
   fahrerEingetragen: boolean
   nurUebersicht: boolean
+  // Missing on servers before F09.
+  tour?: string | null
+  serieId?: number | null
+  serieEinzelnGeaendert?: boolean
+  serie?: SeriesRuleDto | null
 }
 
 type BackendFahrgastDto = {
@@ -96,6 +102,7 @@ export type BackendFahrtWriteDto = {
     fahrerId: number | null
     fahrzeugId: number | null
     initiativeId: number | null
+    tour: string | null
   }
   teilnehmer: Array<ReturnType<typeof toPassengerWriteDto>>
 }
@@ -290,6 +297,14 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
     passengers: mapTeilnehmerToPassengers(dto.teilnehmer, explicitDayOf),
     occupancy: dto.nurUebersicht || !hasDeparture ? null : dto.belegung ?? null,
     remarks: dto.bemerkung ?? '',
+    tour: dto.tour ?? null,
+    series: dto.serieId && dto.serie
+      ? {
+          id: dto.serieId,
+          rule: { ...dto.serie, ende: dto.serie.ende ? dto.serie.ende.slice(0, 10) : null },
+          changedOnItsOwn: dto.serieEinzelnGeaendert ?? false,
+        }
+      : null,
     passengerCount: dto.anzahlFahrgaeste,
     hasDriver: dto.fahrerEingetragen,
     isOverview: dto.nurUebersicht,
@@ -340,6 +355,8 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
         fahrzeugId: ride.fahrzeugId,
 
         initiativeId: initiativeId ?? null,
+
+        tour: null,
       },
 
       teilnehmer: [],
@@ -361,6 +378,7 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
       fahrerId: ride.fahrerId,
       fahrzeugId: ride.fahrzeugId,
       initiativeId: initiativeId ?? null,
+      tour: ride.tour?.trim() || null,
     },
     teilnehmer: writablePassengers.map((passenger) => toPassengerWriteDto(passenger, rideDate, departureTime)),
   }

@@ -1,3 +1,5 @@
+import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries.ts'
+
 export type RideType = 'standard' | 'theme' | 'rental'
 
 export type RideStatus =
@@ -81,6 +83,11 @@ export type CalendarRide = {
   passengers: PassengerForm[]
   occupancy?: RideOccupancy | null
   remarks: string
+  // Rides of one tour share their vehicle (F09). A short name such as "Vormittag", never a person's name,
+  // because the drivers see it too.
+  tour?: string | null
+  // The series the ride belongs to, if any (F09).
+  series?: RideSeriesInfo | null
   // Not known in the calendar of the guests.
   passengerCount: number | null
   hasDriver: boolean
@@ -92,5 +99,12 @@ export type CalendarRide = {
   vehicleColor?: string
 }
 
+export type RideSeriesInfo = {
+  id: number
+  rule: SeriesRuleDto
+  // This date was changed on its own and differs from the rest of the series.
+  changedOnItsOwn: boolean
+}
+
 // A ride while it is edited, before the server has answered.
-export type CalendarRideDraft = Omit<CalendarRide, 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored'> & { destination: string }
+export type CalendarRideDraft = Omit<CalendarRide, 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored' | 'series'> & { destination: string }
