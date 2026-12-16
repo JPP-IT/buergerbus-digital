@@ -20,8 +20,11 @@ public sealed class RetentionCleanupService(AppDbContext db, SystemSettingsServi
     /// <summary>Technical period for sessions and links after they ended. Until then a used link still says "already set".</summary>
     public const int DaysAfterExpiry = 30;
 
-    /// <summary>Entries that prove a change of the settings or a deletion. They stay for the longest period.</summary>
-    public static readonly string[] ProofActions = ["SETTINGS_CHANGED", "RETENTION_CLEANUP"];
+    /// <summary>
+    /// Entries that prove a change of the settings or a deletion. They stay for the longest period.
+    /// EMAIL_SETTINGS_CHANGED is what existing installations wrote before SETTINGS_CHANGED.
+    /// </summary>
+    public static readonly string[] ProofActions = ["SETTINGS_CHANGED", "EMAIL_SETTINGS_CHANGED", "RETENTION_CLEANUP"];
 
     private const int BatchSize = 1000;
 

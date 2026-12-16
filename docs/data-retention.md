@@ -32,8 +32,9 @@ Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrga
   und neue Links ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht
   in die Quere. Eine abgelaufene Einladung eines schon aktiven Kontos meldet „Passwort schon gesetzt“.
 - **Nachweise:** Einträge `SETTINGS_CHANGED` und `RETENTION_CLEANUP` belegen, wer eine Frist geändert hat und
-  was gelöscht wurde. Sie bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine Änderung
-  und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung schreibt keinen.
+  was gelöscht wurde. Dazu zählen die früheren Einträge `EMAIL_SETTINGS_CHANGED` bestehender Installationen, die
+  nur die Feldnamen nennen. Sie alle bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine
+  Änderung und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung schreibt keinen.
 - **Verkürzen:** Die Einstellungsseite vergleicht vor dem Speichern mit den Werten auf dem Server und fragt nach,
   wenn eine Frist kürzer wird. Gespeichert wird genau das, was die Rückfrage nennt.
 - **Zwischenspeicher:** Einstellungsseite, Nachweis und Löschlauf lesen die Fristen direkt aus der Datenbank,

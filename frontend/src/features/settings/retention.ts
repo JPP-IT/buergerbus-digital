@@ -5,7 +5,7 @@ export const retentionFields = [
   { key: 'temporaryParticipantRetentionDays', label: 'Einmalige Fahrgäste (Tage)', min: 1, max: 365 },
   { key: 'emailHistoryRetentionDays', label: 'Mailverlauf (Tage)', min: 1, max: 3650 },
   { key: 'auditLogRetentionDays', label: 'Änderungsprotokoll (Tage)', min: 30, max: 3650 },
-  { key: 'notificationRetentionDays', label: 'Benachrichtigungen (Tage)', min: 1, max: 3650 },
+  { key: 'notificationRetentionDays', label: 'Benachrichtigungen und Hinweise (Tage)', min: 1, max: 3650 },
 ] as const
 
 /** The periods that get shorter, so the next daily run deletes more for good. Empty if nothing more goes. */

@@ -29,7 +29,7 @@ assertEqual(describeShorterPeriods(current, { ...current, auditLogRetentionDays:
 assertEqual(describeShorterPeriods(current, { ...current, auditLogRetentionDays: 200 }), ['Änderungsprotokoll: 365 → 200 Tage'])
 assertEqual(
   describeShorterPeriods(current, { ...current, temporaryParticipantRetentionDays: 3, notificationRetentionDays: 90 }),
-  ['Einmalige Fahrgäste: 7 → 3 Tage', 'Benachrichtigungen: 180 → 90 Tage'],
+  ['Einmalige Fahrgäste: 7 → 3 Tage', 'Benachrichtigungen und Hinweise: 180 → 90 Tage'],
 )
 
 // The mail history is only deleted while its cleanup is switched on.

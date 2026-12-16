@@ -163,12 +163,15 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
     public async Task ProofsOfChangedSettingsAndOfDeletionsOutlastThePeriod()
     {
         var settingsChanged = await AddAuditLogAsync(Now.AddDays(-181), action: "SETTINGS_CHANGED");
+        // The name of the same entry before the periods could be set.
+        var settingsChangedEarlier = await AddAuditLogAsync(Now.AddDays(-181), action: "EMAIL_SETTINGS_CHANGED");
         var deletionRun = await AddAuditLogAsync(Now.AddDays(-181), action: "RETENTION_CLEANUP");
         var beyondTheLongestPeriod = await AddAuditLogAsync(Now.AddDays(-SystemSettingsService.MaxRetentionDays - 1), action: "RETENTION_CLEANUP");
 
         await CleanupAsync();
 
         Assert.True(await AuditLogExistsAsync(settingsChanged));
+        Assert.True(await AuditLogExistsAsync(settingsChangedEarlier));
         Assert.True(await AuditLogExistsAsync(deletionRun));
         Assert.False(await AuditLogExistsAsync(beyondTheLongestPeriod));
     }
