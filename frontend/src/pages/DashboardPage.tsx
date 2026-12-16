@@ -525,6 +525,7 @@ function DashboardPage() {
           expandedRideIds={expandedRideIds}
           collapsedDriverRideIds={collapsedDriverRideIds}
           currentDriverDisplayName={currentDriverDisplayName}
+          fahrzeugListe={fahrzeugListe}
           closeDayDialog={closeDayDialog}
           openRideDialogForSelection={openRideDialogForSelection}
           openEditRideDialog={openEditRideDialog}

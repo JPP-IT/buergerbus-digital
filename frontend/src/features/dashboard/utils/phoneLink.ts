@@ -1,10 +1,11 @@
 // A tel: link for a phone number as it was entered, so that a driver can call with one tap (F15).
-// Spaces, slashes, dashes and brackets go; a plus counts only at the start. Without at least three
-// digits the number is no number, and there is no link.
+// The field is free text: only a single number becomes a link, two numbers or a number with further
+// digits stay plain text. The zero in "+49 (0)" is not dialled.
 export function toTelHref(phone: string | null | undefined): string | null {
-  const kept = (phone ?? '').trim().replace(/[^\d+]/g, '')
-  const number = kept.startsWith('+')
-    ? `+${kept.slice(1).replace(/\+/g, '')}`
-    : kept.replace(/\+/g, '')
-  return (number.match(/\d/g)?.length ?? 0) >= 3 ? `tel:${number}` : null
+  const text = (phone ?? '').trim().replace(/^((?:\+|00)\d{1,3}[\s./-]*)\(0\)/, '$1')
+  const numbers = text.split(/[^\d\s()+./-]+/).filter((part) => /\d/.test(part))
+  if (numbers.length !== 1) return null
+  const number = numbers[0].trim().replace(/(?!^\+)\D/g, '')
+  const digits = number.replace(/\D/g, '').length
+  return digits >= 3 && digits <= 15 ? `tel:${number}` : null
 }

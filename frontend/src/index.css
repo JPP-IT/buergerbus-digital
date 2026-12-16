@@ -44,3 +44,5 @@ html.dark .side-menu__item--active {
 html.dark .side-menu__footer { border-color: #4a4d53; }
 html.dark .side-menu__logout { background-color: transparent; border-color: #f87171; color: #fda4af; }
 html.dark .side-menu__logout:hover { background-color: rgb(127 29 29 / 0.2); }
+html.dark .text-\[\#0053a0\] { color: #8ab4f8; }
+html.dark .hover\:text-\[\#003d73\]:hover { color: #aecbfa; }

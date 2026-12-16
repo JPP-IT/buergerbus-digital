@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-re
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { CalendarRide } from "../../../types/DashboardRide";
+import type { Fahrzeug } from "../../../types/Fahrzeug";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
 import {
   formatReturnTrip,
@@ -37,6 +38,20 @@ function getDriverDetailsToggleLabel(ride: CalendarRide, isOpen: boolean) {
   return `${subject} ${isOpen ? "ausblenden" : "anzeigen"}`;
 }
 
+// The bus of the ride, as in the legend of the calendar: "Bürgerbus 1 (XX-BB 101)".
+function VehicleName({ vehicle }: { vehicle: Fahrzeug | undefined }) {
+  if (!vehicle) return null;
+
+  return (
+    <>
+      <span className="text-slate-300">•</span>
+      <span className="break-words">
+        {vehicle.bezeichnung} ({vehicle.kennzeichen})
+      </span>
+    </>
+  );
+}
+
 function ReturnTripBadge({ ride }: { ride: CalendarRide }) {
   if (ride.isOverview || !hasReturnTrips(ride)) return null;
 
@@ -68,15 +83,15 @@ function ReturnTripDetails({ passenger, departureTime }: { passenger: CalendarRi
   );
 }
 
-function RideDispatchDetails({ ride }: { ride: CalendarRide }) {
+function RideDispatchDetails({ ride, part = "all" }: { ride: CalendarRide; part?: "all" | "aids" | "seats" }) {
   if (ride.isOverview) return null;
 
   const passengersWithAids = ride.passengers.filter((passenger) => passenger.hilfsmittel?.trim());
 
   return (
     <>
-      {ride.occupancy ? <RideOccupancyOverview occupancy={ride.occupancy} /> : null}
-      {passengersWithAids.length > 0 ? (
+      {part !== "aids" && ride.occupancy ? <RideOccupancyOverview occupancy={ride.occupancy} /> : null}
+      {part !== "seats" && passengersWithAids.length > 0 ? (
         <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
           <h4 className="font-semibold">Hilfsmittel</h4>
           <ul className="mt-1 space-y-1">
@@ -106,6 +121,8 @@ type DayDialogProps = {
   expandedRideIds: number[];
   collapsedDriverRideIds: number[];
   currentDriverDisplayName: string;
+  // To tell the driver which bus the ride takes.
+  fahrzeugListe: Fahrzeug[];
 
   closeDayDialog: () => void;
   openRideDialogForSelection: () => void;
@@ -137,6 +154,7 @@ export function DayDialog({
   expandedRideIds,
   collapsedDriverRideIds,
   currentDriverDisplayName,
+  fahrzeugListe,
   closeDayDialog,
   openRideDialogForSelection,
   openEditRideDialog,
@@ -211,11 +229,12 @@ export function DayDialog({
         className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="shrink-0 bg-[#0053a0] px-4 py-4 text-white sm:px-8 sm:py-5">
+        {/* A phone held sideways leaves under 400 px: a smaller header leaves room for the rides. */}
+        <header className="shrink-0 bg-[#0053a0] px-4 py-4 text-white sm:px-8 sm:py-5 [@media(max-height:480px)]:py-2">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-start justify-between gap-3 sm:flex-1">
               <div className="min-w-0">
-                <h2 id={headingId} className="break-words text-2xl font-semibold tracking-tight leading-tight sm:text-4xl">
+                <h2 id={headingId} className="break-words text-2xl font-semibold tracking-tight leading-tight sm:text-4xl [@media(max-height:480px)]:text-2xl">
                   {dialogHeading}
                 </h2>
                 <p className="mt-1 text-sm text-white/80 sm:text-base">
@@ -293,7 +312,7 @@ export function DayDialog({
           </div>
         ) : null}
 
-        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:h-[460px] sm:flex-none sm:px-8 sm:py-5">
+        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
           {selectedDayRides.length === 0 ? (
             <div className="flex h-full items-center justify-center text-center text-slate-400">
               <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
@@ -323,6 +342,7 @@ export function DayDialog({
                             <span className="break-words">
                               {ride.passengerCount} Fahrgäste
                             </span>
+                            <VehicleName vehicle={fahrzeugListe.find((vehicle) => vehicle.id === ride.fahrzeugId)} />
                             {ride.hasDriver ? (
                               <>
                                 <span className="text-slate-300">•</span>
@@ -378,7 +398,12 @@ export function DayDialog({
                           {/* Despite the name, collapsedDriverRideIds holds the rides shown open. */}
                           <button
                             type="button"
-                            onClick={() => toggleDriverRideCollapsed(ride.id)}
+                            onClick={(event) => {
+                              const button = event.currentTarget;
+                              const opens = !collapsedDriverRideIds.includes(ride.id);
+                              toggleDriverRideCollapsed(ride.id);
+                              if (opens) requestAnimationFrame(() => button.scrollIntoView({ block: "start" }));
+                            }}
                             aria-expanded={collapsedDriverRideIds.includes(ride.id)}
                             aria-label={`${getDriverDetailsToggleLabel(ride, collapsedDriverRideIds.includes(ride.id))}: ${ride.title}`}
                             className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
@@ -399,7 +424,7 @@ export function DayDialog({
                         </div>
                       </div>
 
-                      <RideDispatchDetails ride={ride} />
+                      <RideDispatchDetails ride={ride} part="aids" />
                       {!collapsedDriverRideIds.includes(
                         ride.id,
                       ) ? null : ride.isOverview ? (
@@ -409,14 +434,16 @@ export function DayDialog({
                         </p>
                       ) : (
                         <div className="mt-4 space-y-3 border-t border-slate-200 pt-3">
-                          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                              Bemerkungen
+                          {ride.remarks?.trim() ? (
+                            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+                              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                                Bemerkungen
+                              </div>
+                              <div className="mt-2 break-words whitespace-pre-line text-base leading-7 text-slate-700">
+                                {ride.remarks}
+                              </div>
                             </div>
-                            <div className="mt-2 break-words whitespace-pre-line text-base leading-7 text-slate-700">
-                              {ride.remarks || "-"}
-                            </div>
-                          </div>
+                          ) : null}
                           {ride.passengers.length > 0 ? (
                             <ul className="space-y-3" aria-label={`Fahrgäste: ${ride.title}`}>
                             {ride.passengers.map((passenger, passengerIndex) => {
@@ -509,7 +536,7 @@ export function DayDialog({
                                         // On phones the number opens the dialler directly.
                                         <a
                                           href={phoneHref}
-                                          className="mt-1 inline-flex min-h-11 max-w-full items-center break-all text-lg font-medium text-[#0053a0] underline underline-offset-4 hover:text-[#003d73]"
+                                          className="mt-1 flex min-h-11 w-fit max-w-full items-center break-all text-lg font-medium text-[#0053a0] underline underline-offset-4 hover:text-[#003d73]"
                                         >
                                           {passenger.phone}
                                         </a>
@@ -535,6 +562,7 @@ export function DayDialog({
                           )}
                         </div>
                       )}
+                      <RideDispatchDetails ride={ride} part="seats" />
                     </>
                   ) : (
                     <>
