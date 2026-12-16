@@ -466,6 +466,42 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         Assert.Equal((0, 0), (changed.Unveraendert, changed.FahrerBehalten));
     }
 
+    // Only somebody else who drives a date keeps it: the new driver also gets the dates without one, and those who
+    // are empty anyway or already have the new driver are not reported.
+    [MariaDbFact]
+    public async Task ADateWithoutADriverTakesTheNewDriver()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var departure = NextMonday().AddHours(9);
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, vehicle), [Guest("Ada", departure)],
+            new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 4)));
+        var rides = series.Fahrten;
+        using (var registered = await RegisterAsync(rides[0].Id))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, registered);
+        using (var assigned = await AssignAsync(rides[2].Id, $"driver/{DriverB}"))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
+
+        // The first date has driver A, the third already driver B, the others nobody.
+        var form = SeriesEdit(await ReadRideAsync(rides[0].Id));
+        var changed = await ChangedSeriesAsync(rides[0].Id, form with { Fahrt = form.Fahrt with { FahrerId = DriverB } });
+        Assert.Equal([DriverB, DriverB, DriverB, DriverB], (await RidesOfSeriesAsync(series.Id)).Select(ride => ride.FahrerId));
+        Assert.Equal((0, 0), (changed.Unveraendert, changed.FahrerBehalten));
+
+        // Without a driver from the second date on: only the third has somebody else.
+        using (var assigned = await AssignAsync(rides[2].Id, $"driver/{DriverA}"))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
+        form = SeriesEdit(await ReadRideAsync(rides[1].Id));
+        changed = await ChangedSeriesAsync(rides[1].Id, form with { Fahrt = form.Fahrt with { FahrerId = null } });
+        Assert.Equal([DriverB, null, DriverA, null], (await RidesOfSeriesAsync(series.Id)).Select(ride => ride.FahrerId));
+        Assert.Equal((0, 1), (changed.Unveraendert, changed.FahrerBehalten));
+
+        // The same from the first date on, where the others are empty already.
+        form = SeriesEdit(await ReadRideAsync(rides[0].Id));
+        changed = await ChangedSeriesAsync(rides[0].Id, form with { Fahrt = form.Fahrt with { FahrerId = null } });
+        Assert.Equal([null, null, DriverA, null], (await RidesOfSeriesAsync(series.Id)).Select(ride => ride.FahrerId));
+        Assert.Equal((0, 1), (changed.Unveraendert, changed.FahrerBehalten));
+    }
+
     [MariaDbFact]
     public async Task AssigningADriverToOneDateKeepsItInTheSeries()
     {
