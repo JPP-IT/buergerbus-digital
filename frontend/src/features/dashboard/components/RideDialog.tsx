@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
 import { X } from "lucide-react";
 
 import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange } from "../types/rideFormTypes";
@@ -7,6 +7,7 @@ import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { WriteOptions } from "../../../services/fahrtApi";
+import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import type { RideOverlapWarning } from "../hooks/useRideDialogState";
 
 import { RentalRideForm } from "./ride-dialog/RentalRideForm";
@@ -128,6 +129,12 @@ export function RideDialog({
   saveRide,
 }: RideDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
+  const headingId = useId();
+  // The keyboard stays in the form instead of reaching the day behind it. Escape does not close it, because
+  // all entries would be gone.
+  const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(closeRideDialog, isOpen, {
+    closeOnEscape: false,
+  });
 
   if (!isOpen) {
     return null;
@@ -151,13 +158,19 @@ export function RideDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-2 backdrop-blur-sm sm:p-4">
       <section
-        className="flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-[0_40px_100px_rgba(15,23,42,0.45)] sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className="flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-[0_40px_100px_rgba(15,23,42,0.45)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="shrink-0 bg-[#0053a0] px-5 py-4 text-white sm:px-8 sm:py-5">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-4xl">
+              <h2 id={headingId} className="text-2xl font-semibold tracking-tight sm:text-4xl">
                 {rideInEditId !== null
                   ? "Fahrt bearbeiten"
                   : "Neue Fahrt erstellen"}
@@ -170,7 +183,7 @@ export function RideDialog({
             <button
               type="button"
               onClick={closeRideDialog}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white transition hover:bg-white/15"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white transition hover:bg-white/15"
               aria-label="Dialog schliessen"
             >
               <X className="h-7 w-7" aria-hidden="true" />

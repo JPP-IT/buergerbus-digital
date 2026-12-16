@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PasswordChangeForm } from '../features/profile/components/PasswordChangeForm'
 import { ProfileActions } from '../features/profile/components/ProfileActions'
@@ -47,6 +47,8 @@ function ProfilePage() {
   })
 
   const [phoneError, setPhoneError] = useState('')
+  // After saving, the profile is loaded again: the messages stay, they are only for another user gone.
+  const shownUserId = useRef<number | null>(null)
 
   useEffect(() => {
     if (!currentUser) {
@@ -69,6 +71,11 @@ function ProfilePage() {
       remarks: currentUser.bemerkung ?? '',
     })
 
+    if (shownUserId.current === currentUser.id) {
+      return
+    }
+
+    shownUserId.current = currentUser.id
     setSaveError(null)
     setSaveSuccess(null)
     setChangePasswordError(null)
@@ -235,8 +242,6 @@ function ProfilePage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <ProfileInfoCard
             error={error}
-            saveSuccess={saveSuccess}
-            saveError={saveError}
             isLoading={isLoading}
             hasCurrentUser={Boolean(currentUser)}
             userRoles={userRoles}
@@ -264,6 +269,8 @@ function ProfilePage() {
 
           <ProfileActions
             isSaving={isSaving}
+            saveSuccess={saveSuccess}
+            saveError={saveError}
             onSaveProfile={handleSaveProfile}
           />
           <ThemeSettings />

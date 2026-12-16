@@ -445,9 +445,10 @@ function DashboardPage() {
         openProfile={() => navigate(isGast ? "/dashboard" : "/profil")}
       />
 
-      <div className="p-2 sm:p-4 lg:p-6">
+      {/* Narrow margins on phones, so that a day of the month stays at least 44 px wide. */}
+      <div className="p-1 sm:p-4 lg:p-6">
         <DashboardNotificationBanner />
-        <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:rounded-3xl sm:p-6 lg:p-8">
+        <section className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:rounded-3xl sm:p-6 lg:p-8">
           <DashboardToolbar
             monthHeading={monthHeading}
             calendarViews={calendarViews}
@@ -524,6 +525,7 @@ function DashboardPage() {
           expandedRideIds={expandedRideIds}
           collapsedDriverRideIds={collapsedDriverRideIds}
           currentDriverDisplayName={currentDriverDisplayName}
+          fahrzeugListe={fahrzeugListe}
           closeDayDialog={closeDayDialog}
           openRideDialogForSelection={openRideDialogForSelection}
           openEditRideDialog={openEditRideDialog}

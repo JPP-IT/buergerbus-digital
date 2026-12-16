@@ -1,7 +1,9 @@
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { CalendarDay } from "../utils/calendarViewUtils";
+import { formatCalendarDayLabel } from "../utils/calendarViewUtils";
 import { isSameDay, toDateKey } from "../utils/dateUtils";
 import {
+  getRideCalendarDisplayTime,
   getRideCalendarTitle,
   getRideColor,
   formatTripTimeRange,
@@ -19,6 +21,90 @@ type MonthWeekCalendarProps = {
 
 const weekDays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
+const weekdayShortFormatter = new Intl.DateTimeFormat("de-DE", {
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+});
+
+function dayCellClassName(day: CalendarDay, isSelected: boolean) {
+  return day.isCurrentMonth
+    ? isSelected
+      ? "border-[#0053a0] bg-[#0053a0]/10 shadow-[inset_0_0_0_1px_rgba(0,83,160,0.35)]"
+      : "border-slate-200 bg-white hover:border-[#0053a0]/40 hover:bg-[#0053a0]/5"
+    : "border-slate-200 bg-slate-50 text-slate-300";
+}
+
+function describeRide(ride: CalendarRide, day: Date) {
+  return `${formatTripTimeRange(ride, day)} ${ride.title}`;
+}
+
+// The start of the ride in a readable size; the whole range only where a day is wide enough for it.
+function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; title?: string }) {
+  return (
+    <span
+      className={`block truncate rounded-full px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white ${getRideColor(ride)}`}
+      title={title}
+    >
+      <span className="xl:hidden">{getRideCalendarDisplayTime(ride, day) || "Ohne Zeit"}</span>
+      <span className="hidden xl:inline">{formatTripTimeRange(ride, day).replace(/ Uhr$/, "")}</span>
+    </span>
+  );
+}
+
+// Below 1024 px a seven-column week leaves too little room for a title: the week is then a list
+// of days, with time and title of each ride readable (F15).
+function WeekAgenda({
+  activeCalendarDays,
+  selectedDate,
+  ridesByDay,
+  openDayDialog,
+}: Omit<MonthWeekCalendarProps, "selectedView">) {
+  return (
+    <ul className="mt-4 space-y-2 lg:hidden">
+      {activeCalendarDays.map((day) => {
+        const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
+        const isSelected = isSameDay(day.date, selectedDate);
+
+        return (
+          <li key={day.date.toISOString()}>
+            <button
+              type="button"
+              onClick={() => openDayDialog(day.date)}
+              aria-label={formatCalendarDayLabel(
+                day.date,
+                ridesForDay.length,
+                ridesForDay.map((ride) => describeRide(ride, day.date)),
+              )}
+              className={`flex min-h-11 w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition ${dayCellClassName(day, isSelected)}`}
+            >
+              <span className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
+                {weekdayShortFormatter.format(day.date)}
+              </span>
+              {ridesForDay.length === 0 ? (
+                <span className="text-sm text-slate-500">Keine Fahrten</span>
+              ) : (
+                ridesForDay.map((ride) => (
+                  <span key={ride.id} className="flex min-w-0 items-start gap-2 text-sm text-slate-700">
+                    <span
+                      className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${getRideColor(ride)}`}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 break-words">
+                      <span className="font-semibold">{formatTripTimeRange(ride, day.date)}</span>{" "}
+                      {ride.title}
+                    </span>
+                  </span>
+                ))
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function MonthWeekCalendar({
   activeCalendarDays,
   selectedView,
@@ -26,9 +112,23 @@ export function MonthWeekCalendar({
   ridesByDay,
   openDayDialog,
 }: MonthWeekCalendarProps) {
+  const isWeek = selectedView === "Woche";
+
   return (
     <>
-      <div className="mt-4 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500 sm:mt-5 sm:gap-2 sm:text-sm">
+      {isWeek ? (
+        <WeekAgenda
+          activeCalendarDays={activeCalendarDays}
+          selectedDate={selectedDate}
+          ridesByDay={ridesByDay}
+          openDayDialog={openDayDialog}
+        />
+      ) : null}
+
+      <div
+        className={`mt-4 grid-cols-7 gap-0.5 text-center text-xs font-semibold text-slate-500 sm:mt-5 sm:gap-2 sm:text-sm ${isWeek ? "hidden lg:grid" : "grid"}`}
+        aria-hidden="true"
+      >
         {weekDays.map((day) => (
           <div key={day} className="py-1.5 sm:py-2">
             {day}
@@ -36,29 +136,29 @@ export function MonthWeekCalendar({
         ))}
       </div>
 
-      <div className="grid grid-cols-7 gap-1 sm:gap-2">
+      <div className={`grid-cols-7 gap-0.5 sm:gap-2 ${isWeek ? "hidden lg:grid" : "grid"}`}>
         {activeCalendarDays.map((day) => {
           const isSelected = isSameDay(day.date, selectedDate);
           const dayLabel = day.date.getDate().toString();
           const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
           const visibleMarkers = ridesForDay.slice(0, 3);
+          const hiddenMarkers = ridesForDay.length - visibleMarkers.length;
 
           return (
             <button
               key={day.date.toISOString()}
               type="button"
               onClick={() => openDayDialog(day.date)}
-              className={`flex min-w-0 flex-col justify-between rounded-lg border px-1.5 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
+              aria-label={formatCalendarDayLabel(
+                day.date,
+                ridesForDay.length,
+                isWeek ? ridesForDay.map((ride) => describeRide(ride, day.date)) : [],
+              )}
+              className={`flex min-w-0 flex-col justify-between rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
                 selectedView === "Monat"
-                  ? "h-16 sm:h-22 lg:h-24"
+                  ? "min-h-16 sm:min-h-22 lg:min-h-24"
                   : "min-h-24 sm:min-h-32"
-              } ${
-                day.isCurrentMonth
-                  ? isSelected
-                    ? "border-[#0053a0] bg-[#0053a0]/10 shadow-[inset_0_0_0_1px_rgba(0,83,160,0.35)]"
-                    : "border-slate-200 bg-white hover:border-[#0053a0]/40 hover:bg-[#0053a0]/5"
-                  : "border-slate-200 bg-slate-50 text-slate-300"
-              }`}
+              } ${dayCellClassName(day, isSelected)}`}
             >
               <span
                 className={`text-sm font-semibold ${
@@ -72,44 +172,44 @@ export function MonthWeekCalendar({
                 {dayLabel}
               </span>
 
-              <div className="space-y-1">
-                {visibleMarkers.map((ride) => {
-                  const rideDisplayTime = formatTripTimeRange(ride);
+              {/* Phones: a dot per ride; the times would be too small to read. */}
+              {ridesForDay.length > 0 ? (
+                <span className="flex flex-wrap items-center gap-0.5 sm:hidden" aria-hidden="true">
+                  {visibleMarkers.map((ride) => (
+                    <span key={ride.id} className={`h-2.5 w-2.5 rounded-full ${getRideColor(ride)}`} />
+                  ))}
+                  {hiddenMarkers > 0 ? (
+                    <span className="text-xs font-semibold leading-none text-slate-500">+{hiddenMarkers}</span>
+                  ) : null}
+                </span>
+              ) : null}
 
+              <div className="hidden space-y-1 sm:block">
+                {visibleMarkers.map((ride) => {
                   if (selectedView === "Monat") {
                     return (
-                      <span
-                        key={ride.id}
-                        className={`block truncate rounded-full px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white ${getRideColor(ride)}`}
-                        title={getRideCalendarTitle(ride)}
-                      >
-                        {rideDisplayTime}
-                      </span>
+                      <RideTimePill key={ride.id} ride={ride} day={day.date} title={getRideCalendarTitle(ride)} />
                     );
                   }
 
                   return (
                     <span
                       key={ride.id}
-                      className="block rounded-lg bg-slate-100 px-1 py-1 text-[10px] font-semibold text-slate-700 sm:px-2"
+                      className="block rounded-lg bg-slate-100 px-1 py-1 text-xs font-semibold text-slate-700 sm:px-2"
                       title={getRideCalendarTitle(ride)}
                     >
-                      <span
-                        className={`block truncate rounded-full px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white ${getRideColor(ride)}`}
-                      >
-                        {rideDisplayTime}
-                      </span>
+                      <RideTimePill ride={ride} day={day.date} />
 
-                      <span className="mt-1 block min-w-0 truncate">
+                      <span className="mt-1 block min-w-0 truncate" data-may-truncate>
                         {ride.title}
                       </span>
                     </span>
                   );
                 })}
 
-                {ridesForDay.length > visibleMarkers.length ? (
-                  <span className="block text-[9px] font-semibold text-slate-400 sm:text-[10px]">
-                    +{ridesForDay.length - visibleMarkers.length}
+                {hiddenMarkers > 0 ? (
+                  <span className="block text-xs font-semibold text-slate-500">
+                    +{hiddenMarkers}
                   </span>
                 ) : null}
               </div>

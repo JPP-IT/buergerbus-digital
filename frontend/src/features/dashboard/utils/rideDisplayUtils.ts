@@ -1,15 +1,15 @@
 import type { CalendarRide, PassengerForm, RideStatus, RideType } from '../../../types/DashboardRide'
-import { rideStatusMetadata } from '../../../config/rideStatusConfig'
+import { rideStatusMetadata } from '../../../config/rideStatusConfig.ts'
 import {
   getRentalStartTime,
   getRentalEndTime,
   formatMinutesAsTime,
   parseTimeToMinutes,
-} from './timeUtils'
+} from './timeUtils.ts'
 import {
   isSameDay,
-} from './dateUtils'
-import { timeOfTimestamp } from './rideTimes'
+} from './dateUtils.ts'
+import { timeOfTimestamp } from './rideTimes.ts'
 
 // Formatters
 const statusMetadata = rideStatusMetadata
@@ -36,7 +36,8 @@ export function getEarliestPassengerTime(passengers: PassengerForm[]) {
     })[0] ?? ''
 }
 
-type TimeRangeRide = Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers'> & Partial<Pick<CalendarRide, 'plannedEnd'>>
+type TimeRangeRide = Pick<CalendarRide, 'type' | 'time' | 'passengers'>
+  & Partial<Pick<CalendarRide, 'endTime' | 'plannedEnd' | 'date' | 'dateBis'>>
 
 function getValidTimes(values: Array<string | null | undefined>) {
   return values
@@ -44,16 +45,29 @@ function getValidTimes(values: Array<string | null | undefined>) {
     .filter((value) => parseTimeToMinutes(value) !== null)
 }
 
+// A rental over several days covers on each day only its part: from its start until midnight, whole days
+// in between, and from midnight until its end, as in the day view (F15).
+function isPartOfLongerRental(ride: TimeRangeRide, day?: Date): day is Date {
+  return ride.type === 'rental' && !!day && !!ride.date && !!ride.dateBis && !isSameDay(ride.date, ride.dateBis)
+}
+
 /**
  * Determines the display range once for month, week, day, and detail views.
  * The departure defines the start; the entered end, otherwise the end the
  * server planned, defines the end. Passenger times are only a fallback.
+ * With a day, a rental over several days gets the part of that day.
  */
-export function getTripTimeRange(ride: TimeRangeRide) {
+export function getTripTimeRange(ride: TimeRangeRide, day?: Date) {
   if (ride.type === 'rental') {
-    const start = getRentalStartTime(ride.time)
-    const end = getRentalEndTime(ride.time) || normalizePassengerText(ride.endTime).trim()
-    return { start: getValidTimes([start])[0] ?? '', end: getValidTimes([end])[0] ?? '' }
+    const start = getValidTimes([getRentalStartTime(ride.time)])[0] ?? ''
+    const end = getValidTimes([getRentalEndTime(ride.time) || normalizePassengerText(ride.endTime).trim()])[0] ?? ''
+    if (isPartOfLongerRental(ride, day)) {
+      return {
+        start: isSameDay(day, ride.date!) ? start : '00:00',
+        end: isSameDay(day, ride.dateBis!) ? end : '24:00',
+      }
+    }
+    return { start, end }
   }
 
   const pickupTimes = getValidTimes(ride.passengers.map((passenger) => passenger.time))
@@ -71,8 +85,8 @@ export function getTripTimeRange(ride: TimeRangeRide) {
   return { start, end }
 }
 
-export function formatTripTimeRange(ride: TimeRangeRide) {
-  const { start, end } = getTripTimeRange(ride)
+export function formatTripTimeRange(ride: TimeRangeRide, day?: Date) {
+  const { start, end } = getTripTimeRange(ride, day)
   if (!start) return 'Keine Zeit angegeben'
   if (!end || start === end) return `${start} Uhr`
   return `${start} – ${end} Uhr`
@@ -87,9 +101,9 @@ export function getRideDisplayTime(ride: Pick<CalendarRide, 'type' | 'time' | 'p
   return normalizePassengerText(ride.time).trim() || getEarliestPassengerTime(ride.passengers)
 }
 
-export function getRideCalendarDisplayTime(ride: Pick<CalendarRide, 'type' | 'time' | 'passengers'>) {
+export function getRideCalendarDisplayTime(ride: TimeRangeRide, day?: Date) {
   if (ride.type === 'rental') {
-    return getRentalStartTime(ride.time)
+    return isPartOfLongerRental(ride, day) ? getTripTimeRange(ride, day).start : getRentalStartTime(ride.time)
   }
 
   return getRideDisplayTime(ride)

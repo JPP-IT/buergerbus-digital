@@ -4,8 +4,6 @@ import { DriverInfoSection } from './DriverInfoSection'
 
 type ProfileInfoCardProps = {
   error: string | null
-  saveSuccess: string | null
-  saveError: string | null
   isLoading: boolean
   hasCurrentUser: boolean
   userRoles: string[]
@@ -18,8 +16,6 @@ type ProfileInfoCardProps = {
 
 export function ProfileInfoCard({
   error,
-  saveSuccess,
-  saveError,
   isLoading,
   hasCurrentUser,
   userRoles,
@@ -34,18 +30,6 @@ export function ProfileInfoCard({
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
-        </p>
-      ) : null}
-
-      {saveSuccess ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {saveSuccess}
-        </p>
-      ) : null}
-
-      {saveError ? (
-        <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {saveError}
         </p>
       ) : null}
 
@@ -86,7 +70,7 @@ export function ProfileInfoCard({
             type="text"
             value={userId}
             disabled
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700 outline-none cursor-not-allowed"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-700 outline-none sm:text-sm cursor-not-allowed"
           />
         </div>
 
@@ -99,7 +83,7 @@ export function ProfileInfoCard({
             type="text"
             value={formData.username}
             onChange={(e) => onInputChange('username', e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         </div>
 
@@ -113,7 +97,7 @@ export function ProfileInfoCard({
             value={formData.email}
             disabled
             placeholder="email@example.de"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700 outline-none cursor-not-allowed"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-700 outline-none sm:text-sm cursor-not-allowed"
           />
         </div>
 
@@ -126,7 +110,7 @@ export function ProfileInfoCard({
             type="text"
             value={initiativeName || 'Nicht gesetzt'}
             disabled
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700 outline-none cursor-not-allowed"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-700 outline-none sm:text-sm cursor-not-allowed"
           />
         </div>
 
@@ -140,7 +124,7 @@ export function ProfileInfoCard({
             value={formData.firstName}
             onChange={(e) => onInputChange('firstName', e.target.value)}
             placeholder="z. B. Max"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         </div>
 
@@ -154,7 +138,7 @@ export function ProfileInfoCard({
             value={formData.lastName}
             onChange={(e) => onInputChange('lastName', e.target.value)}
             placeholder="z. B. Mustermann"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         </div>
 
@@ -168,7 +152,7 @@ export function ProfileInfoCard({
             value={formData.phone}
             onChange={(e) => onInputChange('phone', e.target.value)}
             placeholder="+49 170 1002003"
-            className={`mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15 ${
+            className={`mt-1 min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15 ${
               phoneError ? 'border-red-400' : 'border-slate-300'
             }`}
           />
@@ -188,7 +172,7 @@ export function ProfileInfoCard({
           value={formData.street}
           onChange={(e) => onInputChange('street', e.target.value)}
           placeholder="Musterstraße 123"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>
 
@@ -203,7 +187,7 @@ export function ProfileInfoCard({
             value={formData.postCode}
             onChange={(e) => onInputChange('postCode', e.target.value)}
             placeholder="12345"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         </div>
 
@@ -217,7 +201,7 @@ export function ProfileInfoCard({
             value={formData.city}
             onChange={(e) => onInputChange('city', e.target.value)}
             placeholder="Berlin"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         </div>
       </div>
@@ -232,7 +216,7 @@ export function ProfileInfoCard({
           onChange={(e) => onInputChange('remarks', e.target.value)}
           placeholder="Bemerkungen..."
           rows={3}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>
 

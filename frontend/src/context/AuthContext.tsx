@@ -33,6 +33,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const idleTimeoutRef = useRef<number | null>(null)
+  // Loading the profile again, for example after saving it, keeps the page: only the first load shows the
+  // loading screen, which takes the place of every page.
+  const hasUserRef = useRef(false)
+  useEffect(() => {
+    hasUserRef.current = currentUser !== null
+  }, [currentUser])
 
   const logout = useCallback((message?: string) => {
     void logoutRequest().catch(() => undefined)
@@ -67,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStoredToken(refreshedToken)
     }
 
-    setIsLoading(true)
+    if (!hasUserRef.current) setIsLoading(true)
     setError(null)
 
     try {

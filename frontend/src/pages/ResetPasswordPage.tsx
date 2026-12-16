@@ -136,18 +136,19 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
                     }}
                     placeholder="Neues Passwort eingeben"
                     aria-invalid={Boolean(error)}
-                    className="w-full rounded-2xl border border-sky-200 bg-white px-4 py-4 pr-12 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+                    className="w-full rounded-2xl border border-sky-200 bg-white px-4 py-4 pr-14 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
                   />
 
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                    aria-label={showPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
+                    className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-slate-500 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
                   >
                     {showPassword ? (
-                      <EyeOff className="h-5 w-5" />
+                      <EyeOff className="h-5 w-5" aria-hidden="true" />
                     ) : (
-                      <Eye className="h-5 w-5" />
+                      <Eye className="h-5 w-5" aria-hidden="true" />
                     )}
                   </button>
                 </div>
@@ -172,18 +173,19 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
                     }}
                     placeholder="Passwort wiederholen"
                     aria-invalid={Boolean(error)}
-                    className="w-full rounded-2xl border border-sky-200 bg-white px-4 py-4 pr-12 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+                    className="w-full rounded-2xl border border-sky-200 bg-white px-4 py-4 pr-14 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
                   />
 
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                    aria-label={showConfirmPassword ? 'Wiederholung verbergen' : 'Wiederholung anzeigen'}
+                    className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-slate-500 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
                   >
                     {showConfirmPassword ? (
-                      <EyeOff className="h-5 w-5" />
+                      <EyeOff className="h-5 w-5" aria-hidden="true" />
                     ) : (
-                      <Eye className="h-5 w-5" />
+                      <Eye className="h-5 w-5" aria-hidden="true" />
                     )}
                   </button>
                 </div>
@@ -213,7 +215,7 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
             <div className="mt-8 flex justify-center">
               <Link
                 to="/"
-                className="inline-flex items-center gap-2 text-sm font-medium text-sky-700 transition hover:text-sky-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-sky-700 transition hover:text-sky-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 Zurück zum Login

@@ -34,8 +34,8 @@ export function DashboardHeader({
         <button
           type="button"
           onClick={openSideMenu}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40 sm:h-11 sm:w-11"
-          aria-label="Navigation oeffnen"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40"
+          aria-label="Navigation öffnen"
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
@@ -47,7 +47,8 @@ export function DashboardHeader({
                 key={filter}
                 type="button"
                 onClick={() => setSelectedFilter(filter)}
-                className={`min-h-9 flex-1 rounded-2xl px-2.5 py-1.5 text-xs font-semibold transition sm:min-h-10 sm:flex-none sm:px-5 sm:py-2 sm:text-sm ${
+                aria-pressed={selectedFilter === filter}
+                className={`min-h-11 flex-1 rounded-2xl px-2 py-1.5 text-xs font-semibold transition sm:flex-none sm:px-5 sm:py-2 sm:text-sm ${
                   selectedFilter === filter
                     ? "bg-slate-800 text-white shadow-[0_10px_25px_rgba(15,23,42,0.2)]"
                     : "border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
