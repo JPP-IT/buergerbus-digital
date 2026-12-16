@@ -129,7 +129,7 @@ type DayDialogProps = {
   openEditRideDialog: (ride: CalendarRide) => void | Promise<void>;
   requestDeleteRide: (ride: CalendarRide) => void;
   cancelDeleteRide: () => void;
-  confirmDeleteRide: (scope?: DeleteScope) => void | Promise<void>;
+  confirmDeleteRide: (scope?: DeleteScope) => Promise<string | null>;
 
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
@@ -170,10 +170,16 @@ export function DayDialog({
 }: DayDialogProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-  // "Anmelden" and the ticks wait for the server: a second tap would otherwise take the next open ride, which
-  // moves into the place of the first one. The ref stops the tap before the buttons are rendered as disabled.
+  // "Anmelden" waits for the server: a second tap would otherwise take the next open ride, which moves into the
+  // place of the first one. The ref stops the tap before the button is rendered as disabled. Buttons that wait
+  // are only marked with aria-disabled, so that the focus stays on them and Escape still reaches the dialog.
   const [isRideActionRunning, setIsRideActionRunning] = useState(false);
   const rideActionRuns = useRef(false);
+  // A tick waits for the server too, but only that one: quick taps on the next passengers go through.
+  const [pendingChecks, setPendingChecks] = useState<number[]>([]);
+  const pendingCheckIds = useRef(new Set<number>());
+  // "Bearbeiten" loads the ride first: the day stays open until it is there.
+  const [loadingRideId, setLoadingRideId] = useState<number | null>(null);
   const headingId = useId();
   // While a deletion runs, a second click would ask for a ride that is already gone. The ref stops a double
   // click before the buttons are rendered as disabled.
@@ -230,6 +236,34 @@ export function DayDialog({
     }
   }
 
+  async function toggleCheck(passengerId: number, checked: boolean) {
+    if (pendingCheckIds.current.has(passengerId)) {
+      return;
+    }
+
+    pendingCheckIds.current.add(passengerId);
+    setPendingChecks([...pendingCheckIds.current]);
+    try {
+      await runAction(() => togglePassengerCompleted(passengerId, checked));
+    } finally {
+      pendingCheckIds.current.delete(passengerId);
+      setPendingChecks([...pendingCheckIds.current]);
+    }
+  }
+
+  async function editRide(ride: CalendarRide) {
+    if (loadingRideId !== null) {
+      return;
+    }
+
+    setLoadingRideId(ride.id);
+    try {
+      await openEditRideDialog(ride);
+    } finally {
+      setLoadingRideId(null);
+    }
+  }
+
   async function deleteRide(scope: DeleteScope) {
     if (deletionRuns.current) {
       return;
@@ -238,7 +272,10 @@ export function DayDialog({
     deletionRuns.current = true;
     setIsDeleting(true);
     try {
-      await runAction(() => confirmDeleteRide(scope));
+      await runAction(async () => {
+        const notice = await confirmDeleteRide(scope);
+        if (notice) setActionNotice(notice);
+      });
     } finally {
       deletionRuns.current = false;
       setIsDeleting(false);
@@ -255,6 +292,10 @@ export function DayDialog({
   }
 
   function cancelDeletion() {
+    if (deletionRuns.current) {
+      return;
+    }
+
     setActionError(null);
     cancelDeleteRide();
   }
@@ -435,7 +476,7 @@ export function DayDialog({
                           {canToggleDriverAssignment(ride) ? (
                             <button
                               type="button"
-                              disabled={isRideActionRunning}
+                              aria-disabled={isRideActionRunning || undefined}
                               onClick={() =>
                                 void runRideAction(
                                   () => toggleDriverSelfAssignment(ride),
@@ -445,7 +486,7 @@ export function DayDialog({
                                   ),
                                 )
                               }
-                              className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
+                              className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition aria-disabled:opacity-60 ${
                                 isRideAssignedToDriver(ride, currentDriverDisplayName)
                                   ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
                                   : "bg-[#0053a0] text-white hover:brightness-105"
@@ -529,14 +570,10 @@ export function DayDialog({
                                       <input
                                         type="checkbox"
                                         checked={Boolean(passenger.istAbgehakt)}
-                                        disabled={!canEditChecks || isRideActionRunning}
+                                        disabled={!canEditChecks}
+                                        aria-disabled={pendingChecks.includes(passenger.id) || undefined}
                                         onChange={(event) =>
-                                          void runRideAction(() =>
-                                            togglePassengerCompleted(
-                                              passenger.id,
-                                              event.target.checked,
-                                            ),
-                                          )
+                                          void toggleCheck(passenger.id, event.target.checked)
                                         }
                                         className={`h-6 w-6 shrink-0 rounded-md border-slate-300 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
                                       />
@@ -805,10 +842,12 @@ export function DayDialog({
                           </button>
                           <button
                             type="button"
-                            onClick={() => openEditRideDialog(ride)}
-                            className="min-h-11 rounded-xl bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105"
+                            onClick={() => void editRide(ride)}
+                            aria-disabled={loadingRideId !== null || undefined}
+                            aria-busy={loadingRideId === ride.id || undefined}
+                            className="min-h-11 rounded-xl bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105 aria-disabled:opacity-60"
                           >
-                            Bearbeiten
+                            {loadingRideId === ride.id ? "Lädt …" : "Bearbeiten"}
                           </button>
                         </div>
                       ) : null}
@@ -862,8 +901,8 @@ export function DayDialog({
                   ref={cancelDeletionRef}
                   type="button"
                   onClick={cancelDeletion}
-                  disabled={isDeleting}
-                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+                  aria-disabled={isDeleting || undefined}
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 aria-disabled:opacity-60"
                 >
                   Abbrechen
                 </button>
@@ -875,8 +914,9 @@ export function DayDialog({
                     key={scope}
                     type="button"
                     onClick={() => deleteRide(scope)}
-                    disabled={isRideCrudRestricted || isDeleting}
-                    className="min-h-11 rounded-xl border border-rose-200 bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+                    disabled={isRideCrudRestricted}
+                    aria-disabled={isDeleting || undefined}
+                    className="min-h-11 rounded-xl border border-rose-200 bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 aria-disabled:opacity-60"
                   >
                     {label}
                   </button>
