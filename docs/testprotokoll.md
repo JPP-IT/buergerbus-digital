@@ -20,6 +20,7 @@
 | Frontend Lint             | `npm run lint`                                | ⬜       |           |
 | Frontend Build            | `npm run build`                               | ⬜       |           |
 | Frontend mobil            | `npm run test:mobile`                         | ⬜       | F15, Smartphone 360 px und Tablet 768 px |
+| Frontend Lesbarkeit       | `npm run test:readability`                    | ⬜       | F20, hell und dunkel, 360 px und 1280 px |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
 | Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
@@ -152,6 +153,24 @@ Die Tests laufen mit Playwright in Chromium und beantworten jede Anfrage an die 
 
 ```powershell
 cd frontend; npx playwright install chromium; npm run test:mobile
+```
+
+### Lesbarkeit und Kontraste (F20)
+
+| Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |
+| -------- | ------------------- | -------- | --------- |
+| Anmeldung | Login, die Meldung nach einem falschen Passwort und „Passwort vergessen“ haben Kontrast von mindestens 4,5 : 1 und Grundschrift 16 px | ⬜ | F20.3, automatisiert getestet |
+| Kalender | Monat, Woche und Tag: Status der Fahrten, Uhrzeiten, Tage anderer Monate und „+N“ mit mindestens 4,5 : 1; im Tag Stunden und Titel ab einer Stunde Dauer in 16 px | ⬜ | F20.3, automatisiert getestet |
+| Tagesplan und Fahrt anlegen | Tagesplan und Formular „Neue Fahrt erstellen“ mit mindestens 4,5 : 1, Hinweise wie „Mit Rückfahrt“ auch im dunklen Design lesbar | ⬜ | F20.3, automatisiert getestet |
+| Eigene Fahrt und Profil | Die Fahrgäste der eigenen Fahrt und die Profilseite mit mindestens 4,5 : 1 und Grundschrift 16 px | ⬜ | F20.3, automatisiert getestet |
+| Dunkles Design | Alle Fälle oben auch im dunklen Design | ⬜ | F20.3, automatisiert getestet |
+| Fehlermeldungen | Ohne Verbindung steht „Keine Verbindung zum Server …“ statt eines Fehlertexts des Browsers; bei einem Fehler des Servers steht dabei „Bitte versuche es in ein paar Minuten noch einmal.“; HTML einer Fehlerseite erscheint nicht als Meldung | ⬜ | F20.3, Unit-Tests in `src/services/errorMessage.test.ts` |
+| Bildschirm und Augen | Die Ansichten oben mit einem echten Gerät bei Tageslicht und mit einer Bildschirmlupe angesehen | ⬜ | F20.4, manuell |
+
+Die Tests laufen mit Playwright in Chromium auf dem Smartphone (360 px) und am Bildschirm (1280 × 800) und beantworten jede Anfrage an die API im Browser mit künstlichen Daten. axe-core prüft die Regeln von WCAG 2.1 Stufe A und AA, die ein Browser selbst prüfen kann, mit 4,5 : 1 für jeden Text. Der Test misst außerdem die Schrift: Grundschrift 16 px, mindestens die Hälfte des sichtbaren Texts in 16 px oder größer, nichts unter 14 px. Ob die Texte ohne technisches Wissen verständlich sind, kann kein Test prüfen; das gehört in die Abstimmung der Oberfläche.
+
+```powershell
+cd frontend; npx playwright install chromium; npm run test:readability
 ```
 
 ---

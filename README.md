@@ -469,7 +469,17 @@ npm run test:mobile
 npm run test:mobile -- --project=smartphone
 ```
 
-`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen die Tests im Job `mobile`.
+Lesbarkeit und Kontraste (F20) prüft ein zweiter Satz Tests auf dem Smartphone (360 px) und am Bildschirm (1280 px), jeweils im hellen und im dunklen Design: Anmeldung mit falschem Passwort, „Passwort vergessen“, Monat, Woche und Tag, Tagesplan, das Formular einer neuen Fahrt, die eigene Fahrt mit Fahrgästen und die Profilseite. [axe-core](https://github.com/dequelabs/axe-core) prüft dabei die Regeln von WCAG 2.1 Stufe A und AA, die ein Browser selbst prüfen kann, mit einem Kontrast von mindestens 4,5 : 1 für jeden Text, auch für große Schrift. Text, dessen Kontrast axe nicht bestimmen kann, etwa auf einem Farbverlauf, gilt als Fehler. Dazu misst der Test die Schrift: Grundschrift 16 px, mindestens die Hälfte des sichtbaren Texts in 16 px oder größer, nichts unter 14 px.
+
+```bash
+cd frontend
+npm run test:readability
+npm run test:e2e
+```
+
+In Tailwind ist `text-sm` deshalb 16 px und `text-xs` 14 px (`@theme` in `src/index.css`). Der dunkle Modus setzt die hellen Hinweisfarben in `src/index.css` auf dunkle Flächen mit heller Schrift. Die Farben der Fahrtstatus in `src/config/rideStatusConfig.ts` sind so gewählt, dass weiße Schrift darauf 4,5 : 1 erreicht.
+
+`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen beide Sätze mit `npm run test:e2e` im Job `e2e`.
 
 ---
 
