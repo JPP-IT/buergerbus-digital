@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
@@ -16,7 +16,7 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { normalizeName } from "../utils/nameUtils";
+import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
@@ -169,6 +169,11 @@ export function DayDialog({
   togglePassengerCompleted,
 }: DayDialogProps) {
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  // "Anmelden" and the ticks wait for the server: a second tap would otherwise take the next open ride, which
+  // moves into the place of the first one. The ref stops the tap before the buttons are rendered as disabled.
+  const [isRideActionRunning, setIsRideActionRunning] = useState(false);
+  const rideActionRuns = useRef(false);
   const headingId = useId();
   // While a deletion runs, a second click would ask for a ride that is already gone. The ref stops a double
   // click before the buttons are rendered as disabled.
@@ -178,13 +183,50 @@ export function DayDialog({
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(
     ridePendingDelete ? cancelDeletion : closeDayDialog,
   );
+  // The question whether to delete takes the focus, and gives it back when it is gone: a focus on a removed
+  // button would leave the dialog, and Escape would no longer reach it.
+  const cancelDeletionRef = useRef<HTMLButtonElement>(null);
+  const focusBeforeDeletion = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (ridePendingDelete) {
+      cancelDeletionRef.current?.focus();
+      return;
+    }
+
+    const target = focusBeforeDeletion.current;
+    focusBeforeDeletion.current = null;
+    if (target) {
+      (target.isConnected ? target : dialogRef.current)?.focus();
+    }
+  }, [ridePendingDelete, dialogRef]);
 
   async function runAction(action: () => void | Promise<void>) {
     setActionError(null);
+    setActionNotice(null);
     try {
       await action();
     } catch (error) {
       setActionError(normalizeErrorMessage(error));
+    }
+  }
+
+  async function runRideAction(action: () => void | Promise<void>, notice?: string) {
+    if (rideActionRuns.current) {
+      return;
+    }
+
+    rideActionRuns.current = true;
+    setIsRideActionRunning(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await action();
+      if (notice) setActionNotice(notice);
+    } catch (error) {
+      setActionError(normalizeErrorMessage(error));
+    } finally {
+      rideActionRuns.current = false;
+      setIsRideActionRunning(false);
     }
   }
 
@@ -206,6 +248,9 @@ export function DayDialog({
   // A message of an earlier deletion does not belong to the next one.
   function askToDelete(ride: CalendarRide) {
     setActionError(null);
+    const focused = document.activeElement;
+    focusBeforeDeletion.current =
+      focused instanceof HTMLElement && dialogRef.current?.contains(focused) ? focused : dialogRef.current;
     requestDeleteRide(ride);
   }
 
@@ -312,6 +357,23 @@ export function DayDialog({
           </div>
         ) : null}
 
+        {actionNotice ? (
+          <div
+            role="status"
+            className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-1 text-sm font-medium text-emerald-800 sm:px-8"
+          >
+            <span className="min-w-0 break-words">{actionNotice}</span>
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition hover:bg-emerald-100"
+              aria-label="Hinweis schließen"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
         <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
           {selectedDayRides.length === 0 ? (
             <div className="flex h-full items-center justify-center text-center text-slate-400">
@@ -373,24 +435,23 @@ export function DayDialog({
                           {canToggleDriverAssignment(ride) ? (
                             <button
                               type="button"
+                              disabled={isRideActionRunning}
                               onClick={() =>
-                                void runAction(() =>
-                                  toggleDriverSelfAssignment(ride),
+                                void runRideAction(
+                                  () => toggleDriverSelfAssignment(ride),
+                                  describeSelfAssignment(
+                                    ride,
+                                    !isRideAssignedToDriver(ride, currentDriverDisplayName),
+                                  ),
                                 )
                               }
-                              className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition ${
-                                (ride.status === "assigned" ||
-                                  ride.status === "theme") &&
-                                normalizeName(ride.driverName) ===
-                                  normalizeName(currentDriverDisplayName)
+                              className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
+                                isRideAssignedToDriver(ride, currentDriverDisplayName)
                                   ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
                                   : "bg-[#0053a0] text-white hover:brightness-105"
                               }`}
                             >
-                              {(ride.status === "assigned" ||
-                                ride.status === "theme") &&
-                              normalizeName(ride.driverName) ===
-                                normalizeName(currentDriverDisplayName)
+                              {isRideAssignedToDriver(ride, currentDriverDisplayName)
                                 ? "Abmelden"
                                 : "Anmelden"}
                             </button>
@@ -468,9 +529,9 @@ export function DayDialog({
                                       <input
                                         type="checkbox"
                                         checked={Boolean(passenger.istAbgehakt)}
-                                        disabled={!canEditChecks}
+                                        disabled={!canEditChecks || isRideActionRunning}
                                         onChange={(event) =>
-                                          void runAction(() =>
+                                          void runRideAction(() =>
                                             togglePassengerCompleted(
                                               passenger.id,
                                               event.target.checked,
@@ -798,6 +859,7 @@ export function DayDialog({
 
               <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                 <button
+                  ref={cancelDeletionRef}
                   type="button"
                   onClick={cancelDeletion}
                   disabled={isDeleting}
