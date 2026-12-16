@@ -14,6 +14,7 @@ public sealed class RideOverlapApiTests(SeededApiFixture fixture) : RideApiTests
 {
     private const string VehicleTaken = "Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.";
     private const string DriverTaken = "Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.";
+    private const string SeatsTaken = "In der Tour sind zeitweise mehr Plätze belegt, als das Fahrzeug hat.";
 
     private int DriverA => api.Data.DriverIds[TestAccounts.FahrerA.Key];
     private int DriverB => api.Data.DriverIds[TestAccounts.DisponentFahrerA.Key];
@@ -27,6 +28,11 @@ public sealed class RideOverlapApiTests(SeededApiFixture fixture) : RideApiTests
             new CreateFahrtRequest(ride, IsRental(ride) ? [] : [Passenger("Ada") with { Startzeit = ride.Startzeit }]));
 
     private async Task<FahrtenDto> PlanAsync(FahrtMetaDto ride, bool confirm = false) => await ReadAnswerAsync(await PostAsync(ride, confirm));
+
+    // A ride with as many passengers as given, all of them from the departure on.
+    private async Task<HttpResponseMessage> PostWithAsync(FahrtMetaDto ride, int passengers, bool confirm = false)
+        => await (await DispatcherAsync()).PostAsJsonAsync(Confirmed("/api/v1/rides", confirm),
+            new CreateFahrtRequest(ride, [.. Enumerable.Range(1, passengers).Select(number => Passenger($"Gast{number}") with { Startzeit = ride.Startzeit })]));
 
     private async Task<HttpResponseMessage> PutAsync(UpdateFahrtRequest request, int rideId, bool confirm)
         => await (await DispatcherAsync()).PutAsJsonAsync(Confirmed($"/api/v1/rides/{rideId}", confirm), request);
@@ -112,7 +118,53 @@ public sealed class RideOverlapApiTests(SeededApiFixture fixture) : RideApiTests
 
         Assert.Null(rental.Tour);
         Assert.Equal((rental.Id, $"Das Fahrzeug ist am {start:dd.MM.yyyy} von 08:00 bis 18:00 Uhr vermietet."), (overlap.FahrtId, overlap.Hinweis));
-        await PlanAsync(Plan(start, vehicle), confirm: true);
+        var ride = await PlanAsync(Plan(start, vehicle), confirm: true);
+
+        // A rental over a ride: the vehicle is taken, not rented, as the other line says.
+        var overlaps = await ReadOverlapsAsync(await PostAsync(Plan(start.AddDays(-1), vehicle, end: start.AddHours(3)) with
+        {
+            Fahrttyp = "rental", Zielort = "", Datum = start.AddDays(-1).Date, DatumBis = start.Date
+        }), VehicleTaken);
+        Assert.Equal([rental.Id, ride.Id], overlaps.Select(item => item.FahrtId));
+    }
+
+    [MariaDbFact]
+    public async Task RidesOfOneTourCountTheirSeatsTogether()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var start = NextStart();
+        // Six people from 09:00 to 10:00, two more from 09:30 to 10:30: eight seats, as many as the vehicle has.
+        var first = await ReadAnswerAsync(await PostWithAsync(Plan(start, vehicle, DriverA, "Vormittag"), 6));
+        await ReadAnswerAsync(await PostWithAsync(Plan(start.AddMinutes(30), vehicle, DriverA, "Vormittag"), 2));
+
+        // One more from 09:15 is one too many between 09:30 and 10:00.
+        var later = Plan(start.AddMinutes(15), vehicle, DriverA, "Vormittag");
+        var overlap = Assert.Single(await ReadOverlapsAsync(await PostWithAsync(later, 1), SeatsTaken));
+        Assert.Equal(new RideOverlapDto("Plätze", $"In derselben Tour sind am {start:dd.MM.yyyy} von 09:30 bis 10:00 Uhr 9 Plätze belegt, das Fahrzeug hat 8.",
+            first.Id, start.AddMinutes(30), start.AddHours(1)), overlap);
+        var saved = await ReadAnswerAsync(await PostWithAsync(later, 1, confirm: true));
+
+        // A passenger added on their own counts too, a new phone number does not.
+        var guest = Passenger("Gast2") with { Startzeit = later.Startzeit };
+        Assert.Equal(["Plätze"], (await ReadOverlapsAsync(await AddAsync(saved.Id, guest), SeatsTaken)).Select(item => item.Art));
+        var form = Edit(saved);
+        await SaveAsync(form with { Teilnehmer = [form.Teilnehmer[0] with { Telefonnummer = "+49 000 222" }] }, saved.Id);
+    }
+
+    [MariaDbFact]
+    public async Task MovingARideIntoATourChecksTheDriverOfTheTour()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var otherVehicle = await AddVehicleAsync(8);
+        var start = NextStart();
+        var first = await PlanAsync(Plan(start, vehicle, DriverA, "Vormittag"));
+        var second = await PlanAsync(Plan(start.AddMinutes(30), otherVehicle, DriverB, "Vormittag"));
+
+        var overlap = Assert.Single(await ReadOverlapsAsync(await AssignAsync(second.Id, $"vehicle/{vehicle}"), VehicleTaken));
+
+        Assert.Equal(first.Id, overlap.FahrtId);
+        Assert.StartsWith("In derselben Tour ist am", overlap.Hinweis);
+        Assert.Equal(otherVehicle, (await ReadRideAsync(second.Id)).FahrzeugId);
     }
 
     [MariaDbFact]

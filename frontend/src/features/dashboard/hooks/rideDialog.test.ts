@@ -54,8 +54,8 @@ let sent: BackendFahrtWriteDto | null = null
 let request = ''
 globalThis.fetch = async (url, init) => {
   const { pathname, search } = new URL(String(url))
-  request = `${init?.method} ${pathname}${search}`
-  sent = JSON.parse(String(init?.body)) as BackendFahrtWriteDto
+  request = `${init?.method ?? 'GET'} ${pathname}${search}`
+  sent = init?.body ? JSON.parse(String(init.body)) as BackendFahrtWriteDto : null
   return answer()
 }
 
@@ -64,7 +64,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
   const messages: Array<string | null> = []
   // Another ride is in the calendar too, and has to stay there as it is.
   let calendar = [{ ...mapBackendRideToCalendarRide(otherRide) }, ...(ride ? [{ ...mapBackendRideToCalendarRide(ride), title: 'vor dem Speichern' }] : [])]
-  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null }
+  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null, notice: null as string | null }
   const start: Step = (dialog) => ride ? dialog.loadRideIntoDialog(mapBackendRideToCalendarRide(ride, [])) : dialog.openRideDialog('2026-12-16', 3)
   const waiting = [start, ...steps]
   let actions = {} as ReturnType<typeof useDashboardRideActions>
@@ -81,6 +81,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
       setRideInEditId: nothing, setIsRideDialogOpen: (value) => { result.isOpen = Boolean(value) },
       setRideSaveError: (message) => { messages.push(message as string | null) }, reloadFahrten: async () => { result.reloads += 1 },
       setRideOverlapWarning: (warning) => { result.warning = warning as RideOverlapWarning | null },
+      setRideNotice: (message) => { result.notice = message },
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
@@ -94,7 +95,10 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
   request = ''
   answer = response ?? (() => new Response(JSON.stringify(ride ?? nightRide)))
   await actions.saveRide(status, options)
-  return { ...result, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), request, sent: sent as BackendFahrtWriteDto | null, message: messages.at(-1) ?? null, inCalendar: calendar.map(({ title }) => title) }
+  return {
+    ...result, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), request, sent: sent as BackendFahrtWriteDto | null, message: messages.at(-1) ?? null,
+    inCalendar: calendar.map(({ title }) => title), loadCurrentRide: actions.loadCurrentRide, calendar: () => calendar,
+  }
 }
 
 function passenger(id: number, vorname: string, nachname: string, startzeit: string | null, changes: Partial<Segment> & { telefonnummer?: string; hatBegleitperson?: boolean; hilfsmittel?: string } = {}, ...more: Partial<Segment>[]) {
@@ -358,6 +362,19 @@ const following = await save(seriesRide, [
 assertEqual([following.request, following.sent?.fahrt.datum, following.sent?.fahrt.bemerkung, (following.sent as SeriesWrite).einzelnGeaenderteEinbeziehen, following.isOpen, following.reloads],
   ['PUT /api/v1/rides/1/series', '2026-12-16', 'Neu', true, false, 1], 'ab diesem Termin: Datum bleibt')
 assertEqual(['Ab diesem Termin übernehmen', 'Auch einzeln geänderte Termine anpassen'].map((text) => following.html.includes(text)), [true, true], 'ab diesem Termin: Auswahl im Dialog')
+assertEqual(following.notice, null, 'ab diesem Termin: alle Termine geändert, kein Hinweis')
+const leftOut = await save(seriesRide, [(dialog) => dialog.updateRideSeries({ seriesScope: 'following' }), (dialog) => dialog.updateRideField('remarks', 'Neu')], undefined,
+  () => new Response(JSON.stringify({ id: 7, initiativeId: 1, regel: { regel: 'Woechentlich', intervall: 1, anzahl: 4 }, fahrten: [], unveraendert: 3, fahrerBehalten: 0 })))
+assertEqual([leftOut.isOpen, leftOut.notice], [false, 'Die Serie wurde gespeichert. 3 Termine blieben unverändert, weil sie einzeln geändert, abgeschlossen oder abgehakt sind.'],
+  'ab diesem Termin: ausgelassene Termine werden gemeldet')
+
+// The form starts from the ride as the server has it now: a driver may have entered themselves meanwhile.
+const withDriver = { ...seriesRide, fahrerId: 11, fahrerEingetragen: true, status: 'Zugewiesen' }
+answer = () => new Response(JSON.stringify(withDriver))
+const current = await leftOut.loadCurrentRide(mapBackendRideToCalendarRide(seriesRide, drivers))
+assertEqual([request, current.fahrerId, current.driverName], ['GET /api/v1/rides/1', 11, 'Frieda Fahrer'], 'Fahrt wird zum Bearbeiten frisch geladen')
+answer = () => { throw new TypeError('Failed to fetch') }
+assertEqual((await leftOut.loadCurrentRide(mapBackendRideToCalendarRide(seriesRide, drivers))).fahrerId, null, 'ohne Verbindung öffnet die Fahrt wie im Kalender')
 
 const overlapAnswer = () => new Response(JSON.stringify({
   title: 'Mögliche Überschneidung', status: 409, detail: 'Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.',
@@ -380,5 +397,8 @@ const notice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
 }))
 assertEqual(['Termin am 23.12.2026: Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', 'Trotzdem speichern'].map((text) => notice.includes(text)), [true, true], 'Hinweis nennt den Termin')
+// Only the list scrolls; the button stays below it, also with many overlaps on a phone.
+assertEqual([notice.indexOf('<ul class="mt-2 max-h-48') >= 0, notice.indexOf('</ul>') < notice.indexOf('Trotzdem speichern'), notice.match(/overflow-y-auto/g)?.length],
+  [true, true, 1], 'Hinweis: nur die Liste scrollt')
 
 await vite.close()

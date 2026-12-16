@@ -55,11 +55,12 @@ public static partial class FahrtenEndpoints
         NurUebersicht: true,
         Belegung: null,
         GeplantesEnde: ride.GeplantesEnde,
-        // A tour has a name without people, like the title of a theme ride. The rule of a series names nobody.
+        // A tour has a name without people, like the title of a theme ride. The series is left out: with it the
+        // dates of other drivers could be put together, which the overview is not for.
         Tour: ride.Tour,
-        SerieId: ride.SerieId,
-        SerieEinzelnGeaendert: ride.SerieEinzelnGeaendert,
-        Serie: ride.Serie);
+        SerieId: null,
+        SerieEinzelnGeaendert: false,
+        Serie: null);
 
     // The whole ride, but only those details of the passengers that are needed to pick them up.
     private static FahrtenDto ToOwnRide(FahrtenDto ride)

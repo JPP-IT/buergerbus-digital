@@ -175,3 +175,24 @@ function addMonths(day: number, months: number) {
   const lastOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
   return Date.UTC(year, month, Math.min(date.getUTCDate(), lastOfMonth))
 }
+
+/**
+ * What the planner needs to know after a change of a series: dates that were left as they are, and dates that kept a
+ * driver of their own instead of the one in the form. Nothing if every date was changed as the form says.
+ */
+export function describeSeriesResult(unchanged: number, keptDriver: number): string | null {
+  const parts = [
+    unchanged === 1
+      ? '1 Termin blieb unverändert, weil er einzeln geändert, abgeschlossen oder abgehakt ist.'
+      : unchanged > 1
+        ? `${unchanged} Termine blieben unverändert, weil sie einzeln geändert, abgeschlossen oder abgehakt sind.`
+        : null,
+    keptDriver === 1
+      ? '1 Termin behält seinen eigenen Fahrer.'
+      : keptDriver > 1
+        ? `${keptDriver} Termine behalten ihren eigenen Fahrer.`
+        : null,
+  ].filter((part): part is string => part !== null)
+
+  return parts.length > 0 ? `Die Serie wurde gespeichert. ${parts.join(' ')}` : null
+}

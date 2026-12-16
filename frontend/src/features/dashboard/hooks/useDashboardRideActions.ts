@@ -3,6 +3,7 @@ import { useCallback, type Dispatch, type SetStateAction } from "react";
 import {
   createFahrt,
   createFahrtSerie,
+  getFahrt,
   updateFahrt,
   updateFahrtSerie,
   deleteFahrt,
@@ -11,6 +12,7 @@ import {
   meldeFahrerAn,
   meldeFahrerAb,
   RideOverlapError,
+  type BackendFahrtSerieDto,
   type WriteOptions,
 } from "../../../services/fahrtApi";
 
@@ -29,7 +31,7 @@ import type {
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { RideFormState } from "../types/rideFormTypes";
 import type { RideOverlapWarning } from "./useRideDialogState";
-import { toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
+import { describeSeriesResult, toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
 
 // What a deletion removes: the ride, or with a series also the following dates or all of them.
 export type DeleteScope = "single" | "following" | "all";
@@ -97,6 +99,9 @@ type UseDashboardRideActionsParams = {
 
   canManageAsStaff: boolean;
   canSelfRegisterAsDriver: boolean;
+
+  // A message for the calendar after the dialog has closed, such as the dates a change of a series left out.
+  setRideNotice?: (message: string | null) => void;
 };
 
 export function normalizeErrorMessage(error: unknown) {
@@ -145,6 +150,7 @@ export function useDashboardRideActions({
   reloadFahrten,
   canManageAsStaff,
   canSelfRegisterAsDriver,
+  setRideNotice,
 }: UseDashboardRideActionsParams) {
   // Loads the rides again after every action, also after a refusal, because then the ride
   // has changed in the meantime. A failed reload must not hide the result of the action.
@@ -259,12 +265,27 @@ export function useDashboardRideActions({
     [currentFormKey, setRideOverlapWarning, setRideSaveError],
   );
 
-  // A series changes several rides at once, so the calendar loads them again.
-  const finishSeries = useCallback(async () => {
+  // A series changes several rides at once, so the calendar loads them again. Dates that were left out are no
+  // error, but the planner has to know about them, or it looks as if all of them had changed.
+  const finishSeries = useCallback(async (result?: BackendFahrtSerieDto) => {
     await reloadFahrten().catch(() => undefined);
+    setRideNotice?.(result ? describeSeriesResult(result.unveraendert ?? 0, result.fahrerBehalten ?? 0) : null);
     setRideInEditId(null);
     setIsRideDialogOpen(false);
-  }, [reloadFahrten, setIsRideDialogOpen, setRideInEditId]);
+  }, [reloadFahrten, setIsRideDialogOpen, setRideInEditId, setRideNotice]);
+
+  // The form starts from the ride as it is now: a driver may have entered themselves since the calendar was
+  // loaded, and saving an older state would take them out again. Without an answer it opens with what the
+  // calendar shows; the server checks the rest when it is saved.
+  const loadCurrentRide = useCallback(async (ride: CalendarRide) => {
+    try {
+      const current = mapBackendRideToCalendarRide(await getFahrt(ride.id), fahrerListe);
+      setCalendarRides((rides) => rides.map((item) => (item.id === ride.id ? current : item)));
+      return current;
+    } catch {
+      return ride;
+    }
+  }, [fahrerListe, setCalendarRides]);
 
   const saveRide = useCallback(
     async (statusOverride?: RideStatus, options?: WriteOptions) => {
@@ -501,8 +522,9 @@ export function useDashboardRideActions({
 
         // This date and the following ones of the series, as far as the form changes them.
         if (loadedRide?.series && activeRideForm.seriesScope === "following") {
+          let changed;
           try {
-            await updateFahrtSerie(rideInEditId, {
+            changed = await updateFahrtSerie(rideInEditId, {
               ...payload,
               einzelnGeaenderteEinbeziehen: activeRideForm.includeChangedDates,
             }, options);
@@ -513,7 +535,7 @@ export function useDashboardRideActions({
             return;
           }
 
-          await finishSeries();
+          await finishSeries(changed);
           return;
         }
 
@@ -654,6 +676,7 @@ export function useDashboardRideActions({
 
   return {
     saveRide,
+    loadCurrentRide,
     confirmDeleteRide,
     toggleDriverSelfAssignment,
     canToggleDriverAssignment,

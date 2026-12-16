@@ -1,5 +1,6 @@
 import {
   createEmptySeriesForm,
+  describeSeriesResult,
   describeSeriesRule,
   getSeriesDates,
   isoWeekdayOf,
@@ -58,3 +59,9 @@ assertEqual(Number.isNaN(toSeriesRuleDto({ ...form, repeat: 'monthly', interval:
 
 assertEqual(describeSeriesRule(rule({ wochentage: [1, 4], anzahl: 5 })), 'wöchentlich (Mo, Do), 5 Termine', 'Beschreibung wöchentlich')
 assertEqual(describeSeriesRule(rule({ regel: 'Monatlich', intervall: 2, ende: '2027-12-31' })), 'alle 2 Monate, bis 31.12.2027', 'Beschreibung monatlich')
+
+// After a change of the series: what stayed as it was (F09).
+assertEqual(describeSeriesResult(0, 0), null, 'alle Termine geändert')
+assertEqual(describeSeriesResult(3, 0), 'Die Serie wurde gespeichert. 3 Termine blieben unverändert, weil sie einzeln geändert, abgeschlossen oder abgehakt sind.', 'drei Termine unverändert')
+assertEqual(describeSeriesResult(1, 1), 'Die Serie wurde gespeichert. 1 Termin blieb unverändert, weil er einzeln geändert, abgeschlossen oder abgehakt ist. 1 Termin behält seinen eigenen Fahrer.', 'einer unverändert, einer mit eigenem Fahrer')
+assertEqual(describeSeriesResult(0, 2), 'Die Serie wurde gespeichert. 2 Termine behalten ihren eigenen Fahrer.', 'zwei mit eigenem Fahrer')

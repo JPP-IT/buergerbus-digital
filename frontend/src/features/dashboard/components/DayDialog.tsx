@@ -1,4 +1,4 @@
-import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
@@ -109,7 +109,7 @@ type DayDialogProps = {
 
   closeDayDialog: () => void;
   openRideDialogForSelection: () => void;
-  openEditRideDialog: (ride: CalendarRide) => void;
+  openEditRideDialog: (ride: CalendarRide) => void | Promise<void>;
   requestDeleteRide: (ride: CalendarRide) => void;
   cancelDeleteRide: () => void;
   confirmDeleteRide: (scope?: DeleteScope) => void | Promise<void>;
@@ -152,9 +152,13 @@ export function DayDialog({
 }: DayDialogProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const headingId = useId();
+  // While a deletion runs, a second click would ask for a ride that is already gone. The ref stops a double
+  // click before the buttons are rendered as disabled.
+  const [isDeleting, setIsDeleting] = useState(false);
+  const deletionRuns = useRef(false);
   // Escape first leaves the question whether to delete a ride, then the day.
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(
-    ridePendingDelete ? cancelDeleteRide : closeDayDialog,
+    ridePendingDelete ? cancelDeletion : closeDayDialog,
   );
 
   async function runAction(action: () => void | Promise<void>) {
@@ -164,6 +168,32 @@ export function DayDialog({
     } catch (error) {
       setActionError(normalizeErrorMessage(error));
     }
+  }
+
+  async function deleteRide(scope: DeleteScope) {
+    if (deletionRuns.current) {
+      return;
+    }
+
+    deletionRuns.current = true;
+    setIsDeleting(true);
+    try {
+      await runAction(() => confirmDeleteRide(scope));
+    } finally {
+      deletionRuns.current = false;
+      setIsDeleting(false);
+    }
+  }
+
+  // A message of an earlier deletion does not belong to the next one.
+  function askToDelete(ride: CalendarRide) {
+    setActionError(null);
+    requestDeleteRide(ride);
+  }
+
+  function cancelDeletion() {
+    setActionError(null);
+    cancelDeleteRide();
   }
 
   return (
@@ -679,7 +709,7 @@ export function DayDialog({
                         <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
                           <button
                             type="button"
-                            onClick={() => requestDeleteRide(ride)}
+                            onClick={() => askToDelete(ride)}
                             className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
                           >
                             Löschen
@@ -728,7 +758,8 @@ export function DayDialog({
               {ridePendingDelete.series ? (
                 <p className="mt-2 text-sm text-slate-600">
                   Sie gehört zu einer Serie. Mit den folgenden Terminen oder der ganzen Serie bleiben
-                  abgeschlossene Termine und Termine mit abgehakten Fahrgästen erhalten.
+                  abgeschlossene Termine und Termine mit abgehakten Fahrgästen erhalten, mit der ganzen
+                  Serie auch vergangene Termine.
                 </p>
               ) : null}
               {actionError ? (
@@ -740,8 +771,9 @@ export function DayDialog({
               <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                 <button
                   type="button"
-                  onClick={cancelDeleteRide}
-                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+                  onClick={cancelDeletion}
+                  disabled={isDeleting}
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
                 >
                   Abbrechen
                 </button>
@@ -752,9 +784,9 @@ export function DayDialog({
                   <button
                     key={scope}
                     type="button"
-                    onClick={() => runAction(() => confirmDeleteRide(scope))}
-                    disabled={isRideCrudRestricted}
-                    className="min-h-11 rounded-xl border border-rose-200 bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700"
+                    onClick={() => deleteRide(scope)}
+                    disabled={isRideCrudRestricted || isDeleting}
+                    className="min-h-11 rounded-xl border border-rose-200 bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
                   >
                     {label}
                   </button>

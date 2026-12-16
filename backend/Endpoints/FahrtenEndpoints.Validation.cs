@@ -246,6 +246,9 @@ public static partial class FahrtenEndpoints
         if (!isSamePlan)
             overlaps.AddRange(await conflictService.FindAsync(meta, targetInitiativeId.Value, existing?.Id, isRental,
                 teilnehmer.SelectMany(RideLegTimes.Of)));
+        // The rides of a tour share the seats of the vehicle. They change with the plan and with the passengers.
+        if (!isRental && !(isSamePlan && HasSameSeats(published!, planned)))
+            overlaps.AddRange(await conflictService.FindTourSeatsAsync(meta, targetInitiativeId.Value, existing?.Id, planned.Teilnehmer, vehicle.Kapazitaet));
 
         foreach (var participant in teilnehmer)
         {
@@ -263,9 +266,9 @@ public static partial class FahrtenEndpoints
 
     // Overlaps are allowed (F09). Without the confirmation of the planner nothing is saved and the answer lists
     // them, so the form can ask before saving.
-    private static IResult? OverlapRefusal(IReadOnlyCollection<RideOverlapDto> overlaps, bool confirmed, bool isRental)
+    private static IResult? OverlapRefusal(IReadOnlyCollection<RideOverlapDto> overlaps, bool confirmed)
         => overlaps.Count == 0 || confirmed ? null : Results.Problem(
-            detail: RideConflictService.Summary(overlaps, isRental),
+            detail: RideConflictService.Summary(overlaps),
             statusCode: StatusCodes.Status409Conflict,
             title: "Mögliche Überschneidung",
             extensions: new Dictionary<string, object?> { [OverlapsKey] = overlaps });
@@ -313,14 +316,16 @@ public static partial class FahrtenEndpoints
             if (ExceedsCapacity(With([.. others, planned]), With(ride.Teilnehmer), seats, defaultDuration))
                 return Results.BadRequest(CapacityError(seats));
 
-            // Without a stated end the passengers decide how long the vehicle and the driver are needed.
-            if (!isDraft && !IsCancelledRideStatus(ride.Status) && meta.Endzeit is null)
+            if (!isDraft && !IsCancelledRideStatus(ride.Status))
             {
+                // Without a stated end the passengers decide how long the vehicle and the driver are needed.
                 var legs = otherLegs.Concat(planned.Teilstrecken.Select(RideLegTimes.Of)).ToList();
-                if (RideTimes.PlannedEnd(meta.Startzeit, null, legs, defaultDuration) > PlannedEndOf(ride, defaultDuration))
+                if (meta.Endzeit is null && RideTimes.PlannedEnd(meta.Startzeit, null, legs, defaultDuration) > PlannedEndOf(ride, defaultDuration))
                 {
-                    overlaps = await conflictService.FindAsync(meta, ride.InitiativeId, ride.Id, isRental: false, legs);
+                    overlaps.AddRange(await conflictService.FindAsync(meta, ride.InitiativeId, ride.Id, isRental: false, legs));
                 }
+
+                overlaps.AddRange(await conflictService.FindTourSeatsAsync(meta, ride.InitiativeId, ride.Id, [.. others, planned], seats));
             }
 
             Fahrten With(IEnumerable<FahrtTeilnehmer> passengers) => new()
@@ -330,7 +335,7 @@ public static partial class FahrtenEndpoints
         }
 
         return await ValidatePassengerAsync(db, request with { Id = passenger?.Id }, ride, isDraft, ride.InitiativeId)
-            ?? OverlapRefusal(overlaps, confirmOverlaps, isRental: false);
+            ?? OverlapRefusal(overlaps, confirmOverlaps);
     }
 
     private static async Task<IResult?> ValidatePassengerAsync(
@@ -415,6 +420,15 @@ public static partial class FahrtenEndpoints
     private static bool HasSameSeats(FahrtTeilnehmer stored, FahrtTeilnehmer planned)
         => stored.HatBegleitperson == planned.HatBegleitperson
             && Times(stored).SequenceEqual(Times(planned));
+
+    // The same for all passengers of a ride, in any order.
+    private static bool HasSameSeats(Fahrten stored, Fahrten planned)
+    {
+        static IEnumerable<string> Seats(Fahrten ride)
+            => ride.Teilnehmer.Select(passenger => $"{passenger.HatBegleitperson}|{string.Join(';', Times(passenger))}").Order(StringComparer.Ordinal);
+
+        return Seats(stored).SequenceEqual(Seats(planned));
+    }
 
     private static IEnumerable<RideLegTimes> Times(FahrtTeilnehmer passenger) => passenger.Teilstrecken.Select(RideLegTimes.Of)
         .OrderBy(times => times.Abholung).ThenBy(times => times.Termin).ThenBy(times => times.Ausstieg);

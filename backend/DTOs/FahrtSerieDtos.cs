@@ -31,15 +31,17 @@ public record UpdateFahrtSerieRequest(
     bool EinzelnGeaenderteEinbeziehen = false);
 
 /// <summary>
-/// A series after a change: the rides that were written, and how many dates were left as they are because they
-/// were changed on their own, are completed or already have a passenger checked off.
+/// A series after a change: the rides that were written, how many dates were left as they are because they were
+/// changed on their own, are completed or already have a passenger checked off, and how many of the written ones
+/// kept a driver of their own instead of the one in the form.
 /// </summary>
 public record FahrtSerieDto(
     int Id,
     int InitiativeId,
     SerienRegelDto Regel,
     List<FahrtenDto> Fahrten,
-    int Unveraendert = 0);
+    int Unveraendert = 0,
+    int FahrerBehalten = 0);
 
 /// <summary>How many rides of a series were deleted, and how many stay because they are completed or checked off.</summary>
 public record FahrtSerieGeloeschtDto(int Geloescht, int Behalten);
