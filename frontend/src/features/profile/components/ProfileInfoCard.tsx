@@ -4,8 +4,6 @@ import { DriverInfoSection } from './DriverInfoSection'
 
 type ProfileInfoCardProps = {
   error: string | null
-  saveSuccess: string | null
-  saveError: string | null
   isLoading: boolean
   hasCurrentUser: boolean
   userRoles: string[]
@@ -18,8 +16,6 @@ type ProfileInfoCardProps = {
 
 export function ProfileInfoCard({
   error,
-  saveSuccess,
-  saveError,
   isLoading,
   hasCurrentUser,
   userRoles,
@@ -34,18 +30,6 @@ export function ProfileInfoCard({
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
-        </p>
-      ) : null}
-
-      {saveSuccess ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {saveSuccess}
-        </p>
-      ) : null}
-
-      {saveError ? (
-        <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {saveError}
         </p>
       ) : null}
 
