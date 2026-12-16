@@ -354,6 +354,11 @@ test.describe('F09 ride form and series', () => {
     const [confirmBox, formBox] = [await confirm.boundingBox(), await form.boundingBox()]
     expect(confirmBox!.y + confirmBox!.height).toBeLessThanOrEqual(formBox!.y + formBox!.height)
     await expect(save).not.toHaveAttribute('aria-disabled', 'true')
+
+    // The buttons below the notice stay in the dialog as well.
+    await expect(save).toBeInViewport({ ratio: 1 })
+    const saveBox = await save.boundingBox()
+    expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(formBox!.y + formBox!.height)
   })
 
   test('deleting a whole series of past dates says that nothing was deleted', { tag: '@F09' }, async ({ page }) => {

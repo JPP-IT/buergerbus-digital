@@ -176,15 +176,17 @@ export function RideDialog({
         className="flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-[0_40px_100px_rgba(15,23,42,0.45)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="shrink-0 bg-[#0053a0] px-5 py-4 text-white sm:px-8 sm:py-5">
+        {/* On a phone held sideways the header, the form and the footer are lower, so that the buttons and a notice
+            about overlaps still fit below the form. */}
+        <header className="shrink-0 bg-[#0053a0] px-5 py-4 text-white sm:px-8 sm:py-5 [@media(max-height:480px)]:py-2">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 id={headingId} className="text-2xl font-semibold tracking-tight sm:text-4xl">
+            <div className="[@media(max-height:480px)]:flex [@media(max-height:480px)]:flex-wrap [@media(max-height:480px)]:items-baseline [@media(max-height:480px)]:gap-x-3">
+              <h2 id={headingId} className="text-2xl font-semibold tracking-tight sm:text-4xl [@media(max-height:480px)]:text-2xl">
                 {rideInEditId !== null
                   ? "Fahrt bearbeiten"
                   : "Neue Fahrt erstellen"}
               </h2>
-              <p className="mt-1 text-sm text-white/80 sm:mt-2 sm:text-base">
+              <p className="mt-1 text-sm text-white/80 sm:mt-2 sm:text-base [@media(max-height:480px)]:mt-0 [@media(max-height:480px)]:text-sm">
                 {dialogHeading}
               </p>
             </div>
@@ -200,7 +202,7 @@ export function RideDialog({
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 [@media(max-height:480px)]:py-2">
           {rideSaveError ? (
             <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
               {rideSaveError}
@@ -306,7 +308,7 @@ export function RideDialog({
           </div>
         </div>
 
-        <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4">
+        <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 [@media(max-height:480px)]:py-2">
           {/* Next to the buttons, where the planner looks after saving. */}
           {rideOverlapWarning ? (
             <RideOverlapNotice

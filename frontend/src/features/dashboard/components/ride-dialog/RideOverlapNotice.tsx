@@ -17,7 +17,7 @@ export function RideOverlapNotice({ warning, isSaving, onConfirm }: RideOverlapN
   return (
     <div
       role="alert"
-      className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      className="mb-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 [@media(max-height:480px)]:mb-2 [@media(max-height:480px)]:py-2"
     >
       <p className="inline-flex items-center gap-2 font-semibold">
         <AlertTriangle className="h-4 w-4" aria-hidden="true" />
@@ -31,7 +31,7 @@ export function RideOverlapNotice({ warning, isSaving, onConfirm }: RideOverlapN
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between [@media(max-height:480px)]:mt-2">
         <p className="text-xs text-amber-800">
           Bitte prüfen. Gespeichert wird erst, wenn die Überschneidung bestätigt oder die Fahrt geändert wird.
         </p>
