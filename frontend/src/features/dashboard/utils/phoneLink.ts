@@ -6,6 +6,11 @@ export function toTelHref(phone: string | null | undefined): string | null {
   const text = (phone ?? '').replace(/^[^\d+]+/, '').trim().replace(/^((?:\+|00)\d{1,3}[\s)./-]*)\(0\)/, '$1')
   const numbers = text.split(/[^\d\s()+./-]+/).filter((part) => /\d/.test(part))
   if (numbers.length !== 1) return null
+  // A slash after the area code belongs to the number, as in "06151 / 123456". After a whole number, as in
+  // "06257 82345 / 82346", it adds a second one, and that is no link either.
+  const [beforeSlash, afterSlash] = numbers[0].split('/')
+  const groupsBeforeSlash = beforeSlash.replace(/^\s*(?:\+|00)\d{1,3}(?!\d)/, '').match(/\d+/g) ?? []
+  if (afterSlash !== undefined && groupsBeforeSlash.length > 1) return null
   const number = numbers[0].trim().replace(/(?!^\+)\D/g, '')
   const digits = number.replace(/\D/g, '').length
   return digits >= 3 && digits <= 15 ? `tel:${number}` : null
