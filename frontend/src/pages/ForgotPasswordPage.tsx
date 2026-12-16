@@ -115,7 +115,7 @@ function ForgotPasswordPage() {
             <div className="mt-8 flex justify-center">
               <Link
                 to="/"
-                className="inline-flex items-center gap-2 text-sm font-medium text-sky-700 transition hover:text-sky-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-sky-700 transition hover:text-sky-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 Zurück zum Login
