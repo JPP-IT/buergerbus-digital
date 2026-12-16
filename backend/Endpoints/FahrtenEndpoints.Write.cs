@@ -37,7 +37,7 @@ public static partial class FahrtenEndpoints
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var overlaps = new List<RideOverlapDto>();
             var validation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, overlaps)
-                ?? OverlapRefusal(overlaps, confirmOverlaps == true, IsRentalRide(request.Fahrt.Fahrttyp));
+                ?? OverlapRefusal(overlaps, confirmOverlaps == true);
             if (validation is not null)
             {
                 return validation;
@@ -132,7 +132,7 @@ public static partial class FahrtenEndpoints
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var overlaps = new List<RideOverlapDto>();
             var writeValidation = await ValidateRideWriteAsync(db, httpContext.User, request.Fahrt, request.Teilnehmer, timeValidation, conflictService, defaultDuration, overlaps, ride)
-                ?? OverlapRefusal(overlaps, confirmOverlaps == true, IsRentalRide(request.Fahrt.Fahrttyp));
+                ?? OverlapRefusal(overlaps, confirmOverlaps == true);
             if (writeValidation is not null)
             {
                 return writeValidation;

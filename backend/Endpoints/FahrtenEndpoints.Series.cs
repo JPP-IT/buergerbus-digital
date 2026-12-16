@@ -66,7 +66,7 @@ public static partial class FahrtenEndpoints
                 planned.Add((meta, passengers));
             }
 
-            var overlapRefusal = OverlapRefusal(overlaps, confirmOverlaps == true, isRental: false);
+            var overlapRefusal = OverlapRefusal(overlaps, confirmOverlaps == true);
             if (overlapRefusal is not null)
             {
                 return overlapRefusal;
@@ -106,13 +106,20 @@ public static partial class FahrtenEndpoints
                     };
                     db.Fahrten.Add(ride);
                     ApplyRideMetadata(ride, meta);
-                    await ApplyPassengersAsync(db, ride, regulars.Use(passengers));
+                    // The first ride creates the new regular passengers, the others take them. Saved after the
+                    // first ride and then once for all, as a long series would take seconds otherwise.
+                    var applied = await ApplyPassengersAsync(db, ride, regulars.Use(passengers, AtTheirPlace(passengers)));
                     ApplyStatus(ride);
-                    await db.SaveChangesAsync();
-                    regulars.Remember(passengers, ride);
+                    if (rides.Count == 0)
+                    {
+                        await db.SaveChangesAsync();
+                        regulars.Remember(passengers, applied);
+                    }
+
                     rides.Add(ride);
                 }
 
+                await db.SaveChangesAsync();
                 return rides;
             }, rides => audit.WriteAsync("Created", "RideSeries", "Success", userId, series.Id.ToString(), series.InitiativeId, new
             {
@@ -167,7 +174,7 @@ public static partial class FahrtenEndpoints
             }
 
             var form = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? anchor.InitiativeId };
-            var change = new SeriesChange(anchor, form, request.Teilnehmer);
+            var change = new SeriesChange(anchor, form, request.Teilnehmer, request.EinzelnGeaenderteEinbeziehen);
             // The ride of the form first, so that a new regular passenger is created there and only once.
             var targets = rides.Where(ride => ride.Id == anchor.Id
                     || (IsStillPlanned(ride) && (request.EinzelnGeaenderteEinbeziehen || !ride.SerieEinzelnGeaendert)))
@@ -175,10 +182,12 @@ public static partial class FahrtenEndpoints
 
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var overlaps = new List<RideOverlapDto>();
-            var planned = new List<(Fahrten Ride, FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer)>();
+            var planned = new List<(Fahrten Ride, FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer, List<int?> Places)>();
             foreach (var target in targets)
             {
-                var (meta, passengers) = target == anchor ? (form, request.Teilnehmer) : change.For(target);
+                var (meta, passengers, places) = target == anchor
+                    ? (form, request.Teilnehmer, AtTheirPlace(request.Teilnehmer))
+                    : change.For(target);
                 var found = new List<RideOverlapDto>();
                 var refusal = await ValidateRideWriteAsync(db, httpContext.User, meta, passengers, timeValidation, conflictService, defaultDuration, found, target);
                 if (refusal is not null)
@@ -187,36 +196,42 @@ public static partial class FahrtenEndpoints
                 }
 
                 overlaps.AddRange(found.Select(overlap => overlap with { Termin = target.Datum.Date }));
-                planned.Add((target, meta, passengers));
+                planned.Add((target, meta, passengers, places));
             }
 
-            var overlapRefusal = OverlapRefusal(overlaps, confirmOverlaps == true, IsRentalRide(anchor.Fahrttyp));
+            var overlapRefusal = OverlapRefusal(overlaps, confirmOverlaps == true);
             if (overlapRefusal is not null)
             {
                 return overlapRefusal;
             }
 
             var userId = AuthUtils.GetUserId(httpContext.User);
+            var keptDriver = planned.Count(item => change.KeepsItsDriver(item.Ride));
             var saved = await SaveSeriesAsync(db, httpContext, series, async () =>
             {
                 var regulars = new RegularsOfSeries();
-                foreach (var (ride, meta, passengers) in planned)
+                foreach (var (ride, meta, passengers, places) in planned)
                 {
                     ApplyRideMetadata(ride, meta);
-                    await ApplyPassengersAsync(db, ride, regulars.Use(passengers));
+                    var applied = await ApplyPassengersAsync(db, ride, regulars.Use(passengers, places));
                     ApplyStatus(ride);
-                    await db.SaveChangesAsync();
-                    regulars.Remember(passengers, ride);
+                    if (ride == anchor)
+                    {
+                        await db.SaveChangesAsync();
+                        regulars.Remember(passengers, applied);
+                    }
                 }
 
+                await db.SaveChangesAsync();
                 return [.. planned.Select(item => item.Ride).OrderBy(ride => ride.Datum).ThenBy(ride => ride.Startzeit)];
             }, changed => audit.WriteAsync("Updated", "RideSeries", "Success", userId, series.Id.ToString(), series.InitiativeId, new
             {
                 fromRideId = anchor.Id,
                 from = anchor.Datum.ToString("yyyy-MM-dd"),
                 rides = changed.Count,
-                unchanged = rides.Count - changed.Count
-            }), rides.Count - planned.Count);
+                unchanged = rides.Count - changed.Count,
+                keptDriver
+            }), rides.Count - planned.Count, keptDriver);
 
             return saved is null ? Results.Problem(NotSaved) : Results.Ok(saved);
         })
@@ -247,8 +262,10 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
-            // What has happened stays: completed rides and those with a passenger checked off.
-            var removed = rides.Where(IsStillPlanned).ToList();
+            // What has happened stays: completed rides and those with a passenger checked off. The whole series
+            // keeps its past dates too, also those nobody checked off.
+            var now = TimeZoneInfo.ConvertTime(DateTime.UtcNow, RideTimes.Berlin);
+            var removed = rides.Where(ride => IsStillPlanned(ride) && (all != true || ride.Startzeit >= now)).ToList();
             db.Fahrten.RemoveRange(removed);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, series.Id);
@@ -324,7 +341,8 @@ public static partial class FahrtenEndpoints
         FahrtSerie series,
         Func<Task<List<Fahrten>>> change,
         Func<List<Fahrten>, Task> writeLog,
-        int unchanged = 0)
+        int unchanged = 0,
+        int keptDriver = 0)
     {
         await using var transaction = db.Database.CurrentTransaction ?? await db.Database.BeginTransactionAsync();
         try
@@ -337,7 +355,7 @@ public static partial class FahrtenEndpoints
             await db.Fahrzeuge.Where(vehicle => vehicleIds.Contains(vehicle.Id)).LoadAsync();
             var settings = await httpContext.RequestServices.GetRequiredService<SystemSettingsService>().GetAsync();
             var saved = new FahrtSerieDto(series.Id, series.InitiativeId, RideSeries.ToDto(series),
-                await ToDtosAsync(db, rides, settings.DefaultRideDurationMinutes), unchanged);
+                await ToDtosAsync(db, rides, settings.DefaultRideDurationMinutes), unchanged, keptDriver);
 
             // Last, because an error after it would report rides as lost that are stored.
             await transaction.CommitAsync();
@@ -353,12 +371,13 @@ public static partial class FahrtenEndpoints
         }
     }
 
-    // A series without rides has nothing left to describe.
+    // A series without rides has nothing left to describe. First the question, then the delete without a subquery:
+    // the delete with one locked the rides of the series and could deadlock with another change of them.
     private static async Task RemoveSeriesWithoutRidesAsync(AppDbContext db, int? seriesId)
     {
-        if (seriesId is int id)
+        if (seriesId is int id && !await db.Fahrten.AnyAsync(ride => ride.SerieId == id))
         {
-            await db.FahrtSerien.Where(series => series.Id == id && !series.Fahrten.Any()).ExecuteDeleteAsync();
+            await db.FahrtSerien.Where(series => series.Id == id).ExecuteDeleteAsync();
         }
     }
 
@@ -368,53 +387,53 @@ public static partial class FahrtenEndpoints
             ? Results.Json($"Termin am {date:dd.MM.yyyy}: {message}", statusCode: status)
             : refusal;
 
+    // Every passenger of a list at the place of the form it comes from, as in the first ride of a new series.
+    private static List<int?> AtTheirPlace(List<CreateFahrtTeilnehmerDto> passengers)
+        => [.. passengers.Select((_, place) => (int?)place)];
+
     // Somebody who is saved as a regular passenger with the first ride is the same regular passenger in the others,
-    // instead of a new one for every date.
+    // instead of a new one for every date. Known by the place in the form, as two of them may have the same name.
     private sealed class RegularsOfSeries
     {
-        private Dictionary<string, int>? created;
+        private Dictionary<int, int>? created;
 
-        public List<CreateFahrtTeilnehmerDto> Use(List<CreateFahrtTeilnehmerDto> passengers)
-            => created is null ? passengers : [.. passengers.Select(passenger =>
-                IsNewRegular(passenger) && created.TryGetValue(NameOf(passenger), out var id)
+        public List<CreateFahrtTeilnehmerDto> Use(List<CreateFahrtTeilnehmerDto> passengers, List<int?> places)
+            => created is null ? passengers : [.. passengers.Select((passenger, index) =>
+                IsNewRegular(passenger) && places[index] is int place && created.TryGetValue(place, out var id)
                     ? passenger with { FahrgastId = id, AlsStammgastSpeichern = false }
                     : passenger)];
 
-        public void Remember(List<CreateFahrtTeilnehmerDto> passengers, Fahrten ride)
+        // The form and the passengers it gave the first ride, in the same order.
+        public void Remember(List<CreateFahrtTeilnehmerDto> form, List<FahrtTeilnehmer> applied)
         {
-            if (created is not null)
-                return;
-
             created = [];
-            foreach (var passenger in passengers.Where(IsNewRegular))
+            for (var place = 0; place < form.Count; place++)
             {
-                // A new passenger is added after those who were there before.
-                var regular = ride.Teilnehmer.LastOrDefault(stored => stored.FahrgastId.HasValue
-                    && (passenger.Id.HasValue ? stored.Id == passenger.Id
-                        : IsSameText(stored.Vorname, passenger.Vorname) && IsSameText(stored.Nachname, passenger.Nachname)));
-                if (regular?.FahrgastId is int id)
-                    created[NameOf(passenger)] = id;
+                if (IsNewRegular(form[place]) && applied[place].FahrgastId is int id)
+                    created[place] = id;
             }
         }
 
         private static bool IsNewRegular(CreateFahrtTeilnehmerDto passenger)
             => !passenger.FahrgastId.HasValue && passenger.AlsStammgastSpeichern;
-
-        private static string NameOf(CreateFahrtTeilnehmerDto passenger)
-            => $"{passenger.Vorname.Trim().ToLowerInvariant()}|{passenger.Nachname.Trim().ToLowerInvariant()}";
     }
 
     /// <summary>
     /// What the form of one ride of a series changes there, applied to another ride of the series. Only what the
-    /// form changes is taken over, so the other ride keeps what was changed in it alone, such as another driver.
-    /// Clock times stay clock times on the other day.
+    /// form changes is taken over, field by field, so the other ride keeps what was changed in it alone, such as an
+    /// earlier pickup or a passenger who was removed there. Clock times stay clock times on the other day.
     /// </summary>
-    private sealed class SeriesChange(Fahrten anchor, FahrtMetaDto form, List<CreateFahrtTeilnehmerDto> passengers)
+    private sealed class SeriesChange(Fahrten anchor, FahrtMetaDto form, List<CreateFahrtTeilnehmerDto> passengers, bool includeChanged)
     {
         private readonly FahrtMetaDto before = MetaOf(anchor);
-        private readonly Dictionary<int, FahrtTeilnehmer> stored = anchor.Teilnehmer.ToDictionary(passenger => passenger.Id);
+        private readonly List<CreateFahrtTeilnehmerDto> stored = [.. anchor.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf)];
 
-        public (FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer) For(Fahrten ride)
+        // A date with a driver of its own, for example one who entered themselves, keeps that driver, unless the
+        // dates changed on their own are included.
+        public bool KeepsItsDriver(Fahrten ride)
+            => ride != anchor && form.FahrerId != before.FahrerId && !includeChanged && ride.FahrerId != before.FahrerId;
+
+        public (FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer, List<int?> Places) For(Fahrten ride)
         {
             var days = (ride.Datum.Date - anchor.Datum.Date).Days;
             var (after, moved) = RideSeries.Shift(form, passengers, days);
@@ -424,7 +443,7 @@ public static partial class FahrtenEndpoints
             if (form.Zielort != before.Zielort) meta = meta with { Zielort = after.Zielort };
             if (form.Fahrttyp != before.Fahrttyp) meta = meta with { Fahrttyp = after.Fahrttyp };
             if (form.Bemerkung != before.Bemerkung) meta = meta with { Bemerkung = after.Bemerkung };
-            if (form.FahrerId != before.FahrerId) meta = meta with { FahrerId = after.FahrerId };
+            if (form.FahrerId != before.FahrerId && !KeepsItsDriver(ride)) meta = meta with { FahrerId = after.FahrerId };
             if (form.FahrzeugId != before.FahrzeugId) meta = meta with { FahrzeugId = after.FahrzeugId };
             if (!string.Equals(RideConflictService.NormalizeTour(form.Tour), RideConflictService.NormalizeTour(before.Tour), StringComparison.Ordinal))
                 meta = meta with { Tour = after.Tour };
@@ -434,66 +453,142 @@ public static partial class FahrtenEndpoints
             if (ClockOf(form.Endzeit, form.Datum) != ClockOf(before.Endzeit, before.Datum))
                 meta = meta with { Endzeit = after.Endzeit, DatumBis = after.DatumBis };
 
-            return (meta, PassengersFor(ride, moved));
+            var (result, places) = PassengersFor(ride, moved);
+            // In a theme ride the destination belongs to the ride: a new one is the destination of everybody.
+            if (IsThemeRide(meta.Fahrttyp) && form.Zielort != before.Zielort)
+                result = [.. result.Select(passenger => passenger with { Zieladresse = after.Zielort })];
+
+            return (meta, result, places);
         }
 
-        private List<CreateFahrtTeilnehmerDto> PassengersFor(Fahrten ride, List<CreateFahrtTeilnehmerDto> moved)
+        private (List<CreateFahrtTeilnehmerDto> Passengers, List<int?> Places) PassengersFor(Fahrten ride, List<CreateFahrtTeilnehmerDto> moved)
         {
-            var result = ride.Teilnehmer.Select(RequestOf).ToList();
-            int IndexOf(string key) => result.FindIndex(passenger => KeyOf(passenger) == key);
+            var present = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf).ToList();
+            var places = present.Select(_ => (int?)null).ToList();
+            var gone = new bool[present.Count];
 
-            // Removed in the form, so removed in the other ride too.
-            foreach (var removed in stored.Values.Where(passenger => passengers.All(request => request.Id != passenger.Id)))
+            // Who of the form is who in the other ride, each one only once: as they were in the ride of the form,
+            // and somebody new as entered now, so that nobody is there twice. Then those the form removes.
+            var wanted = passengers.Select(request => request.Id is int id ? stored.Find(passenger => passenger.Id == id) ?? request : request).ToList();
+            var removed = stored.Where(passenger => passengers.All(request => request.Id != passenger.Id)).ToList();
+            var found = Match([.. wanted, .. removed], present, ride.Datum);
+
+            foreach (var index in found.Skip(wanted.Count).OfType<int>())
+                gone[index] = true;
+
+            var added = new List<(CreateFahrtTeilnehmerDto Passenger, int Place)>();
+            for (var place = 0; place < passengers.Count; place++)
             {
-                var index = IndexOf(KeyOf(RequestOf(removed)));
-                if (index >= 0)
-                    result.RemoveAt(index);
+                var earlier = passengers[place].Id is int id ? stored.Find(passenger => passenger.Id == id) : null;
+                if (found[place] is int index)
+                {
+                    // In both rides: what the form changes for this passenger. Somebody new in the form who is
+                    // already there stays as that ride has them.
+                    if (earlier is not null)
+                    {
+                        present[index] = Merge(present[index], earlier, passengers[place], moved[place]);
+                        places[index] = place;
+                    }
+                }
+                else if (earlier is null)
+                {
+                    // New in the form, so new in the other ride too. Somebody who was there before and is missing
+                    // in the other ride has been removed there or was never there: nothing to do.
+                    added.Add((moved[place] with { Id = null }, place));
+                }
             }
 
-            for (var position = 0; position < passengers.Count; position++)
-            {
-                var request = passengers[position];
-                var earlier = request.Id is int id ? stored.GetValueOrDefault(id) : null;
-                if (earlier is not null && IsSame(RequestOf(earlier), request))
-                    continue;
+            var result = present.Where((_, index) => !gone[index]).Concat(added.Select(item => item.Passenger)).ToList();
+            var resultPlaces = places.Where((_, index) => !gone[index]).Concat(added.Select(item => (int?)item.Place)).ToList();
+            return (result, resultPlaces);
+        }
 
-                // Changed or new: who it was before, or who it is now.
-                var index = IndexOf(KeyOf(earlier is null ? request : RequestOf(earlier)));
-                var taken = moved[position] with { Id = index >= 0 ? result[index].Id : null };
-                if (index >= 0)
-                    result[index] = taken;
-                else
-                    result.Add(taken);
+        /// <summary>
+        /// For each wanted passenger of the form the index of the same one among those present in another ride, or
+        /// nothing. The same regular passenger first, then the same name, where one of them may be a regular
+        /// passenger and the other not; of two with the same name the one with the same pickup place and time.
+        /// </summary>
+        private List<int?> Match(List<CreateFahrtTeilnehmerDto> wanted, List<CreateFahrtTeilnehmerDto> present, DateTime presentDate)
+        {
+            bool IsSamePickupTime(CreateFahrtTeilnehmerDto who, CreateFahrtTeilnehmerDto other)
+                => ClockOf(who.Startzeit, anchor.Datum) == ClockOf(other.Startzeit, presentDate);
+            Func<CreateFahrtTeilnehmerDto, CreateFahrtTeilnehmerDto, bool>[] rules =
+            [
+                (who, other) => who.FahrgastId.HasValue && who.FahrgastId == other.FahrgastId,
+                (who, other) => IsSameName(who, other) && IsSamePickupPlace(who, other) && IsSamePickupTime(who, other),
+                (who, other) => IsSameName(who, other) && (IsSamePickupPlace(who, other) || IsSamePickupTime(who, other)),
+                IsSameName
+            ];
+
+            var found = wanted.Select(_ => (int?)null).ToList();
+            var taken = new bool[present.Count];
+            foreach (var rule in rules)
+            {
+                for (var index = 0; index < wanted.Count; index++)
+                {
+                    for (var other = 0; found[index] is null && other < present.Count; other++)
+                    {
+                        if (!taken[other] && rule(wanted[index], present[other]))
+                        {
+                            found[index] = other;
+                            taken[other] = true;
+                        }
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// A passenger of another ride with what the form changes: from how the passenger was in the ride of the
+        /// form to how the form has them now. Times are taken as clock times on the day of the other ride.
+        /// </summary>
+        private CreateFahrtTeilnehmerDto Merge(
+            CreateFahrtTeilnehmerDto other, CreateFahrtTeilnehmerDto earlier, CreateFahrtTeilnehmerDto now, CreateFahrtTeilnehmerDto moved)
+        {
+            bool Changes(string? was, string? becomes) => Text(was) != Text(becomes);
+            bool ChangesTime(DateTime? was, DateTime? becomes) => ClockOf(was, anchor.Datum) != ClockOf(becomes, anchor.Datum);
+
+            var result = other;
+            // Another person, or the same one saved as a regular passenger now. The address belongs to the master data.
+            if (earlier.FahrgastId != now.FahrgastId || Changes(earlier.Vorname, now.Vorname) || Changes(earlier.Nachname, now.Nachname) || now.AlsStammgastSpeichern)
+                result = result with { FahrgastId = now.FahrgastId, Vorname = now.Vorname, Nachname = now.Nachname, Adresse = now.Adresse, AlsStammgastSpeichern = now.AlsStammgastSpeichern };
+            if (Changes(earlier.Telefonnummer, now.Telefonnummer)) result = result with { Telefonnummer = now.Telefonnummer };
+            if (Changes(earlier.Abholadresse, now.Abholadresse)) result = result with { Abholadresse = now.Abholadresse };
+            if (Changes(earlier.Zieladresse, now.Zieladresse)) result = result with { Zieladresse = now.Zieladresse };
+            if (Changes(earlier.Hilfsmittel, now.Hilfsmittel)) result = result with { Hilfsmittel = now.Hilfsmittel };
+            if (earlier.HatBegleitperson != now.HatBegleitperson) result = result with { HatBegleitperson = now.HatBegleitperson };
+            if (ChangesTime(earlier.Startzeit, now.Startzeit)) result = result with { Startzeit = moved.Startzeit };
+            if (ChangesTime(earlier.Terminzeit, now.Terminzeit)) result = result with { Terminzeit = moved.Terminzeit };
+            if (ChangesTime(earlier.Endzeit, now.Endzeit)) result = result with { Endzeit = moved.Endzeit };
+
+            // A way back that is added or removed, or the parts of it that change, as far as the other ride has one.
+            if (earlier.Rueckfahrt is null || now.Rueckfahrt is null || moved.Rueckfahrt is null)
+            {
+                if ((earlier.Rueckfahrt is null) != (now.Rueckfahrt is null))
+                    result = result with { Rueckfahrt = moved.Rueckfahrt };
+            }
+            else if (result.Rueckfahrt is { } back)
+            {
+                if (Changes(earlier.Rueckfahrt.Abholadresse, now.Rueckfahrt.Abholadresse)) back = back with { Abholadresse = now.Rueckfahrt.Abholadresse };
+                if (Changes(earlier.Rueckfahrt.Zieladresse, now.Rueckfahrt.Zieladresse)) back = back with { Zieladresse = now.Rueckfahrt.Zieladresse };
+                if (ChangesTime(earlier.Rueckfahrt.Startzeit, now.Rueckfahrt.Startzeit)) back = back with { Startzeit = moved.Rueckfahrt.Startzeit };
+                if (ChangesTime(earlier.Rueckfahrt.Endzeit, now.Rueckfahrt.Endzeit)) back = back with { Endzeit = moved.Rueckfahrt.Endzeit };
+                result = result with { Rueckfahrt = back };
             }
 
             return result;
         }
 
-        // A regular passenger by the master data, anybody else by name.
-        private static string KeyOf(CreateFahrtTeilnehmerDto passenger)
-            => passenger.FahrgastId is int id ? $"#{id}" : $"{Text(passenger.Vorname).ToLowerInvariant()}|{Text(passenger.Nachname).ToLowerInvariant()}";
+        // Two regular passengers of the same name are two people.
+        private static bool IsSameName(CreateFahrtTeilnehmerDto first, CreateFahrtTeilnehmerDto second)
+            => !(first.FahrgastId.HasValue && second.FahrgastId.HasValue && first.FahrgastId != second.FahrgastId)
+               && string.Equals(Text(first.Vorname), Text(second.Vorname), StringComparison.OrdinalIgnoreCase)
+               && string.Equals(Text(first.Nachname), Text(second.Nachname), StringComparison.OrdinalIgnoreCase);
 
-        private static bool IsSame(CreateFahrtTeilnehmerDto storedPassenger, CreateFahrtTeilnehmerDto request)
-            => !request.AlsStammgastSpeichern
-               && JsonSerializer.Serialize(Comparable(storedPassenger)) == JsonSerializer.Serialize(Comparable(request));
-
-        private static object Comparable(CreateFahrtTeilnehmerDto passenger) => new
-        {
-            passenger.FahrgastId,
-            Vorname = Text(passenger.Vorname),
-            Nachname = Text(passenger.Nachname),
-            Telefonnummer = Text(passenger.Telefonnummer),
-            Abholadresse = Text(passenger.Abholadresse),
-            Zieladresse = Text(passenger.Zieladresse),
-            passenger.Startzeit,
-            passenger.Terminzeit,
-            passenger.Endzeit,
-            passenger.HatBegleitperson,
-            Hilfsmittel = Text(passenger.Hilfsmittel),
-            Rueckfahrt = passenger.Rueckfahrt is { } back
-                ? new { Abholadresse = Text(back.Abholadresse), Zieladresse = Text(back.Zieladresse), back.Startzeit, back.Endzeit }
-                : null
-        };
+        private static bool IsSamePickupPlace(CreateFahrtTeilnehmerDto first, CreateFahrtTeilnehmerDto second)
+            => string.Equals(Text(first.Abholadresse), Text(second.Abholadresse), StringComparison.OrdinalIgnoreCase);
 
         private static string Text(string? value) => (value ?? string.Empty).Trim();
 
@@ -522,10 +617,11 @@ public static partial class FahrtenEndpoints
             passenger.Id);
     }
 
-    // Whether a change of one ride makes it differ from its series. Check marks do not.
+    // Whether a change of one ride makes it differ from its series. Check marks do not, and neither does the driver:
+    // a change of the series leaves a driver of its own where it is, see SeriesChange.KeepsItsDriver.
     private static string SeriesFingerprint(Fahrten ride) => JsonSerializer.Serialize(new
     {
-        Fahrt = MetaOf(ride) with { Status = IsDraft(ride.Status) ? "Entwurf" : "Geplant", InitiativeId = null },
+        Fahrt = MetaOf(ride) with { Status = IsDraft(ride.Status) ? "Entwurf" : "Geplant", InitiativeId = null, FahrerId = null },
         Teilnehmer = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf)
             .Select(passenger => passenger with { Reihenfolge = null, Status = null, Adresse = null })
     });
