@@ -351,6 +351,87 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         Assert.All(now.SelectMany(ride => ride.Teilnehmer), passenger => Assert.Equal("Zoo", passenger.Teilstrecken[0].Zieladresse));
     }
 
+    // A date with a destination of its own sends somebody new there too, not where the ride of the form goes.
+    [MariaDbFact]
+    public async Task ANewPassengerOfAThemeRideGoesWhereTheirDateGoes()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var departure = NextMonday().AddHours(9);
+        CreateFahrtTeilnehmerDto ToMuseum(string firstName, DateTime pickup) => Guest(firstName, pickup) with { Zieladresse = "Museum", Terminzeit = null };
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(
+            Ride(departure, vehicle) with { Fahrttyp = "theme", Titel = "Ausflug", Zielort = "Museum" },
+            [ToMuseum("Ada", departure)],
+            new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 4)));
+        var rides = series.Fahrten;
+
+        // Only the third date goes to the zoo.
+        var third = Edit(rides[2]);
+        await SaveAsync(third with
+        {
+            Fahrt = third.Fahrt with { Zielort = "Zoo" },
+            Teilnehmer = [.. third.Teilnehmer.Select(passenger => passenger with { Zieladresse = "Zoo" })]
+        }, rides[2].Id);
+
+        // Then Cora joins from the first date on, including the date changed on its own.
+        var form = SeriesEdit(await ReadRideAsync(rides[0].Id), includeChanged: true);
+        await ChangedSeriesAsync(rides[0].Id, form with { Teilnehmer = [.. form.Teilnehmer, ToMuseum("Cora", rides[0].Startzeit.AddMinutes(10))] });
+
+        var now = await RidesOfSeriesAsync(series.Id);
+        Assert.Equal(["Museum", "Museum", "Zoo", "Museum"], now.Select(ride => ride.Zielort));
+        Assert.Equal(["Museum", "Museum", "Zoo", "Museum"],
+            now.Select(ride => ride.Teilnehmer.Single(passenger => passenger.Vorname == "Cora").Teilstrecken[0].Zieladresse));
+    }
+
+    // Somebody else in the same row of the form does not take over what the earlier person had of their own in a
+    // later date. A corrected name is still the same person and keeps it.
+    [MariaDbFact]
+    public async Task SomebodyElseInTheSameRowDoesNotTakeOverWhatTheEarlierPersonHad()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var departure = NextMonday().AddHours(9);
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, vehicle), [Guest("Ada", departure)],
+            new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 4)));
+        var rides = series.Fahrten;
+
+        // On the third and the fourth date alone Ada has her own phone, a walker and a way back.
+        foreach (var ride in rides.Skip(2))
+        {
+            var single = Edit(ride);
+            await SaveAsync(single with
+            {
+                Teilnehmer = [single.Teilnehmer[0] with
+                {
+                    Telefonnummer = "+49 000 333", Hilfsmittel = "Rollator",
+                    Rueckfahrt = new CreateRueckfahrtDto("Praxis Test", "Abholstelle Ada", ride.Startzeit.AddHours(2), null)
+                }]
+            }, ride.Id);
+        }
+
+        // From the first date on, Bea Beispiel takes the place of Ada.
+        var form = SeriesEdit(await ReadRideAsync(rides[0].Id), includeChanged: true);
+        await ChangedSeriesAsync(rides[0].Id, form with
+        {
+            Teilnehmer = [form.Teilnehmer[0] with { Vorname = "Bea", Nachname = "Beispiel", Telefonnummer = "+49 000 444" }]
+        });
+
+        var now = await RidesOfSeriesAsync(series.Id);
+        var bea = now.Select(ride => Assert.Single(ride.Teilnehmer)).ToList();
+        Assert.All(bea, passenger => Assert.Equal("Bea Beispiel", $"{passenger.Vorname} {passenger.Nachname}"));
+        Assert.All(bea, passenger => Assert.Equal("+49 000 444", passenger.Telefonnummer));
+        Assert.All(bea, passenger => Assert.Null(passenger.Hilfsmittel));
+        Assert.All(bea, passenger => Assert.Single(passenger.Teilstrecken));
+
+        // On the fourth date alone Bea has a walker. A correction of her first name keeps it there.
+        var fourth = Edit(await ReadRideAsync(rides[3].Id));
+        await SaveAsync(fourth with { Teilnehmer = [fourth.Teilnehmer[0] with { Hilfsmittel = "Rollator" }] }, rides[3].Id);
+        form = SeriesEdit(await ReadRideAsync(rides[0].Id), includeChanged: true);
+        await ChangedSeriesAsync(rides[0].Id, form with { Teilnehmer = [form.Teilnehmer[0] with { Vorname = "Beate" }] });
+
+        now = await RidesOfSeriesAsync(series.Id);
+        Assert.All(now, ride => Assert.Equal("Beate", ride.Teilnehmer[0].Vorname));
+        Assert.Equal([null, null, null, "Rollator"], now.Select(ride => ride.Teilnehmer[0].Hilfsmittel));
+    }
+
     [MariaDbFact]
     public async Task APassengerIsFoundInTheOtherDatesAlsoAsRegularPassenger()
     {

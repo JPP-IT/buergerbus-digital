@@ -454,7 +454,8 @@ public static partial class FahrtenEndpoints
             if (ClockOf(form.Endzeit, form.Datum) != ClockOf(before.Endzeit, before.Datum))
                 meta = meta with { Endzeit = after.Endzeit, DatumBis = after.DatumBis };
 
-            var (result, places) = PassengersFor(ride, moved);
+            // Somebody new in a theme ride goes where this ride goes, which may differ from the ride of the form.
+            var (result, places) = PassengersFor(ride, moved, IsThemeRide(meta.Fahrttyp) ? meta.Zielort : null);
             // In a theme ride the destination belongs to the ride: a new one is the destination of everybody.
             if (IsThemeRide(meta.Fahrttyp) && form.Zielort != before.Zielort)
                 result = [.. result.Select(passenger => passenger with { Zieladresse = after.Zielort })];
@@ -462,7 +463,8 @@ public static partial class FahrtenEndpoints
             return (meta, result, places);
         }
 
-        private (List<CreateFahrtTeilnehmerDto> Passengers, List<int?> Places) PassengersFor(Fahrten ride, List<CreateFahrtTeilnehmerDto> moved)
+        private (List<CreateFahrtTeilnehmerDto> Passengers, List<int?> Places) PassengersFor(
+            Fahrten ride, List<CreateFahrtTeilnehmerDto> moved, string? destinationOfNewPassengers)
         {
             var present = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf).ToList();
             var places = present.Select(_ => (int?)null).ToList();
@@ -495,7 +497,9 @@ public static partial class FahrtenEndpoints
                 {
                     // New in the form, so new in the other ride too. Somebody who was there before and is missing
                     // in the other ride has been removed there or was never there: nothing to do.
-                    added.Add((moved[place] with { Id = null }, place));
+                    var passenger = moved[place] with { Id = null };
+                    if (destinationOfNewPassengers is not null) passenger = passenger with { Zieladresse = destinationOfNewPassengers };
+                    added.Add((passenger, place));
                 }
             }
 
@@ -555,14 +559,26 @@ public static partial class FahrtenEndpoints
             // Another person, or the same one saved as a regular passenger now. The address belongs to the master data.
             if (earlier.FahrgastId != now.FahrgastId || Changes(earlier.Vorname, now.Vorname) || Changes(earlier.Nachname, now.Nachname) || now.AlsStammgastSpeichern)
                 result = result with { FahrgastId = now.FahrgastId, Vorname = now.Vorname, Nachname = now.Nachname, Adresse = now.Adresse, AlsStammgastSpeichern = now.AlsStammgastSpeichern };
-            if (Changes(earlier.Telefonnummer, now.Telefonnummer)) result = result with { Telefonnummer = now.Telefonnummer };
-            if (Changes(earlier.Abholadresse, now.Abholadresse)) result = result with { Abholadresse = now.Abholadresse };
             if (Changes(earlier.Zieladresse, now.Zieladresse)) result = result with { Zieladresse = now.Zieladresse };
-            if (Changes(earlier.Hilfsmittel, now.Hilfsmittel)) result = result with { Hilfsmittel = now.Hilfsmittel };
-            if (earlier.HatBegleitperson != now.HatBegleitperson) result = result with { HatBegleitperson = now.HatBegleitperson };
             if (ChangesTime(earlier.Startzeit, now.Startzeit)) result = result with { Startzeit = moved.Startzeit };
             if (ChangesTime(earlier.Terminzeit, now.Terminzeit)) result = result with { Terminzeit = moved.Terminzeit };
             if (ChangesTime(earlier.Endzeit, now.Endzeit)) result = result with { Endzeit = moved.Endzeit };
+
+            // What the earlier person had of their own in the other ride, such as a phone number or a way back, is
+            // not passed on to somebody else: they take it as the form has it.
+            if (IsSomebodyElse(earlier, now))
+            {
+                return result with
+                {
+                    Telefonnummer = now.Telefonnummer, Abholadresse = now.Abholadresse, Hilfsmittel = now.Hilfsmittel,
+                    HatBegleitperson = now.HatBegleitperson, Rueckfahrt = moved.Rueckfahrt
+                };
+            }
+
+            if (Changes(earlier.Telefonnummer, now.Telefonnummer)) result = result with { Telefonnummer = now.Telefonnummer };
+            if (Changes(earlier.Abholadresse, now.Abholadresse)) result = result with { Abholadresse = now.Abholadresse };
+            if (Changes(earlier.Hilfsmittel, now.Hilfsmittel)) result = result with { Hilfsmittel = now.Hilfsmittel };
+            if (earlier.HatBegleitperson != now.HatBegleitperson) result = result with { HatBegleitperson = now.HatBegleitperson };
 
             // A way back that is added or removed, or the parts of it that change, as far as the other ride has one.
             if (earlier.Rueckfahrt is null || now.Rueckfahrt is null || moved.Rueckfahrt is null)
@@ -580,6 +596,20 @@ public static partial class FahrtenEndpoints
             }
 
             return result;
+        }
+
+        // As IsSomebodyElse for a stored passenger: a corrected first or last name is the same person, somebody chosen
+        // from the list of regular passengers with another whole name is not.
+        private static bool IsSomebodyElse(CreateFahrtTeilnehmerDto earlier, CreateFahrtTeilnehmerDto now)
+        {
+            if (earlier.FahrgastId.HasValue && now.FahrgastId.HasValue)
+                return earlier.FahrgastId != now.FahrgastId;
+
+            if (now.FahrgastId.HasValue)
+                return !string.Equals(FullName(Text(earlier.Vorname), Text(earlier.Nachname)), FullName(Text(now.Vorname), Text(now.Nachname)),
+                    StringComparison.OrdinalIgnoreCase);
+
+            return Text(earlier.Vorname) != Text(now.Vorname) && Text(earlier.Nachname) != Text(now.Nachname);
         }
 
         // Two regular passengers of the same name are two people.
