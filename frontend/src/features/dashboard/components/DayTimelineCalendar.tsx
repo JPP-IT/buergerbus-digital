@@ -6,6 +6,7 @@ import { formatHourLabel } from "../utils/calendarViewUtils";
 import { buildDayTimelineRideLayout } from "../utils/rideTimelineLayout";
 import { getRideTimelineRange } from "../utils/rideTimelineUtils";
 import {
+  continuesFromDayBefore,
   getDayTimelineRideDisplayTime,
   getDayTimelineRideTitle,
   getRideCalendarTitle,
@@ -78,11 +79,15 @@ export function DayTimelineCalendar({
   }, [selectedDate, selectedDayRides]);
 
   // The day opens shortly before its first ride instead of at midnight, which on a phone shows only the night.
+  // A rental going on from the day before starts at midnight and does not count.
   // Only a new day or a new first ride scrolls, a reload of the rides keeps where the user scrolled to.
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const dayKey = selectedDate.toDateString();
   const firstStartMinutes = dayTimelineRides.reduce<number | null>(
-    (first, entry) => (first === null || entry.startMinutes < first ? entry.startMinutes : first),
+    (first, entry) =>
+      !continuesFromDayBefore(entry.ride, selectedDate) && (first === null || entry.startMinutes < first)
+        ? entry.startMinutes
+        : first,
     null,
   );
   useEffect(() => {
