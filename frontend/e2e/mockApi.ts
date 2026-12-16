@@ -211,15 +211,17 @@ const drivers = [{
   bemerkung: null,
 }]
 
-type MockOptions = { signedIn?: boolean }
+// role 'disponent' plans the rides: the day plan shows editing and deleting.
+type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' }
 
 export type MockApi = { unhandled: string[] }
 
 // Answers all requests to /api/ like the backend would for a driver; anything not covered is
 // answered with 404 and listed in unhandled, so that a test can fail on it.
-export async function mockApi(page: Page, { signedIn = false }: MockOptions = {}): Promise<MockApi> {
+export async function mockApi(page: Page, { signedIn = false, notices = [], role = 'fahrer' }: MockOptions = {}): Promise<MockApi> {
   let session = signedIn
   const rides = buildRides()
+  const profile = { ...driver, fahrer: { ...driver.fahrer }, activeRole: role, roles: [role] }
   const state: MockApi = { unhandled: [] }
 
   const json = (route: Route, body: unknown, status = 200) =>
@@ -254,12 +256,19 @@ export async function mockApi(page: Page, { signedIn = false }: MockOptions = {}
     }
     if (!session) return json(route, { message: 'Nicht angemeldet.' }, 401)
 
-    if (key === 'GET /api/v1/users/me') return json(route, driver)
-    if (key === 'GET /api/v1/notifications/active') return json(route, [])
+    if (key === 'GET /api/v1/users/me') return json(route, profile)
+    if (key === `PUT /api/v1/users/${driver.id}`) {
+      const { fahrer, ...fields } = request.postDataJSON() as { fahrer: { bemerkung: string | null } | null }
+      Object.assign(profile, fields)
+      if (fahrer) Object.assign(profile.fahrer, fahrer)
+      return json(route, profile)
+    }
+    if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
     if (key === 'GET /api/v1/rides') return json(route, rides)
     if (key === 'GET /api/v1/drivers') return json(route, drivers)
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
+    if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
 
     const registration = pathname.match(/^\/api\/v1\/rides\/(\d+)\/self-registration$/)
     if (registration) {
