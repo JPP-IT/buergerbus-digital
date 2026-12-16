@@ -37,7 +37,7 @@ export async function getSchaedenByFahrzeug(
     },
   )
 
-  return parseResponse<Schaden[]>(response, 'Schaeden konnten nicht geladen werden.')
+  return parseResponse<Schaden[]>(response, 'Schäden konnten nicht geladen werden.')
 }
 
 export async function createSchaden(
