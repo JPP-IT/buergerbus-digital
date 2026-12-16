@@ -1,0 +1,36 @@
+import type { CalendarRide } from '../../../types/DashboardRide'
+import { formatTripTimeRange, getRideCalendarDisplayTime } from './rideDisplayUtils.ts'
+
+function assertEqual(actual: unknown, expected: unknown, label: string) {
+  if (actual !== expected) {
+    throw new Error(`${label}: expected ${String(expected)}, received ${String(actual)}`)
+  }
+}
+
+const rental: Pick<CalendarRide, 'type' | 'time' | 'passengers' | 'date' | 'dateBis'> = {
+  type: 'rental',
+  time: '08:00-18:00',
+  passengers: [],
+  date: new Date(2027, 2, 10),
+  dateBis: new Date(2027, 2, 12),
+}
+
+// F15: a rental over several days shows on each day the part of that day.
+assertEqual(formatTripTimeRange(rental, new Date(2027, 2, 10)), '08:00 – 24:00 Uhr', 'first day')
+assertEqual(formatTripTimeRange(rental, new Date(2027, 2, 11)), '00:00 – 24:00 Uhr', 'day in between')
+assertEqual(formatTripTimeRange(rental, new Date(2027, 2, 12)), '00:00 – 18:00 Uhr', 'last day')
+assertEqual(getRideCalendarDisplayTime(rental, new Date(2027, 2, 10)), '08:00', 'start on the first day')
+assertEqual(getRideCalendarDisplayTime(rental, new Date(2027, 2, 12)), '00:00', 'start on the last day')
+assertEqual(formatTripTimeRange(rental), '08:00 – 18:00 Uhr', 'without a day the whole rental')
+
+const oneDay = { ...rental, dateBis: rental.date }
+assertEqual(formatTripTimeRange(oneDay, new Date(2027, 2, 10)), '08:00 – 18:00 Uhr', 'rental on one day')
+
+const ride: Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers' | 'date'> = {
+  type: 'standard',
+  time: '09:00',
+  endTime: '11:00',
+  passengers: [],
+  date: new Date(2027, 2, 10),
+}
+assertEqual(formatTripTimeRange(ride, new Date(2027, 2, 10)), '09:00 – 11:00 Uhr', 'a ride keeps its times')

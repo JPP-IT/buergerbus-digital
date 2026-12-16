@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { isSameDay } from "../utils/dateUtils";
@@ -33,6 +33,8 @@ const DAY_TIMELINE_VERTICAL_PADDING = 18;
 const DAY_TIMELINE_TOTAL_HEIGHT =
   DAY_TIMELINE_HOUR_HEIGHT * 24 + DAY_TIMELINE_VERTICAL_PADDING * 2;
 const dayTimelineHourMarkers = Array.from({ length: 25 }, (_, index) => index);
+// Without rides the day opens in the morning.
+const DAY_TIMELINE_DEFAULT_START_MINUTES = 7 * 60;
 
 export function DayTimelineCalendar({
   selectedDate,
@@ -75,6 +77,22 @@ export function DayTimelineCalendar({
     return buildDayTimelineRideLayout(scheduledRides);
   }, [selectedDate, selectedDayRides]);
 
+  // The day opens shortly before its first ride instead of at midnight, which on a phone shows only the night.
+  // Only a new day or a new first ride scrolls, a reload of the rides keeps where the user scrolled to.
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const dayKey = selectedDate.toDateString();
+  const firstStartMinutes = dayTimelineRides.reduce<number | null>(
+    (first, entry) => (first === null || entry.startMinutes < first ? entry.startMinutes : first),
+    null,
+  );
+  useEffect(() => {
+    const scroller = timelineScrollRef.current;
+    if (!scroller) return;
+    const startMinutes =
+      firstStartMinutes === null ? DAY_TIMELINE_DEFAULT_START_MINUTES : Math.max(0, firstStartMinutes - 30);
+    scroller.scrollTop = (startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT;
+  }, [dayKey, firstStartMinutes]);
+
   const dayTimelineUnscheduledRides = useMemo(() => {
     return selectedDayRides.filter(
       (ride) => getRideTimelineRange(ride, selectedDate) === null,
@@ -88,7 +106,7 @@ export function DayTimelineCalendar({
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="max-h-[70vh] overflow-y-auto">
+        <div ref={timelineScrollRef} className="max-h-[70vh] overflow-y-auto">
           <div className="grid grid-cols-[3.5rem_1fr] sm:grid-cols-[4.5rem_1fr]">
             <div
               className="relative bg-white"

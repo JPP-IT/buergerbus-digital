@@ -35,15 +35,19 @@ function dayCellClassName(day: CalendarDay, isSelected: boolean) {
     : "border-slate-200 bg-slate-50 text-slate-300";
 }
 
+function describeRide(ride: CalendarRide, day: Date) {
+  return `${formatTripTimeRange(ride, day)} ${ride.title}`;
+}
+
 // The start of the ride in a readable size; the whole range only where a day is wide enough for it.
-function RideTimePill({ ride, title }: { ride: CalendarRide; title?: string }) {
+function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; title?: string }) {
   return (
     <span
       className={`block truncate rounded-full px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white ${getRideColor(ride)}`}
       title={title}
     >
-      <span className="xl:hidden">{getRideCalendarDisplayTime(ride) || "Ohne Zeit"}</span>
-      <span className="hidden xl:inline">{formatTripTimeRange(ride).replace(/ Uhr$/, "")}</span>
+      <span className="xl:hidden">{getRideCalendarDisplayTime(ride, day) || "Ohne Zeit"}</span>
+      <span className="hidden xl:inline">{formatTripTimeRange(ride, day).replace(/ Uhr$/, "")}</span>
     </span>
   );
 }
@@ -67,7 +71,11 @@ function WeekAgenda({
             <button
               type="button"
               onClick={() => openDayDialog(day.date)}
-              aria-label={formatCalendarDayLabel(day.date, ridesForDay.length)}
+              aria-label={formatCalendarDayLabel(
+                day.date,
+                ridesForDay.length,
+                ridesForDay.map((ride) => describeRide(ride, day.date)),
+              )}
               className={`flex min-h-11 w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition ${dayCellClassName(day, isSelected)}`}
             >
               <span className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
@@ -83,7 +91,7 @@ function WeekAgenda({
                       aria-hidden="true"
                     />
                     <span className="min-w-0 break-words">
-                      <span className="font-semibold">{formatTripTimeRange(ride)}</span>{" "}
+                      <span className="font-semibold">{formatTripTimeRange(ride, day.date)}</span>{" "}
                       {ride.title}
                     </span>
                   </span>
@@ -141,7 +149,11 @@ export function MonthWeekCalendar({
               key={day.date.toISOString()}
               type="button"
               onClick={() => openDayDialog(day.date)}
-              aria-label={formatCalendarDayLabel(day.date, ridesForDay.length)}
+              aria-label={formatCalendarDayLabel(
+                day.date,
+                ridesForDay.length,
+                isWeek ? ridesForDay.map((ride) => describeRide(ride, day.date)) : [],
+              )}
               className={`flex min-w-0 flex-col justify-between rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
                 selectedView === "Monat"
                   ? "min-h-16 sm:min-h-22 lg:min-h-24"
@@ -176,7 +188,7 @@ export function MonthWeekCalendar({
                 {visibleMarkers.map((ride) => {
                   if (selectedView === "Monat") {
                     return (
-                      <RideTimePill key={ride.id} ride={ride} title={getRideCalendarTitle(ride)} />
+                      <RideTimePill key={ride.id} ride={ride} day={day.date} title={getRideCalendarTitle(ride)} />
                     );
                   }
 
@@ -186,7 +198,7 @@ export function MonthWeekCalendar({
                       className="block rounded-lg bg-slate-100 px-1 py-1 text-xs font-semibold text-slate-700 sm:px-2"
                       title={getRideCalendarTitle(ride)}
                     >
-                      <RideTimePill ride={ride} />
+                      <RideTimePill ride={ride} day={day.date} />
 
                       <span className="mt-1 block min-w-0 truncate" data-may-truncate>
                         {ride.title}
