@@ -86,10 +86,11 @@ jobs:
       - name: Build
         run: npm run build
 
-  mobile:
-    # F15: login, calendar, own ride and availability at phone and tablet width. The API is answered
-    # inside the browser with synthetic data, so the job needs neither backend nor database.
-    name: mobile
+  e2e:
+    # F15: login, calendar, own ride and availability at phone and tablet width. F20: contrast and text
+    # size of the core views, light and dark. The API is answered inside the browser with synthetic data,
+    # so the job needs neither backend nor database.
+    name: e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -109,5 +110,5 @@ jobs:
       - name: Install browser
         # The browser that belongs to the Playwright version in package-lock.json.
         run: npx playwright install --with-deps chromium
-      - name: Mobile test
-        run: npm run test:mobile
+      - name: Browser test
+        run: npm run test:e2e

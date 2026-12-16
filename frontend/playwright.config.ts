@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-// Mobile views (F15) against the Vite dev server; e2e/mockApi.ts answers every API request with
-// synthetic data, so no backend or database is needed.
+// Mobile views (F15) and readability (F20) against the Vite dev server; e2e/mockApi.ts answers every
+// API request with synthetic data, so no backend or database is needed.
 const port = 4173
 const baseURL = `http://127.0.0.1:${port}`
 
@@ -21,6 +21,7 @@ export default defineConfig({
     {
       // The smallest width F15 asks for; many Android phones are this narrow.
       name: 'smartphone',
+      // Both the mobile layout (F15) and the readability (F20).
       use: {
         browserName: 'chromium',
         viewport: { width: 360, height: 740 },
@@ -31,6 +32,7 @@ export default defineConfig({
     },
     {
       name: 'tablet',
+      testMatch: /mobile\.spec\.ts/,
       use: {
         browserName: 'chromium',
         viewport: { width: 768, height: 1024 },
@@ -42,6 +44,7 @@ export default defineConfig({
     {
       // A tablet held sideways, where the calendar switches to its wide layout.
       name: 'tablet-landscape',
+      testMatch: /mobile\.spec\.ts/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1024, height: 768 },
@@ -53,12 +56,22 @@ export default defineConfig({
     {
       // A phone held sideways: wide enough for the tablet layout, but very low.
       name: 'smartphone-landscape',
+      testMatch: /mobile\.spec\.ts/,
       use: {
         browserName: 'chromium',
         viewport: { width: 844, height: 390 },
         deviceScaleFactor: 3,
         isMobile: true,
         hasTouch: true,
+      },
+    },
+    {
+      // The disposition plans at a desk: the readability of the core views on a common laptop screen (F20).
+      name: 'desktop',
+      testMatch: /readability\.spec\.ts/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1280, height: 800 },
       },
     },
   ],
