@@ -42,14 +42,14 @@ function RideTimePill({ ride, title }: { ride: CalendarRide; title?: string }) {
       className={`block truncate rounded-full px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white ${getRideColor(ride)}`}
       title={title}
     >
-      <span className="lg:hidden">{getRideCalendarDisplayTime(ride) || "Ohne Zeit"}</span>
-      <span className="hidden lg:inline">{formatTripTimeRange(ride)}</span>
+      <span className="xl:hidden">{getRideCalendarDisplayTime(ride) || "Ohne Zeit"}</span>
+      <span className="hidden xl:inline">{formatTripTimeRange(ride).replace(/ Uhr$/, "")}</span>
     </span>
   );
 }
 
-// On a phone a seven-column week leaves under 50 px per day: the week is then a list of days,
-// with time and title of each ride readable (F15).
+// Below 1024 px a seven-column week leaves too little room for a title: the week is then a list
+// of days, with time and title of each ride readable (F15).
 function WeekAgenda({
   activeCalendarDays,
   selectedDate,
@@ -57,7 +57,7 @@ function WeekAgenda({
   openDayDialog,
 }: Omit<MonthWeekCalendarProps, "selectedView">) {
   return (
-    <ul className="mt-4 space-y-2 sm:hidden">
+    <ul className="mt-4 space-y-2 lg:hidden">
       {activeCalendarDays.map((day) => {
         const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
         const isSelected = isSameDay(day.date, selectedDate);
@@ -118,7 +118,7 @@ export function MonthWeekCalendar({
       ) : null}
 
       <div
-        className={`mt-4 grid-cols-7 gap-0.5 text-center text-xs font-semibold text-slate-500 sm:mt-5 sm:gap-2 sm:text-sm ${isWeek ? "hidden sm:grid" : "grid"}`}
+        className={`mt-4 grid-cols-7 gap-0.5 text-center text-xs font-semibold text-slate-500 sm:mt-5 sm:gap-2 sm:text-sm ${isWeek ? "hidden lg:grid" : "grid"}`}
         aria-hidden="true"
       >
         {weekDays.map((day) => (
@@ -128,7 +128,7 @@ export function MonthWeekCalendar({
         ))}
       </div>
 
-      <div className={`grid-cols-7 gap-0.5 sm:gap-2 ${isWeek ? "hidden sm:grid" : "grid"}`}>
+      <div className={`grid-cols-7 gap-0.5 sm:gap-2 ${isWeek ? "hidden lg:grid" : "grid"}`}>
         {activeCalendarDays.map((day) => {
           const isSelected = isSameDay(day.date, selectedDate);
           const dayLabel = day.date.getDate().toString();
@@ -188,7 +188,7 @@ export function MonthWeekCalendar({
                     >
                       <RideTimePill ride={ride} />
 
-                      <span className="mt-1 block min-w-0 truncate">
+                      <span className="mt-1 block min-w-0 truncate" data-may-truncate>
                         {ride.title}
                       </span>
                     </span>

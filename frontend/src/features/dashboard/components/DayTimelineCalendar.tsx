@@ -160,7 +160,7 @@ export function DayTimelineCalendar({
                       key={ride.id}
                       type="button"
                       onClick={() => openDayDialog(ride.date)}
-                      className={`absolute overflow-hidden rounded-xl border border-black/5 p-2 text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:p-3 ${getRideColor(ride)}`}
+                      className={`absolute overflow-hidden rounded-xl border border-black/5 px-2 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${getRideColor(ride)}`}
                       style={{
                         top: `${top}px`,
                         left: `calc(${leftPercent}% + 0.5rem)`,
@@ -173,23 +173,34 @@ export function DayTimelineCalendar({
                         endMinutes,
                       )}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-0.5">
                         <span
                           className={`block rounded-full border border-white/30 bg-white/15 text-center font-semibold text-white backdrop-blur-[1px] ${
                             showFullRentalPeriod
                               ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
-                              : "truncate px-1.5 py-0.5 text-xs leading-tight"
+                              : `truncate py-0.5 text-xs leading-tight sm:px-1.5 ${columnCount > 2 ? "px-0" : "px-1.5"}`
                           }`}
                         >
-                          {displayTime || "---"}
+                          {columnCount > 2 && !showFullRentalPeriod ? (
+                            <>
+                              <span className="lg:hidden">{(displayTime || "---").slice(0, 5)}</span>
+                              <span className="hidden lg:inline">{displayTime || "---"}</span>
+                            </>
+                          ) : (
+                            displayTime || "---"
+                          )}
                         </span>
 
                         <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold text-white sm:text-sm">
+                          <div
+                            className="truncate text-xs font-semibold text-white sm:text-sm sm:leading-4"
+                            data-may-truncate
+                          >
                             {ride.title}
                           </div>
 
-                          {ride.type !== "rental" &&
+                          {height >= 72 &&
+                          ride.type !== "rental" &&
                           ride.passengerCount !== null ? (
                             <div className="mt-1 text-xs text-white/90">
                               {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
@@ -229,7 +240,7 @@ export function DayTimelineCalendar({
                   Ohne Uhrzeit
                 </span>
 
-                <span className="mt-2 block min-w-0 truncate text-white">
+                <span className="mt-2 block min-w-0 truncate text-white" data-may-truncate>
                   {ride.title}
                 </span>
               </button>
