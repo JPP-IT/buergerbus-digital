@@ -2,7 +2,8 @@
 // The field is free text: only a single number becomes a link, two numbers or a number with further
 // digits stay plain text. The zero in "+49 (0)" is not dialled.
 export function toTelHref(phone: string | null | undefined): string | null {
-  const text = (phone ?? '').trim().replace(/^((?:\+|00)\d{1,3}[\s./-]*)\(0\)/, '$1')
+  // A word before the number, such as "Tel.", is left out, and the plus of "(+49)" counts as the first character.
+  const text = (phone ?? '').replace(/^[^\d+]+/, '').trim().replace(/^((?:\+|00)\d{1,3}[\s)./-]*)\(0\)/, '$1')
   const numbers = text.split(/[^\d\s()+./-]+/).filter((part) => /\d/.test(part))
   if (numbers.length !== 1) return null
   const number = numbers[0].trim().replace(/(?!^\+)\D/g, '')
