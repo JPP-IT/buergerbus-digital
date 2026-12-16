@@ -111,7 +111,14 @@ type Ride = {
   serie: unknown
 }
 
-function ride(id: number, date: string, start: string, overrides: Partial<Ride> = {}): Ride {
+// A time of the day a number of minutes later, "09:30" plus 45 is "10:15".
+function later(time: string, minutes: number) {
+  const total = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + minutes
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+// Without an end of its own a ride takes the usual hour, as the server plans it.
+function ride(id: number, date: string, start: string, overrides: Partial<Ride> = {}, minutes = 60): Ride {
   return {
     id,
     titel: 'Einkaufsfahrt',
@@ -121,7 +128,7 @@ function ride(id: number, date: string, start: string, overrides: Partial<Ride> 
     fahrttyp: 'Standard',
     startzeit: `${date}T${start}:00`,
     endzeit: null,
-    geplantesEnde: `${date}T${String(Number(start.slice(0, 2)) + 1).padStart(2, '0')}${start.slice(2)}:00`,
+    geplantesEnde: `${date}T${later(start, minutes)}:00`,
     bemerkung: null,
     status: 'Offen',
     angelegtVonUserName: 'Disposition Test',
@@ -167,6 +174,11 @@ export function buildRides(date = today()) {
     }),
     ride(2, date, '14:00', { titel: 'Themenfahrt zum Weihnachtsmarkt mit Kaffee und Kuchen im Gemeindehaus', anzahlFahrgaeste: 5 }),
     ride(3, date, '16:30', { titel: 'Fahrt zur Tagespflege', anzahlFahrgaeste: 1 }),
+    // Short rides, four of them at the same time: the day view has to keep time and title readable.
+    ride(4, date, '12:00', { anzahlFahrgaeste: 2 }, 60),
+    ride(5, date, '12:00', { anzahlFahrgaeste: 1 }, 30),
+    ride(6, date, '12:15', { anzahlFahrgaeste: 3 }, 60),
+    ride(7, date, '12:30', { anzahlFahrgaeste: 1 }, 30),
   ]
 }
 

@@ -39,6 +39,28 @@ export default defineConfig({
         hasTouch: true,
       },
     },
+    {
+      // A tablet held sideways, where the calendar switches to its wide layout.
+      name: 'tablet-landscape',
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1024, height: 768 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      // A phone held sideways: wide enough for the tablet layout, but very low.
+      name: 'smartphone-landscape',
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 844, height: 390 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
   ],
   webServer: {
     // Without the lock check, so that the tests also run beside a dev server of the same project.

@@ -100,9 +100,35 @@ export function findSqueezedText(page: Page) {
   })
 }
 
+// Text that its box cuts off: the box hides what does not fit, or shortens it with "…". Nothing leaves the
+// viewport then, so findHorizontalOverflow does not see it. Long titles may be shortened on purpose; their
+// element carries data-may-truncate.
+export function findClippedText(page: Page) {
+  return page.evaluate(() => {
+    const problems = new Set<string>()
+    for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
+      if (!element.checkVisibility({ visibilityProperty: true })) continue
+      if (element.hasAttribute('data-may-truncate') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName)) continue
+      const text = (element.textContent ?? '').trim().replace(/\s+/g, ' ')
+      if (!text) continue
+      const rect = element.getBoundingClientRect()
+      // Screen reader texts are clipped to one pixel.
+      if (rect.width <= 1 || rect.height <= 1) continue
+      const style = getComputedStyle(element)
+      const clipsX = ['hidden', 'clip'].includes(style.overflowX)
+      const clipsY = ['hidden', 'clip'].includes(style.overflowY)
+      if ((clipsX && element.scrollWidth > element.clientWidth + 1) || (clipsY && element.scrollHeight > element.clientHeight + 1)) {
+        problems.add(`<${element.tagName.toLowerCase()}> "${text.slice(0, 30)}" is cut off: ${element.scrollWidth} x ${element.scrollHeight} px in ${element.clientWidth} x ${element.clientHeight} px`)
+      }
+    }
+    return [...problems]
+  })
+}
+
 // Soft, so that one run lists every problem of the view.
 export async function expectMobileLayout(page: Page) {
   expect.soft(await findHorizontalOverflow(page), 'nothing cut off, no horizontal scrolling').toEqual([])
+  expect.soft(await findClippedText(page), 'no text cut off by its box').toEqual([])
   expect.soft(await findSqueezedText(page), 'no text squeezed into a narrow column').toEqual([])
   expect.soft(await findSmallTargets(page), 'controls at least 44 x 44 px').toEqual([])
   expect.soft(await findSmallText(page), 'text at least 12 px').toEqual([])

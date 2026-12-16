@@ -86,6 +86,14 @@ test.describe('F15 calendar and day plan', () => {
     await expect(dialog.getByRole('heading', { name: OWN_RIDE })).toBeVisible()
     await expect(dialog.getByRole('heading', { name: OPEN_RIDE })).toBeVisible()
     await expectMobileLayout(page)
+
+    // Scrolled down to the end, the last button lies inside the dialog and on the screen. click() would
+    // scroll a hidden part into view itself, so the test compares the positions.
+    const lastButton = dialog.getByRole('article').last().getByRole('button').last()
+    await lastButton.evaluate(button => button.closest('.overflow-y-auto')?.scrollTo({ top: 1e6 }))
+    const [buttonBox, dialogBox] = [await lastButton.boundingBox(), await dialog.boundingBox()]
+    expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(Math.min(dialogBox!.y + dialogBox!.height, page.viewportSize()!.height))
+    await expect(lastButton).toBeInViewport({ ratio: 1 })
   })
 })
 
@@ -95,6 +103,9 @@ test.describe('F15 own ride', () => {
     await page.goto('/dashboard')
 
     const dialog = await openToday(page)
+    // The driver sees which bus the ride takes.
+    await expect(dialog.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) }))
+      .toContainText('Bürgerbus 1 (XX-BB 101)')
     const toggle = dialog.getByRole('button', { name: `Fahrgäste anzeigen: ${OWN_RIDE}` })
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await toggle.click()
@@ -105,6 +116,8 @@ test.describe('F15 own ride', () => {
       .getByRole('list', { name: `Fahrgäste: ${OWN_RIDE}` })
       .getByRole('listitem')
       .filter({ hasText: 'Anna Testperson' })
+    // Right after the tap, without scrolling: the click itself would have scrolled the button into view only.
+    await expect(passenger.getByText('Anna Testperson')).toBeInViewport()
     await expect(passenger).toContainText('Abholung 09:00')
     await expect(passenger).toContainText('Lange Dorfstraße 123a')
     await expect(passenger).toContainText('Rückfahrt')
