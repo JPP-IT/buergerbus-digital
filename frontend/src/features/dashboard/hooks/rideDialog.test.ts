@@ -6,6 +6,8 @@ import type { Fahrgast } from '../../../types/Fahrgast'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { CalendarRide, RideStatus } from '../../../types/DashboardRide'
 import type { FahrerListItem } from '../../../types/FahrerListItem'
+import type { WriteOptions } from '../../../services/fahrtApi'
+import type { RideOverlapWarning } from './useRideDialogState'
 
 // Opens a ride in the form as the server sends it, changes it there and looks at what is sent back.
 // Vite loads the modules, because node alone knows neither their imports nor import.meta.env.
@@ -23,6 +25,7 @@ const { useDashboardRideActions } = await load('features/dashboard/hooks/useDash
 const { mapBackendRideToCalendarRide } = await load('services/dashboardState.ts') as typeof import('../../../services/dashboardState')
 const { MISSING_DEPARTURE_ERROR } = await load('features/dashboard/utils/rideFormUtils.ts') as typeof import('../utils/rideFormUtils')
 const { RideDialog } = await load('features/dashboard/components/RideDialog.tsx') as typeof import('../components/RideDialog')
+const { RideOverlapNotice } = await load('features/dashboard/components/ride-dialog/RideOverlapNotice.tsx') as typeof import('../components/ride-dialog/RideOverlapNotice')
 
 // Without regard to the order of the fields.
 const json = (value: unknown) => JSON.stringify(value, (_, item: unknown) =>
@@ -50,17 +53,18 @@ let answer: () => Response = () => new Response()
 let sent: BackendFahrtWriteDto | null = null
 let request = ''
 globalThis.fetch = async (url, init) => {
-  request = `${init?.method} ${new URL(String(url)).pathname}`
-  sent = JSON.parse(String(init?.body)) as BackendFahrtWriteDto
+  const { pathname, search } = new URL(String(url))
+  request = `${init?.method ?? 'GET'} ${pathname}${search}`
+  sent = init?.body ? JSON.parse(String(init.body)) as BackendFahrtWriteDto : null
   return answer()
 }
 
 /** Each step is one action in the form. Then the ride is saved. */
-async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideStatus, response?: () => Response) {
+async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideStatus, response?: () => Response, options?: WriteOptions) {
   const messages: Array<string | null> = []
   // Another ride is in the calendar too, and has to stay there as it is.
   let calendar = [{ ...mapBackendRideToCalendarRide(otherRide) }, ...(ride ? [{ ...mapBackendRideToCalendarRide(ride), title: 'vor dem Speichern' }] : [])]
-  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true }
+  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null, notice: null as string | null }
   const start: Step = (dialog) => ride ? dialog.loadRideIntoDialog(mapBackendRideToCalendarRide(ride, [])) : dialog.openRideDialog('2026-12-16', 3)
   const waiting = [start, ...steps]
   let actions = {} as ReturnType<typeof useDashboardRideActions>
@@ -76,6 +80,8 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
       setExpandedRideIds: nothing, currentDriverIdentity: '', currentCreatorDisplayName: '', fahrerListe: drivers, canManageAsStaff, canSelfRegisterAsDriver: false,
       setRideInEditId: nothing, setIsRideDialogOpen: (value) => { result.isOpen = Boolean(value) },
       setRideSaveError: (message) => { messages.push(message as string | null) }, reloadFahrten: async () => { result.reloads += 1 },
+      setRideOverlapWarning: (warning) => { result.warning = warning as RideOverlapWarning | null },
+      setRideNotice: (message) => { result.notice = message },
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
@@ -88,8 +94,11 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
   sent = null
   request = ''
   answer = response ?? (() => new Response(JSON.stringify(ride ?? nightRide)))
-  await actions.saveRide(status)
-  return { ...result, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), request, sent: sent as BackendFahrtWriteDto | null, message: messages.at(-1) ?? null, inCalendar: calendar.map(({ title }) => title) }
+  await actions.saveRide(status, options)
+  return {
+    ...result, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), request, sent: sent as BackendFahrtWriteDto | null, message: messages.at(-1) ?? null,
+    inCalendar: calendar.map(({ title }) => title), loadCurrentRide: actions.loadCurrentRide, calendar: () => calendar,
+  }
 }
 
 function passenger(id: number, vorname: string, nachname: string, startzeit: string | null, changes: Partial<Segment> & { telefonnummer?: string; hatBegleitperson?: boolean; hilfsmittel?: string } = {}, ...more: Partial<Segment>[]) {
@@ -116,7 +125,7 @@ function unchanged({ teilnehmer, ...ride }: BackendFahrtDto): BackendFahrtWriteD
     fahrt: {
       titel: ride.titel, datum: ride.datum.slice(0, 10), datumBis: ride.datumBis?.slice(0, 10) ?? null, zielort: ride.zielort, fahrttyp: ride.fahrttyp,
       ...(hasDeparture ? { startzeit: ride.startzeit } : {}),
-      endzeit: ride.endzeit ?? null, bemerkung: ride.bemerkung ?? null, status: ride.status, fahrerId: ride.fahrerId ?? null, fahrzeugId: ride.fahrzeugId ?? null, initiativeId: 1,
+      endzeit: ride.endzeit ?? null, bemerkung: ride.bemerkung ?? null, status: ride.status, fahrerId: ride.fahrerId ?? null, fahrzeugId: ride.fahrzeugId ?? null, initiativeId: 1, tour: ride.tour ?? null,
     },
     teilnehmer: (teilnehmer ?? []).map(({ id, fahrgastId, vorname, nachname, telefonnummer, hatBegleitperson = false, hilfsmittel = null, teilstrecken }) => {
       const there = teilstrecken!.find(({ art }) => (art ?? 'Hinfahrt') === 'Hinfahrt')!
@@ -293,7 +302,7 @@ const created = await save(null, createRide)
 assertEqual([created.request, created.sent], ['POST /api/v1/rides', {
   fahrt: {
     titel: 'Standardfahrt', datum: '2026-12-20', datumBis: null, zielort: '', fahrttyp: 'standard', startzeit: '2026-12-20T23:30:00', endzeit: null,
-    bemerkung: null, status: 'Zugewiesen', fahrerId: 11, fahrzeugId: 3, initiativeId: 1,
+    bemerkung: null, status: 'Zugewiesen', fahrerId: 11, fahrzeugId: 3, initiativeId: 1, tour: null,
   },
   teilnehmer: [{
     id: null, fahrgastId: null, vorname: 'Dora', nachname: 'Neu', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '',
@@ -327,5 +336,69 @@ for (const [label, response, message] of refusals) {
   const refusedNew = await save(null, add({ name: 'Dora Neu', time: '10:00' }), undefined, response)
   assertEqual([refusedNew.message, refusedNew.isOpen], [message, true], `neue Fahrt, ${label}`)
 }
+
+// F09: the tour of the vehicle, series and overlaps.
+await check('Tour', nightRide, [(dialog) => dialog.updateRideField('tour', ' Vormittag ')], { fahrt: { tour: 'Vormittag' } })
+await check('Tour entfernt', { ...nightRide, tour: 'Vormittag' }, [(dialog) => dialog.updateRideField('tour', ' ')], { fahrt: { tour: null } })
+
+type SeriesWrite = BackendFahrtWriteDto & { regel?: unknown; einzelnGeaenderteEinbeziehen?: boolean }
+const seriesAnswer = () => new Response(JSON.stringify({ id: 7, initiativeId: 1, regel: { regel: 'Woechentlich', intervall: 1, anzahl: 3 }, fahrten: [], unveraendert: 0 }))
+const newSeries = await save(null, [...createRide, (dialog) => dialog.updateRideSeries({ series: { repeat: 'weekly', count: '3' } })], undefined, seriesAnswer)
+assertEqual([newSeries.request, (newSeries.sent as SeriesWrite).regel, newSeries.sent?.fahrt.datum, newSeries.isOpen, newSeries.reloads, newSeries.inCalendar],
+  ['POST /api/v1/ride-series', { regel: 'Woechentlich', intervall: 1, wochentage: null, ende: null, anzahl: 3 }, '2026-12-20', false, 1, ['andere Fahrt']], 'neue Serie')
+assertEqual(['Serie erstellen', '3 Termine:', '20.12.2026, 27.12.2026, 03.01.2027'].map((text) => newSeries.html.includes(text)), [true, true, true], 'neue Serie: Vorschau der Termine')
+const twoDaysAWeek = await save(null, [...createRide, (dialog) => dialog.updateRideSeries({ series: { repeat: 'weekly', weekdays: [7, 3], endMode: 'until', until: '2026-12-31' } })], undefined, seriesAnswer)
+assertEqual((twoDaysAWeek.sent as SeriesWrite).regel, { regel: 'Woechentlich', intervall: 1, wochentage: [3, 7], ende: '2026-12-31', anzahl: null }, 'Serie an zwei Wochentagen bis zu einem Datum')
+const tooMany = await save(null, [...createRide, (dialog) => dialog.updateRideSeries({ series: { repeat: 'daily', count: '400' } })], undefined, seriesAnswer)
+assertEqual([tooMany.sent, tooMany.message, tooMany.isOpen], [null, 'Eine Serie kann höchstens 366 Termine haben.', true], 'zu viele Termine')
+
+const seriesRide = ride({ serieId: 7, serie: { regel: 'Woechentlich', intervall: 1, wochentage: null, ende: null, anzahl: 4 }, teilnehmer: [passenger(91, 'Anna', 'Test', `${day}09:00:00`)] })
+await check('Termin einer Serie einzeln', seriesRide, [(dialog) => dialog.updateRideField('remarks', 'Neu')], { fahrt: { bemerkung: 'Neu' } })
+const following = await save(seriesRide, [
+  (dialog) => dialog.updateRideField('date', '2026-12-30'),
+  (dialog) => dialog.updateRideSeries({ seriesScope: 'following', includeChangedDates: true }),
+  (dialog) => dialog.updateRideField('remarks', 'Neu'),
+], undefined, seriesAnswer)
+assertEqual([following.request, following.sent?.fahrt.datum, following.sent?.fahrt.bemerkung, (following.sent as SeriesWrite).einzelnGeaenderteEinbeziehen, following.isOpen, following.reloads],
+  ['PUT /api/v1/rides/1/series', '2026-12-16', 'Neu', true, false, 1], 'ab diesem Termin: Datum bleibt')
+assertEqual(['Ab diesem Termin übernehmen', 'Auch einzeln geänderte Termine anpassen'].map((text) => following.html.includes(text)), [true, true], 'ab diesem Termin: Auswahl im Dialog')
+assertEqual(following.notice, null, 'ab diesem Termin: alle Termine geändert, kein Hinweis')
+const leftOut = await save(seriesRide, [(dialog) => dialog.updateRideSeries({ seriesScope: 'following' }), (dialog) => dialog.updateRideField('remarks', 'Neu')], undefined,
+  () => new Response(JSON.stringify({ id: 7, initiativeId: 1, regel: { regel: 'Woechentlich', intervall: 1, anzahl: 4 }, fahrten: [], unveraendert: 3, fahrerBehalten: 0 })))
+assertEqual([leftOut.isOpen, leftOut.notice], [false, 'Die Serie wurde gespeichert. 3 Termine blieben unverändert, weil sie einzeln geändert, abgeschlossen oder abgehakt sind.'],
+  'ab diesem Termin: ausgelassene Termine werden gemeldet')
+
+// The form starts from the ride as the server has it now: a driver may have entered themselves meanwhile.
+const withDriver = { ...seriesRide, fahrerId: 11, fahrerEingetragen: true, status: 'Zugewiesen' }
+answer = () => new Response(JSON.stringify(withDriver))
+const current = await leftOut.loadCurrentRide(mapBackendRideToCalendarRide(seriesRide, drivers))
+assertEqual([request, current.fahrerId, current.driverName], ['GET /api/v1/rides/1', 11, 'Frieda Fahrer'], 'Fahrt wird zum Bearbeiten frisch geladen')
+answer = () => { throw new TypeError('Failed to fetch') }
+assertEqual((await leftOut.loadCurrentRide(mapBackendRideToCalendarRide(seriesRide, drivers))).fahrerId, null, 'ohne Verbindung öffnet die Fahrt wie im Kalender')
+
+const overlapAnswer = () => new Response(JSON.stringify({
+  title: 'Mögliche Überschneidung', status: 409, detail: 'Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.',
+  ueberschneidungen: [{ art: 'Fahrzeug', hinweis: 'Das Fahrzeug fährt von 09:00 bis 11:00 Uhr eine andere Fahrt.', fahrtId: 2, startzeit: `${day}09:00:00`, ende: `${day}11:00:00`, termin: null }],
+}), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+const overlap = await save(nightRide, [change(22, 'phone', '+49 000 999')], undefined, overlapAnswer)
+assertEqual([overlap.message, overlap.isOpen, overlap.reloads, overlap.warning?.message, overlap.warning?.overlaps.map(({ fahrtId }) => fahrtId)],
+  [null, true, 0, 'Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.', [2]], 'Überschneidung ist ein Hinweis')
+const overlapOfDraft = await save(draft, [], 'saved', overlapAnswer)
+assertEqual(overlapOfDraft.warning?.status, 'saved', 'Hinweis merkt sich den Entwurf')
+const newOverlap = await save(null, createRide, undefined, overlapAnswer)
+assertEqual([newOverlap.message, newOverlap.isOpen, newOverlap.warning?.overlaps.length], [null, true, 1], 'neue Fahrt: Überschneidung ist ein Hinweis')
+const confirmed = await save(nightRide, [change(22, 'phone', '+49 000 999')], undefined, undefined, { confirmOverlaps: true })
+assertEqual([confirmed.request, confirmed.isOpen], ['PUT /api/v1/rides/1?confirmOverlaps=true', false], 'Überschneidung bestätigt')
+const confirmedSeries = await save(null, [...createRide, (dialog) => dialog.updateRideSeries({ series: { repeat: 'daily', count: '2' } })], undefined, seriesAnswer, { confirmOverlaps: true })
+assertEqual(confirmedSeries.request, 'POST /api/v1/ride-series?confirmOverlaps=true', 'Überschneidung einer Serie bestätigt')
+
+const notice = renderToStaticMarkup(createElement(RideOverlapNotice, {
+  isSaving: false, onConfirm: nothing,
+  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
+}))
+assertEqual(['Termin am 23.12.2026: Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', 'Trotzdem speichern'].map((text) => notice.includes(text)), [true, true], 'Hinweis nennt den Termin')
+// Only the list scrolls; the button stays below it, also with many overlaps on a phone.
+assertEqual([notice.indexOf('<ul class="mt-2 max-h-48') >= 0, notice.indexOf('</ul>') < notice.indexOf('Trotzdem speichern'), notice.match(/overflow-y-auto/g)?.length],
+  [true, true, 1], 'Hinweis: nur die Liste scrollt')
 
 await vite.close()

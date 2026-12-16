@@ -21,7 +21,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            bool? confirmOverlaps
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -36,7 +37,7 @@ public static partial class FahrtenEndpoints
             }
 
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, conflictService, settings);
+                ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, conflictService, settings, confirmOverlaps == true);
             if (refusal is not null)
             {
                 return refusal;
@@ -56,7 +57,8 @@ public static partial class FahrtenEndpoints
             AuditService audit,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            bool? confirmOverlaps
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -72,7 +74,7 @@ public static partial class FahrtenEndpoints
 
             var passenger = ride.Teilnehmer.Single(item => item.Id == id);
             var refusal = ValidateRideAccess(httpContext.User, ride)
-                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, conflictService, settings);
+                ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, conflictService, settings, confirmOverlaps == true);
             if (refusal is not null)
             {
                 return refusal;
@@ -198,7 +200,9 @@ public static partial class FahrtenEndpoints
         await using var transaction = db.Database.CurrentTransaction ?? await db.Database.BeginTransactionAsync();
         try
         {
+            var before = ride.SerieId.HasValue ? SeriesFingerprint(ride) : null;
             await change();
+            MarkChangedOnItsOwn(ride, before);
             ApplyStatus(ride);
             await db.SaveChangesAsync();
             await writeLog();
@@ -222,33 +226,41 @@ public static partial class FahrtenEndpoints
         }
     }
 
-    // Passengers keep their id, so everything that belongs to them stays, for example the check mark.
-    private static async Task ApplyPassengersAsync(AppDbContext db, Fahrten ride, List<CreateFahrtTeilnehmerDto> requests)
+    // Passengers keep their id, so everything that belongs to them stays, for example the check mark. Returns the
+    // passengers in the order of the requests.
+    private static async Task<List<FahrtTeilnehmer>> ApplyPassengersAsync(AppDbContext db, Fahrten ride, List<CreateFahrtTeilnehmerDto> requests)
     {
         var known = requests.Where(request => request.Id.HasValue).ToDictionary(request => request.Id!.Value);
         var former = ride.Teilnehmer.Select(passenger => passenger.Fahrgast).OfType<Fahrgast>()
             .Where(regular => requests.All(request => request.FahrgastId != regular.Id)).ToList();
 
-        db.FahrtTeilnehmer.RemoveRange(ride.Teilnehmer.Where(passenger => !known.ContainsKey(passenger.Id)).ToList());
+        var removed = ride.Teilnehmer.Where(passenger => !known.ContainsKey(passenger.Id)).ToList();
+        db.FahrtTeilnehmer.RemoveRange(removed);
 
         // The database allows a regular passenger only once per ride. Two of them can only change places
         // if both leave their old place first.
-        foreach (var passenger in ride.Teilnehmer.Where(passenger => known.TryGetValue(passenger.Id, out var request) && request.FahrgastId != passenger.FahrgastId))
+        var moving = ride.Teilnehmer.Where(passenger => known.TryGetValue(passenger.Id, out var request) && request.FahrgastId != passenger.FahrgastId).ToList();
+        foreach (var segment in moving.SelectMany(passenger => passenger.Teilstrecken))
         {
-            foreach (var segment in passenger.Teilstrecken)
-            {
-                segment.Fahrgast = null;
-                segment.FahrgastId = null;
-            }
+            segment.Fahrgast = null;
+            segment.FahrgastId = null;
         }
 
-        await db.SaveChangesAsync();
+        // Only then, so that the many new rides of a series are written together.
+        if (removed.Count > 0 || moving.Count > 0)
+        {
+            await db.SaveChangesAsync();
+        }
 
+        var applied = new List<FahrtTeilnehmer>(requests.Count);
         foreach (var request in requests)
         {
             var passenger = ride.Teilnehmer.SingleOrDefault(item => request.Id.HasValue && item.Id == request.Id) ?? new FahrtTeilnehmer();
             await ApplyPassengerAsync(db, ride, passenger, request, former);
+            applied.Add(passenger);
         }
+
+        return applied;
     }
 
     private static async Task ApplyPassengerAsync(AppDbContext db, Fahrten ride, FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request, List<Fahrgast> former)

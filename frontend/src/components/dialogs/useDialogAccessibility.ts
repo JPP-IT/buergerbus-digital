@@ -10,8 +10,15 @@ const focusableSelector = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
 
-/** Adds the keyboard behavior shared by every modal dialog in the application. */
-export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(onClose: () => void, isOpen = true) {
+/**
+ * Adds the keyboard behavior shared by every modal dialog in the application. A dialog with a form passes
+ * closeOnEscape: false, so that a key pressed by mistake does not throw away what was entered.
+ */
+export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(
+  onClose: () => void,
+  isOpen = true,
+  { closeOnEscape = true }: { closeOnEscape?: boolean } = {},
+) {
   const dialogRef = useRef<T>(null)
 
   useEffect(() => {
@@ -30,7 +37,7 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(onCl
   }, [isOpen])
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && closeOnEscape) {
       event.preventDefault()
       onClose()
       return

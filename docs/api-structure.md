@@ -9,7 +9,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
-| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
+| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
@@ -39,6 +39,27 @@ Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort
 - Die Fahrgastplätze prüft der Server je Fahrtabschnitt, auch wenn nur ein Fahrgast hinzukommt oder geändert wird. Eine Begleitperson belegt einen eigenen Platz. Eine Fahrt, die schon vorher überbelegt war, lässt sich weiter ändern, solange zu keiner Zeit mehr Personen mitfahren als bisher. Ein überbelegter Entwurf lässt sich erst veröffentlichen, wenn die Plätze reichen.
 - Jeder Aufruf speichert alles oder nichts, auch den Eintrag im Protokoll. Zwei Änderungen derselben Fahrt laufen nacheinander, die zweite wird gegen den neuen Stand geprüft. Das gilt auch für Haken, Fahrer- und Fahrzeugzuweisung und das Löschen der Fahrt.
 - Den Status leitet der Server aus der Fahrt ab (`ResolveStatus`). Entwürfe behalten ihren, stornierte Fahrten ebenso, bis die ganze Fahrt gespeichert wird. Wird eine Fahrt dabei `Abgeschlossen`, merkt sich der Server den Zeitpunkt in `AbgeschlossenAm`. Verliert sie den Status wieder, etwa durch einen neuen Fahrgast oder einen entfernten Haken, wird er geleert.
+
+## Serien und Überschneidungen (F09)
+
+Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist eine eigene Fahrt mit `serieId` und lässt sich mit den bekannten Aufrufen einzeln ändern, zuweisen, abhaken oder löschen.
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `POST /api/v1/ride-series` | Fahrt wie bei `POST /api/v1/rides` mit `regel`; legt alle Termine an |
+| `PUT /api/v1/rides/{id}/series` | Fahrt wie bei `PUT /api/v1/rides/{id}`; ändert diesen und die folgenden Termine |
+| `DELETE /api/v1/rides/{id}/series` | löscht diesen und die folgenden Termine, mit `?all=true` die ganze Serie |
+
+- `regel`: `Taeglich`, `Woechentlich` oder `Monatlich`, `intervall` 1 bis 99, Ende entweder mit `ende` (Datum, einschließlich) oder `anzahl`. Eine Serie hat 2 bis 366 Termine und beginnt am Datum der Fahrt. Wöchentlich mit `wochentage` (ISO, Montag = 1); ohne sie am Wochentag des Datums. Monatlich am selben Tag, in kürzeren Monaten am letzten Tag. Vermietungen können keine Serie sein.
+- Die Uhrzeiten bleiben über die Zeitumstellung gleich. Fällt ein Termin in die übersprungene Stunde, lehnt der Server die Serie mit dem Datum des Termins ab.
+- Ein Stammgast wird für die ganze Serie nur einmal angelegt. Die Mail an den Fahrer geht bei Serien nicht.
+- Wird ein Termin über `PUT /api/v1/rides/{id}` oder die Fahrzeugzuweisung geändert, merkt sich der Server das (`serieEinzelnGeaendert`). Haken, der Fahrer und das Eintragen als Fahrer zählen nicht.
+- `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
+- `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
+
+Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung und das Eintragen als Fahrer prüfen den Fahrer weiterhin nicht.
+
+`tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
 
 ## Bereinigungen
 

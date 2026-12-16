@@ -451,6 +451,26 @@ Zum Schluss die Testdatenbank entfernen:
 docker rm -f buergerbus-test-db
 ```
 
+## Frontend
+
+Die Rechenregeln der Oberfläche prüfen Tests mit Node, unabhängig von der Zeitzone des Rechners:
+
+```bash
+cd frontend
+npm run test:ride-time
+```
+
+Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesplan, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px.
+
+```bash
+cd frontend
+npx playwright install chromium
+npm run test:mobile
+npm run test:mobile -- --project=smartphone
+```
+
+`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen die Tests im Job `mobile`.
+
 ---
 
 # API

@@ -1,4 +1,4 @@
-import { Bus, Check, Clock3, UserRound } from "lucide-react";
+import { Bus, Check, Clock3, Route, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
@@ -166,6 +166,29 @@ export function RegularRideForm({
         {occupancyPreview?.occupancy ? (
           <RideOccupancyOverview occupancy={occupancyPreview.occupancy} />
         ) : null}
+      </div>
+
+      <div className="mt-6">
+        <label
+          htmlFor="ride-tour"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700"
+        >
+          <Route className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
+          Fahrzeugtour (optional)
+        </label>
+        <input
+          id="ride-tour"
+          type="text"
+          maxLength={60}
+          value={activeRideForm?.tour ?? ""}
+          onChange={(event) => updateRideField("tour", event.target.value)}
+          placeholder="z. B. Vormittag"
+          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+        />
+        <p className="mt-1 text-xs text-slate-500">
+          Fahrten derselben Tour mit diesem Fahrzeug am selben Tag dürfen sich zeitlich überschneiden. Fahrer sehen
+          den Namen der Tour, bitte keine Namen von Personen.
+        </p>
       </div>
 
       <div className="mt-6" ref={driverSearchRef}>

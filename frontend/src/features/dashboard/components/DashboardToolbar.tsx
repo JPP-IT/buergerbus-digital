@@ -34,7 +34,7 @@ export function DashboardToolbar({
               key={view}
               type="button"
               onClick={() => setSelectedView(view)}
-              className={`min-h-11 min-w-0 rounded-xl px-2 py-2 text-sm font-semibold transition sm:min-h-10 sm:px-4 ${
+              className={`min-h-11 min-w-0 rounded-xl px-2 py-2 text-sm font-semibold transition sm:px-4 ${
                 selectedView === view
                   ? "bg-white text-slate-700 shadow-sm"
                   : "text-slate-400 hover:text-slate-600"
@@ -49,7 +49,7 @@ export function DashboardToolbar({
           <button
             type="button"
             onClick={() => shiftPeriod(-1)}
-            className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 sm:h-10 sm:w-10"
+            className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 sm:w-11"
             aria-label="Vorheriger Zeitraum"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -58,8 +58,8 @@ export function DashboardToolbar({
           <button
             type="button"
             onClick={() => shiftPeriod(1)}
-            className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 sm:h-10 sm:w-10"
-            aria-label="Naechster Zeitraum"
+            className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 sm:w-11"
+            aria-label="Nächster Zeitraum"
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>

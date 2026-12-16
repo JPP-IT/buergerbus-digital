@@ -25,14 +25,25 @@ import type {
   RideFormField,
   RideFormState,
   RideFormType,
+  RideSeriesChange,
 } from "../types/rideFormTypes";
-import type { CalendarRide, RideType } from "../../../types/DashboardRide";
+import type { CalendarRide, RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { toDateInputValue } from "../utils/dateUtils";
 import { moveDay, renamePassenger } from "../utils/rideEditing";
 import { apiFetch } from "../../../services/httpClient";
+import type { RideOverlap } from "../../../services/fahrtApi";
+
+// Other rides at the same time with the same vehicle or driver. The planner saves anyway or changes the ride.
+// It belongs to the form it was found for (formKey) and disappears once the form changes.
+export type RideOverlapWarning = {
+  message: string;
+  overlaps: RideOverlap[];
+  status?: RideStatus;
+  formKey: unknown;
+};
 
 type UseRideDialogStateParams = {
   initialDateValue: string;
@@ -71,6 +82,9 @@ type UseRideDialogStateResult = {
   setRentalVehicleId: Dispatch<SetStateAction<number | null>>;
   rideSaveError: string | null;
   setRideSaveError: Dispatch<SetStateAction<string | null>>;
+  rideOverlapWarning: RideOverlapWarning | null;
+  setRideOverlapWarning: Dispatch<SetStateAction<RideOverlapWarning | null>>;
+  currentFormKey: unknown;
   defaultRideDurationMinutes: number;
   visibleFahrzeuge: Fahrzeug[];
   resetRideForms: () => void;
@@ -99,6 +113,7 @@ type UseRideDialogStateResult = {
   ) => void;
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
   setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
+  updateRideSeries: (change: RideSeriesChange) => void;
   autofillFahrer: (selectedFahrerId: number) => void;
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
 };
@@ -146,6 +161,7 @@ export function useRideDialogState({
   const [rentalTimeTo, setRentalTimeTo] = useState("");
   const [rentalVehicleId, setRentalVehicleId] = useState<number | null>(null);
   const [rideSaveError, setRideSaveError] = useState<string | null>(null);
+  const [overlapWarning, setRideOverlapWarning] = useState<RideOverlapWarning | null>(null);
 
   // A dialog belongs to exactly one initiative. Closing it on a switch prevents
   // an already opened dialog from saving a driver or regular passenger selected
@@ -156,6 +172,7 @@ export function useRideDialogState({
     setRideFormsByType(createInitialRideForms());
     setRentalVehicleId(null);
     setRideSaveError(null);
+    setRideOverlapWarning(null);
   }, [selectedInitiativeId]);
 
   const visibleFahrzeuge = useMemo(() => {
@@ -176,6 +193,15 @@ export function useRideDialogState({
     return rideFormsByType[rideType];
   }, [rideFormsByType, rideType]);
 
+  // What the planner sees in the form. Every change gives a new key, so a warning about overlaps is shown only
+  // for the form it was found for.
+  const rentalFormKey = useMemo(
+    () => JSON.stringify([rentalName, rentalDateFrom, rentalDateTo, rentalTimeFrom, rentalTimeTo, rentalVehicleId, rentalRemarks]),
+    [rentalName, rentalDateFrom, rentalDateTo, rentalTimeFrom, rentalTimeTo, rentalVehicleId, rentalRemarks],
+  );
+  const currentFormKey: unknown = rideType === "rental" ? rentalFormKey : activeRideForm;
+  const rideOverlapWarning = overlapWarning?.formKey === currentFormKey ? overlapWarning : null;
+
   const resetRideForms = useCallback(() => {
     setRideFormsByType(createInitialRideForms());
   }, []);
@@ -193,6 +219,7 @@ export function useRideDialogState({
 
   const clearRideMessages = useCallback(() => {
     setRideSaveError(null);
+    setRideOverlapWarning(null);
   }, []);
 
   // The end stays, unless the rental would start after it. Then it moves along, so the rental keeps its length.
@@ -290,7 +317,12 @@ export function useRideDialogState({
         themeTitle: rideFormKey === "theme" ? ride.title : "",
         themeDestination,
         remarks: ride.remarks,
+        tour: ride.tour ?? "",
         passengers: passengersForEdit,
+        // A series is created with its first ride; a ride of a series changes this date unless chosen otherwise.
+        series: seededForms[rideFormKey].series,
+        seriesScope: "single",
+        includeChangedDates: false,
         loadedRide: ride,
       };
 
@@ -469,6 +501,36 @@ export function useRideDialogState({
     [rideType],
   );
 
+  const updateRideSeries = useCallback(
+    (change: RideSeriesChange) => {
+      if (rideType === "rental") {
+        return;
+      }
+
+      const rideFormKey: RideFormType =
+        rideType === "theme" ? "theme" : "standard";
+
+      setRideFormsByType((currentState) => {
+        const currentRideForm = currentState[rideFormKey];
+        const { series, ...rest } = change;
+
+        return {
+          ...currentState,
+          [rideFormKey]: {
+            ...currentRideForm,
+            ...rest,
+            series: series ? { ...currentRideForm.series, ...series } : currentRideForm.series,
+            // The date of a series changes only for a single date, see the server.
+            date: rest.seriesScope === "following" && currentRideForm.loadedRide
+              ? toDateInputValue(currentRideForm.loadedRide.date)
+              : currentRideForm.date,
+          },
+        };
+      });
+    },
+    [rideType],
+  );
+
   const autofillPassengerFromKnownGuest = useCallback(
     (passengerId: number, selectedGuestId: number) => {
       if (rideType === "rental") {
@@ -622,6 +684,9 @@ export function useRideDialogState({
     setRentalVehicleId,
     rideSaveError,
     setRideSaveError,
+    rideOverlapWarning,
+    setRideOverlapWarning,
+    currentFormKey,
     defaultRideDurationMinutes,
     visibleFahrzeuge,
     resetRideForms,
@@ -637,6 +702,7 @@ export function useRideDialogState({
     autofillPassengerFromKnownGuest,
     updatePassengerSaveAsGuest,
     setFollowingDay,
+    updateRideSeries,
     autofillFahrer,
     autofillFahrzeug,
   };

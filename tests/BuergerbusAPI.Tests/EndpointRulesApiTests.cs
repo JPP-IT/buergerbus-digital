@@ -91,6 +91,9 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("GET /api/v1/rides/{id:int}", PlannersAndDrivers) { Path = [of => of.RideAsync()] },
         new("PUT /api/v1/rides/{id:int}", Planners) { Path = [of => of.RideAsync()], Body = of => of.NewRide() },
         new("DELETE /api/v1/rides/{id:int}", Planners) { Path = [of => of.RideAsync()] },
+        new("POST /api/v1/ride-series", Planners) { Body = of => of.NewSeries() },
+        new("PUT /api/v1/rides/{id:int}/series", Planners) { Path = [of => of.SeriesRideAsync()], BodyAsync = (of, path) => of.SeriesEditAsync(path[0]) },
+        new("DELETE /api/v1/rides/{id:int}/series", Planners) { Path = [of => of.SeriesRideAsync()] },
         new("PATCH /api/v1/rides/{id:int}/driver/{fahrerId:int}", Planners) { Path = [of => of.RideWithoutDriverAsync(), of => Task.FromResult($"{of.DriverId}")] },
         new("PATCH /api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", Planners) { Path = [of => of.RideAsync(), of => of.VehicleAsync()] },
         new("POST /api/v1/rides/{fahrtId:int}/self-registration", Drivers) { Path = [of => of.RideWithoutDriverAsync()] },
@@ -159,7 +162,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         => [.. RulesForDataOfAnInitiative.Where(rule => rule.Path is [] || Moves.Contains(rule.Name)).Select(rule => rule.Name)];
 
     private static IEnumerable<Rule> RulesForDataOfAnInitiative
-        => Rules.Where(rule => rule.Roles != Admins && !rule.OwnAccount && (rule.Path is not [] || rule.Query is not null || rule.Body is not null));
+        => Rules.Where(rule => rule.Roles != Admins && !rule.OwnAccount && (rule.Path is not [] || rule.Query is not null || rule.Body is not null || rule.BodyAsync is not null));
 
     [Fact]
     public async Task EveryEndpointWithLoginIsInTheTable()
@@ -303,6 +306,9 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         public Func<Sample, string>? Query { get; init; }
         public Func<Sample, object>? Body { get; init; }
 
+        // A body that depends on the values of the path, for example on the day of a ride.
+        public Func<Sample, string[], Task<object>>? BodyAsync { get; init; }
+
         public string Name => OwnAccount ? $"{Endpoint} (eigenes Konto)" : Endpoint;
 
         public bool Allows(TestAccount account) => account.Roles.Any(Roles.Contains);
@@ -313,11 +319,17 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             var parts = Endpoint.Split(' ');
             var path = parts[1];
             Assert.Equal(Path.Length, path.Count(letter => letter == '{'));
+            var values = new List<string>();
             foreach (var value in Path)
-                path = new Regex(@"\{[^}]+\}").Replace(path, await value(forPath), 1);
+            {
+                values.Add(await value(forPath));
+                path = new Regex(@"\{[^}]+\}").Replace(path, values[^1], 1);
+            }
+
+            var body = BodyAsync is not null ? await BodyAsync(forBody, [.. values]) : Body?.Invoke(forBody);
             return new HttpRequestMessage(HttpMethod.Parse(parts[0]), $"{path}?{Query?.Invoke(forBody)}")
             {
-                Content = Body is null ? null : JsonContent.Create(Body(forBody))
+                Content = body is null ? null : JsonContent.Create(body)
             };
         }
     }
@@ -375,10 +387,37 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
         // Every ride gets its own day, so drivers and vehicles never overlap.
         public CreateFahrtRequest NewRide(int? driverId = null)
-            => TestData.RideRequest("Testfahrt Rechte", new DateTime(2031, 1, 1, 9, 0, 0).AddDays(Interlocked.Increment(ref lastDay)),
-                "Offen", driverId, initiativeKey == TestAccounts.InitiativeA ? api.Data.VehicleA : api.Data.VehicleB, InitiativeId);
+            => RideAt(new DateTime(2031, 1, 1, 9, 0, 0).AddDays(Interlocked.Increment(ref lastDay)), driverId);
+
+        // Two rides on two days in a row.
+        public CreateFahrtSerieRequest NewSeries(int? driverId = null)
+        {
+            var ride = RideAt(new DateTime(2031, 1, 1, 9, 0, 0).AddDays(Interlocked.Add(ref lastDay, 2) - 1), driverId);
+            return new CreateFahrtSerieRequest(ride.Fahrt, ride.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2));
+        }
 
         public async Task<string> RideAsync() => $"{(await AddRideAsync(NewRide(DriverId))).Id}";
+
+        // The first ride of a new series.
+        public async Task<string> SeriesRideAsync()
+        {
+            var dispatcher = await api.ClientAsync(initiativeKey == TestAccounts.InitiativeA ? TestAccounts.DisponentA : TestAccounts.DisponentB);
+            using var response = await dispatcher.PostAsJsonAsync("/api/v1/ride-series", NewSeries(DriverId));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+            return $"{(await response.Content.ReadFromJsonAsync<FahrtSerieDto>())!.Fahrten[0].Id}";
+        }
+
+        // The series of a ride from that ride on, on its day, as this initiative would plan it.
+        public async Task<object> SeriesEditAsync(string rideId)
+        {
+            var departure = await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == int.Parse(rideId)).Select(ride => ride.Startzeit).SingleAsync());
+            var ride = RideAt(departure, DriverId);
+            return new UpdateFahrtSerieRequest(ride.Fahrt, ride.Teilnehmer);
+        }
+
+        private CreateFahrtRequest RideAt(DateTime departure, int? driverId)
+            => TestData.RideRequest("Testfahrt Rechte", departure,
+                "Offen", driverId, initiativeKey == TestAccounts.InitiativeA ? api.Data.VehicleA : api.Data.VehicleB, InitiativeId);
 
         public async Task<string> RideWithoutDriverAsync() => $"{(await AddRideAsync(NewRide())).Id}";
 

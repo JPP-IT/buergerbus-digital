@@ -19,6 +19,7 @@
 | ------------------------- | --------------------------------------------- | -------- | --------- |
 | Frontend Lint             | `npm run lint`                                | ⬜       |           |
 | Frontend Build            | `npm run build`                               | ⬜       |           |
+| Frontend mobil            | `npm run test:mobile`                         | ⬜       | F15, Smartphone 360 px und Tablet 768 px |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
 | Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
@@ -103,6 +104,11 @@ SHOW INDEX FROM NotificationRecipients;
 | Fahrt ab 24 Stunden | Fahrt von 08:00 Uhr bis 08:30 Uhr am Folgetag mit Rückfahrt am Folgetag unverändert gespeichert: alle Zeiten behalten ihren Tag, „Ende am Folgetag“ ist angekreuzt | ✅ | F08.2, lokal am 15.12.2026 |
 | Fahrt ohne Abfahrt und Abholung | Nur mit Termin: „Fahrt erstellen“ meldet die fehlende Abfahrt, „Entwurf speichern“ geht; der Entwurf zeigt „Keine Zeit angegeben“ statt 00:00 Uhr und verplant kein Fahrzeug | ✅ | F08.3, lokal am 15.12.2026 |
 | Zeitumstellung 28.03.2027 | 02:00 bis 02:59 Uhr werden abgelehnt, Dauern zählen in echter Zeit | ⬜ | F08.7, automatisiert getestet |
+| Wöchentliche Serie anlegen | Wiederholung „Wöchentlich“ an zwei Wochentagen mit Anzahl oder Enddatum: Das Formular zeigt die Termine vorab, jeder Termin erscheint als eigene Fahrt mit „Serie“ | ⬜ | F09.1, F09.2, automatisiert getestet |
+| Termin einer Serie ändern | „Nur diesen Termin“ ändert nur ihn und markiert ihn als einzeln geändert (ein anderer Fahrer allein nicht); „Diesen und alle folgenden“ übernimmt nur die geänderten Angaben, auch je Fahrgast, entfernte Fahrgäste kommen nicht zurück, eigene Fahrer bleiben; abgeschlossene und abgehakte Termine bleiben; nach dem Speichern steht über dem Kalender, wie viele Termine unverändert blieben | ⬜ | F09.3, automatisiert getestet |
+| Serie löschen | Ein Termin, dieser und die folgenden oder die ganze Serie; abgeschlossene und abgehakte Termine bleiben, bei der ganzen Serie auch vergangene | ⬜ | F09.3, automatisiert getestet |
+| Überschneidung als Hinweis | Fahrzeug oder Fahrer doppelt verplant: Der Dialog zeigt den Hinweis mit der anderen Fahrt, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F09.4, automatisiert getestet |
+| Fahrzeugtour | Zwei Fahrten derselben Tour mit demselben Fahrzeug am selben Tag überschneiden sich ohne Hinweis, außer mit verschiedenen Fahrern oder wenn zusammen mehr Plätze belegt sind, als das Fahrzeug hat | ⬜ | F09.5, automatisiert getestet |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 
@@ -112,10 +118,12 @@ Zeitarten (F08): Die Abfahrt ist der Beginn der Fahrt, die Abholung die Zeit je 
 
 Alle Zeiten sind Ortszeit Europe/Berlin. Eine Uhrzeit vor der Abfahrt gilt als Folgetag, wenn sie damit höchstens 12 Stunden nach der Abfahrt liegt (Fahrt über Mitternacht); sonst bleibt sie am Fahrtdatum und das Formular meldet den Widerspruch. Den Tag einer Zeit kann man im Formular ausdrücklich wählen („Ende am Folgetag“, bei Fahrten über Mitternacht auch je Fahrgast); gespeicherte Tage bleiben beim Bearbeiten erhalten, auch bei Fahrten ab 24 Stunden. Eine Fahrt (außer Vermietungen) endet spätestens am Folgetag. Ohne Abfahrt und ohne Abholzeit lässt sich eine Fahrt nur als Entwurf speichern; der Server legt ihn um 00:00 Uhr des Fahrtdatums ab, die Oberfläche zeigt ihn ohne Uhrzeit, und Entwürfe verplanen weder Fahrzeug noch Fahrer. Dauern zählen in echter Zeit: Am 28.03.2027 sind 01:30 Uhr plus 60 Minuten 03:30 Uhr, Zeiten zwischen 02:00 und 02:59 Uhr werden abgelehnt. Zeiten in der doppelten Stunde am 31.10.2027 gelten als Winterzeit.
 
+Serien (F09): Jeder Termin einer Serie ist eine eigene Fahrt. Die Regel (täglich, wöchentlich an gewählten Tagen oder monatlich, mit Abstand und Ende nach Datum oder Anzahl, 2 bis 366 Termine) lässt sich nachträglich nicht ändern; dafür die folgenden Termine löschen und neu anlegen. Eine Überschneidung von Fahrzeug oder Fahrer, auch mit einer Vermietung, hält das Speichern nur an, bis sie bestätigt ist. Fahrten derselben Tour teilen sich ihr Fahrzeug und seine Plätze; sind gleichzeitig zu viele belegt, gibt es einen Hinweis wie bei einer Überschneidung.
+
 Mit einer lokalen MariaDB und den unter „Tests“ in der [README](../README.md) beschriebenen Umgebungsvariablen lassen sich die Rechenregeln und die API gezielt prüfen.
 
 ```powershell
-dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~RideTime|FullyQualifiedName~MariaDbSmokeTests"
+dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~RideOccupancy|FullyQualifiedName~RideTime|FullyQualifiedName~RideSeries|FullyQualifiedName~RideOverlap|FullyQualifiedName~MariaDbSmokeTests"
 ```
 
 Die Zeitregeln im Frontend prüfen Tests mit Node, unabhängig von der Zeitzone des Rechners:
@@ -125,6 +133,26 @@ cd frontend; npm run test:ride-time
 ```
 
 In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und Bearbeiten von Fahrten, die Anzeige im API-Kalender, den Fahrzeugwechsel und eine Verringerung der Fahrzeugkapazität.
+
+### Mobile Bedienung (F15)
+
+| Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |
+| -------- | ------------------- | -------- | --------- |
+| Login auf dem Smartphone | Anmelden, Passwort anzeigen und „Passwort vergessen“ lassen sich antippen; ein falsches Passwort zeigt die Meldung lesbar | ⬜ | F15.1, automatisiert getestet |
+| Monat, Woche und Tag | Bei 360 px Breite ist nichts abgeschnitten und nichts scrollt seitlich; der Monat zeigt Fahrten als Punkte, ab 640 px mit Startzeit; die Woche ist bis 1023 px eine Liste je Tag mit Zeit und Titel; der Tag beginnt kurz vor der ersten Fahrt, auch Fahrten von 30 Minuten zeigen Uhrzeit und Titel | ⬜ | F15.2, automatisiert getestet |
+| Navigation | Das Menü öffnet sich mit einem Knopf von 44 × 44 px und passt auf den Bildschirm | ⬜ | F15.2, automatisiert getestet |
+| Eigene Fahrt | Im Tagesplan stehen Fahrzeug und Kennzeichen unter dem Titel; nach „Fahrgäste anzeigen“ ist der erste Fahrgast im Bild, mit Abholzeit, Abholort, Ziel und Rückfahrtzeit; die Telefonnummer öffnet die Telefon-App, Fahrgäste lassen sich abhaken | ⬜ | F15.3, automatisiert getestet |
+| Verfügbarkeit | Eine offene Fahrt lässt sich auf dem Smartphone übernehmen und wieder abgeben, eine Meldung nennt Tag und Uhrzeit; die Profilseite passt auf den Bildschirm, „Profil wurde gespeichert.“ steht neben „Speichern“ | ⬜ | F15.4, automatisiert getestet |
+| Passwort-Seiten | „Neues Passwort setzen“ und „Passwort vergessen“ passen auf den Bildschirm, Augen-Knöpfe und „Zurück zum Login“ sind 44 px groß | ⬜ | F15.1, automatisiert getestet |
+| Tastatur | Im Fahrtdialog bleibt der Fokus im Dialog, Escape schließt ihn nicht; nach „Löschen“ und „Abbrechen“ bleibt der Fokus im Tagesplan | ⬜ | F15.3, automatisiert getestet |
+| Tablet und Querformat | Dieselben Abläufe bei 768 px und 1024 px Breite und auf dem Smartphone quer (844 × 390); im Tagesplan steht der Titel einer Fahrt über den Knöpfen, der letzte Knopf eines Tages ist erreichbar | ⬜ | F15.5, automatisiert getestet |
+| Echtes Smartphone und Tablet | Die Abläufe oben auf je einem Gerät mit Android oder iOS durchgespielt | ⬜ | F15.5, manuell |
+
+Die Tests laufen mit Playwright in Chromium und beantworten jede Anfrage an die API im Browser mit künstlichen Daten. In jeder Ansicht prüfen sie, dass nichts seitlich übersteht, kein Text von seinem Block abgeschnitten wird (ausgenommen lange Titel, die gewollt mit „…“ enden), kein Text in eine schmale Spalte gedrückt wird, Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px. Eingabefelder auf der Profilseite haben auf dem Smartphone 16 px Schrift, damit iOS beim Antippen nicht heranzoomt.
+
+```powershell
+cd frontend; npx playwright install chromium; npm run test:mobile
+```
 
 ---
 

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { isSameDay } from "../utils/dateUtils";
@@ -33,6 +33,8 @@ const DAY_TIMELINE_VERTICAL_PADDING = 18;
 const DAY_TIMELINE_TOTAL_HEIGHT =
   DAY_TIMELINE_HOUR_HEIGHT * 24 + DAY_TIMELINE_VERTICAL_PADDING * 2;
 const dayTimelineHourMarkers = Array.from({ length: 25 }, (_, index) => index);
+// Without rides the day opens in the morning.
+const DAY_TIMELINE_DEFAULT_START_MINUTES = 7 * 60;
 
 export function DayTimelineCalendar({
   selectedDate,
@@ -75,6 +77,22 @@ export function DayTimelineCalendar({
     return buildDayTimelineRideLayout(scheduledRides);
   }, [selectedDate, selectedDayRides]);
 
+  // The day opens shortly before its first ride instead of at midnight, which on a phone shows only the night.
+  // Only a new day or a new first ride scrolls, a reload of the rides keeps where the user scrolled to.
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const dayKey = selectedDate.toDateString();
+  const firstStartMinutes = dayTimelineRides.reduce<number | null>(
+    (first, entry) => (first === null || entry.startMinutes < first ? entry.startMinutes : first),
+    null,
+  );
+  useEffect(() => {
+    const scroller = timelineScrollRef.current;
+    if (!scroller) return;
+    const startMinutes =
+      firstStartMinutes === null ? DAY_TIMELINE_DEFAULT_START_MINUTES : Math.max(0, firstStartMinutes - 30);
+    scroller.scrollTop = (startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT;
+  }, [dayKey, firstStartMinutes]);
+
   const dayTimelineUnscheduledRides = useMemo(() => {
     return selectedDayRides.filter(
       (ride) => getRideTimelineRange(ride, selectedDate) === null,
@@ -88,7 +106,7 @@ export function DayTimelineCalendar({
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="max-h-[70vh] overflow-y-auto">
+        <div ref={timelineScrollRef} className="max-h-[70vh] overflow-y-auto">
           <div className="grid grid-cols-[3.5rem_1fr] sm:grid-cols-[4.5rem_1fr]">
             <div
               className="relative bg-white"
@@ -97,7 +115,7 @@ export function DayTimelineCalendar({
               {dayTimelineHourMarkers.map((hour) => (
                 <div
                   key={hour}
-                  className="absolute right-2 -translate-y-1/2 text-[10px] font-semibold text-slate-400 sm:right-3 sm:text-xs"
+                  className="absolute right-2 -translate-y-1/2 text-xs font-semibold text-slate-500 sm:right-3"
                   style={{
                     top: `${
                       hour * DAY_TIMELINE_HOUR_HEIGHT +
@@ -160,7 +178,7 @@ export function DayTimelineCalendar({
                       key={ride.id}
                       type="button"
                       onClick={() => openDayDialog(ride.date)}
-                      className={`absolute overflow-hidden rounded-xl border border-black/5 p-2 text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:p-3 ${getRideColor(ride)}`}
+                      className={`absolute overflow-hidden rounded-xl border border-black/5 px-2 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${getRideColor(ride)}`}
                       style={{
                         top: `${top}px`,
                         left: `calc(${leftPercent}% + 0.5rem)`,
@@ -173,25 +191,36 @@ export function DayTimelineCalendar({
                         endMinutes,
                       )}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-0.5">
                         <span
                           className={`block rounded-full border border-white/30 bg-white/15 text-center font-semibold text-white backdrop-blur-[1px] ${
                             showFullRentalPeriod
-                              ? "whitespace-normal break-words px-2 py-1 text-[9px] leading-tight"
-                              : "truncate px-1.5 py-0.5 text-[9px] leading-none"
+                              ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
+                              : `truncate py-0.5 text-xs leading-tight sm:px-1.5 ${columnCount > 2 ? "px-0" : "px-1.5"}`
                           }`}
                         >
-                          {displayTime || "---"}
+                          {columnCount > 2 && !showFullRentalPeriod ? (
+                            <>
+                              <span className="lg:hidden">{(displayTime || "---").slice(0, 5)}</span>
+                              <span className="hidden lg:inline">{displayTime || "---"}</span>
+                            </>
+                          ) : (
+                            displayTime || "---"
+                          )}
                         </span>
 
                         <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold text-white sm:text-sm">
+                          <div
+                            className="truncate text-xs font-semibold text-white sm:text-sm sm:leading-4"
+                            data-may-truncate
+                          >
                             {ride.title}
                           </div>
 
-                          {ride.type !== "rental" &&
+                          {height >= 72 &&
+                          ride.type !== "rental" &&
                           ride.passengerCount !== null ? (
-                            <div className="mt-1 text-[10px] text-white/80 sm:text-xs">
+                            <div className="mt-1 text-xs text-white/90">
                               {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
                                 ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
                                 : `${ride.passengerCount} Fahrgäste`}
@@ -224,12 +253,12 @@ export function DayTimelineCalendar({
                 title={getRideCalendarTitle(ride)}
               >
                 <span
-                  className="block truncate rounded-full border border-white/30 bg-white/15 px-1.5 py-0.5 text-center text-[9px] font-semibold leading-none text-white backdrop-blur-[1px]"
+                  className="block truncate rounded-full border border-white/30 bg-white/15 px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white backdrop-blur-[1px]"
                 >
                   Ohne Uhrzeit
                 </span>
 
-                <span className="mt-2 block min-w-0 truncate text-white">
+                <span className="mt-2 block min-w-0 truncate text-white" data-may-truncate>
                   {ride.title}
                 </span>
               </button>

@@ -18,7 +18,7 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
           value={formData.driverLicense}
           onChange={(e) => onInputChange('driverLicense', e.target.value)}
           placeholder="z. B. B, BE, D1"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>
 
@@ -31,7 +31,7 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
           type="date"
           value={formData.lastG2s}
           onChange={(e) => onInputChange('lastG2s', e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>
 
@@ -44,7 +44,7 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
           type="date"
           value={formData.nextG2s}
           onChange={(e) => onInputChange('nextG2s', e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>
     </>

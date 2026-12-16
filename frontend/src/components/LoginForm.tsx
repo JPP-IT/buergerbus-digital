@@ -124,17 +124,18 @@ function LoginForm({
             placeholder="Passwort eingeben"
             aria-invalid={Boolean(errors.password)}
             aria-describedby={errors.password ? 'login-password-error' : undefined}
-            className="w-full rounded-2xl border border-[#0053a0]/25 bg-white px-4 py-4 pr-12 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+            className="w-full rounded-2xl border border-[#0053a0]/25 bg-white px-4 py-4 pr-14 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
           />
           <button
             type="button"
             onClick={() => setShowPassword(!showPassword)}
-            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+            aria-label={showPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
+            className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-slate-500 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40"
           >
             {showPassword ? (
-              <EyeOff className="h-5 w-5" />
+              <EyeOff className="h-5 w-5" aria-hidden="true" />
             ) : (
-              <Eye className="h-5 w-5" />
+              <Eye className="h-5 w-5" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -146,7 +147,7 @@ function LoginForm({
       </div>
 
       {submitError ? (
-        <p className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <p role="alert" className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {submitError}
         </p>
       ) : null}
@@ -168,7 +169,7 @@ function LoginForm({
       <div className="flex justify-center">
         <Link
           to="/passwort-vergessen"
-          className="text-sm font-medium text-[#0053a0] transition hover:brightness-90 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20"
+          className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-[#0053a0] transition hover:brightness-90 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20"
         >
           Passwort vergessen
         </Link>

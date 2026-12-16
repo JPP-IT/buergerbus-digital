@@ -53,6 +53,7 @@ public static partial class FahrtenEndpoints
             if (!isAvailableDriver)
                 return Results.Conflict("Fahrer ist nicht mehr für neue Zuweisungen verfügbar.");
 
+            // A date of a series keeps up with it: a change of the series leaves a driver of its own where it is.
             var previous = fahrt.FahrerId;
             fahrt.FahrerId = fahrerId;
             ApplyStatus(fahrt);
@@ -264,7 +265,7 @@ public static partial class FahrtenEndpoints
 
         app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (
             int id, int fahrzeugId, AppDbContext db, HttpContext httpContext,
-            SystemSettingsService settings, RideConflictService conflictService) =>
+            SystemSettingsService settings, RideConflictService conflictService, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -298,14 +299,20 @@ public static partial class FahrtenEndpoints
 
             if (!IsDraft(fahrt.Status) && !IsCancelledRideStatus(fahrt.Status))
             {
+                // With the driver, so that another driver in the same tour is noticed. That the driver is planned
+                // elsewhere at the same time does not change with the vehicle and is not asked again.
                 var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
-                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, null, fahrzeugId, fahrt.InitiativeId);
-                var conflict = await conflictService.ValidateAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp),
-                    fahrt.Teilnehmer.SelectMany(p => p.Teilstrecken).Select(RideLegTimes.Of));
-                if (conflict is not null)
-                    return Results.Conflict(conflict);
+                    fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, fahrt.FahrerId, fahrzeugId, fahrt.InitiativeId, fahrt.Tour);
+                var overlaps = (await conflictService.FindAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp),
+                        fahrt.Teilnehmer.SelectMany(p => p.Teilstrecken).Select(RideLegTimes.Of)))
+                    .Where(overlap => overlap.Art != RideConflictService.Driver).ToList();
+                overlaps.AddRange(await conflictService.FindTourSeatsAsync(meta, fahrt.InitiativeId, id, fahrt.Teilnehmer, fahrzeug.Kapazitaet));
+                var refusal = OverlapRefusal(overlaps, confirmOverlaps == true);
+                if (refusal is not null)
+                    return refusal;
             }
 
+            fahrt.SerieEinzelnGeaendert |= fahrt.SerieId.HasValue && fahrt.FahrzeugId != fahrzeugId;
             fahrt.FahrzeugId = fahrzeugId;
 
             await db.SaveChangesAsync();

@@ -87,3 +87,29 @@ jobs:
         run: npm run test:settings
       - name: Build
         run: npm run build
+
+  mobile:
+    # F15: login, calendar, own ride and availability at phone and tablet width. The API is answered
+    # inside the browser with synthetic data, so the job needs neither backend nor database.
+    name: mobile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Install browser
+        # The browser that belongs to the Playwright version in package-lock.json.
+        run: npx playwright install --with-deps chromium
+      - name: Mobile test
+        run: npm run test:mobile

@@ -44,7 +44,7 @@ function UserMenuButton({ onClick, icon, className }: UserMenuButtonProps) {
       className={className ?? 'ml-auto flex min-w-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-2.5 py-1 text-left transition hover:bg-slate-50 sm:gap-3 sm:px-3 sm:py-2'}
     >
       <div className="min-w-0">
-        <span className="block text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-slate-400 sm:text-[0.65rem] sm:tracking-[0.2em]">
+        <span className="block text-xs font-semibold uppercase leading-tight tracking-[0.12em] text-slate-500 sm:tracking-[0.2em]">
           Profil
         </span>
         <span className="block max-w-[8.5rem] truncate text-xs font-semibold text-slate-700 sm:max-w-none sm:text-sm">
