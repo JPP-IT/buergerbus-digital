@@ -78,7 +78,7 @@ public sealed class AuthMessageApiTests(SeededApiFixture api) : IClassFixture<Se
     [InlineData("")]
     [InlineData("abgeschnitten")]
     public async Task IncompleteLinkPointsBackToTheMail(string token)
-        => Assert.Equal("Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail.", await RejectedLinkAsync(token));
+        => Assert.Equal("Der Link ist ungültig. Bitte öffne ihn vollständig aus der neuesten E-Mail oder nutze „Passwort vergessen“.", await RejectedLinkAsync(token));
 
     [MariaDbFact]
     public async Task OwnDriverStatusMessageIsReadable()

@@ -224,6 +224,8 @@ cd frontend; npx playwright install chromium; npm run test:mobile
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |
 | Öffentliche Seiten              | Seiten sind ohne Login erreichbar  | ⬜       |           |
+| Löschfrist verkürzen            | Rückfrage nennt alten und neuen Wert, gespeichert wird erst nach dem Bestätigen | ⬜ | |
+| Löschfrist im Änderungsprotokoll | Eintrag `SETTINGS_CHANGED` zeigt das Feld mit altem und neuem Wert | ⬜ | |
 
 ---
 

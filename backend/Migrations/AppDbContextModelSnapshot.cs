@@ -1031,6 +1031,9 @@ namespace BuergerbusAPI.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("AuditLogRetentionDays")
+                        .HasColumnType("int");
+
                     b.Property<int>("DefaultRideDurationMinutes")
                         .HasColumnType("int");
 
@@ -1050,6 +1053,9 @@ namespace BuergerbusAPI.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("MaxEmailsPerMinute")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NotificationRetentionDays")
                         .HasColumnType("int");
 
                     b.Property<bool>("ShowDashboardNotifications")

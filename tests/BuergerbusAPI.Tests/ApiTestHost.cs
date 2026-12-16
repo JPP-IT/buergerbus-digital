@@ -59,12 +59,18 @@ internal sealed class ApiTestHost(
     {
         builder.ConfigureTestServices(services =>
         {
+            Type[] workerTypes = [typeof(EmailBackgroundWorker), typeof(FahrgastCleanupService),
+                typeof(TemporaryParticipantCleanupBackgroundService), typeof(RetentionCleanupBackgroundService)];
             var workers = services.Where(service => service.ServiceType == typeof(IHostedService) &&
-                (service.ImplementationType == typeof(EmailBackgroundWorker) ||
-                 service.ImplementationType == typeof(FahrgastCleanupService) ||
-                 service.ImplementationType == typeof(TemporaryParticipantCleanupBackgroundService)));
+                workerTypes.Contains(service.ImplementationType)).ToArray();
 
-            foreach (var worker in workers.ToArray())
+            // So every test also shows that the application starts each worker exactly once.
+            var notOnce = workerTypes.Where(type => workers.Count(worker => worker.ImplementationType == type) != 1).ToArray();
+            if (notOnce.Length > 0)
+                throw new InvalidOperationException(
+                    $"Hintergrunddienst nicht genau einmal registriert: {string.Join(", ", notOnce.Select(type => type.Name))}");
+
+            foreach (var worker in workers)
                 services.Remove(worker);
 
             services.AddTransient<IStartupFilter, ClientAddressStartupFilter>();

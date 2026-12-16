@@ -33,7 +33,8 @@ public sealed class RefreshSessionService(AppDbContext db)
         var user = old.Benutzer;
         if (user is null || old.ExpiresAtUtc <= DateTime.UtcNow || !user.Aktiv || old.AuthVersion != user.AuthVersion)
         {
-            if (!old.RevokedAtUtc.HasValue)
+            // A session that already ended needs no revoking; the daily cleanup may delete it at the same moment.
+            if (!old.RevokedAtUtc.HasValue && old.ExpiresAtUtc > DateTime.UtcNow)
             {
                 old.RevokedAtUtc = DateTime.UtcNow;
                 old.RevokedReason = "invalid";
@@ -62,14 +63,16 @@ public sealed class RefreshSessionService(AppDbContext db)
         var session = await db.RefreshSessions.FirstOrDefaultAsync(x => x.TokenHash == Hash(token), ct);
         // The browser may still hold the previous cookie if the answer with the new one got lost.
         if (session is { RevokedAtUtc: not null }) session = await FindReplacementAsync(session, ct);
-        if (session is null) return;
+        if (session is null || session.ExpiresAtUtc <= DateTime.UtcNow) return;
 
         session.RevokedAtUtc = DateTime.UtcNow;
         session.RevokedReason = reason;
         await db.SaveChangesAsync(ct);
     }
 
- public async Task RevokeAllAsync(int userId,string reason,CancellationToken ct=default){var active=await db.RefreshSessions.Where(x=>x.UserId==userId&&!x.RevokedAtUtc.HasValue).ToListAsync(ct);foreach(var x in active){x.RevokedAtUtc=DateTime.UtcNow;x.RevokedReason=reason;}await db.SaveChangesAsync(ct);}
+    // A session that already ended cannot be renewed, so it needs no revoking. Leaving it alone also
+    // keeps clear of the daily cleanup, which may delete it at the same moment.
+ public async Task RevokeAllAsync(int userId,string reason,CancellationToken ct=default){var now=DateTime.UtcNow;var active=await db.RefreshSessions.Where(x=>x.UserId==userId&&!x.RevokedAtUtc.HasValue&&x.ExpiresAtUtc>now).ToListAsync(ct);foreach(var x in active){x.RevokedAtUtc=DateTime.UtcNow;x.RevokedReason=reason;}await db.SaveChangesAsync(ct);}
  public void WriteCookie(HttpResponse response,string token,DateTime expires)=>response.Cookies.Append(CookieName,token,new CookieOptions{HttpOnly=true,Secure=true,SameSite=SameSiteMode.Strict,Path="/api/v1/auth",Expires=expires,IsEssential=true}); public void DeleteCookie(HttpResponse response)=>response.Cookies.Delete(CookieName,new CookieOptions{HttpOnly=true,Secure=true,SameSite=SameSiteMode.Strict,Path="/api/v1/auth",IsEssential=true}); public static string? ReadCookie(HttpRequest request)=>request.Cookies[CookieName];
  private static string Hash(string value)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))); private static string? HashOptional(string? value)=>string.IsNullOrEmpty(value)?null:Hash(value);
 }

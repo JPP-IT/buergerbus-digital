@@ -1,0 +1,65 @@
+# Löschfristen
+
+Die Administration stellt die Fristen unter **Einstellungen › Löschfristen** selbst ein
+(`GET`/`PUT /api/v1/admin/settings`, nur `Admin`). Die Startwerte sind Vorschläge; geändert wird nur dort,
+nicht im Code. Wer eine Frist verkürzt, bestätigt das vorher. Jede Änderung steht im Änderungsprotokoll als
+`SETTINGS_CHANGED`, je geändertem Feld mit altem und neuem Wert (z. B. `auditLogRetentionDays: 180 → 30`).
+
+| Daten | Frist | Startwert | Grenzen |
+|---|---|---|---|
+| Änderungsprotokoll (`AuditLogs`) | Tage ab dem Eintrag | 180 | 30–3650 |
+| Versandprotokoll der Benachrichtigungen (`Notifications` samt `NotificationRecipients`) | Tage ab dem Anlegen | 180 | 1–3650 |
+| Hinweise im Dashboard (`AdminNotifications`) | dieselbe Frist wie die Benachrichtigungen, gezählt wie unten beschrieben | 180 | 1–3650 |
+| Mailverlauf (`EmailOutbox`, versendet, gescheitert oder abgebrochen) | Tage ab dem Anlegen | 180 | 1–3650 |
+| Anmeldesitzungen (`RefreshSessions`) | fest 30 Tage nach Ablauf | – | – |
+| Links für Einladung und neues Passwort (`PasswordResetTokens`) | fest 30 Tage nach Ablauf | – | – |
+| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert | 7 | 1–365 |
+
+Alles bis auf die einmaligen Fahrgäste löscht `RetentionCleanupService`. Die einmaligen Fahrgäste
+anonymisiert `TemporaryParticipantCleanupService`, heute nur bei Fahrten mit Status „Abgeschlossen“.
+Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrgastverwaltung und folgen dort.
+
+- **Hinweise im Dashboard:** Mit Enddatum zählt die Frist ab dem Enddatum. Ohne Enddatum bleibt ein Hinweis,
+  solange er eingeschaltet ist; ausgeschaltet zählt sie ab der letzten Änderung oder ab seinem Beginn, je
+  nachdem, was später liegt. Ein ausgeschaltet vorbereiteter Hinweis für später bleibt also stehen.
+- **Benachrichtigungen,** deren Mails noch versendet werden (`Pending`, `Processing`), bleiben, bis der Versand
+  abgeschlossen ist. Noch nicht versendete Mails löscht der Lauf nie.
+- **Mailverlauf:** Der Schalter `enableEmailHistoryCleanup` (nur über die API, Standard „an“) schaltet das
+  Löschen des Mailverlaufs ab. Die Einstellungsseite zeigt dann einen Hinweis.
+- **Sitzungen und Links** bleiben einen Monat über ihren Ablauf hinaus, damit ein schon benutzter Link noch
+  „Passwort schon gesetzt“ meldet statt „ungültig“. Danach sind sie für niemanden mehr nutzbar; ein gelöschter
+  Link meldet „ungültig“ und verweist auf „Passwort vergessen“. Anmeldung verlängern, abmelden, neue Passwörter
+  und neue Links ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht
+  in die Quere. Eine abgelaufene Einladung eines schon aktiven Kontos meldet „Passwort schon gesetzt“.
+- **Nachweise:** Einträge `SETTINGS_CHANGED` und `RETENTION_CLEANUP` belegen, wer eine Frist geändert hat und
+  was gelöscht wurde. Dazu zählen die früheren Einträge `EMAIL_SETTINGS_CHANGED` bestehender Installationen, die
+  nur die Feldnamen nennen. Sie alle bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine
+  Änderung und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung schreibt keinen.
+- **Verkürzen:** Die Einstellungsseite vergleicht vor dem Speichern mit den Werten auf dem Server und fragt nach,
+  wenn eine Frist kürzer wird. Gespeichert wird genau das, was die Rückfrage nennt.
+- **Zwischenspeicher:** Einstellungsseite, Nachweis und Löschlauf lesen die Fristen direkt aus der Datenbank,
+  nicht aus dem Zwischenspeicher der Einstellungen.
+
+## Ablauf
+
+`RetentionCleanupBackgroundService` startet mit der Anwendung und läuft danach einmal am Tag. Er löscht über alle
+Initiativen hinweg in Schritten über den Primärschlüssel: höchstens 1000 Einträge je Schritt, bei
+Benachrichtigungen kommen deren Empfänger dazu. So sperrt auch ein großer Rückstand (z. B. beim ersten Lauf
+nach einer Übernahme) keine Tabelle lange.
+
+Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
+Änderungsprotokoll. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
+`failure` und nennt sie unter `failed`, der nächste Lauf versucht es erneut. Wird die Anwendung mitten im Lauf
+beendet, lautet das Ergebnis `cancelled`. Gezählt wird immer, was schon endgültig gelöscht ist.
+
+Bestehende Datenbanken bekommen bei der Migration die Startwerte (nicht 0). Fehlt ein Wert trotzdem, gilt der
+Startwert; eine fehlende Frist bedeutet nie „alles löschen“.
+
+## Tests
+
+`tests/BuergerbusAPI.Tests/RetentionCleanupTests.cs`: Startwerte, Grenzen, Protokoll der Änderung in der
+Detailansicht, je Datenart alt gelöscht und innerhalb der Frist behalten (auch auf die Stunde), eigene Frist je
+Datenart, Nachweise, offene Mails, großer Rückstand, ein scheiternder Schritt (auch mittendrin), Abbruch,
+Änderung nur zusammen mit ihrem Nachweis, veralteter Zwischenspeicher, gleichzeitiges Abmelden und neue Passwörter, Lauf beim Start, Werte
+nach der Migration und fehlende Werte. `frontend/src/features/settings/retention.test.ts` (`npm run
+test:settings`): wann die Einstellungsseite nachfragt.

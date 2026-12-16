@@ -52,6 +52,7 @@ builder.Services.AddScoped<RefreshSessionService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<SystemSettingsService>();
+builder.Services.AddScoped<RetentionCleanupService>();
 builder.Services.AddScoped<RideTimeValidationService>();
 builder.Services.AddScoped<RideConflictService>();
 builder.Services.AddHttpContextAccessor();
@@ -77,6 +78,7 @@ builder.Services.AddScoped<ITemporaryParticipantCleanupService, TemporaryPartici
 builder.Services.AddScoped<PageService>();
 builder.Services.AddScoped<FooterService>();
 builder.Services.AddHostedService<TemporaryParticipantCleanupBackgroundService>();
+builder.Services.AddHostedService<RetentionCleanupBackgroundService>();
 builder.Services.AddHostedService<EmailBackgroundWorker>();
 builder.Services.AddControllers();
 builder.Services.ConfigureHttpJsonOptions(options =>

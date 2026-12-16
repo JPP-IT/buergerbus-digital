@@ -173,10 +173,12 @@ public static class AuthEndpoints
                     var token = PasswordResetTokenHelper.GenerateToken();
                     var tokenHash = PasswordResetTokenHelper.HashToken(token);
 
-                    // An open invitation stays valid; only earlier reset links are replaced.
+                    // An open invitation stays valid; only earlier reset links are replaced. Expired ones
+                    // already say so and are left to the daily cleanup.
+                    var now = DateTime.UtcNow;
                     var existingTokens = await db.PasswordResetTokens
                         .Where(t => t.UserId == user.Id && t.UsedAt == null
-                            && t.Purpose == PasswordResetTokenPurpose.PasswordReset)
+                            && t.Purpose == PasswordResetTokenPurpose.PasswordReset && t.ExpiresAt > now)
                         .ToListAsync();
 
                     if (existingTokens.Count > 0)
@@ -352,11 +354,12 @@ public static class AuthEndpoints
     }
 
     // Once the account has its own password, no earlier invitation or reset link may set another one.
+    // Expired links cannot set one anyway and are left to the daily cleanup.
     private static async Task CloseOpenTokensAsync(AppDbContext db, int userId)
     {
         var now = DateTime.UtcNow;
         var openTokens = await db.PasswordResetTokens
-            .Where(t => t.UserId == userId && t.UsedAt == null)
+            .Where(t => t.UserId == userId && t.UsedAt == null && t.ExpiresAt > now)
             .ToListAsync();
         openTokens.ForEach(t => t.UsedAt = now);
     }
