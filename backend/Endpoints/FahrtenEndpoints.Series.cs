@@ -429,9 +429,10 @@ public static partial class FahrtenEndpoints
         private readonly List<CreateFahrtTeilnehmerDto> stored = [.. anchor.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf)];
 
         // A date with a driver of its own, for example one who entered themselves, keeps that driver, unless the
-        // dates changed on their own are included.
+        // dates changed on their own are included. A date without a driver has none to keep.
         public bool KeepsItsDriver(Fahrten ride)
-            => ride != anchor && form.FahrerId != before.FahrerId && !includeChanged && ride.FahrerId != before.FahrerId;
+            => ride != anchor && form.FahrerId != before.FahrerId && !includeChanged
+               && ride.FahrerId is not null && ride.FahrerId != before.FahrerId && ride.FahrerId != form.FahrerId;
 
         public (FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer, List<int?> Places) For(Fahrten ride)
         {
