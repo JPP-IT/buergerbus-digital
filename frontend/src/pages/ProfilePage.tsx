@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PasswordChangeForm } from '../features/profile/components/PasswordChangeForm'
 import { ProfileActions } from '../features/profile/components/ProfileActions'
@@ -10,6 +10,24 @@ import { formatDateInput } from '../features/profile/utils'
 import { changePassword, updateUserProfile } from '../services/profile'
 import { isPasswordLongEnough } from '../utils/password'
 import { useAuth } from '../context/AuthContext'
+import type { UserProfile } from '../types/UserProfile'
+
+function toFormData(user: UserProfile): ProfileFormData {
+  return {
+    username: user.username ?? '',
+    email: user.email ?? '',
+    firstName: user.vorname ?? '',
+    lastName: user.nachname ?? '',
+    phone: user.telefonnummer ?? '',
+    driverLicense: user.fuehrerscheinklasse ?? '',
+    lastG2s: formatDateInput(user.letzteG25),
+    nextG2s: formatDateInput(user.naechsteG25),
+    street: user.strasse ?? '',
+    postCode: user.postleitzahl ?? '',
+    city: user.ort ?? '',
+    remarks: user.bemerkung ?? '',
+  }
+}
 
 function ProfilePage() {
   const navigate = useNavigate()
@@ -49,6 +67,21 @@ function ProfilePage() {
   const [phoneError, setPhoneError] = useState('')
   // After saving, the profile is loaded again: the messages stay, they are only for another user gone.
   const shownUserId = useRef<number | null>(null)
+  // What the form held when the server last answered. A field typed in since then keeps its text.
+  const lastFormData = useRef<ProfileFormData>(formData)
+
+  const fillForm = useCallback((user: UserProfile) => {
+    const before = lastFormData.current
+    const loaded = toFormData(user)
+    lastFormData.current = loaded
+    setFormData((prev) => {
+      const next = { ...loaded }
+      for (const field of Object.keys(loaded) as Array<keyof ProfileFormData>) {
+        if (prev[field] !== before[field]) next[field] = prev[field]
+      }
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     if (!currentUser) {
@@ -56,26 +89,14 @@ function ProfilePage() {
       return
     }
 
-    setFormData({
-      username: currentUser.username ?? '',
-      email: currentUser.email ?? '',
-      firstName: currentUser.vorname ?? '',
-      lastName: currentUser.nachname ?? '',
-      phone: currentUser.telefonnummer ?? '',
-      driverLicense: currentUser.fuehrerscheinklasse ?? '',
-      lastG2s: formatDateInput(currentUser.letzteG25),
-      nextG2s: formatDateInput(currentUser.naechsteG25),
-      street: currentUser.strasse ?? '',
-      postCode: currentUser.postleitzahl ?? '',
-      city: currentUser.ort ?? '',
-      remarks: currentUser.bemerkung ?? '',
-    })
-
     if (shownUserId.current === currentUser.id) {
+      fillForm(currentUser)
       return
     }
 
     shownUserId.current = currentUser.id
+    lastFormData.current = toFormData(currentUser)
+    setFormData(lastFormData.current)
     setSaveError(null)
     setSaveSuccess(null)
     setChangePasswordError(null)
@@ -85,7 +106,7 @@ function ProfilePage() {
       newPassword: '',
       confirmNewPassword: '',
     })
-  }, [currentUser, refreshProfile])
+  }, [currentUser, fillForm, refreshProfile])
 
   const userRoles = Array.from(new Set((currentUser?.roles ?? []).filter(Boolean)))
   const userId = currentUser ? String(currentUser.id) : '-'
@@ -154,21 +175,8 @@ function ProfilePage() {
           : null,
       })
 
-      setFormData((prev) => ({
-        ...prev,
-        username: updatedProfile.username ?? '',
-        email: updatedProfile.email ?? '',
-        firstName: updatedProfile.vorname ?? '',
-        lastName: updatedProfile.nachname ?? '',
-        phone: updatedProfile.telefonnummer ?? '',
-        driverLicense: updatedProfile.fuehrerscheinklasse ?? '',
-        lastG2s: formatDateInput(updatedProfile.letzteG25),
-        nextG2s: formatDateInput(updatedProfile.naechsteG25),
-        street: updatedProfile.strasse ?? '',
-        postCode: updatedProfile.postleitzahl ?? '',
-        city: updatedProfile.ort ?? '',
-        remarks: updatedProfile.bemerkung ?? '',
-      }))
+      lastFormData.current = formData
+      fillForm(updatedProfile)
 
       setSaveSuccess('Profil wurde gespeichert.')
       void refreshProfile()

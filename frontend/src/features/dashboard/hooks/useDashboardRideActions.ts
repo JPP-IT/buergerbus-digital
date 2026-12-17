@@ -31,7 +31,7 @@ import type {
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { RideFormState } from "../types/rideFormTypes";
 import type { RideOverlapWarning } from "./useRideDialogState";
-import { describeSeriesResult, toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
+import { describeSeriesDeletion, describeSeriesResult, toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
 
 // What a deletion removes: the ride, or with a series also the following dates or all of them.
 export type DeleteScope = "single" | "following" | "all";
@@ -208,23 +208,23 @@ export function useDashboardRideActions({
   );
 
   // A ride of a series goes alone, with the following dates or with the whole series. Of a series, what has
-  // happened stays: completed dates and those with a passenger checked off.
-  const confirmDeleteRide = useCallback(async (scope: DeleteScope = "single") => {
-    if (isRideCrudRestricted) {
-      return;
-    }
-
-    if (!ridePendingDelete) {
-      return;
+  // happened stays: completed dates and those with a passenger checked off. The answer says which dates stayed.
+  const confirmDeleteRide = useCallback(async (scope: DeleteScope = "single"): Promise<string | null> => {
+    if (isRideCrudRestricted || !ridePendingDelete) {
+      return null;
     }
 
     const rideId = ridePendingDelete.id;
+    let notice: string | null = null;
 
     if (scope === "single") {
       await deleteFahrt(rideId);
       setCalendarRides((current) => current.filter((ride) => ride.id !== rideId));
     } else {
-      await runAndReload(() => deleteFahrtSerie(rideId, scope === "all"));
+      await runAndReload(async () => {
+        const result = await deleteFahrtSerie(rideId, scope === "all");
+        notice = describeSeriesDeletion(result.geloescht, result.behalten, scope === "all");
+      });
     }
 
     if (rideInEditId === rideId) {
@@ -232,6 +232,7 @@ export function useDashboardRideActions({
     }
 
     setRidePendingDelete(null);
+    return notice;
   }, [
     isRideCrudRestricted,
     ridePendingDelete,

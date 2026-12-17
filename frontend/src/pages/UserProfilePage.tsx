@@ -4,25 +4,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import UserMenuButton from '../components/UserMenuButton'
 import { useAuth } from '../context/AuthContext'
+import { formatDateInput } from '../features/profile/utils'
 import { accountStatusLabels } from '../features/users/utils'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import { deleteUserProfile, updateUserProfile } from '../services/profile'
 import { fetchUserProfile } from '../services/users'
 import type { UserProfile } from '../types/UserProfile'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
-
-function formatDateInput(value?: string | null) {
-  if (!value) {
-    return ''
-  }
-
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) {
-    return ''
-  }
-
-  return parsed.toISOString().slice(0, 10)
-}
 
 function createProfileForm(profile?: UserProfile | null) {
   return {

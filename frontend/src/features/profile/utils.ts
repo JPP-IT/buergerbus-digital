@@ -3,6 +3,11 @@ export function formatDateInput(value?: string | null) {
     return ''
   }
 
+  // The server sends a date as midnight without a time zone, and as UTC that would be the day before.
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return value.slice(0, 10)
+  }
+
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) {
     return ''
