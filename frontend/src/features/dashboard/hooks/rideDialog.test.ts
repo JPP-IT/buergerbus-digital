@@ -399,9 +399,9 @@ const notice = renderToStaticMarkup(createElement(RideOverlapNotice, {
 }))
 assertEqual(['Termin am 23.12.2026: Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', 'Trotzdem speichern'].map((text) => notice.includes(text)), [true, true], 'Hinweis nennt den Termin')
 // Only the list scrolls; the button stays below it, also with many overlaps on a phone held sideways, where
-// the list takes a fifth of the height at most.
-assertEqual([notice.indexOf('<ul class="mt-2 max-h-[min(12rem,20dvh)]') >= 0, notice.indexOf('</ul>') < notice.indexOf('Trotzdem speichern'), notice.match(/overflow-y-auto/g)?.length],
-  [true, true, 1], 'Hinweis: nur die Liste scrollt')
+// the list takes a fifth of the height at most, and upright on a phone, where it takes a little less.
+assertEqual([notice.indexOf('<ul class="mt-2 max-h-[min(12rem,15dvh)]') >= 0, notice.includes('sm:max-h-[min(12rem,20dvh)]'), notice.indexOf('</ul>') < notice.indexOf('Trotzdem speichern'), notice.match(/overflow-y-auto/g)?.length],
+  [true, true, true, 1], 'Hinweis: nur die Liste scrollt')
 // While saving, the button keeps the focus: it is marked, not disabled.
 const savingNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   isSaving: true, onConfirm: nothing,

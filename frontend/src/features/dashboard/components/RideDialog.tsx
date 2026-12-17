@@ -319,7 +319,7 @@ export function RideDialog({
               onConfirm={() => save(rideOverlapWarning.status, { confirmOverlaps: true })}
             />
           ) : null}
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
             <button
               type="button"
               onClick={closeRideDialog}
