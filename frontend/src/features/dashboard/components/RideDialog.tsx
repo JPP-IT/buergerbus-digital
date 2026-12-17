@@ -308,7 +308,9 @@ export function RideDialog({
           </div>
         </div>
 
-        <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 [@media(max-height:480px)]:py-2">
+        {/* Where the footer does not fit below the header, it scrolls itself, so that its last button can still be
+            reached. Otherwise the form above it gives way. */}
+        <footer className="min-h-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 sm:max-h-[calc(100dvh-13rem)] sm:shrink-0 [@media(max-height:480px)]:max-h-[calc(100dvh-7rem)] [@media(max-height:480px)]:py-2">
           {/* Next to the buttons, where the planner looks after saving. */}
           {rideOverlapWarning ? (
             <RideOverlapNotice

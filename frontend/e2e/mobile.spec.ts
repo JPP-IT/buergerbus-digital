@@ -308,6 +308,51 @@ test.describe('F09 ride form and series', () => {
     await expect(page.getByRole('dialog', { name: 'Fahrt bearbeiten' })).toBeVisible()
   })
 
+  // Who asks to delete a ride no longer wants to edit the other one: the late answer opens no form.
+  test('asking to delete a ride drops the one that is still loading', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const loads = await slowDown(page, /^\/api\/v1\/rides\/1$/, 'GET')
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    const rideOf = (title: string) => day.getByRole('article').filter({ has: page.getByRole('heading', { name: title }) })
+    await rideOf(OWN_RIDE).getByRole('button', { name: 'Bearbeiten' }).click()
+    await rideOf(OPEN_RIDE).getByRole('button', { name: 'Löschen' }).click()
+    await expect(day.getByText('Fahrt wirklich löschen?')).toBeVisible()
+
+    const answer = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides/1')
+    loads.release()
+    await settled(page, answer)
+    await expect(page.getByRole('dialog', { name: 'Fahrt bearbeiten' })).toHaveCount(0)
+    await expect(day.getByText('Fahrt wirklich löschen?')).toBeVisible()
+  })
+
+  // It also shows that it is loading until the answer that opens the form has arrived, not the one dropped before.
+  test('"Bearbeiten" works again right after the question whether to delete', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const loads: Array<() => void> = []
+    await page.route(url => url.pathname === '/api/v1/rides/1', async route => {
+      await new Promise<void>(resolve => loads.push(resolve))
+      return route.fallback()
+    })
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    const own = day.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) })
+    await own.getByRole('button', { name: 'Bearbeiten' }).click()
+    await own.getByRole('button', { name: 'Löschen' }).click()
+    await day.getByRole('button', { name: 'Abbrechen' }).click()
+    await own.getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect.poll(() => loads.length).toBe(2)
+
+    const dropped = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides/1')
+    loads[0]()
+    await settled(page, dropped)
+    await expect(own.getByRole('button', { name: 'Lädt …' })).toBeVisible()
+    loads[1]()
+    await expect(page.getByRole('dialog', { name: 'Fahrt bearbeiten' })).toBeVisible()
+  })
+
   // Sideways on a phone the list of overlaps must not push the button out of the dialog.
   test('"Trotzdem speichern" stays in reach with many overlaps', { tag: '@F09' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
@@ -359,6 +404,13 @@ test.describe('F09 ride form and series', () => {
     await expect(save).toBeInViewport({ ratio: 1 })
     const saveBox = await save.boundingBox()
     expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(formBox!.y + formBox!.height)
+
+    // On a small phone the footer is higher than the space left and scrolls to its last button.
+    await page.setViewportSize({ width: 360, height: 600 })
+    await expect(confirm).toBeVisible()
+    await form.locator('footer').evaluate(footer => footer.scrollTo({ top: 1e6 }))
+    const [lastBox, smallFormBox] = [await save.boundingBox(), await form.boundingBox()]
+    expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(smallFormBox!.y + smallFormBox!.height)
   })
 
   test('deleting a whole series of past dates says that nothing was deleted', { tag: '@F09' }, async ({ page }) => {
@@ -404,6 +456,40 @@ test.describe('F15 slow network and details', () => {
     await expect(bernd).toBeChecked()
   })
 
+  // Each tick loads the rides again. An older answer that arrives last must not take back a newer tick.
+  test('a late older answer does not take back a newer tick', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    let held: (() => void) | null = null
+    let ticked = false
+    await page.route(url => url.pathname === '/api/v1/rides', async route => {
+      if (!ticked || held) return route.fallback()
+      // The first answer after the first tick: as it is now, but delivered last.
+      const body = JSON.stringify(buildRides().map(entry => entry.id === 1
+        ? { ...entry, teilnehmer: entry.teilnehmer.map(item => ({ ...item, istAbgehakt: item.id === 101 })) }
+        : entry))
+      await new Promise<void>(resolve => { held = resolve })
+      return route.fulfill({ contentType: 'application/json', body })
+    })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    await dialog.getByRole('button', { name: `Fahrgäste anzeigen: ${OWN_RIDE}` }).click()
+    const anna = dialog.getByRole('checkbox', { name: 'Anna Testperson' })
+    const bernd = dialog.getByRole('checkbox', { name: 'Bernd Beispielmann-Mustermann' })
+    ticked = true
+    await anna.click()
+    await expect.poll(() => held !== null).toBe(true)
+    await bernd.click()
+    await expect(bernd).toBeChecked()
+
+    const late = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides')
+    held!()
+    await settled(page, late)
+    await expect(anna).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(anna).toBeChecked()
+    await expect(bernd).toBeChecked()
+  })
+
   test('typing on right after saving the profile keeps what was typed', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     let saved = false
@@ -431,6 +517,175 @@ test.describe('F15 slow network and details', () => {
     await settled(page, reloaded)
     await expect(street).toHaveValue('Neuer Weg 2')
     await expect(page.getByRole('textbox', { name: 'Ort', exact: true })).toHaveValue('Neustadt')
+  })
+
+  // The administration ticks a passenger and changes the initiative before that has been saved, or before the rides
+  // have been loaded again.
+  for (const slow of ['saving', 'loading'] as const) {
+    test(`slow ${slow} does not bring back the rides of another initiative`, { tag: '@F15' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.route(url => url.pathname === '/api/v1/users/me', route =>
+        route.fulfill({ json: { ...driver, activeRole: 'admin', roles: ['admin'] } }))
+      await page.route(url => url.pathname === '/api/v1/admin/initiatives', route =>
+        route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Zweite Initiative' }] }))
+      let held: (() => void) | null = null
+      let ticked = false
+      const hold = () => new Promise<void>(resolve => { held = resolve })
+      await page.route(url => url.pathname.endsWith('/completion'), async route => {
+        if (slow === 'saving') await hold()
+        return route.fallback()
+      })
+      await page.route(url => url.pathname === '/api/v1/rides', async route => {
+        if (new URL(route.request().url()).searchParams.get('initiativeId') === '2') {
+          return route.fulfill({ json: [ride(90, today(), '10:00', { titel: 'Fahrt der zweiten Initiative' })] })
+        }
+        if (slow === 'loading' && ticked) await hold()
+        return route.fulfill({ json: buildRides() })
+      })
+      await page.goto('/dashboard')
+
+      const day = await openToday(page)
+      await day.getByRole('button', { name: 'Fahrer', exact: true }).click()
+      await day.getByRole('button', { name: `Fahrgäste anzeigen: ${OWN_RIDE}` }).click()
+      ticked = true
+      await day.getByRole('checkbox', { name: 'Anna Testperson' }).click()
+      await expect.poll(() => held !== null).toBe(true)
+      await page.keyboard.press('Escape')
+      await page.getByRole('combobox').first().selectOption({ label: 'Zweite Initiative' })
+      const other = (await openToday(page)).getByRole('heading', { name: 'Fahrt der zweiten Initiative' })
+      await expect(other).toBeVisible()
+
+      const late = page.waitForResponse(response => slow === 'saving'
+        ? response.url().includes('/completion')
+        : response.url().includes('/api/v1/rides?initiativeId=1'))
+      held!()
+      await settled(page, late)
+      await expect(other).toBeVisible()
+    })
+  }
+
+  // While the profile is being saved and loaded again, what is typed stays, and a page opened in between takes over
+  // the saved values instead of writing the old ones back with the next save.
+  test('typing while the profile is saved and coming back keep every change', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const saves = await slowDown(page, new RegExp(`^/api/v1/users/${driver.id}$`), 'PUT')
+    let saved = false
+    let reload!: () => void
+    const reloadAllowed = new Promise<void>(resolve => { reload = resolve })
+    await page.route(url => url.pathname === '/api/v1/users/me', async route => {
+      if (saved) await reloadAllowed
+      return route.fallback()
+    })
+    const city = page.getByRole('textbox', { name: 'Ort', exact: true })
+    const street = page.getByRole('textbox', { name: 'Straße', exact: true })
+    const go = (path: string) => page.evaluate(target => {
+      history.pushState({}, '', target)
+      dispatchEvent(new PopStateEvent('popstate'))
+    }, path)
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+
+    await city.fill('Neustadt')
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect.poll(() => saves.requests.length).toBe(1)
+    await street.fill('Neuer Weg 2')
+    saved = true
+    saves.release()
+    await expect(page.getByRole('status').filter({ hasText: 'Profil wurde gespeichert.' })).toBeVisible()
+    await expect(street).toHaveValue('Neuer Weg 2')
+    await expect(city).toHaveValue('Neustadt')
+
+    await go('/dashboard')
+    await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+    await go('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    reload()
+    await expect(city).toHaveValue('Neustadt')
+  })
+
+  // Saved twice in a row: the reload of the first save arrives last and must not bring the first text back.
+  test('a late reload of the profile does not take back a newer save', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const reloads: Array<() => void> = []
+    let saved = ''
+    await page.route(url => url.pathname === '/api/v1/users/me', async route => {
+      if (!saved) return route.fallback()
+      const json = { ...driver, ort: saved }
+      await new Promise<void>(resolve => reloads.push(resolve))
+      return route.fulfill({ json })
+    })
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+
+    const city = page.getByRole('textbox', { name: 'Ort', exact: true })
+    for (const [index, text] of ['Neustadt', 'Altstadt'].entries()) {
+      await city.fill(text)
+      saved = text
+      await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+      await expect.poll(() => reloads.length).toBe(index + 1)
+    }
+    const late = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/users/me')
+    reloads[0]()
+    await settled(page, late)
+    await expect(city).toHaveValue('Altstadt')
+    reloads[1]()
+  })
+
+  // The server sends the two dates as midnight without a time zone. Saving something else must not move them.
+  for (const own of [true, false]) {
+    test(`saving ${own ? 'the own profile' : 'the profile of a user'} keeps the dates of the G25`, { tag: '@F15' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: own ? 'fahrer' : 'disponent' })
+      const user = { ...driver, letzteG25: '2026-11-05T00:00:00', naechsteG25: '2029-11-05T00:00:00' }
+      let sent: { letzteG25?: string; naechsteG25?: string } = {}
+      await page.route(url => url.pathname === '/api/v1/users/me', route =>
+        route.fulfill({ json: own ? user : { ...user, activeRole: 'admin', roles: ['admin'] } }))
+      await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => {
+        if (route.request().method() === 'PUT') sent = route.request().postDataJSON()
+        return route.fulfill({ json: user })
+      })
+      await page.route(url => url.pathname === '/api/v1/admin/initiatives', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
+      await page.goto(own ? '/profil' : `/users/${driver.id}/profile`)
+      if (!own) await page.getByRole('button', { name: 'Profil bearbeiten' }).click()
+
+      await expect(page.locator('input[type="date"]').first()).toHaveValue('2026-11-05')
+      await page.getByRole('button', { name: /speichern/i }).first().click()
+      await expect.poll(() => [sent.letzteG25, sent.naechsteG25]).toEqual(['2026-11-05', '2029-11-05'])
+    })
+  }
+
+  // Signed out while the profile is still loading: the late answer does not replace who signed in since.
+  test('a late answer of an earlier session does not change who is signed in', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const earlier = { ...driver, id: 4, email: 'vorher@example.test' }
+    const reloads: Array<() => void> = []
+    let saved = false
+    await page.route(url => url.pathname === '/api/v1/users/me', async route => {
+      if (saved) await new Promise<void>(resolve => reloads.push(resolve))
+      return route.fulfill({ json: earlier })
+    })
+    await page.route(url => url.pathname === `/api/v1/users/${earlier.id}`, route => route.fulfill({ json: earlier }))
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(earlier.email)
+
+    saved = true
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect.poll(() => reloads.length).toBe(1)
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Login', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+    await page.evaluate(() => {
+      history.pushState({}, '', '/profil')
+      dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+
+    const late = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/users/me')
+    reloads[0]()
+    await settled(page, late)
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
   })
 
   // From its second day on, a rental fills the day from midnight. It comes first, and the day view still opens
@@ -466,6 +721,27 @@ test.describe('F15 slow network and details', () => {
     await expect(timeline.getByText(early).first()).toBeVisible()
     // 48 px an hour, half an hour before seven.
     await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBe(6.5 * 48)
+  })
+
+  test('a rental that ends in the morning is in sight when the day has no other ride', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const date = today()
+    const rental = 'Vermietung bis zum frühen Morgen'
+    await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ json: [
+      ride(20, isoDay(-1), '08:00', {
+        titel: rental,
+        fahrttyp: 'Vermietung',
+        datumBis: `${date}T00:00:00`,
+        endzeit: `${date}T06:30:00`,
+        geplantesEnde: `${date}T06:30:00`,
+      }),
+    ] }))
+    await page.goto('/dashboard')
+
+    await page.getByRole('button', { name: 'Tag', exact: true }).click()
+    const timeline = page.locator('[class~="max-h-[70vh]"]')
+    await expect(timeline.getByText(rental).first()).toBeVisible()
+    await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBe(0)
   })
 
   test('the boxes of the ride form are dark in the dark design', { tag: '@F15' }, async ({ page }) => {

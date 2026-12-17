@@ -90,13 +90,18 @@ export function DayTimelineCalendar({
         : first,
     null,
   );
+  // A bar carries its title in the middle. Of a rental that only ends on this day that may lie above the morning,
+  // so the day then opens up to four hours before it.
+  const firstEndMinutes = Math.min(...dayTimelineRides.map((entry) => entry.endMinutes));
+  const startMinutes =
+    firstStartMinutes !== null
+      ? Math.max(0, firstStartMinutes - 30)
+      : Math.min(DAY_TIMELINE_DEFAULT_START_MINUTES, Math.max(0, firstEndMinutes / 2 - 240));
   useEffect(() => {
     const scroller = timelineScrollRef.current;
     if (!scroller) return;
-    const startMinutes =
-      firstStartMinutes === null ? DAY_TIMELINE_DEFAULT_START_MINUTES : Math.max(0, firstStartMinutes - 30);
     scroller.scrollTop = (startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT;
-  }, [dayKey, firstStartMinutes]);
+  }, [dayKey, startMinutes]);
 
   const dayTimelineUnscheduledRides = useMemo(() => {
     return selectedDayRides.filter(

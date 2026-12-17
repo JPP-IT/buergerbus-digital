@@ -360,6 +360,8 @@ function DashboardPage() {
       return;
     }
 
+    // Who asks to delete no longer waits for the ride that "Bearbeiten" is loading.
+    rideFormOpenings.current += 1;
     setRidePendingDelete(ride);
   }
 

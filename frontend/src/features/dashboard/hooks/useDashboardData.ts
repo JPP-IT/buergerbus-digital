@@ -63,10 +63,19 @@ export function useDashboardData({
 
   const fahrerListeRef = useRef<FahrerListItem[]>([]);
   const fahrerLoadPromiseRef = useRef<Promise<FahrerListItem[]> | null>(null);
+  // Several ticks in a row load the rides several times: an older answer that arrives last is dropped, otherwise
+  // it would take back the newer tick on the screen. So are the rides of an initiative chosen before.
+  const reloadCount = useRef(0);
+  const shownReload = useRef(0);
+  const shownInitiativeId = useRef(selectedInitiativeId);
 
   useEffect(() => {
     fahrerListeRef.current = fahrerListe;
   }, [fahrerListe]);
+
+  useEffect(() => {
+    shownInitiativeId.current = selectedInitiativeId;
+  }, [selectedInitiativeId]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -233,12 +242,23 @@ export function useDashboardData({
   }, []);
 
   const reloadFahrten = useCallback(async () => {
+    const reload = ++reloadCount.current;
     if (fahrerLoadPromiseRef.current) {
       await fahrerLoadPromiseRef.current.catch(() => undefined);
     }
 
-    const data = await getFahrten(selectedInitiativeId);
+    const isOutdated = () =>
+      reload < shownReload.current || selectedInitiativeId !== shownInitiativeId.current;
+    // The failure of an outdated reload says nothing about what is on the screen.
+    const data = await getFahrten(selectedInitiativeId).catch((error: unknown) => {
+      if (isOutdated()) return null;
+      throw error;
+    });
+    if (data === null || isOutdated()) {
+      return;
+    }
 
+    shownReload.current = reload;
     setCalendarRides(mapRidesToCalendarRides(data, fahrerListeRef.current));
   }, [selectedInitiativeId]);
 

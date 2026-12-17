@@ -180,6 +180,8 @@ export function DayDialog({
   const pendingCheckIds = useRef(new Set<number>());
   // "Bearbeiten" loads the ride first: the day stays open until it is there.
   const [loadingRideId, setLoadingRideId] = useState<number | null>(null);
+  // Only the newest load of a ride says when "Bearbeiten" is done.
+  const rideLoads = useRef(0);
   const headingId = useId();
   // While a deletion runs, a second click would ask for a ride that is already gone. The ref stops a double
   // click before the buttons are rendered as disabled.
@@ -256,11 +258,12 @@ export function DayDialog({
       return;
     }
 
+    const load = ++rideLoads.current;
     setLoadingRideId(ride.id);
     try {
       await openEditRideDialog(ride);
     } finally {
-      setLoadingRideId(null);
+      if (load === rideLoads.current) setLoadingRideId(null);
     }
   }
 
@@ -285,6 +288,8 @@ export function DayDialog({
   // A message of an earlier deletion does not belong to the next one.
   function askToDelete(ride: CalendarRide) {
     setActionError(null);
+    // The ride that "Bearbeiten" is loading is dropped, so its button no longer waits.
+    setLoadingRideId(null);
     const focused = document.activeElement;
     focusBeforeDeletion.current =
       focused instanceof HTMLElement && dialogRef.current?.contains(focused) ? focused : dialogRef.current;
@@ -575,7 +580,7 @@ export function DayDialog({
                                         onChange={(event) =>
                                           void toggleCheck(passenger.id, event.target.checked)
                                         }
-                                        className={`h-6 w-6 shrink-0 rounded-md border-slate-300 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
+                                        className={`h-6 w-6 shrink-0 rounded-md border-slate-300 aria-disabled:opacity-40 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
                                       />
                                       <span
                                         className={`min-w-0 break-words ${
