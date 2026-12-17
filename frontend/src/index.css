@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+/* dark: follows the choice in the profile (class on html), not the setting of the device. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* F20: base text of at least 16 px. The two small steps of the scale move up by one, so that every
+   text-sm reads at 16 px and text-xs, used for secondary details, at 14 px. Spacing stays as it is. */
+@theme {
+  --text-xs: 0.875rem;
+  --text-xs--line-height: calc(1.25 / 0.875);
+  --text-sm: 1rem;
+  --text-sm--line-height: calc(1.5 / 1);
+}
+
 /* Adminseiten nutzen dieselben Abstände wie der Dashboard-Header. */
 body[data-admin-page="true"] main > header {
   padding: 0.375rem 0.75rem;
@@ -47,3 +59,27 @@ html.dark .side-menu__logout { background-color: transparent; border-color: #f87
 html.dark .side-menu__logout:hover { background-color: rgb(127 29 29 / 0.2); }
 html.dark .text-\[\#0053a0\] { color: #8ab4f8; }
 html.dark .hover\:text-\[\#003d73\]:hover { color: #aecbfa; }
+
+/* F20: text in the colours of hints, warnings and errors stays readable in dark mode (contrast at least
+   4.5:1). Light tints become dark tints, dark text becomes a light tint of the same colour. */
+html.dark .enabled\:hover\:bg-slate-100:enabled:hover { background-color: #35373c; }
+html.dark .bg-emerald-50, html.dark .bg-emerald-100, html.dark .hover\:bg-emerald-100:hover { background-color: #10291f; }
+html.dark .bg-amber-50, html.dark .bg-amber-100, html.dark .hover\:bg-amber-100:hover { background-color: #2b2310; }
+html.dark .bg-rose-50, html.dark .bg-rose-100, html.dark .hover\:bg-rose-50:hover, html.dark .hover\:bg-rose-100:hover { background-color: #2e1519; }
+html.dark .bg-red-50, html.dark .bg-red-100 { background-color: #2e1515; }
+html.dark .bg-sky-50 { background-color: #0d2636; }
+html.dark .bg-blue-50 { background-color: #10213d; }
+html.dark .border-emerald-100, html.dark .border-emerald-200, html.dark .border-emerald-300 { border-color: #1f5e45; }
+html.dark .border-amber-200, html.dark .border-amber-300 { border-color: #6b5214; }
+html.dark .border-rose-100, html.dark .border-rose-200 { border-color: #6e2733; }
+html.dark .border-red-200 { border-color: #6e2727; }
+html.dark .border-sky-100, html.dark .border-sky-200 { border-color: #1d4f6e; }
+html.dark .border-blue-200 { border-color: #2a4a7f; }
+html.dark .text-emerald-600, html.dark .text-emerald-700, html.dark .text-emerald-800 { color: #6ee7b7; }
+html.dark .text-amber-600, html.dark .text-amber-700, html.dark .text-amber-800,
+html.dark .text-amber-900, html.dark .text-amber-950 { color: #fcd34d; }
+html.dark .text-rose-600, html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-950 { color: #fda4af; }
+html.dark .text-red-600, html.dark .text-red-700 { color: #fca5a5; }
+html.dark .text-sky-700, html.dark .text-sky-800 { color: #7dd3fc; }
+html.dark .hover\:text-sky-800:hover { color: #bae6fd; }
+html.dark .text-blue-900 { color: #bfdbfe; }

@@ -161,7 +161,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!response.token) {
-        throw new Error('Login fehlgeschlagen: Token fehlt.')
+        throw new Error('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.')
       }
 
       // An answer still on its way belongs to the session before this one.

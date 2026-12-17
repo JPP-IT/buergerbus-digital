@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/apiConfig'
+import { SERVER_ERROR_HINT } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from './dashboardState'
 import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
@@ -41,9 +42,14 @@ export type BackendFahrtSerieDto = {
 export type BackendFahrtSerieGeloeschtDto = { geloescht: number; behalten: number }
 
 // The server explains a refusal with a JSON string, or with the details of a problem. Anything else, such as the
-// error page of a proxy, is nothing for the user.
+// error page of a proxy, is nothing for the user. An error of the server may go away by itself: the message
+// then says to try again later (F20).
 async function readError(res: Response, fallback: string): Promise<Error> {
   const body: unknown = await res.json().catch(() => null)
+  if (res.status >= 500) {
+    const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? body.detail : ''
+    return new Error(`${detail || fallback} ${SERVER_ERROR_HINT}`)
+  }
   if (typeof body === 'string' && body) return new Error(body)
 
   if (body && typeof body === 'object') {
@@ -194,7 +200,9 @@ export async function meldeFahrerAn(fahrtId: number) {
   })
 
   if (!res.ok) {
-    throw await readError(res, 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.')
+    throw await readError(res, res.status >= 500
+      ? 'Die Anmeldung zu dieser Fahrt hat nicht geklappt.'
+      : 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.')
   }
 
   return await res.json()
@@ -206,7 +214,9 @@ export async function meldeFahrerAb(fahrtId: number) {
   })
 
   if (!res.ok) {
-    throw await readError(res, 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.')
+    throw await readError(res, res.status >= 500
+      ? 'Die Abmeldung von dieser Fahrt hat nicht geklappt.'
+      : 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.')
   }
 
   return await res.json()

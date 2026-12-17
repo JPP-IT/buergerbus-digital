@@ -36,8 +36,7 @@ export async function refreshToken(): Promise<RefreshTokenResponse> {
     if (response.status === 429) {
       throw new Error('Zu viele Versuche. Bitte warten Sie kurz und versuchen Sie es erneut.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Token konnte nicht erneuert werden.')
+    throw new Error(await readErrorMessage(response, 'Die Anmeldung konnte nicht verlängert werden. Bitte melde dich neu an.'))
   }
 
   return response.json()

@@ -149,6 +149,21 @@ test.describe('F15 calendar and day plan', () => {
   })
 })
 
+test.describe('F15 day plan of the disposition', () => {
+  // Return trip, tour, series and status beside each other: the title must not be squeezed to a few letters.
+  test('a ride with every badge keeps its title readable', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const serie = { regel: 'Woechentlich', intervall: 1, wochentage: [3], ende: null, anzahl: 4 }
+    const ride = { ...buildRides()[0], tour: 'Vormittagstour Nord', serieId: 5, serieEinzelnGeaendert: true, serie }
+    await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ json: [ride] }))
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    await expect(day.getByRole('heading', { name: OWN_RIDE })).toBeVisible()
+    await expectMobileLayout(page)
+  })
+})
+
 test.describe('F15 own ride', () => {
   test('a driver reaches the passengers of the own ride in two taps', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })

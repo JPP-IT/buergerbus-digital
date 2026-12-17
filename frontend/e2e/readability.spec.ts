@@ -1,0 +1,121 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { buildRides, driver, mockApi, password, today, type MockApi } from './mockApi'
+import { expectReadable } from './readability'
+
+// F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
+// desktop screen (see the projects in playwright.config.ts).
+
+let api: MockApi
+
+test.afterEach(() => {
+  expect(api.unhandled, 'every request of the page is answered by the mock').toEqual([])
+})
+
+function dayLabel(isoDate: string) {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  return new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
+    .format(new Date(year, month - 1, day))
+}
+
+async function openToday(page: Page) {
+  await page.getByRole('button', { name: new RegExp(dayLabel(today())) }).first().click()
+  return page.getByRole('dialog')
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`F20 ${theme} theme`, () => {
+    test.beforeEach(async ({ page }) => {
+      // As the profile page stores the choice.
+      await page.addInitScript(value => localStorage.setItem('buergerbus-theme-preference', value), theme)
+    })
+
+    test('login and password pages', { tag: '@F20' }, async ({ page }) => {
+      api = await mockApi(page)
+      await page.goto('/')
+      await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible()
+      await expectReadable(page)
+
+      // The message after a wrong password is text like any other.
+      await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+      await page.getByLabel('Passwort', { exact: true }).fill(`${password}-falsch`)
+      await page.getByRole('button', { name: 'Login', exact: true }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+
+      await page.goto('/passwort-vergessen')
+      await expect(page.getByRole('link', { name: 'Zurück zum Login' })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('month, week and day of the calendar', { tag: '@F20' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/dashboard')
+      await expect(page.getByRole('button', { name: new RegExp(dayLabel(today())) }).first()).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Woche', exact: true }).click()
+      await expect(page.getByRole('button', { name: /Arztfahrt und Einkauf/ })).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Tag', exact: true }).click()
+      await expect(page.getByRole('button', { name: /Fahrt zur Tagespflege/ })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    // The shared rides only come as "Offen" and "Zugewiesen". Two hours each, so that the line with the
+    // passengers is there as well.
+    test('every status of a ride', { tag: '@F20' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      const base = buildRides()[1]
+      const day = base.datum.slice(0, 10)
+      const own = { fahrerId: 7, fahrerEingetragen: true }
+      const at = (hour: number) => `${day}T${String(hour).padStart(2, '0')}:00:00`
+      const rides = [
+        { titel: 'Abgeschlossen', status: 'Abgeschlossen', ...own },
+        { titel: 'Themenfahrt', fahrttyp: 'Themenfahrt', ...own },
+        { titel: 'Vermietung', fahrttyp: 'Vermietung', status: 'Vermietung', endzeit: at(16) },
+        { titel: 'Gespeichert', status: 'Gespeichert' },
+      ].map((fields, index) => ({
+        ...base, id: 900 + index, startzeit: at(8 + 2 * index), geplantesEnde: at(10 + 2 * index), ...fields,
+      }))
+      await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ json: rides }))
+      await page.goto('/dashboard')
+      await page.getByRole('button', { name: 'Tag', exact: true }).click()
+      for (const { titel } of rides) await expect(page.getByRole('button', { name: new RegExp(titel) })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('day plan and form of a ride', { tag: '@F20' }, async ({ page }) => {
+      // Both dialogs are long and are checked step by step.
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/dashboard')
+
+      const day = await openToday(page)
+      await expect(day.getByRole('heading', { name: 'Fahrt zur Tagespflege' })).toBeVisible()
+      await expectReadable(page)
+
+      await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+      await expect(page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('own ride of a driver', { tag: '@F20' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      await page.goto('/dashboard')
+
+      const day = await openToday(page)
+      await day.getByRole('button', { name: 'Fahrgäste anzeigen: Arztfahrt und Einkauf mit Rückfahrt' }).click()
+      await expect(day.getByRole('list', { name: 'Fahrgäste: Arztfahrt und Einkauf mit Rückfahrt' })).toContainText('Anna Testperson')
+      await expectReadable(page)
+    })
+
+    test('own profile', { tag: '@F20' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      await page.goto('/profil')
+      await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+      await expectReadable(page)
+    })
+  })
+}

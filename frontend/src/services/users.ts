@@ -40,8 +40,7 @@ export async function getUsers(
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Benutzer konnten nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Benutzer konnten nicht geladen werden.'))
   }
 
   return response.json()
@@ -59,8 +58,7 @@ export async function fetchInitiatives(): Promise<InitiativeSummary[]> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Initiativen konnten nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Initiativen konnten nicht geladen werden.'))
   }
 
   return response.json()
@@ -78,8 +76,7 @@ export async function fetchRoles(): Promise<RoleSummary[]> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Rollen konnten nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Rollen konnten nicht geladen werden.'))
   }
 
   return response.json()
@@ -100,8 +97,7 @@ export async function fetchUserProfile(userId: number): Promise<UserProfile> {
     if (response.status === 404) {
       throw new Error('Benutzer wurde nicht gefunden.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Profil konnte nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Profil konnte nicht geladen werden.'))
   }
 
   return response.json()
@@ -124,8 +120,7 @@ export async function updateUserRoles(
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Rollen konnten nicht gespeichert werden.')
+    throw new Error(await readErrorMessage(response, 'Rollen konnten nicht gespeichert werden.'))
   }
 
   const data = await response.json() as { roles: string[]; activeRole?: string | null; newToken?: string | null }
@@ -145,8 +140,7 @@ export async function updateUserInitiative(userId: number, initiativeId: number)
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Initiative konnte nicht gespeichert werden.')
+    throw new Error(await readErrorMessage(response, 'Initiative konnte nicht gespeichert werden.'))
   }
 
   return response.json()

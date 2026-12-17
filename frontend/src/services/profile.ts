@@ -45,8 +45,7 @@ export async function getCurrentUserProfile(): Promise<UserProfile> {
       if (response.status === 403) {
         throw new Error('Keine Berechtigung.')
       }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Profil konnte nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Profil konnte nicht geladen werden.'))
   }
 
   return response.json()
@@ -64,8 +63,7 @@ export async function getUserProfileById(userId: number): Promise<UserProfile> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Profil konnte nicht geladen werden.')
+    throw new Error(await readErrorMessage(response, 'Profil konnte nicht geladen werden.'))
   }
 
   return response.json()
@@ -102,8 +100,7 @@ export async function deleteUserProfile(userId: number): Promise<void> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Profil konnte nicht gelöscht werden.')
+    throw new Error(await readErrorMessage(response, 'Profil konnte nicht gelöscht werden.'))
   }
 }
 
@@ -121,8 +118,7 @@ export async function changePassword(request: ChangePasswordRequest): Promise<Ch
       throw new Error('Keine Berechtigung.')
     }
 
-    const errorText = await response.text()
-    throw new Error(errorText || 'Passwort konnte nicht geändert werden.')
+    throw new Error(await readErrorMessage(response, 'Passwort konnte nicht geändert werden.'))
   }
 
   return response.json()

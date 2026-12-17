@@ -2,6 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { Fahrzeug } from '../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../types/FahrzeugBelegung'
+import { readErrorMessage } from './errorMessage'
 
 export type CreateFahrzeugRequest = {
   kennzeichen: string
@@ -21,8 +22,7 @@ async function parseResponse<T>(response: Response, fallbackMessage: string): Pr
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || fallbackMessage)
+    throw new Error(await readErrorMessage(response, fallbackMessage))
   }
 
   return response.json()
@@ -95,7 +95,6 @@ export async function deleteFahrzeug(vehicleId: number, userId?: number): Promis
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Das Fahrzeug konnte nicht geloescht werden.')
+    throw new Error(await readErrorMessage(response, 'Das Fahrzeug konnte nicht gelöscht werden.'))
   }
 }

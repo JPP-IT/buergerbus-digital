@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { Wartung } from '../types/Wartung'
+import { readErrorMessage } from './errorMessage'
 
 export type CreateWartungRequest = {
   letzterTermin: string
@@ -17,8 +18,7 @@ async function parseResponse<T>(response: Response, fallbackMessage: string): Pr
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || fallbackMessage)
+    throw new Error(await readErrorMessage(response, fallbackMessage))
   }
 
   return response.json()
@@ -85,7 +85,6 @@ export async function deleteWartung(wartungId: number, userId: number): Promise<
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const errorText = await response.text()
-    throw new Error(errorText || 'Wartung konnte nicht geloescht werden.')
+    throw new Error(await readErrorMessage(response, 'Wartung konnte nicht gelöscht werden.'))
   }
 }
