@@ -125,7 +125,7 @@ public static class FahrzeugServiceEndpoints
             var initiativeExists = await db.Initiativen.AnyAsync(i => i.Id == request.InitiativeId);
             if (!initiativeExists)
             {
-                return Results.BadRequest("Initiative ist ungueltig.");
+                return Results.BadRequest("Initiative ist ungültig.");
             }
 
             var status = string.IsNullOrWhiteSpace(request.Status)
@@ -233,7 +233,7 @@ public static class FahrzeugServiceEndpoints
             var initiativeExists = await db.Initiativen.AnyAsync(i => i.Id == request.InitiativeId);
             if (!initiativeExists)
             {
-                return Results.BadRequest("Initiative ist ungueltig.");
+                return Results.BadRequest("Initiative ist ungültig.");
             }
 
             if (request.Kapazitaet < fahrzeug.Kapazitaet)
@@ -822,13 +822,13 @@ public static class FahrzeugServiceEndpoints
 
         if (user.InitiativeId <= 0)
         {
-            return (null, Results.BadRequest("Benutzer hat keine gueltige Initiative."));
+            return (null, Results.BadRequest("Benutzer hat keine gültige Initiative."));
         }
 
         var initiativeExists = await db.Initiativen.AnyAsync(i => i.Id == user.InitiativeId);
         if (!initiativeExists)
         {
-            return (null, Results.BadRequest("Benutzer hat keine gueltige Initiative."));
+            return (null, Results.BadRequest("Benutzer hat keine gültige Initiative."));
         }
 
         return (user, null);
@@ -855,7 +855,7 @@ public static class FahrzeugServiceEndpoints
 
         if (kapazitaet < 1 || kapazitaet > 8)
         {
-            return Results.BadRequest("Kapazitaet muss zwischen 1 und 8 liegen.");
+            return Results.BadRequest("Kapazität muss zwischen 1 und 8 liegen.");
         }
 
         if (kilometerstand < 0)
@@ -926,7 +926,7 @@ public static class FahrzeugServiceEndpoints
 
         if (!ErlaubteSchadenStatus.Contains(status.Trim()))
         {
-            return Results.BadRequest("Ungueltiger Schadenstatus.");
+            return Results.BadRequest("Ungültiger Schadenstatus.");
         }
 
         return null;
