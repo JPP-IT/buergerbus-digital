@@ -466,6 +466,14 @@ public static partial class FahrtenEndpoints
         private (List<CreateFahrtTeilnehmerDto> Passengers, List<int?> Places) PassengersFor(
             Fahrten ride, List<CreateFahrtTeilnehmerDto> moved, string? destinationOfNewPassengers)
         {
+            // A way back from the destination of the form starts where this ride goes.
+            if (destinationOfNewPassengers is not null)
+            {
+                moved = [.. moved.Select(passenger => passenger.Rueckfahrt is { } back && Text(back.Abholadresse) == Text(form.Zielort)
+                    ? passenger with { Rueckfahrt = back with { Abholadresse = destinationOfNewPassengers } }
+                    : passenger)];
+            }
+
             var present = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf).ToList();
             var places = present.Select(_ => (int?)null).ToList();
             var gone = new bool[present.Count];
@@ -511,7 +519,8 @@ public static partial class FahrtenEndpoints
         /// <summary>
         /// For each wanted passenger of the form the index of the same one among those present in another ride, or
         /// nothing. The same regular passenger first, then the same name, where one of them may be a regular
-        /// passenger and the other not; of two with the same name the one with the same pickup place and time.
+        /// passenger and the other not; of two with the same name the one with the same pickup place and time, and
+        /// of two without a name the one with the same phone number and aid, too.
         /// </summary>
         private List<int?> Match(List<CreateFahrtTeilnehmerDto> wanted, List<CreateFahrtTeilnehmerDto> present, DateTime presentDate)
         {
@@ -520,6 +529,8 @@ public static partial class FahrtenEndpoints
             Func<CreateFahrtTeilnehmerDto, CreateFahrtTeilnehmerDto, bool>[] rules =
             [
                 (who, other) => who.FahrgastId.HasValue && who.FahrgastId == other.FahrgastId,
+                (who, other) => HasNoName(who) && HasNoName(other) && IsSamePickupPlace(who, other) && IsSamePickupTime(who, other)
+                    && Text(who.Telefonnummer) == Text(other.Telefonnummer) && Text(who.Hilfsmittel) == Text(other.Hilfsmittel),
                 (who, other) => IsSameName(who, other) && IsSamePickupPlace(who, other) && IsSamePickupTime(who, other),
                 (who, other) => IsSameName(who, other) && (IsSamePickupPlace(who, other) || IsSamePickupTime(who, other)),
                 IsSameName
@@ -565,13 +576,24 @@ public static partial class FahrtenEndpoints
             if (ChangesTime(earlier.Endzeit, now.Endzeit)) result = result with { Endzeit = moved.Endzeit };
 
             // What the earlier person had of their own in the other ride, such as a phone number or a way back, is
-            // not passed on to somebody else: they take it as the form has it.
-            if (IsSomebodyElse(earlier, now))
+            // not passed on to somebody else: they take it as the form has it. A way back that the form has too keeps
+            // the times of the other ride, as the way there does, and its start if that is where the way there ends;
+            // what the form changes of it follows below. Without a name, another phone number may be another person.
+            if (IsSomebodyElse(earlier, now) || (HasNoName(earlier) && Text(earlier.Telefonnummer) != Text(other.Telefonnummer)))
             {
-                return result with
+                result = result with
                 {
                     Telefonnummer = now.Telefonnummer, Abholadresse = now.Abholadresse, Hilfsmittel = now.Hilfsmittel,
-                    HatBegleitperson = now.HatBegleitperson, Rueckfahrt = moved.Rueckfahrt
+                    HatBegleitperson = now.HatBegleitperson,
+                    Rueckfahrt = earlier.Rueckfahrt is null || moved.Rueckfahrt is null || result.Rueckfahrt is null
+                        ? moved.Rueckfahrt
+                        : result.Rueckfahrt with
+                        {
+                            Abholadresse = Text(result.Rueckfahrt.Abholadresse) == Text(result.Zieladresse)
+                                ? result.Rueckfahrt.Abholadresse
+                                : moved.Rueckfahrt.Abholadresse,
+                            Zieladresse = moved.Rueckfahrt.Zieladresse
+                        }
                 };
             }
 
@@ -588,7 +610,7 @@ public static partial class FahrtenEndpoints
             }
             else if (result.Rueckfahrt is { } back)
             {
-                if (Changes(earlier.Rueckfahrt.Abholadresse, now.Rueckfahrt.Abholadresse)) back = back with { Abholadresse = now.Rueckfahrt.Abholadresse };
+                if (Changes(earlier.Rueckfahrt.Abholadresse, now.Rueckfahrt.Abholadresse)) back = back with { Abholadresse = moved.Rueckfahrt.Abholadresse };
                 if (Changes(earlier.Rueckfahrt.Zieladresse, now.Rueckfahrt.Zieladresse)) back = back with { Zieladresse = now.Rueckfahrt.Zieladresse };
                 if (ChangesTime(earlier.Rueckfahrt.Startzeit, now.Rueckfahrt.Startzeit)) back = back with { Startzeit = moved.Rueckfahrt.Startzeit };
                 if (ChangesTime(earlier.Rueckfahrt.Endzeit, now.Rueckfahrt.Endzeit)) back = back with { Endzeit = moved.Rueckfahrt.Endzeit };
@@ -599,9 +621,13 @@ public static partial class FahrtenEndpoints
         }
 
         // As IsSomebodyElse for a stored passenger: a corrected first or last name is the same person, somebody chosen
-        // from the list of regular passengers with another whole name is not.
+        // from the list of regular passengers with another whole name is not. Here more depends on it, so small
+        // letters, both names the wrong way round and a name entered later count as the same person, too.
         private static bool IsSomebodyElse(CreateFahrtTeilnehmerDto earlier, CreateFahrtTeilnehmerDto now)
         {
+            if (HasNoName(earlier))
+                return false;
+
             if (earlier.FahrgastId.HasValue && now.FahrgastId.HasValue)
                 return earlier.FahrgastId != now.FahrgastId;
 
@@ -609,8 +635,13 @@ public static partial class FahrtenEndpoints
                 return !string.Equals(FullName(Text(earlier.Vorname), Text(earlier.Nachname)), FullName(Text(now.Vorname), Text(now.Nachname)),
                     StringComparison.OrdinalIgnoreCase);
 
-            return Text(earlier.Vorname) != Text(now.Vorname) && Text(earlier.Nachname) != Text(now.Nachname);
+            bool IsSame(string? first, string? second) => string.Equals(Text(first), Text(second), StringComparison.OrdinalIgnoreCase);
+            return !IsSame(earlier.Vorname, now.Vorname) && !IsSame(earlier.Nachname, now.Nachname)
+                && !(IsSame(earlier.Vorname, now.Nachname) && IsSame(earlier.Nachname, now.Vorname));
         }
+
+        private static bool HasNoName(CreateFahrtTeilnehmerDto passenger)
+            => !passenger.FahrgastId.HasValue && Text($"{passenger.Vorname}{passenger.Nachname}").Length == 0;
 
         // Two regular passengers of the same name are two people.
         private static bool IsSameName(CreateFahrtTeilnehmerDto first, CreateFahrtTeilnehmerDto second)
