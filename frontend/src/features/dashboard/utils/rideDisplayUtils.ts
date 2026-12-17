@@ -109,6 +109,22 @@ export function getRideCalendarDisplayTime(ride: TimeRangeRide, day?: Date) {
   return getRideDisplayTime(ride)
 }
 
+// A rental that began on an earlier day fills the day from midnight. It is not a ride the day opens with.
+export function continuesFromDayBefore(ride: TimeRangeRide, day: Date) {
+  return isPartOfLongerRental(ride, day) && !isSameDay(day, ride.date!)
+}
+
+// The rides of one day by their start on that day, so that a rental going on from the day before comes first.
+export function compareRidesOnDay(
+  left: TimeRangeRide & Pick<CalendarRide, 'id'>,
+  right: TimeRangeRide & Pick<CalendarRide, 'id'>,
+  day: Date,
+) {
+  const startOf = (ride: TimeRangeRide) =>
+    parseTimeToMinutes(getRideCalendarDisplayTime(ride, day)) ?? Number.MAX_SAFE_INTEGER
+  return startOf(left) - startOf(right) || left.id - right.id
+}
+
 export function getDayTimelineRideDisplayTime(
   ride: Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers' | 'date' | 'dateBis'> & Partial<Pick<CalendarRide, 'plannedEnd'>>,
   startMinutes: number,

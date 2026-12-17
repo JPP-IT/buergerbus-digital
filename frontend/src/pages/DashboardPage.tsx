@@ -6,7 +6,7 @@ import { DayDialog } from "../features/dashboard/components/DayDialog";
 import { RideDialog } from "../features/dashboard/components/RideDialog";
 import { useDashboardCalendarModel } from "../features/dashboard/hooks/useDashboardCalendarModel";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useInitiative } from "../context/InitiativeContext";
@@ -87,6 +87,16 @@ function DashboardPage() {
   const [nextRideId, setNextRideId] = useState(1);
   // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
   const [rideNotice, setRideNotice] = useState<string | null>(null);
+  // Counts the openings of the ride form: an answer for "Bearbeiten" that arrives after the day was closed or
+  // another ride was opened is out of date and is dropped.
+  const rideFormOpenings = useRef(0);
+  // On a phone the page may be scrolled down to the day when the dialog closes: the notice comes into view.
+  const rideNoticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (rideNotice) {
+      rideNoticeRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [rideNotice]);
 
   // Aktive Initiative für Admins / initiativeübergreifende Ansicht
   const { activeInitiativeId: selectedInitiativeId, setActiveInitiativeId: setSelectedInitiativeId } = useInitiative();
@@ -289,6 +299,7 @@ function DashboardPage() {
   }
 
   function closeDayDialog() {
+    rideFormOpenings.current += 1;
     setRidePendingDelete(null);
     setExpandedRideIds([]);
     setCollapsedDriverRideIds([]);
@@ -303,6 +314,7 @@ function DashboardPage() {
 
     const initialVehicleId =
       visibleFahrzeuge.length === 1 ? visibleFahrzeuge[0].id : null;
+    rideFormOpenings.current += 1;
     setRideNotice(null);
     setIsDayDialogOpen(false);
     openRideDialog(toDateInputValue(selectedDate), initialVehicleId);
@@ -325,16 +337,23 @@ function DashboardPage() {
     );
   }
 
-  // Fahrt bearbeiten oder löschen. Das Formular startet mit dem aktuellen Stand der Fahrt.
+  // Fahrt bearbeiten oder löschen. Das Formular startet mit dem aktuellen Stand der Fahrt. Bis er geladen ist,
+  // bleibt der Tagesplan offen; eine überholte Antwort wird verworfen.
   async function openEditRideDialog(ride: CalendarRide) {
     if (isRideCrudRestricted) {
+      return;
+    }
+
+    const opening = ++rideFormOpenings.current;
+    const current = await loadCurrentRide(ride);
+    if (opening !== rideFormOpenings.current) {
       return;
     }
 
     setRideNotice(null);
     setSelectedDate(normalizeDate(ride.date));
     setIsDayDialogOpen(false);
-    loadRideIntoDialog(await loadCurrentRide(ride));
+    loadRideIntoDialog(current);
   }
 
   function requestDeleteRide(ride: CalendarRide) {
@@ -342,6 +361,8 @@ function DashboardPage() {
       return;
     }
 
+    // Who asks to delete no longer waits for the ride that "Bearbeiten" is loading.
+    rideFormOpenings.current += 1;
     setRidePendingDelete(ride);
   }
 
@@ -461,6 +482,7 @@ function DashboardPage() {
           />
           {rideNotice ? (
             <div
+              ref={rideNoticeRef}
               role="status"
               className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950"
             >

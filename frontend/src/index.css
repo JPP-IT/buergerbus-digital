@@ -30,8 +30,9 @@ body[data-admin-page="true"] main > header {
 html.dark { color-scheme: dark; }
 html.dark body { background: #18191b; }
 html.dark .bg-slate-100 { background-color: #18191b; }
-html.dark .bg-white, html.dark .bg-white\/95 { background-color: #202124; }
-html.dark .bg-slate-50 { background-color: #2b2d31; }
+html.dark .bg-white, html.dark .bg-white\/90, html.dark .bg-white\/95 { background-color: #202124; }
+/* Also the light boxes of the ride form and the bars below the vehicle forms, which are slightly transparent. */
+html.dark .bg-slate-50, html.dark .bg-slate-50\/50, html.dark .bg-slate-50\/60, html.dark .bg-slate-50\/95 { background-color: #2b2d31; }
 html.dark .bg-slate-200, html.dark .bg-slate-300 { background-color: #35373c; }
 html.dark .text-slate-900, html.dark .text-slate-800 { color: #f5f5f5; }
 html.dark .text-slate-700 { color: #e8eaed; }
@@ -61,10 +62,6 @@ html.dark .hover\:text-\[\#003d73\]:hover { color: #aecbfa; }
 
 /* F20: text in the colours of hints, warnings and errors stays readable in dark mode (contrast at least
    4.5:1). Light tints become dark tints, dark text becomes a light tint of the same colour. */
-html.dark .bg-white\/90 { background-color: #202124; }
-html.dark .bg-slate-50\/50 { background-color: rgb(43 45 49 / 0.5); }
-html.dark .bg-slate-50\/60 { background-color: rgb(43 45 49 / 0.6); }
-html.dark .bg-slate-50\/95 { background-color: #2b2d31; }
 html.dark .enabled\:hover\:bg-slate-100:enabled:hover { background-color: #35373c; }
 html.dark .bg-emerald-50, html.dark .bg-emerald-100, html.dark .hover\:bg-emerald-100:hover { background-color: #10291f; }
 html.dark .bg-amber-50, html.dark .bg-amber-100, html.dark .hover\:bg-amber-100:hover { background-color: #2b2310; }

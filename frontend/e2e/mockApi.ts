@@ -85,7 +85,7 @@ function passenger(
 
 type Passenger = ReturnType<typeof passenger>
 
-type Ride = {
+export type Ride = {
   id: number
   titel: string
   datum: string
@@ -118,7 +118,7 @@ function later(time: string, minutes: number) {
 }
 
 // Without an end of its own a ride takes the usual hour, as the server plans it.
-function ride(id: number, date: string, start: string, overrides: Partial<Ride> = {}, minutes = 60): Ride {
+export function ride(id: number, date: string, start: string, overrides: Partial<Ride> = {}, minutes = 60): Ride {
   return {
     id,
     titel: 'Einkaufsfahrt',
@@ -269,6 +269,13 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (key === 'GET /api/v1/drivers') return json(route, drivers)
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
     if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
+
+    // "Bearbeiten" loads the ride again before the form opens.
+    const single = pathname.match(/^\/api\/v1\/rides\/(\d+)$/)
+    if (single && method === 'GET' && role === 'disponent') {
+      const target = rides.find(entry => entry.id === Number(single[1]))
+      return target ? json(route, target) : json(route, { message: 'Nicht gefunden.' }, 404)
+    }
 
     const registration = pathname.match(/^\/api\/v1\/rides\/(\d+)\/self-registration$/)
     if (registration) {

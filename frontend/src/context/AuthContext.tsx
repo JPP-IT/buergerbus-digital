@@ -65,7 +65,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     resetIdleTimeout()
   }, [resetIdleTimeout])
 
+  // Only the newest reload counts: an older answer that arrives late would bring back what was saved before.
+  const profileLoads = useRef(0)
   const refreshProfile = useCallback(async () => {
+    const load = ++profileLoads.current
     const token = getStoredToken()
     if (!token) {
       const refreshedToken = await restoreAccessTokenOnce()
@@ -78,16 +81,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const profile = await getCurrentUserProfile()
+      if (load !== profileLoads.current) return profile
       setCurrentUser(profile)
       resetIdleTimeout()
       return profile
     } catch (err) {
+      if (load !== profileLoads.current) return null
       setCurrentUser(null)
       setError(err instanceof Error ? err.message : 'Profil konnte nicht geladen werden.')
       clearStoredAuth()
       return null
     } finally {
-      setIsLoading(false)
+      if (load === profileLoads.current) setIsLoading(false)
     }
   }, [resetIdleTimeout])
 
@@ -159,6 +164,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.')
       }
 
+      // An answer still on its way belongs to the session before this one.
+      profileLoads.current += 1
       setStoredToken(response.token)
       setCurrentUser(response.user)
       resetIdleTimeout()

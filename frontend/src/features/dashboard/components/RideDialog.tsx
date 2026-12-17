@@ -1,4 +1,4 @@
-import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { X } from "lucide-react";
 
 import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange } from "../types/rideFormTypes";
@@ -129,6 +129,9 @@ export function RideDialog({
   saveRide,
 }: RideDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
+  // While saving, the buttons are only marked with aria-disabled: the focus stays on them and in the dialog.
+  // The ref keeps a second tap from saving twice before the state has been rendered.
+  const savingRuns = useRef(false);
   const headingId = useId();
   // The keyboard stays in the form instead of reaching the day behind it. Escape does not close it, because
   // all entries would be gone.
@@ -147,10 +150,16 @@ export function RideDialog({
     && Boolean(activeRideForm?.loadedRide?.series) && activeRideForm?.seriesScope === "following";
 
   async function save(status?: RideStatus, options?: WriteOptions) {
+    if (savingRuns.current || isRideCrudRestricted) {
+      return;
+    }
+
+    savingRuns.current = true;
     setIsSaving(true);
     try {
       await saveRide(status, options);
     } finally {
+      savingRuns.current = false;
       setIsSaving(false);
     }
   }
@@ -167,15 +176,17 @@ export function RideDialog({
         className="flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-[0_40px_100px_rgba(15,23,42,0.45)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="shrink-0 bg-[#0053a0] px-5 py-4 text-white sm:px-8 sm:py-5">
+        {/* On a phone held sideways the header, the form and the footer are lower, so that the buttons and a notice
+            about overlaps still fit below the form. */}
+        <header className="shrink-0 bg-[#0053a0] px-5 py-4 text-white sm:px-8 sm:py-5 [@media(max-height:480px)]:py-2">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 id={headingId} className="text-2xl font-semibold tracking-tight sm:text-4xl">
+            <div className="[@media(max-height:480px)]:flex [@media(max-height:480px)]:flex-wrap [@media(max-height:480px)]:items-baseline [@media(max-height:480px)]:gap-x-3">
+              <h2 id={headingId} className="text-2xl font-semibold tracking-tight sm:text-4xl [@media(max-height:480px)]:text-2xl">
                 {rideInEditId !== null
                   ? "Fahrt bearbeiten"
                   : "Neue Fahrt erstellen"}
               </h2>
-              <p className="mt-1 text-sm text-white/80 sm:mt-2 sm:text-base">
+              <p className="mt-1 text-sm text-white/80 sm:mt-2 sm:text-base [@media(max-height:480px)]:mt-0 [@media(max-height:480px)]:text-sm">
                 {dialogHeading}
               </p>
             </div>
@@ -184,14 +195,14 @@ export function RideDialog({
               type="button"
               onClick={closeRideDialog}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white transition hover:bg-white/15"
-              aria-label="Dialog schliessen"
+              aria-label="Dialog schließen"
             >
               <X className="h-7 w-7" aria-hidden="true" />
             </button>
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 [@media(max-height:480px)]:py-2">
           {rideSaveError ? (
             <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
               {rideSaveError}
@@ -297,7 +308,9 @@ export function RideDialog({
           </div>
         </div>
 
-        <footer className="min-h-0 overflow-y-auto sm:max-h-[calc(100dvh-13rem)] sm:shrink-0 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4">
+        {/* Where the footer does not fit below the header, it scrolls itself, so that its last button can still be
+            reached. Otherwise the form above it gives way. */}
+        <footer className="min-h-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 sm:max-h-[calc(100dvh-13rem)] sm:shrink-0 [@media(max-height:480px)]:max-h-[calc(100dvh-7rem)] [@media(max-height:480px)]:py-2">
           {/* Next to the buttons, where the planner looks after saving. */}
           {rideOverlapWarning ? (
             <RideOverlapNotice
@@ -317,8 +330,9 @@ export function RideDialog({
             <button
               type="button"
               onClick={() => save("saved")}
-              disabled={isRideCrudRestricted || isSaving}
-              className="min-h-11 w-full rounded-2xl border border-[#0053a0]/30 bg-[#0053a0]/8 px-5 py-2.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/15 sm:w-auto"
+              disabled={isRideCrudRestricted}
+              aria-disabled={isSaving || undefined}
+              className="min-h-11 w-full rounded-2xl border border-[#0053a0]/30 bg-[#0053a0]/8 px-5 py-2.5 text-sm font-semibold text-[#0053a0] transition hover:bg-[#0053a0]/15 aria-disabled:opacity-60 sm:w-auto"
             >
               {rideInEditId !== null
                 ? "Entwurf speichern"
@@ -327,8 +341,9 @@ export function RideDialog({
             <button
               type="button"
               onClick={() => save()}
-              disabled={isRideCrudRestricted || isSaving}
-              className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 sm:w-auto"
+              disabled={isRideCrudRestricted}
+              aria-disabled={isSaving || undefined}
+              className="min-h-11 w-full rounded-2xl bg-[#0053a0] px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-105 aria-disabled:opacity-60 sm:w-auto"
             >
               {rideInEditId !== null
                 ? changesFollowingDates

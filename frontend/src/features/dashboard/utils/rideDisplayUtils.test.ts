@@ -1,5 +1,10 @@
 import type { CalendarRide } from '../../../types/DashboardRide'
-import { formatTripTimeRange, getRideCalendarDisplayTime } from './rideDisplayUtils.ts'
+import {
+  compareRidesOnDay,
+  continuesFromDayBefore,
+  formatTripTimeRange,
+  getRideCalendarDisplayTime,
+} from './rideDisplayUtils.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
   if (actual !== expected) {
@@ -34,3 +39,18 @@ const ride: Pick<CalendarRide, 'type' | 'time' | 'endTime' | 'passengers' | 'dat
   date: new Date(2027, 2, 10),
 }
 assertEqual(formatTripTimeRange(ride, new Date(2027, 2, 10)), '09:00 – 11:00 Uhr', 'a ride keeps its times')
+
+// F15: from the second day on, the rental goes on from the day before. It comes first on that day, and the
+// day view still opens at the first ride of its own.
+assertEqual(continuesFromDayBefore(rental, new Date(2027, 2, 10)), false, 'the first day has the start')
+assertEqual(continuesFromDayBefore(rental, new Date(2027, 2, 11)), true, 'the day in between')
+assertEqual(continuesFromDayBefore(rental, new Date(2027, 2, 12)), true, 'the last day')
+assertEqual(continuesFromDayBefore(oneDay, new Date(2027, 2, 10)), false, 'a rental on one day')
+assertEqual(continuesFromDayBefore(ride, new Date(2027, 2, 10)), false, 'a ride')
+
+const rentalOfTheWeek = { ...rental, id: 9 }
+const earlyRide = { ...ride, id: 3, time: '07:00', date: new Date(2027, 2, 11) }
+const sortedOn = (day: Date) =>
+  [earlyRide, rentalOfTheWeek].sort((left, right) => compareRidesOnDay(left, right, day)).map((entry) => entry.id).join(',')
+assertEqual(sortedOn(new Date(2027, 2, 11)), '9,3', 'the rental from midnight comes before the ride at seven')
+assertEqual(sortedOn(new Date(2027, 2, 10)), '3,9', 'on its first day the rental starts at eight')
