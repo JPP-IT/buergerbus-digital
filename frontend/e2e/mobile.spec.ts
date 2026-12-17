@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { expectMobileLayout } from './layout'
-import { driver, loginRejected, mockApi, password, today, type MockApi } from './mockApi'
+import { buildRides, driver, loginRejected, mockApi, password, today, type MockApi } from './mockApi'
 
 // F15: login, calendar and day plan, own ride and the driver's availability on a phone and a tablet,
 // upright and sideways, see the projects in playwright.config.ts.
@@ -146,6 +146,21 @@ test.describe('F15 calendar and day plan', () => {
     const [buttonBox, dialogBox] = [await lastButton.boundingBox(), await dialog.boundingBox()]
     expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(Math.min(dialogBox!.y + dialogBox!.height, page.viewportSize()!.height))
     await expect(lastButton).toBeInViewport({ ratio: 1 })
+  })
+})
+
+test.describe('F15 day plan of the disposition', () => {
+  // Return trip, tour, series and status beside each other: the title must not be squeezed to a few letters.
+  test('a ride with every badge keeps its title readable', { tag: '@F15' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const serie = { regel: 'Woechentlich', intervall: 1, wochentage: [3], ende: null, anzahl: 4 }
+    const ride = { ...buildRides()[0], tour: 'Vormittagstour Nord', serieId: 5, serieEinzelnGeaendert: true, serie }
+    await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ json: [ride] }))
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    await expect(day.getByRole('heading', { name: OWN_RIDE })).toBeVisible()
+    await expectMobileLayout(page)
   })
 })
 

@@ -301,7 +301,7 @@ function UsersRoleTable({
               <th className="px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
               <th className="px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
               <th className="w-48 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
-              <th className="w-80 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
+              <th className="w-84 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
               <th className="w-36 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
             </tr>
           </thead>

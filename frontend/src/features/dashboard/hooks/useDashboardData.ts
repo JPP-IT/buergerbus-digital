@@ -37,6 +37,7 @@ type UseDashboardDataResult = {
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
   isDashboardHydrated: boolean;
+  ridesError: string | null;
   reloadFahrten: () => Promise<void>;
 };
 
@@ -60,6 +61,7 @@ export function useDashboardData({
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
   const [initiativeListe, setInitiativeListe] = useState<Initiative[]>([]);
   const [isDashboardHydrated, setIsDashboardHydrated] = useState(false);
+  const [ridesError, setRidesError] = useState<string | null>(null);
 
   const fahrerListeRef = useRef<FahrerListItem[]>([]);
   const fahrerLoadPromiseRef = useRef<Promise<FahrerListItem[]> | null>(null);
@@ -113,6 +115,7 @@ export function useDashboardData({
       try {
         setIsDashboardHydrated(false);
         setCalendarRides([]);
+        setRidesError(null);
 
         if (!canViewRides || (canManageInitiatives && selectedInitiativeId == null)) {
           setIsDashboardHydrated(true);
@@ -131,9 +134,15 @@ export function useDashboardData({
           );
           setIsDashboardHydrated(true);
         }
-      } catch {
+      } catch (error) {
         if (!isCancelled) {
           setCalendarRides([]);
+          // An empty calendar would look as if nothing were planned.
+          setRidesError(
+            error instanceof Error
+              ? error.message
+              : "Die Fahrten konnten nicht geladen werden.",
+          );
           setIsDashboardHydrated(true);
         }
       }
@@ -240,6 +249,7 @@ export function useDashboardData({
     const data = await getFahrten(selectedInitiativeId);
 
     setCalendarRides(mapRidesToCalendarRides(data, fahrerListeRef.current));
+    setRidesError(null);
   }, [selectedInitiativeId]);
 
   return {
@@ -250,6 +260,7 @@ export function useDashboardData({
     initiativeListe,
     knownGuests,
     isDashboardHydrated,
+    ridesError,
     reloadFahrten,
   };
 }

@@ -326,7 +326,7 @@ export function DayDialog({
                     className={`min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
                       dayRole === "dispo"
                         ? "bg-white text-slate-700"
-                        : "text-white hover:bg-white/10"
+                        : "text-white hover:bg-black/10"
                     }`}
                   >
                     Dispo
@@ -337,7 +337,7 @@ export function DayDialog({
                     className={`min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${
                       dayRole === "fahrer"
                         ? "bg-white text-slate-700"
-                        : "text-white hover:bg-white/10"
+                        : "text-white hover:bg-black/10"
                     }`}
                   >
                     Fahrer
@@ -627,8 +627,8 @@ export function DayDialog({
                     </>
                   ) : (
                     <>
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+                        <div className="min-w-0 flex-1 sm:min-w-64">
                           <h3 className="break-words text-2xl font-semibold text-slate-800">
                             {ride.title}
                           </h3>

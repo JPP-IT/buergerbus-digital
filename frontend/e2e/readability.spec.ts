@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { driver, mockApi, password, today, type MockApi } from './mockApi'
+import { buildRides, driver, mockApi, password, today, type MockApi } from './mockApi'
 import { expectReadable } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
@@ -63,7 +63,32 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    // The shared rides only come as "Offen" and "Zugewiesen". Two hours each, so that the line with the
+    // passengers is there as well.
+    test('every status of a ride', { tag: '@F20' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      const base = buildRides()[1]
+      const day = base.datum.slice(0, 10)
+      const own = { fahrerId: 7, fahrerEingetragen: true }
+      const at = (hour: number) => `${day}T${String(hour).padStart(2, '0')}:00:00`
+      const rides = [
+        { titel: 'Abgeschlossen', status: 'Abgeschlossen', ...own },
+        { titel: 'Themenfahrt', fahrttyp: 'Themenfahrt', ...own },
+        { titel: 'Vermietung', fahrttyp: 'Vermietung', status: 'Vermietung', endzeit: at(16) },
+        { titel: 'Gespeichert', status: 'Gespeichert' },
+      ].map((fields, index) => ({
+        ...base, id: 900 + index, startzeit: at(8 + 2 * index), geplantesEnde: at(10 + 2 * index), ...fields,
+      }))
+      await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ json: rides }))
+      await page.goto('/dashboard')
+      await page.getByRole('button', { name: 'Tag', exact: true }).click()
+      for (const { titel } of rides) await expect(page.getByRole('button', { name: new RegExp(titel) })).toBeVisible()
+      await expectReadable(page)
+    })
+
     test('day plan and form of a ride', { tag: '@F20' }, async ({ page }) => {
+      // Both dialogs are long and are checked step by step.
+      test.slow()
       api = await mockApi(page, { signedIn: true, role: 'disponent' })
       await page.goto('/dashboard')
 

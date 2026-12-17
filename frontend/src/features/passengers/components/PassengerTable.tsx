@@ -34,7 +34,7 @@ export function PassengerTable({
     }
 
     return (
-      <a className="break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
+      <a className="inline-block min-w-40 break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
         {email}
       </a>
     )

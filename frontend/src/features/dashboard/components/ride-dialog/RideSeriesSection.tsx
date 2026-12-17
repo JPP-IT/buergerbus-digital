@@ -150,7 +150,7 @@ export function RideSeriesSection({ activeRideForm, isNewRide, updateRideSeries 
                 aria-label="Anzahl Termine"
               />
             </label>
-            <label className="inline-flex items-center gap-2">
+            <label className="inline-flex flex-wrap items-center gap-2">
               <input
                 type="radio"
                 name="series-end"

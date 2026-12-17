@@ -6,8 +6,8 @@ export const rideStatusMetadata = {
   assigned: { label: 'Zugewiesen', color: 'bg-blue-600' },
   completed: { label: 'Abgeschlossen', color: 'bg-emerald-700' },
   theme: { label: 'Themenfahrt', color: 'bg-fuchsia-700' },
-  rental: { label: 'Vermietung', color: 'bg-red-700' },
-  saved: { label: 'Nur gespeichert', color: 'bg-sky-700' },
+  rental: { label: 'Vermietung', color: 'bg-rose-700' },
+  saved: { label: 'Nur gespeichert', color: 'bg-cyan-700' },
 } satisfies Record<RideStatus, { label: string; color: string }>
 
 export const rideStatusLegend = Object.entries(rideStatusMetadata).map(([key, value]) => ({

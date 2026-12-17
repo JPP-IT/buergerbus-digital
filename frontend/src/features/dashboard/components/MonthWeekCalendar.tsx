@@ -41,7 +41,7 @@ function describeRide(ride: CalendarRide, day: Date) {
 
 // What a screen reader announces for a day: the full date, the number of rides and, where the
 // calendar shows titles, time and title of each ride. The visible short forms beside it are hidden from
-// it. Without an aria-label the visible text need not be part of the name (WCAG 2.5.3, F20).
+// it, so that nothing is read twice. In the month the name leaves out the visible times (WCAG 2.5.3).
 function DayName({ day, rides, withRides }: { day: Date; rides: CalendarRide[]; withRides: boolean }) {
   return (
     <span className="sr-only">

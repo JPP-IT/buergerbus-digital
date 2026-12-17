@@ -199,7 +199,7 @@ export function DayTimelineCalendar({
                           className={`block rounded-full border border-white/30 bg-black/15 text-center font-semibold text-white ${
                             showFullRentalPeriod
                               ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
-                              : `truncate py-0 text-xs leading-tight sm:px-1.5 ${columnCount > 2 ? "px-0" : "px-1.5"}`
+                              : `truncate py-0 text-xs leading-tight sm:px-1.5 ${columnCount > 1 ? "px-0" : "px-1.5"}`
                           }`}
                         >
                           {columnCount > 2 && !showFullRentalPeriod ? (
@@ -208,7 +208,12 @@ export function DayTimelineCalendar({
                               <span className="hidden lg:inline">{displayTime || "---"}</span>
                             </>
                           ) : (
-                            displayTime || "---"
+                            <>
+                              {(displayTime || "---").replace(/ Uhr$/, "")}
+                              {displayTime?.endsWith(" Uhr") ? (
+                                <span className={columnCount === 2 ? "hidden sm:inline" : undefined}> Uhr</span>
+                              ) : null}
+                            </>
                           )}
                         </span>
 
