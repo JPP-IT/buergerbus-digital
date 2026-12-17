@@ -196,3 +196,20 @@ export function describeSeriesResult(unchanged: number, keptDriver: number): str
 
   return parts.length > 0 ? `Die Serie wurde gespeichert. ${parts.join(' ')}` : null
 }
+
+/**
+ * What the planner needs to know after deleting dates of a series: the dates that stayed. Completed dates and those
+ * with a passenger checked off always stay, with the whole series also past dates. Nothing if every date went.
+ */
+export function describeSeriesDeletion(deleted: number, kept: number, wholeSeries: boolean): string | null {
+  if (kept === 0) return null
+
+  const reason = wholeSeries ? 'vergangen, abgeschlossen oder abgehakt' : 'abgeschlossen oder abgehakt'
+  const keptText = kept === 1
+    ? `1 Termin bleibt erhalten, weil er ${reason} ist.`
+    : `${kept} Termine bleiben erhalten, weil sie ${reason} sind.`
+  const deletedText = deleted === 0
+    ? 'Es wurde kein Termin gelöscht.'
+    : deleted === 1 ? '1 Termin wurde gelöscht.' : `${deleted} Termine wurden gelöscht.`
+  return `${deletedText} ${keptText}`
+}

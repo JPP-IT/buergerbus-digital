@@ -1,5 +1,6 @@
 import {
   createEmptySeriesForm,
+  describeSeriesDeletion,
   describeSeriesResult,
   describeSeriesRule,
   getSeriesDates,
@@ -65,3 +66,9 @@ assertEqual(describeSeriesResult(0, 0), null, 'alle Termine geändert')
 assertEqual(describeSeriesResult(3, 0), 'Die Serie wurde gespeichert. 3 Termine blieben unverändert, weil sie einzeln geändert, abgeschlossen oder abgehakt sind.', 'drei Termine unverändert')
 assertEqual(describeSeriesResult(1, 1), 'Die Serie wurde gespeichert. 1 Termin blieb unverändert, weil er einzeln geändert, abgeschlossen oder abgehakt ist. 1 Termin behält seinen eigenen Fahrer.', 'einer unverändert, einer mit eigenem Fahrer')
 assertEqual(describeSeriesResult(0, 2), 'Die Serie wurde gespeichert. 2 Termine behalten ihren eigenen Fahrer.', 'zwei mit eigenem Fahrer')
+
+// F09: deleting dates of a series says which ones stayed, also when none went.
+assertEqual(describeSeriesDeletion(4, 0, true), null, 'alle Termine gelöscht')
+assertEqual(describeSeriesDeletion(0, 4, true), 'Es wurde kein Termin gelöscht. 4 Termine bleiben erhalten, weil sie vergangen, abgeschlossen oder abgehakt sind.', 'alle Termine vergangen')
+assertEqual(describeSeriesDeletion(2, 1, false), '2 Termine wurden gelöscht. 1 Termin bleibt erhalten, weil er abgeschlossen oder abgehakt ist.', 'ab diesem Termin, einer abgehakt')
+assertEqual(describeSeriesDeletion(1, 2, true), '1 Termin wurde gelöscht. 2 Termine bleiben erhalten, weil sie vergangen, abgeschlossen oder abgehakt sind.', 'ganze Serie, zwei vergangen')

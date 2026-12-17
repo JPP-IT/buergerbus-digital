@@ -114,7 +114,7 @@ export function PassengerRow({
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           Fahrgast {passengerIndex + 1}
         </div>
 

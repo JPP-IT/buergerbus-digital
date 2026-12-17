@@ -200,7 +200,9 @@ export async function meldeFahrerAn(fahrtId: number) {
   })
 
   if (!res.ok) {
-    throw await readError(res, 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.')
+    throw await readError(res, res.status >= 500
+      ? 'Die Anmeldung zu dieser Fahrt hat nicht geklappt.'
+      : 'Die Anmeldung zu dieser Fahrt ist nicht mehr möglich.')
   }
 
   return await res.json()
@@ -212,7 +214,9 @@ export async function meldeFahrerAb(fahrtId: number) {
   })
 
   if (!res.ok) {
-    throw await readError(res, 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.')
+    throw await readError(res, res.status >= 500
+      ? 'Die Abmeldung von dieser Fahrt hat nicht geklappt.'
+      : 'Die Abmeldung von dieser Fahrt ist nicht mehr möglich.')
   }
 
   return await res.json()

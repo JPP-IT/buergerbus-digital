@@ -13,7 +13,7 @@ const texts = {
     invalidLink: 'Der Reset-Link ist ungültig oder unvollständig.',
     submit: 'Passwort speichern',
     success: 'Passwort wurde erfolgreich zurückgesetzt. Du wirst zur Anmeldung weitergeleitet.',
-    failure: 'Das Passwort konnte gerade nicht gesetzt werden. Bitte versuche es später noch einmal.',
+    failure: 'Das Passwort konnte gerade nicht gesetzt werden.',
   },
   invitation: {
     title: 'Konto aktivieren',
@@ -21,7 +21,7 @@ const texts = {
     invalidLink: 'Der Einladungslink ist ungültig oder unvollständig.',
     submit: 'Konto aktivieren',
     success: 'Dein Konto ist jetzt aktiv. Du wirst zur Anmeldung weitergeleitet.',
-    failure: 'Dein Konto konnte gerade nicht aktiviert werden. Bitte versuche es später noch einmal.',
+    failure: 'Dein Konto konnte gerade nicht aktiviert werden.',
   },
 }
 

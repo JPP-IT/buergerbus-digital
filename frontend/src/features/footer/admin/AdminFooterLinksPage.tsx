@@ -219,9 +219,9 @@ function AdminFooterLinksPage() {
                 {links.map((link) => (
                   <article key={link.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <h3 className="text-lg font-semibold text-slate-900">{link.label}</h3>
-                        <p className="text-sm text-slate-500">
+                        <p className="break-all text-sm text-slate-500">
                           {link.linkType === 1 ? `/pages/${link.sitePageSlug ?? ''}` : link.externalUrl}
                         </p>
                       </div>

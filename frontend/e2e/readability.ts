@@ -92,8 +92,23 @@ export function findTextSizeProblems({ root, body, characters }: Awaited<ReturnT
   return problems
 }
 
+// axe leaves out text that is scrolled out of sight inside a dialog, without listing it as undecided. So
+// every dialog is checked again at each step from its top to its end.
+async function findProblemsWhileScrolling(page: Page) {
+  const found = new Set(await findAccessibilityProblems(page))
+  for (const area of await page.locator('[role="dialog"] .overflow-y-auto').all()) {
+    const { height, total } = await area.evaluate(element => ({ height: element.clientHeight, total: element.scrollHeight }))
+    for (let top = height * 0.8; top < total - height * 0.2; top += height * 0.8) {
+      await area.evaluate((element, y) => { element.scrollTop = y }, top)
+      for (const problem of await findAccessibilityProblems(page)) found.add(problem)
+    }
+    await area.evaluate(element => { element.scrollTop = 0 })
+  }
+  return [...found]
+}
+
 // Soft, so that one run lists every problem of the view.
 export async function expectReadable(page: Page) {
-  expect.soft(await findAccessibilityProblems(page), `contrast at least ${MIN_CONTRAST}:1 and WCAG 2.1 AA`).toEqual([])
+  expect.soft(await findProblemsWhileScrolling(page), `contrast at least ${MIN_CONTRAST}:1 and WCAG 2.1 AA`).toEqual([])
   expect.soft(findTextSizeProblems(await measureText(page)), `base text at least ${BASE_TEXT_PX} px`).toEqual([])
 }

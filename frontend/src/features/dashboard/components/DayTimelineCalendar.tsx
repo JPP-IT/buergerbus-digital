@@ -6,6 +6,7 @@ import { formatHourLabel } from "../utils/calendarViewUtils";
 import { buildDayTimelineRideLayout } from "../utils/rideTimelineLayout";
 import { getRideTimelineRange } from "../utils/rideTimelineUtils";
 import {
+  continuesFromDayBefore,
   getDayTimelineRideDisplayTime,
   getDayTimelineRideTitle,
   getRideCalendarTitle,
@@ -78,20 +79,29 @@ export function DayTimelineCalendar({
   }, [selectedDate, selectedDayRides]);
 
   // The day opens shortly before its first ride instead of at midnight, which on a phone shows only the night.
+  // A rental going on from the day before starts at midnight and does not count.
   // Only a new day or a new first ride scrolls, a reload of the rides keeps where the user scrolled to.
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const dayKey = selectedDate.toDateString();
   const firstStartMinutes = dayTimelineRides.reduce<number | null>(
-    (first, entry) => (first === null || entry.startMinutes < first ? entry.startMinutes : first),
+    (first, entry) =>
+      !continuesFromDayBefore(entry.ride, selectedDate) && (first === null || entry.startMinutes < first)
+        ? entry.startMinutes
+        : first,
     null,
   );
+  // A bar carries its title in the middle. Of a rental that only ends on this day that may lie above the morning,
+  // so the day then opens up to four hours before it.
+  const firstEndMinutes = Math.min(...dayTimelineRides.map((entry) => entry.endMinutes));
+  const startMinutes =
+    firstStartMinutes !== null
+      ? Math.max(0, firstStartMinutes - 30)
+      : Math.min(DAY_TIMELINE_DEFAULT_START_MINUTES, Math.max(0, firstEndMinutes / 2 - 240));
   useEffect(() => {
     const scroller = timelineScrollRef.current;
     if (!scroller) return;
-    const startMinutes =
-      firstStartMinutes === null ? DAY_TIMELINE_DEFAULT_START_MINUTES : Math.max(0, firstStartMinutes - 30);
     scroller.scrollTop = (startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT;
-  }, [dayKey, firstStartMinutes]);
+  }, [dayKey, startMinutes]);
 
   const dayTimelineUnscheduledRides = useMemo(() => {
     return selectedDayRides.filter(
@@ -199,7 +209,7 @@ export function DayTimelineCalendar({
                           className={`block rounded-full border border-white/30 bg-black/15 text-center font-semibold text-white ${
                             showFullRentalPeriod
                               ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
-                              : `truncate py-0 text-xs leading-tight sm:px-1.5 ${columnCount > 2 ? "px-0" : "px-1.5"}`
+                              : `truncate py-0 text-xs leading-tight sm:px-1.5 ${columnCount > 1 ? "px-0" : "px-1.5"}`
                           }`}
                         >
                           {columnCount > 2 && !showFullRentalPeriod ? (
@@ -208,7 +218,12 @@ export function DayTimelineCalendar({
                               <span className="hidden lg:inline">{displayTime || "---"}</span>
                             </>
                           ) : (
-                            displayTime || "---"
+                            <>
+                              {(displayTime || "---").replace(/ Uhr$/, "")}
+                              {displayTime?.endsWith(" Uhr") ? (
+                                <span className={columnCount === 2 ? "hidden sm:inline" : undefined}> Uhr</span>
+                              ) : null}
+                            </>
                           )}
                         </span>
 
