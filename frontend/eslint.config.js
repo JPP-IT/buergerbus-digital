@@ -10,7 +10,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 // second finds common words written with "ue", "ae" or "oe" ("ungueltig" instead of
 // "ungültig"). It only looks at text with a space, so API values such as 'Rueckfahrt'
 // or 'geaendertAm' stay allowed.
-const brokenEncoding = String.raw`Ã[\u0080-¿Œ-Ÿ–-™]|â€`
+const brokenEncoding = String.raw`[ÂÃâ][\u0080-¿ŒœŠšŸŽžƒˆ˜–-›€™]|ð[\u009fŸ]|\ufffd`
 const asciiUmlautWords = String.raw`^(?=[\s\S]*\s)[\s\S]*\b\w*(?:fuer|ueber|zurueck|moeglich|koenn|muess|aender|loesch|pruef|waehl|gueltig|kapazitaet|schaeden|faellig|naechst|spaeter|oeffn|fahrgaest|bestaetig|fuehr|zaehl|hoechst|groess|maessig|gemaess|taeglich|woechentlich)`
 const umlautRule = (pattern, flags = '') => [
   `Literal[value=/${pattern}/${flags}]`,
