@@ -1040,6 +1040,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("EmailHistoryRetentionDays")
                         .HasColumnType("int");
 
+                    b.Property<int>("InactivePassengerRetentionDays")
+                        .HasColumnType("int");
+
                     b.Property<bool>("EnableDriverAssignmentEmails")
                         .HasColumnType("tinyint(1)");
 

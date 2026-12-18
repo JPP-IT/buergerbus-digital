@@ -53,6 +53,9 @@ type BackendFahrgastDto = {
   vorname: string
   nachname: string
   telefonnummer?: string | null
+  festnetznummer?: string | null
+  handynummer?: string | null
+  hinweise?: string | null
 }
 
 type BackendTeilstreckeDto = {
@@ -211,6 +214,9 @@ function mapTeilnehmerToPassengers(
       saveAsGuest: false,
       name: fullName,
       phone: safeText(item.telefonnummer),
+      festnetznummer: safeText(wayThere?.fahrgast?.festnetznummer),
+      handynummer: safeText(wayThere?.fahrgast?.handynummer),
+      hinweise: safeText(wayThere?.fahrgast?.hinweise),
       pickupAddress: safeText(wayThere?.abholadresse ?? item.adresse),
       destinationAddress: safeText(wayThere?.zieladresse),
       time: extractHourMinute(wayThere?.startzeit),

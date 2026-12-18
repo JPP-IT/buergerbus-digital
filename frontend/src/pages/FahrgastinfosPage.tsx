@@ -6,10 +6,14 @@ import { PassengerHeader } from '../features/passengers/components/PassengerHead
 import { PassengerSearchBar } from '../features/passengers/components/PassengerSearchBar'
 import { PassengerTable } from '../features/passengers/components/PassengerTable'
 import {
+  applyGuestStatusFilter,
   createEmptyForm,
   createFormFromGuest,
   filterGuests,
+  sortGuestsByLastName,
   toFahrgastUpsertRequest,
+  type PassengerNameSortOrder,
+  type PassengerStatusFilter,
 } from '../features/passengers/utils'
 import {
   createFahrgast,
@@ -40,6 +44,8 @@ function FahrgastinfosPage() {
   const [deleteError, setDeleteError] = useState('')
   const [selectedGuestId, setSelectedGuestId] = useState<number | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<PassengerStatusFilter>('all')
+  const [nameSortOrder, setNameSortOrder] = useState<PassengerNameSortOrder>('az')
   const [editForm, setEditForm] = useState<FahrgastFormData>(createEmptyForm())
   const [createForm, setCreateForm] = useState<FahrgastFormData>(createEmptyForm())
   const [initiatives, setInitiatives] = useState<Initiative[]>([])
@@ -48,9 +54,15 @@ function FahrgastinfosPage() {
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
 
   const selectedGuest = guests.find((entry) => entry.id === selectedGuestId) ?? null
-  const filteredGuests = filterGuests(
-    initiativeFilterId == null ? guests : guests.filter((guest) => guest.initiativeId === initiativeFilterId),
-    searchQuery,
+  const filteredGuests = sortGuestsByLastName(
+    applyGuestStatusFilter(
+      filterGuests(
+        initiativeFilterId == null ? guests : guests.filter((guest) => guest.initiativeId === initiativeFilterId),
+        searchQuery,
+      ),
+      statusFilter,
+    ),
+    nameSortOrder,
   )
 
   useEffect(() => {
@@ -175,13 +187,7 @@ function FahrgastinfosPage() {
       }
 
       const savedGuest = await updateFahrgast(selectedGuest.id, payload)
-      setGuests((prev) =>
-        prev.map((entry) => (entry.id === selectedGuest.id ? savedGuest : entry)).filter((entry) => entry.aktiv),
-      )
-
-      if (!savedGuest.aktiv) {
-        setSelectedGuestId(null)
-      }
+      setGuests((prev) => prev.map((entry) => (entry.id === selectedGuest.id ? savedGuest : entry)))
 
       setIsEditModalOpen(false)
     } catch (err) {
@@ -259,8 +265,8 @@ function FahrgastinfosPage() {
 
       const savedGuest = await createFahrgast(payload)
 
-      setGuests((prev) => (savedGuest.aktiv ? [...prev, savedGuest] : prev))
-      setSelectedGuestId(savedGuest.aktiv ? savedGuest.id : null)
+      setGuests((prev) => [...prev, savedGuest])
+      setSelectedGuestId(savedGuest.id)
       setIsCreateModalOpen(false)
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Fahrgast konnte nicht angelegt werden.')
@@ -282,19 +288,45 @@ function FahrgastinfosPage() {
             <h1 className="text-3xl font-bold tracking-tight text-slate-800 sm:text-4xl">Fahrgastinfos</h1>
 
             <PassengerSearchBar searchQuery={searchQuery} onSearchQueryChange={setSearchQuery} />
-            {isAdmin ? (
-              <label className="mt-3 block max-w-sm text-sm font-semibold text-slate-700">
-                Initiative filtern
+            <div className={`mt-3 grid gap-3 ${isAdmin ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'} lg:max-w-4xl`}>
+              <label className="text-sm font-semibold text-slate-700">
+                Status
                 <select
-                  value={initiativeFilterId ?? ''}
-                  onChange={(event) => setInitiativeFilterId(event.target.value ? Number(event.target.value) : null)}
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value as PassengerStatusFilter)}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                 >
-                  <option value="">Alle Initiativen</option>
-                  {initiatives.map((initiative) => <option key={initiative.id} value={initiative.id}>{initiative.name}</option>)}
+                  <option value="all">Alle</option>
+                  <option value="active">Aktiv</option>
+                  <option value="inactive">Inaktiv</option>
                 </select>
               </label>
-            ) : null}
+
+              <label className="text-sm font-semibold text-slate-700">
+                Nachname sortieren
+                <select
+                  value={nameSortOrder}
+                  onChange={(event) => setNameSortOrder(event.target.value as PassengerNameSortOrder)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                >
+                  <option value="az">A-Z</option>
+                  <option value="za">Z-A</option>
+                </select>
+              </label>
+              {isAdmin ? (
+                <label className="text-sm font-semibold text-slate-700">
+                  Initiative filtern
+                  <select
+                    value={initiativeFilterId ?? ''}
+                    onChange={(event) => setInitiativeFilterId(event.target.value ? Number(event.target.value) : null)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                  >
+                    <option value="">Alle Initiativen</option>
+                    {initiatives.map((initiative) => <option key={initiative.id} value={initiative.id}>{initiative.name}</option>)}
+                  </select>
+                </label>
+              ) : null}
+            </div>
           </div>
 
           {deleteError ? (

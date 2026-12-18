@@ -133,6 +133,26 @@ export function PassengerFormDialog({
             </div>
 
             <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Festnetznummer</label>
+              <input
+                type="text"
+                value={form.festnetznummer ?? ''}
+                onChange={(event) => onFieldChange('festnetznummer', event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Handynummer</label>
+              <input
+                type="text"
+                value={form.handynummer ?? ''}
+                onChange={(event) => onFieldChange('handynummer', event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+              />
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Letzte Nutzung</label>
               <input
                 type="date"
@@ -180,6 +200,17 @@ export function PassengerFormDialog({
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm text-slate-700 sm:py-2"
                 />
               )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className={ui.label}>Hinweise</label>
+              <textarea
+                value={form.hinweise ?? ''}
+                onChange={(event) => onFieldChange('hinweise', event.target.value)}
+                rows={3}
+                maxLength={1000}
+                className={ui.field}
+              />
             </div>
 
             <div className="sm:col-span-2">

@@ -30,7 +30,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
     /// <summary>Returns the values it replaced as well, read from the database and not from the cache.</summary>
     public async Task<(SystemSettingsDto Before, SystemSettings After)> UpdateAsync(SystemSettingsDto request, int userId, CancellationToken cancellationToken)
     {
-        if (request.TemporaryParticipantRetentionDays is < 1 or > 365 || request.DefaultRideDurationMinutes is < 15 or > 1440 || request.MaxEmailAttempts is < 1 or > 5 || request.EmailHistoryRetentionDays is < 1 or > 3650 || request.MaxEmailsPerMinute is < 1 or > 500
+        if (request.TemporaryParticipantRetentionDays is < 1 or > 365 || request.InactivePassengerRetentionDays is < 1 or > MaxRetentionDays || request.DefaultRideDurationMinutes is < 15 or > 1440 || request.MaxEmailAttempts is < 1 or > 5 || request.EmailHistoryRetentionDays is < 1 or > 3650 || request.MaxEmailsPerMinute is < 1 or > 500
             || request.AuditLogRetentionDays < MinAuditLogRetentionDays || request.AuditLogRetentionDays > MaxRetentionDays
             || request.NotificationRetentionDays is < 1 or > MaxRetentionDays)
             throw new ArgumentOutOfRangeException(nameof(request), "Die Einstellungen liegen außerhalb der erlaubten Grenzen.");
@@ -38,6 +38,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         if (settings is null) { settings = new SystemSettings(); db.SystemSettings.Add(settings); }
         var before = ToDto(settings);
         settings.TemporaryParticipantRetentionDays = request.TemporaryParticipantRetentionDays;
+        settings.InactivePassengerRetentionDays = request.InactivePassengerRetentionDays;
         settings.EnableDriverAssignmentEmails = request.EnableDriverAssignmentEmails;
         settings.EnableSelfRegistrationEmails = request.EnableSelfRegistrationEmails;
         settings.DefaultRideDurationMinutes = request.DefaultRideDurationMinutes;
@@ -61,7 +62,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
     public static SystemSettingsDto ToDto(SystemSettings item)
     {
         var normalized = Normalize(item);
-        return new(normalized.TemporaryParticipantRetentionDays, normalized.EnableDriverAssignmentEmails, normalized.EnableSelfRegistrationEmails, normalized.DefaultRideDurationMinutes, normalized.ShowDashboardNotifications, normalized.MaxEmailAttempts, normalized.EmailHistoryRetentionDays, normalized.MaxEmailsPerMinute, normalized.EnableEmailHistoryCleanup, normalized.AuditLogRetentionDays, normalized.NotificationRetentionDays, normalized.UpdatedAtUtc);
+        return new(normalized.TemporaryParticipantRetentionDays, normalized.InactivePassengerRetentionDays, normalized.EnableDriverAssignmentEmails, normalized.EnableSelfRegistrationEmails, normalized.DefaultRideDurationMinutes, normalized.ShowDashboardNotifications, normalized.MaxEmailAttempts, normalized.EmailHistoryRetentionDays, normalized.MaxEmailsPerMinute, normalized.EnableEmailHistoryCleanup, normalized.AuditLogRetentionDays, normalized.NotificationRetentionDays, normalized.UpdatedAtUtc);
     }
 
     private static SystemSettings Normalize(SystemSettings settings)
@@ -74,6 +75,7 @@ public sealed class SystemSettingsService(AppDbContext db, IMemoryCache cache)
         if (settings.MaxEmailsPerMinute < 1) settings.MaxEmailsPerMinute = 100;
         if (legacyOutboxDefaults) settings.EnableEmailHistoryCleanup = true;
         // A missing period must never mean "delete everything".
+        if (settings.InactivePassengerRetentionDays < 1) settings.InactivePassengerRetentionDays = 60;
         if (settings.AuditLogRetentionDays < 1) settings.AuditLogRetentionDays = SystemSettings.DefaultRetentionDays;
         if (settings.NotificationRetentionDays < 1) settings.NotificationRetentionDays = SystemSettings.DefaultRetentionDays;
         return settings;

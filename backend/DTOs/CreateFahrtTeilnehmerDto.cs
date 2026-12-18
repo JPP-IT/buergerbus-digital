@@ -19,7 +19,10 @@ public record CreateFahrtTeilnehmerDto(
     string? Hilfsmittel = null,
     DateTime? Terminzeit = null,
     CreateRueckfahrtDto? Rueckfahrt = null,
-    int? Id = null);
+    int? Id = null,
+    string? Festnetznummer = null,
+    string? Handynummer = null,
+    string? Hinweise = null);
 
 // The way back of one passenger with its own pickup place and time.
 public record CreateRueckfahrtDto(
