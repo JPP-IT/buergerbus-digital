@@ -7,6 +7,7 @@ public class SystemSettings
 
     public int Id { get; set; }
     public int TemporaryParticipantRetentionDays { get; set; } = 7;
+    public int InactivePassengerRetentionDays { get; set; } = 60;
     public bool EnableDriverAssignmentEmails { get; set; } = true;
     public bool EnableSelfRegistrationEmails { get; set; } = true;
     public int DefaultRideDurationMinutes { get; set; } = 60;

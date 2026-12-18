@@ -31,6 +31,9 @@ export function createEmptyForm(): FahrgastFormData {
     email: '',
     telefonnummer: '',
     bemerkung: '',
+    festnetznummer: '',
+    handynummer: '',
+    hinweise: '',
     letzteNutzung: '',
     aktiv: 'true',
     initiativeId: '',
@@ -48,6 +51,34 @@ export function filterGuests(guests: Fahrgast[], searchQuery: string) {
     })
 }
 
+export type PassengerStatusFilter = 'all' | 'active' | 'inactive'
+export type PassengerNameSortOrder = 'az' | 'za'
+
+export function applyGuestStatusFilter(guests: Fahrgast[], statusFilter: PassengerStatusFilter) {
+  if (statusFilter === 'active') {
+    return guests.filter((entry) => entry.aktiv)
+  }
+
+  if (statusFilter === 'inactive') {
+    return guests.filter((entry) => !entry.aktiv)
+  }
+
+  return guests
+}
+
+export function sortGuestsByLastName(guests: Fahrgast[], order: PassengerNameSortOrder) {
+  const sortedGuests = [...guests].sort((first, second) => {
+    const byLastName = first.nachname.localeCompare(second.nachname, 'de', { sensitivity: 'base' })
+    if (byLastName !== 0) {
+      return byLastName
+    }
+
+    return first.vorname.localeCompare(second.vorname, 'de', { sensitivity: 'base' })
+  })
+
+  return order === 'za' ? sortedGuests.reverse() : sortedGuests
+}
+
 export function toFahrgastUpsertRequest(
   form: FahrgastFormData,
   options: { isAdmin: boolean },
@@ -58,6 +89,9 @@ export function toFahrgastUpsertRequest(
   const email = normalizeFahrgastText(form.email).trim()
   const telefonnummer = normalizeFahrgastText(form.telefonnummer).trim()
   const bemerkung = normalizeFahrgastText(form.bemerkung).trim()
+  const festnetznummer = normalizeFahrgastText(form.festnetznummer).trim()
+  const handynummer = normalizeFahrgastText(form.handynummer).trim()
+  const hinweise = normalizeFahrgastText(form.hinweise).trim()
   const letzteNutzung = normalizeFahrgastText(form.letzteNutzung).trim()
 
   const payload: FahrgastUpsertRequest = {
@@ -67,6 +101,9 @@ export function toFahrgastUpsertRequest(
     email: email || null,
     telefonnummer: telefonnummer || null,
     bemerkung: bemerkung || null,
+    festnetznummer: festnetznummer || null,
+    handynummer: handynummer || null,
+    hinweise: hinweise || null,
     letzteNutzung: letzteNutzung ? `${letzteNutzung}T00:00:00Z` : null,
     aktiv: form.aktiv === 'true',
   }

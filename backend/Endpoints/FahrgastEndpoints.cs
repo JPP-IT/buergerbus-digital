@@ -158,6 +158,9 @@ public static class FahrgastEndpoints
                 Email = request.Email,
                 Telefonnummer = request.Telefonnummer,
                 Bemerkung = request.Bemerkung,
+                Festnetznummer = request.Festnetznummer,
+                Handynummer = request.Handynummer,
+                Hinweise = request.Hinweise,
                 AngelegtAm = DateTime.UtcNow,
                 GeaendertAm = null,
                 LetzteNutzung = DateTime.UtcNow,
@@ -258,6 +261,9 @@ public static class FahrgastEndpoints
             fahrgast.Email = request.Email;
             fahrgast.Telefonnummer = request.Telefonnummer;
             fahrgast.Bemerkung = request.Bemerkung;
+            fahrgast.Festnetznummer = request.Festnetznummer;
+            fahrgast.Handynummer = request.Handynummer;
+            fahrgast.Hinweise = request.Hinweise;
             fahrgast.GeaendertAm = DateTime.UtcNow;
             fahrgast.InitiativeId = targetInitiativeId;
             // A ride in the future counts until then.
@@ -344,6 +350,9 @@ public static class FahrgastEndpoints
         fahrgast.Email = null;
         fahrgast.Telefonnummer = string.Empty;
         fahrgast.Bemerkung = null;
+        fahrgast.Festnetznummer = null;
+        fahrgast.Handynummer = null;
+        fahrgast.Hinweise = null;
         fahrgast.Aktiv = false;
         fahrgast.GeaendertAm = DateTime.UtcNow;
 

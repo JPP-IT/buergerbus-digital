@@ -10,6 +10,9 @@ export type FahrgastUpsertRequest = {
   email?: string | null
   telefonnummer?: string | null
   bemerkung?: string | null
+  festnetznummer?: string | null
+  handynummer?: string | null
+  hinweise?: string | null
   letzteNutzung?: string | null
   aktiv: boolean
   initiativeId?: number

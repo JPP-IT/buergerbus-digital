@@ -36,20 +36,23 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(180, settings.NotificationRetentionDays);
         Assert.Equal(180, settings.EmailHistoryRetentionDays);
         Assert.Equal(7, settings.TemporaryParticipantRetentionDays);
+        Assert.Equal(60, settings.InactivePassengerRetentionDays);
     }
 
     [MariaDbTheory]
-    [InlineData(29, 180)]
-    [InlineData(3651, 180)]
-    [InlineData(180, 0)]
-    [InlineData(180, 3651)]
-    public async Task PeriodsOutsideTheLimitsAreRefused(int auditLogDays, int notificationDays)
+    [InlineData(29, 180, 60)]
+    [InlineData(3651, 180, 60)]
+    [InlineData(180, 0, 60)]
+    [InlineData(180, 3651, 60)]
+    [InlineData(180, 180, 0)]
+    [InlineData(180, 180, 3651)]
+    public async Task PeriodsOutsideTheLimitsAreRefused(int auditLogDays, int notificationDays, int inactivePassengerDays)
     {
         var settings = await GetSettingsAsync();
         var admin = await api.ClientAsync(TestAccounts.AdminA);
 
         using var response = await admin.PutAsJsonAsync("/api/v1/admin/settings",
-            settings with { AuditLogRetentionDays = auditLogDays, NotificationRetentionDays = notificationDays });
+            settings with { AuditLogRetentionDays = auditLogDays, NotificationRetentionDays = notificationDays, InactivePassengerRetentionDays = inactivePassengerDays });
 
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
         Assert.Equal(settings.AuditLogRetentionDays, (await GetSettingsAsync()).AuditLogRetentionDays);

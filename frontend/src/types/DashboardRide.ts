@@ -18,6 +18,9 @@ export type PassengerForm = {
   saveAsGuest?: boolean
   name: string
   phone: string
+  festnetznummer?: string
+  handynummer?: string
+  hinweise?: string
   pickupAddress: string
   destinationAddress: string
   // Abholung. All times are wall-clock times in Europe/Berlin; a time before the departure of the ride is on

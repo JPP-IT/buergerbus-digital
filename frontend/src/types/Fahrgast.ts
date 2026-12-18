@@ -13,6 +13,12 @@ export interface FahrgastBackendDto {
   Telefonnummer?: string | null
   bemerkung?: string | null
   Bemerkung?: string | null
+  festnetznummer?: string | null
+  Festnetznummer?: string | null
+  handynummer?: string | null
+  Handynummer?: string | null
+  hinweise?: string | null
+  Hinweise?: string | null
   angelegtAm?: string
   AngelegtAm?: string
   geaendertAm?: string | null
@@ -35,6 +41,9 @@ export interface Fahrgast {
   email: string
   telefonnummer: string
   bemerkung: string
+  festnetznummer: string
+  handynummer: string
+  hinweise: string
   angelegtAm: string
   geaendertAm: string
   letzteNutzung: string
@@ -50,6 +59,9 @@ export interface FahrgastFormData {
   email: string
   telefonnummer: string
   bemerkung: string
+  festnetznummer: string
+  handynummer: string
+  hinweise: string
   letzteNutzung: string
   aktiv: 'true' | 'false'
   initiativeId: string
@@ -85,6 +97,9 @@ export function normalizeFahrgastFormData(guest: {
   email?: string | null
   telefonnummer?: string | null
   bemerkung?: string | null
+  festnetznummer?: string | null
+  handynummer?: string | null
+  hinweise?: string | null
   letzteNutzung?: string | null
   aktiv?: boolean | null
   initiativeId?: number | null
@@ -96,6 +111,9 @@ export function normalizeFahrgastFormData(guest: {
     email: normalizeFahrgastText(guest.email),
     telefonnummer: normalizeFahrgastText(guest.telefonnummer),
     bemerkung: normalizeFahrgastText(guest.bemerkung),
+    festnetznummer: normalizeFahrgastText(guest.festnetznummer),
+    handynummer: normalizeFahrgastText(guest.handynummer),
+    hinweise: normalizeFahrgastText(guest.hinweise),
     letzteNutzung: normalizeFahrgastText(guest.letzteNutzung).slice(0, 10),
     aktiv: guest.aktiv === false ? 'false' : 'true',
     initiativeId: guest.initiativeId != null ? String(guest.initiativeId) : '',
@@ -110,6 +128,9 @@ export function mapDtoToFahrgast(dto: FahrgastBackendDto): Fahrgast {
   const email = readFahrgastDtoField<string | null>(dto, 'email', 'Email')
   const telefonnummer = readFahrgastDtoField<string | null>(dto, 'telefonnummer', 'Telefonnummer')
   const bemerkung = readFahrgastDtoField<string | null>(dto, 'bemerkung', 'Bemerkung')
+  const festnetznummer = readFahrgastDtoField<string | null>(dto, 'festnetznummer', 'Festnetznummer')
+  const handynummer = readFahrgastDtoField<string | null>(dto, 'handynummer', 'Handynummer')
+  const hinweise = readFahrgastDtoField<string | null>(dto, 'hinweise', 'Hinweise')
   const angelegtAm = readFahrgastDtoField<string>(dto, 'angelegtAm', 'AngelegtAm') ?? ''
   const geaendertAm = readFahrgastDtoField<string | null>(dto, 'geaendertAm', 'GeaendertAm')
   const letzteNutzung = readFahrgastDtoField<string | null>(dto, 'letzteNutzung', 'LetzteNutzung')
@@ -125,6 +146,9 @@ export function mapDtoToFahrgast(dto: FahrgastBackendDto): Fahrgast {
     email: normalizeFahrgastText(email),
     telefonnummer: normalizeFahrgastText(telefonnummer),
     bemerkung: normalizeFahrgastText(bemerkung),
+    festnetznummer: normalizeFahrgastText(festnetznummer),
+    handynummer: normalizeFahrgastText(handynummer),
+    hinweise: normalizeFahrgastText(hinweise),
     angelegtAm,
     geaendertAm: normalizeFahrgastText(geaendertAm),
     letzteNutzung: normalizeFahrgastText(letzteNutzung),
@@ -141,6 +165,9 @@ export function mapFahrgastToDto(fahrgast: Fahrgast): FahrgastBackendDto {
   const email = normalizeFahrgastText(fahrgast.email).trim()
   const telefonnummer = normalizeFahrgastText(fahrgast.telefonnummer).trim()
   const bemerkung = normalizeFahrgastText(fahrgast.bemerkung).trim()
+  const festnetznummer = normalizeFahrgastText(fahrgast.festnetznummer).trim()
+  const handynummer = normalizeFahrgastText(fahrgast.handynummer).trim()
+  const hinweise = normalizeFahrgastText(fahrgast.hinweise).trim()
   const geaendertAm = normalizeFahrgastText(fahrgast.geaendertAm).trim()
 
   return {
@@ -151,6 +178,9 @@ export function mapFahrgastToDto(fahrgast: Fahrgast): FahrgastBackendDto {
     Email: email ? email : null,
     Telefonnummer: telefonnummer ? telefonnummer : null,
     Bemerkung: bemerkung ? bemerkung : null,
+    Festnetznummer: festnetznummer ? festnetznummer : null,
+    Handynummer: handynummer ? handynummer : null,
+    Hinweise: hinweise ? hinweise : null,
     AngelegtAm: fahrgast.angelegtAm,
     GeaendertAm: geaendertAm ? geaendertAm : null,
     LetzteNutzung: normalizeFahrgastText(fahrgast.letzteNutzung) || null,

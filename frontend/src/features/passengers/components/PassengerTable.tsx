@@ -89,6 +89,16 @@ export function PassengerTable({
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.telefonnummer)}</dd>
                   </div>
 
+                  <div>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Festnetznummer</dt>
+                    <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.festnetznummer)}</dd>
+                  </div>
+
+                  <div>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Handynummer</dt>
+                    <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.handynummer)}</dd>
+                  </div>
+
                   {guest.email ? (
                     <div>
                       <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">E-Mail</dt>
@@ -105,6 +115,13 @@ export function PassengerTable({
                     <div>
                       <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkungen</dt>
                       <dd className="mt-1 break-words text-slate-800">{guest.bemerkung}</dd>
+                    </div>
+                  ) : null}
+
+                  {guest.hinweise ? (
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hinweise</dt>
+                      <dd className="mt-1 break-words text-slate-800">{guest.hinweise}</dd>
                     </div>
                   ) : null}
                 </dl>
@@ -127,15 +144,18 @@ export function PassengerTable({
               <th className="px-4 py-3 text-left font-semibold text-slate-700">Nachname</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-700">Adresse</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-700">Telefonnummer</th>
+              <th className="px-4 py-3 text-left font-semibold text-slate-700">Festnetznummer</th>
+              <th className="px-4 py-3 text-left font-semibold text-slate-700">Handynummer</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-700">E-Mail</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-700">Initiative</th>
+              <th className="px-4 py-3 text-left font-semibold text-slate-700">Hinweise</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-700">Bemerkungen</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td className="px-4 py-6 text-center text-sm text-slate-500" colSpan={8}>
+                <td className="px-4 py-6 text-center text-sm text-slate-500" colSpan={11}>
                   {'Fahrg\u00e4ste werden geladen...'}
                 </td>
               </tr>
@@ -156,14 +176,17 @@ export function PassengerTable({
                   <td className="px-4 py-3">{guest.nachname}</td>
                   <td className="px-4 py-3">{guest.adresse}</td>
                   <td className="px-4 py-3">{renderPhoneLink(guest.telefonnummer)}</td>
+                  <td className="px-4 py-3">{renderPhoneLink(guest.festnetznummer)}</td>
+                  <td className="px-4 py-3">{renderPhoneLink(guest.handynummer)}</td>
                   <td className="px-4 py-3">{renderEmailLink(guest.email)}</td>
                   <td className="px-4 py-3">{guest.initiativeName || '-'}</td>
+                  <td className="px-4 py-3">{guest.hinweise || '-'}</td>
                   <td className="px-4 py-3">{guest.bemerkung || '-'}</td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td className="px-4 py-6 text-center text-sm text-slate-500" colSpan={8}>
+                <td className="px-4 py-6 text-center text-sm text-slate-500" colSpan={11}>
                   {loadError || 'Kein Fahrgast vorhanden.'}
                 </td>
               </tr>

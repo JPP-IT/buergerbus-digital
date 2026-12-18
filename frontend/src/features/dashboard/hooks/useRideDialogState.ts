@@ -566,6 +566,9 @@ export function useRideDialogState({
               saveAsGuest: false,
               name: `${normalizePassengerText(selectedGuest.vorname)} ${normalizePassengerText(selectedGuest.nachname)}`.trim(),
               phone: normalizePassengerText(selectedGuest.telefonnummer),
+              festnetznummer: normalizePassengerText(selectedGuest.festnetznummer),
+              handynummer: normalizePassengerText(selectedGuest.handynummer),
+              hinweise: normalizePassengerText(selectedGuest.hinweise),
               pickupAddress: normalizePassengerText(selectedGuest.adresse),
             };
           }),
