@@ -41,7 +41,7 @@ function passenger(
   nachname: string,
   date: string,
   pickup: string,
-  extra: { rueckfahrt?: string; hilfsmittel?: string; begleitperson?: boolean } = {},
+  extra: { rueckfahrt?: string; hilfsmittel?: string; begleitperson?: boolean; handynummer?: string; festnetznummer?: string; hinweise?: string } = {},
 ) {
   const teilstrecken = [{
     id: id * 10,
@@ -73,6 +73,10 @@ function passenger(
     nachname,
     adresse: null,
     telefonnummer: '0170 1234567',
+    // F02: further numbers and notes of the passenger, kept with the ride.
+    festnetznummer: extra.festnetznummer ?? null,
+    handynummer: extra.handynummer ?? null,
+    hinweise: extra.hinweise ?? null,
     istAbgehakt: false,
     abgehaktAm: null,
     istTemporaer: true,
@@ -149,7 +153,13 @@ export function ride(id: number, date: string, start: string, overrides: Partial
 
 export function buildRides(date = today()) {
   const ownPassengers = [
-    passenger(101, 1, 'Anna', 'Testperson', date, '09:00', { rueckfahrt: '11:30', hilfsmittel: 'Rollator' }),
+    passenger(101, 1, 'Anna', 'Testperson', date, '09:00', {
+      rueckfahrt: '11:30',
+      hilfsmittel: 'Rollator',
+      handynummer: '0151 2345678',
+      festnetznummer: '(01234) 56 78-90',
+      hinweise: 'Klingel defekt, bitte vorher anrufen. Wartet bei Regen im Hausflur neben den Briefkästen.',
+    }),
     passenger(102, 1, 'Bernd', 'Beispielmann-Mustermann', date, '09:15', { begleitperson: true }),
   ]
   return [

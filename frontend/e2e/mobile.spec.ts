@@ -191,6 +191,10 @@ test.describe('F15 own ride', () => {
     await expect(passenger).toContainText('Rückfahrt')
     await expect(passenger).toContainText('11:30')
     await expect(passenger.getByRole('link', { name: '0170 1234567' })).toHaveAttribute('href', 'tel:01701234567')
+    // F02: every number can be called, and the notes are there without another tap.
+    await expect(passenger.getByRole('link', { name: '0151 2345678' })).toHaveAttribute('href', 'tel:01512345678')
+    await expect(passenger.getByRole('link', { name: '(01234) 56 78-90' })).toHaveAttribute('href', 'tel:01234567890')
+    await expect(passenger).toContainText('Klingel defekt, bitte vorher anrufen.')
     await expectMobileLayout(page)
 
     // The box follows the saved state: it is ticked once the ride has been loaded again.
