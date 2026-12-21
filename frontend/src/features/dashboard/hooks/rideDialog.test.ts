@@ -131,7 +131,7 @@ function unchanged({ teilnehmer, ...ride }: BackendFahrtDto): BackendFahrtWriteD
       const there = teilstrecken!.find(({ art }) => (art ?? 'Hinfahrt') === 'Hinfahrt')!
       const back = teilstrecken!.find(({ art }) => art === 'Rueckfahrt')
       return {
-        id, fahrgastId: fahrgastId ?? null, vorname, nachname, adresse: null, telefonnummer: telefonnummer ?? null, alsStammgastSpeichern: false, hatBegleitperson, hilfsmittel,
+        id, fahrgastId: fahrgastId ?? null, vorname, nachname, adresse: null, telefonnummer: telefonnummer ?? null, festnetznummer: null, handynummer: null, hinweise: null, alsStammgastSpeichern: false, hatBegleitperson, hilfsmittel,
         abholadresse: there.abholadresse, zieladresse: there.zieladresse, startzeit: there.startzeit ?? null, terminzeit: there.terminzeit ?? null, endzeit: there.endzeit ?? null,
         rueckfahrt: back ? { abholadresse: back.abholadresse, zieladresse: back.zieladresse, startzeit: back.startzeit ?? null, endzeit: back.endzeit ?? null } : null,
         reihenfolge: null, status: null,
@@ -149,7 +149,7 @@ async function check(label: string, from: BackendFahrtDto, steps: Step[], expect
   const byId = (list: BackendFahrtWriteDto['teilnehmer']) => [...list].sort((left, right) => (left.id ?? 999) - (right.id ?? 999))
   const passengers = before.teilnehmer.filter(({ id }) => expected.teilnehmer?.[id!] !== null).map((item) => ({ ...item, ...expected.teilnehmer?.[item.id!] }))
   const added = {
-    id: null, fahrgastId: null, vorname: '', nachname: '', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '',
+    id: null, fahrgastId: null, vorname: '', nachname: '', adresse: null, telefonnummer: null, festnetznummer: null, handynummer: null, hinweise: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '',
     startzeit: null, terminzeit: null, endzeit: null, rueckfahrt: null, reihenfolge: null, status: null,
   }
   assertEqual(result.sent && { ...result.sent, teilnehmer: byId(result.sent.teilnehmer) }, {
@@ -305,7 +305,7 @@ assertEqual([created.request, created.sent], ['POST /api/v1/rides', {
     bemerkung: null, status: 'Zugewiesen', fahrerId: 11, fahrzeugId: 3, initiativeId: 1, tour: null,
   },
   teilnehmer: [{
-    id: null, fahrgastId: null, vorname: 'Dora', nachname: 'Neu', adresse: null, telefonnummer: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '',
+    id: null, fahrgastId: null, vorname: 'Dora', nachname: 'Neu', adresse: null, telefonnummer: null, festnetznummer: null, handynummer: null, hinweise: null, alsStammgastSpeichern: false, hatBegleitperson: false, hilfsmittel: null, abholadresse: '', zieladresse: '',
     startzeit: '2026-12-20T23:30:00', terminzeit: null, endzeit: null, rueckfahrt: null, reihenfolge: null, status: null,
   }],
 }], 'neue Fahrt')

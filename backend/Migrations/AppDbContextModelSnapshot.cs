@@ -418,8 +418,17 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Festnetznummer")
+                        .HasColumnType("longtext");
+
                     b.Property<DateTime?>("GeaendertAm")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Handynummer")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Hinweise")
+                        .HasColumnType("longtext");
 
                     b.Property<int>("InitiativeId")
                         .HasColumnType("int");
@@ -1040,9 +1049,6 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("EmailHistoryRetentionDays")
                         .HasColumnType("int");
 
-                    b.Property<int>("InactivePassengerRetentionDays")
-                        .HasColumnType("int");
-
                     b.Property<bool>("EnableDriverAssignmentEmails")
                         .HasColumnType("tinyint(1)");
 
@@ -1051,6 +1057,9 @@ namespace BuergerbusAPI.Migrations
 
                     b.Property<bool>("EnableSelfRegistrationEmails")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("InactivePassengerRetentionDays")
+                        .HasColumnType("int");
 
                     b.Property<int>("MaxEmailAttempts")
                         .HasColumnType("int");
