@@ -7,7 +7,7 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
-[Trait("Bereich", "Fahrg‰ste")]
+[Trait("Bereich", "Fahrg√§ste")]
 [Trait("Anforderung", "F14")]
 public sealed class PassengerApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
@@ -82,7 +82,7 @@ public sealed class PassengerApiTests(SeededApiFixture api) : IClassFixture<Seed
 
         var stored = await api.WithDbAsync(db => db.Fahrgaeste.AsNoTracking().SingleAsync(item => item.Id == created.Id));
         Assert.False(stored.Aktiv);
-        Assert.Equal("Gelˆschter", stored.Vorname);
+        Assert.Equal("Gel√∂schter", stored.Vorname);
         Assert.Equal("Fahrgast", stored.Nachname);
         Assert.Equal(string.Empty, stored.Adresse);
         Assert.Equal(string.Empty, stored.Telefonnummer);
@@ -117,14 +117,14 @@ public sealed class PassengerApiTests(SeededApiFixture api) : IClassFixture<Seed
         await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, listOtherInitiative);
 
         using var getForeign = await dispatcherA.GetAsync($"/api/v1/passengers/{api.Data.PassengerB}");
-        await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, getForeign);
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, getForeign);
 
         var update = PassengerRequest(nachname: "Foreign", telefon: "040 777777", festnetz: null, handy: null, hinweise: null, aktiv: true);
         using var putForeign = await dispatcherA.PutAsJsonAsync($"/api/v1/passengers/{api.Data.PassengerB}", update);
-        await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, putForeign);
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, putForeign);
 
         using var deleteForeign = await dispatcherA.DeleteAsync($"/api/v1/passengers/{api.Data.PassengerB}");
-        await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, deleteForeign);
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, deleteForeign);
     }
 
     private static CreateFahrgastDto PassengerRequest(
@@ -137,7 +137,7 @@ public sealed class PassengerApiTests(SeededApiFixture api) : IClassFixture<Seed
         => new(
             Vorname: "Test",
             Nachname: nachname,
-            Adresse: "Teststraﬂe 1, 00000 Testort",
+            Adresse: "Teststra√üe 1, 00000 Testort",
             Email: null,
             Telefonnummer: telefon,
             Bemerkung: null,

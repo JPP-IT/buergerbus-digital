@@ -4,7 +4,7 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
-[Trait("Bereich", "Fahrg‰ste")]
+[Trait("Bereich", "Fahrg√§ste")]
 public sealed class FahrgastMapperTests
 {
     [Fact]
