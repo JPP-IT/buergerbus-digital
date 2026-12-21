@@ -84,7 +84,10 @@ public static class FahrtenMapper
                 .Select(ToDto)
                 .ToList(),
             teilnehmer.HatBegleitperson,
-            teilnehmer.Hilfsmittel
+            teilnehmer.Hilfsmittel,
+            teilnehmer.Festnetznummer,
+            teilnehmer.Handynummer,
+            teilnehmer.Hinweise
         );
     }
 
@@ -110,6 +113,9 @@ public static class FahrtenMapper
                     t.Fahrgast.Email,
                     t.Fahrgast.Telefonnummer,
                     t.Fahrgast.Bemerkung,
+                    t.Fahrgast.Festnetznummer,
+                    t.Fahrgast.Handynummer,
+                    t.Fahrgast.Hinweise,
                     t.Fahrgast.AngelegtAm,
                     t.Fahrgast.GeaendertAm,
                     t.Fahrgast.LetzteNutzung,
@@ -155,6 +161,9 @@ public static class FahrtenMapper
             AlsStammgastGespeichert = dto.AlsStammgastSpeichern,
             HatBegleitperson = dto.HatBegleitperson,
             Hilfsmittel = string.IsNullOrWhiteSpace(dto.Hilfsmittel) ? null : dto.Hilfsmittel.Trim(),
+            Festnetznummer = string.IsNullOrWhiteSpace(dto.Festnetznummer) ? null : dto.Festnetznummer.Trim(),
+            Handynummer = string.IsNullOrWhiteSpace(dto.Handynummer) ? null : dto.Handynummer.Trim(),
+            Hinweise = string.IsNullOrWhiteSpace(dto.Hinweise) ? null : dto.Hinweise.Trim(),
         };
     }
 

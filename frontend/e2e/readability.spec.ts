@@ -108,6 +108,8 @@ for (const theme of ['light', 'dark'] as const) {
       const day = await openToday(page)
       await day.getByRole('button', { name: 'Fahrgäste anzeigen: Arztfahrt und Einkauf mit Rückfahrt' }).click()
       await expect(day.getByRole('list', { name: 'Fahrgäste: Arztfahrt und Einkauf mit Rückfahrt' })).toContainText('Anna Testperson')
+      // F02: the box with the notes of the passenger, also in the dark theme.
+      await expect(day.getByRole('list', { name: 'Fahrgäste: Arztfahrt und Einkauf mit Rückfahrt' })).toContainText('Klingel defekt')
       await expectReadable(page)
     })
 

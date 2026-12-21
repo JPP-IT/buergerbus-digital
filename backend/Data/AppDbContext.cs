@@ -140,6 +140,14 @@ namespace BuergerbusAPI.Data
                 .Property(tp => tp.Hilfsmittel)
                 .HasMaxLength(200);
 
+            modelBuilder.Entity<FahrtTeilnehmer>()
+                .Property(tp => tp.Hinweise)
+                .HasMaxLength(Fahrgast.MaxHinweiseLength);
+
+            modelBuilder.Entity<Fahrgast>()
+                .Property(fg => fg.Hinweise)
+                .HasMaxLength(Fahrgast.MaxHinweiseLength);
+
             // FahrtTeilnehmer -> Teilstrecke (1:n)
 
             modelBuilder.Entity<Teilstrecke>()

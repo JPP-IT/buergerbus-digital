@@ -418,8 +418,18 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Festnetznummer")
+                        .HasColumnType("longtext");
+
                     b.Property<DateTime?>("GeaendertAm")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Handynummer")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Hinweise")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
 
                     b.Property<int>("InitiativeId")
                         .HasColumnType("int");
@@ -515,12 +525,22 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("FahrtId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Festnetznummer")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Handynummer")
+                        .HasColumnType("longtext");
+
                     b.Property<bool>("HatBegleitperson")
                         .HasColumnType("tinyint(1)");
 
                     b.Property<string>("Hilfsmittel")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Hinweise")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
 
                     b.Property<bool>("IstAbgehakt")
                         .HasColumnType("tinyint(1)");
@@ -1048,6 +1068,9 @@ namespace BuergerbusAPI.Migrations
 
                     b.Property<bool>("EnableSelfRegistrationEmails")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("InactivePassengerRetentionDays")
+                        .HasColumnType("int");
 
                     b.Property<int>("MaxEmailAttempts")
                         .HasColumnType("int");

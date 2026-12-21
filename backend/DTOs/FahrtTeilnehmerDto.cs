@@ -13,4 +13,7 @@ public record FahrtTeilnehmerDto(
     bool AlsStammgastGespeichert,
     List<TeilstreckeDto> Teilstrecken,
     bool HatBegleitperson = false,
-    string? Hilfsmittel = null);
+    string? Hilfsmittel = null,
+    string? Festnetznummer = null,
+    string? Handynummer = null,
+    string? Hinweise = null);

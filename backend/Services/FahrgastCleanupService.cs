@@ -30,8 +30,9 @@ public class FahrgastCleanupService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().ReadAsync();
 
-        var cutoff = DateTime.UtcNow.AddDays(-60); // hier wird gesetzt wie viele Tage vergangen sein müssen bis Aktiv = 0
+        var cutoff = DateTime.UtcNow.AddDays(-settings.InactivePassengerRetentionDays);
 
         var oldFahrgaeste = await db.Fahrgaeste
             .Where(f => f.Aktiv && f.LetzteNutzung < cutoff)

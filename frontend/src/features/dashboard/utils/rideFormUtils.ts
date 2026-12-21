@@ -18,6 +18,9 @@ export function createEmptyPassenger(id: number): PassengerForm {
     saveAsGuest: false,
     name: '',
     phone: '',
+    festnetznummer: '',
+    handynummer: '',
+    hinweise: '',
     pickupAddress: '',
     destinationAddress: '',
     time: '',
@@ -32,6 +35,9 @@ export function hasPassengerDraftContent(passenger: PassengerForm, type?: RideTy
     passenger.sourceGuestId ||
     passenger.name.trim() ||
     passenger.phone.trim() ||
+    passenger.festnetznummer?.trim() ||
+    passenger.handynummer?.trim() ||
+    passenger.hinweise?.trim() ||
     passenger.pickupAddress.trim() ||
     (type !== 'theme' && passenger.destinationAddress.trim()) ||
     passenger.time.trim() ||

@@ -19,6 +19,12 @@ Alles bis auf die einmaligen Fahrgäste löscht `RetentionCleanupService`. Die e
 anonymisiert `TemporaryParticipantCleanupService`, heute nur bei Fahrten mit Status „Abgeschlossen“.
 Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrgastverwaltung und folgen dort.
 
+**Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
+Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
+setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;
+unter „Fahrgastinfos“ lassen sie sich wieder aktiv setzen. Auch dieser Dienst liest die Frist direkt aus der
+Datenbank. Eine kürzere Frist braucht keine Rückfrage.
+
 - **Hinweise im Dashboard:** Mit Enddatum zählt die Frist ab dem Enddatum. Ohne Enddatum bleibt ein Hinweis,
   solange er eingeschaltet ist; ausgeschaltet zählt sie ab der letzten Änderung oder ab seinem Beginn, je
   nachdem, was später liegt. Ein ausgeschaltet vorbereiteter Hinweis für später bleibt also stehen.

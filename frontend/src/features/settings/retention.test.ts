@@ -9,6 +9,7 @@ function assertEqual(actual: unknown, expected: unknown) {
 
 const current: Settings = {
   temporaryParticipantRetentionDays: 7,
+  inactivePassengerRetentionDays: 60,
   enableDriverAssignmentEmails: true,
   enableSelfRegistrationEmails: true,
   defaultRideDurationMinutes: 60,
@@ -36,3 +37,6 @@ assertEqual(
 assertEqual(describeShorterPeriods(current, { ...current, emailHistoryRetentionDays: 90 }), ['Mailverlauf: 180 → 90 Tage'])
 const switchedOff = { ...current, enableEmailHistoryCleanup: false }
 assertEqual(describeShorterPeriods(switchedOff, { ...switchedOff, emailHistoryRetentionDays: 90 }), [])
+
+// Regular passengers are only set to inactive, nothing is deleted: a shorter period needs no question.
+assertEqual(describeShorterPeriods(current, { ...current, inactivePassengerRetentionDays: 30 }), [])

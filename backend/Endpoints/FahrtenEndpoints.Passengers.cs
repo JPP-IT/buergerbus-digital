@@ -285,6 +285,9 @@ public static partial class FahrtenEndpoints
         }
 
         var phone = string.IsNullOrWhiteSpace(request.Telefonnummer) ? null : request.Telefonnummer.Trim();
+        var landline = string.IsNullOrWhiteSpace(request.Festnetznummer) ? null : request.Festnetznummer.Trim();
+        var mobile = string.IsNullOrWhiteSpace(request.Handynummer) ? null : request.Handynummer.Trim();
+        var notes = string.IsNullOrWhiteSpace(request.Hinweise) ? null : request.Hinweise.Trim();
 
         // The ride keeps the name as it was when the passenger was entered, also if the master data changes later.
         if (passenger.Id == 0 || !IsSamePerson(passenger, request))
@@ -292,7 +295,9 @@ public static partial class FahrtenEndpoints
             var isSameRegular = request.FahrgastId.HasValue && request.FahrgastId == passenger.FahrgastId;
             var regular = request.FahrgastId.HasValue
                 ? await db.Fahrgaeste.SingleAsync(item => item.Id == request.FahrgastId.Value)
-                : request.AlsStammgastSpeichern && HasName(request) ? TakeSameOrNew(former, NewRegularPassenger(ride, request, phone)) : null;
+                : request.AlsStammgastSpeichern && HasName(request)
+                    ? TakeSameOrNew(former, NewRegularPassenger(ride, request, phone, landline, mobile, notes))
+                    : null;
 
             if (IsSomebodyElse(passenger, request, regular))
             {
@@ -315,6 +320,11 @@ public static partial class FahrtenEndpoints
         }
 
         passenger.Telefonnummer = phone;
+        // What the driver needs of the passenger belongs to the ride. The form fills it in from the master data when
+        // a regular passenger is chosen; a change here does not change the master data.
+        passenger.Festnetznummer = landline;
+        passenger.Handynummer = mobile;
+        passenger.Hinweise = notes;
         passenger.HatBegleitperson = request.HatBegleitperson;
         passenger.Hilfsmittel = string.IsNullOrWhiteSpace(request.Hilfsmittel) ? null : request.Hilfsmittel.Trim();
         segment.Abholadresse = request.Abholadresse.Trim();
@@ -390,12 +400,21 @@ public static partial class FahrtenEndpoints
         return same is not null && former.Remove(same) ? same : entered;
     }
 
-    private static Fahrgast NewRegularPassenger(Fahrten ride, CreateFahrtTeilnehmerDto request, string? phone) => new()
+    private static Fahrgast NewRegularPassenger(
+        Fahrten ride,
+        CreateFahrtTeilnehmerDto request,
+        string? phone,
+        string? landline,
+        string? mobile,
+        string? notes) => new()
     {
         Vorname = request.Vorname.Trim(),
         Nachname = request.Nachname.Trim(),
         Adresse = (string.IsNullOrWhiteSpace(request.Adresse) ? request.Abholadresse : request.Adresse).Trim(),
         Telefonnummer = phone,
+        Festnetznummer = landline,
+        Handynummer = mobile,
+        Hinweise = notes,
         AngelegtAm = DateTime.UtcNow,
         // The ride can be an old one. Then the cleanup would deactivate the passenger right away.
         LetzteNutzung = DateTime.UtcNow,

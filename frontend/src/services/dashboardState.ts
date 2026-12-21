@@ -84,6 +84,9 @@ type BackendFahrtTeilnehmerDto = {
   alsStammgastGespeichert: boolean
   hatBegleitperson?: boolean
   hilfsmittel?: string | null
+  festnetznummer?: string | null
+  handynummer?: string | null
+  hinweise?: string | null
   teilstrecken?: BackendTeilstreckeDto[] | null
 }
 
@@ -211,6 +214,9 @@ function mapTeilnehmerToPassengers(
       saveAsGuest: false,
       name: fullName,
       phone: safeText(item.telefonnummer),
+      festnetznummer: safeText(item.festnetznummer),
+      handynummer: safeText(item.handynummer),
+      hinweise: safeText(item.hinweise),
       pickupAddress: safeText(wayThere?.abholadresse ?? item.adresse),
       destinationAddress: safeText(wayThere?.zieladresse),
       time: extractHourMinute(wayThere?.startzeit),

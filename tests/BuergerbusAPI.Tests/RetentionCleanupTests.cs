@@ -36,20 +36,23 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(180, settings.NotificationRetentionDays);
         Assert.Equal(180, settings.EmailHistoryRetentionDays);
         Assert.Equal(7, settings.TemporaryParticipantRetentionDays);
+        Assert.Equal(60, settings.InactivePassengerRetentionDays);
     }
 
     [MariaDbTheory]
-    [InlineData(29, 180)]
-    [InlineData(3651, 180)]
-    [InlineData(180, 0)]
-    [InlineData(180, 3651)]
-    public async Task PeriodsOutsideTheLimitsAreRefused(int auditLogDays, int notificationDays)
+    [InlineData(29, 180, 60)]
+    [InlineData(3651, 180, 60)]
+    [InlineData(180, 0, 60)]
+    [InlineData(180, 3651, 60)]
+    [InlineData(180, 180, 0)]
+    [InlineData(180, 180, 3651)]
+    public async Task PeriodsOutsideTheLimitsAreRefused(int auditLogDays, int notificationDays, int inactivePassengerDays)
     {
         var settings = await GetSettingsAsync();
         var admin = await api.ClientAsync(TestAccounts.AdminA);
 
         using var response = await admin.PutAsJsonAsync("/api/v1/admin/settings",
-            settings with { AuditLogRetentionDays = auditLogDays, NotificationRetentionDays = notificationDays });
+            settings with { AuditLogRetentionDays = auditLogDays, NotificationRetentionDays = notificationDays, InactivePassengerRetentionDays = inactivePassengerDays });
 
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
         Assert.Equal(settings.AuditLogRetentionDays, (await GetSettingsAsync()).AuditLogRetentionDays);
@@ -158,6 +161,42 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
             Assert.True(await AuditLogExistsAsync(entry));
         });
     }
+
+    // F02.5: the period set by the administration counts, read past the cache like the deletion periods.
+    [MariaDbFact]
+    [Trait("Anforderung", "F02")]
+    public async Task RegularPassengersWithoutARideForTheSetPeriodBecomeInactive()
+    {
+        var before = await GetSettingsAsync();
+        await WithSettingsAsync(before with { InactivePassengerRetentionDays = 60 }, async () =>
+        {
+            await api.WithScopeAsync(services => services.GetRequiredService<SystemSettingsService>().GetAsync());
+            await api.WithDbAsync(db => db.SystemSettings.ExecuteUpdateAsync(setters => setters.SetProperty(item => item.InactivePassengerRetentionDays, 10)));
+            var longAgo = await AddRegularPassengerAsync(Now.AddDays(-11));
+            var recently = await AddRegularPassengerAsync(Now.AddDays(-9));
+
+            await new FahrgastCleanupService(api.Host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<FahrgastCleanupService>.Instance)
+                .DeactivateOldFahrgaeste();
+
+            var active = await api.WithDbAsync(db => db.Fahrgaeste.AsNoTracking()
+                .Where(item => item.Id == longAgo || item.Id == recently)
+                .ToDictionaryAsync(item => item.Id, item => item.Aktiv));
+            Assert.False(active[longAgo]);
+            Assert.True(active[recently]);
+        });
+    }
+
+    private Task<int> AddRegularPassengerAsync(DateTime lastRide) => api.WithDbAsync(async db =>
+    {
+        var passenger = new Fahrgast
+        {
+            InitiativeId = api.Data.InitiativeA, Vorname = "Testgast", Nachname = $"Inaktiv {Guid.NewGuid():N}", Adresse = "Teststraße 1, 00000 Testort",
+            Aktiv = true, AngelegtAm = lastRide, LetzteNutzung = lastRide
+        };
+        db.Fahrgaeste.Add(passenger);
+        await db.SaveChangesAsync();
+        return passenger.Id;
+    });
 
     [MariaDbFact]
     public async Task ProofsOfChangedSettingsAndOfDeletionsOutlastThePeriod()

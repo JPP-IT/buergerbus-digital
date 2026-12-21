@@ -4,6 +4,8 @@ namespace BuergerbusAPI.Models
 {
     public class Fahrgast
     {
+        public const int MaxHinweiseLength = 1000;
+
         public int Id { get; set; }
         public required string Vorname { get; set; }
         public required string Nachname { get; set; }
@@ -11,6 +13,9 @@ namespace BuergerbusAPI.Models
         public string? Email { get; set; }
         public string? Telefonnummer { get; set; }
         public string? Bemerkung { get; set; }
+        public string? Festnetznummer { get; set; }
+        public string? Handynummer { get; set; }
+        public string? Hinweise { get; set; }
         public DateTime AngelegtAm {  get; set; }
         public DateTime? GeaendertAm { get; set; }
         public DateTime? LetzteNutzung { get; set; }

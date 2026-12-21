@@ -38,8 +38,8 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 | Ist ein Fahrer eingetragen? | ja | ja | ja |
 | Titel | ja | ja | nur bei Themenfahrten |
 | Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein |
-| Name, Telefon, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein |
-| Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung) | ja | nein | nein |
+| Name, Telefon-, Handy- und Festnetznummer, Hinweise, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein |
+| Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung, Nummern und Hinweise der Fahrgastinfos) | ja | nein | nein |
 
 - Die Tour eines Fahrzeugs (F09) sehen alle Fahrer wie den Titel einer Themenfahrt. Sie darf deshalb keine Namen enthalten.
 - Ob eine fremde Fahrt zu einer Serie gehört, steht nicht in der Übersicht (`serieId`, `serie` und `serieEinzelnGeaendert` sind leer). Sonst ließen sich die Termine anderer Fahrer einander zuordnen.
@@ -47,7 +47,7 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 - `nurUebersicht` sagt der Oberfläche, dass Angaben fehlen. Sie lässt diese Felder weg und zeigt beim Aufklappen einer Standard- oder Themenfahrt einen Hinweis.
 - Ältere Fahrten können ohne Ende gespeichert sein, weil der erste Haken es früher gelöscht hat. In der Übersicht steht dann die letzte Ankunfts- oder Abholzeit, wie sie auch der Kalender für die eigene Fahrt zeigt.
 - Alte Fahrten ohne Teilstrecke haben die Abholadresse nur beim Fahrgast. Nur dann bekommt der Fahrer sie von dort.
-- Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten.
+- Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten. So stehen Handy- und Festnetznummer und die Hinweise (F02) an der Fahrt: Der Fahrtdialog übernimmt sie beim Auswählen eines Stammgasts aus den Fahrgastinfos, Änderungen dort gelten nur für diese Fahrt.
 
 ## Was Gäste sehen
 

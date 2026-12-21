@@ -288,7 +288,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
     private static object Damage(Sample _) => new CreateSchadenRequest("Testschaden", new DateTime(2026, 5, 1), null, "Offen");
 
     private static object Passenger(Sample of)
-        => new CreateFahrgastDto("Testgast", "Rechte", "Teststraße 1, 00000 Testort", null, null, null, null, true, of.InitiativeId);
+        => new CreateFahrgastDto("Testgast", "Rechte", "Teststraße 1, 00000 Testort", null, null, null, null, null, null, null, true, of.InitiativeId);
 
     private static object Notice(Sample of)
         => new AdminNotificationRequestDto("Testhinweis", "Testtext", AdminNotificationAudience.All, of.InitiativeId, default, DateTime.UtcNow, null, true);

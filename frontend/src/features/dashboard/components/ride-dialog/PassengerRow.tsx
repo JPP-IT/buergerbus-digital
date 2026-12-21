@@ -59,7 +59,7 @@ export function PassengerRow({
           .filter((guest) => guest.aktiv)
           .filter((guest) => {
             const searchable =
-              `${guest.vorname ?? ""} ${guest.nachname ?? ""} ${guest.adresse ?? ""} ${guest.telefonnummer ?? ""}`.toLowerCase();
+              `${guest.vorname ?? ""} ${guest.nachname ?? ""} ${guest.adresse ?? ""} ${guest.telefonnummer ?? ""} ${guest.festnetznummer ?? ""} ${guest.handynummer ?? ""} ${guest.hinweise ?? ""}`.toLowerCase();
 
             return searchable.includes(passengerSearchQuery);
           })
@@ -158,6 +158,11 @@ export function PassengerRow({
                   <span className="text-xs text-slate-500">
                     {guest.adresse ?? ""}
                   </span>
+                  {(guest.festnetznummer || guest.handynummer) ? (
+                    <span className="text-xs text-slate-500">
+                      {[guest.festnetznummer, guest.handynummer].filter(Boolean).join(" · ")}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -177,8 +182,11 @@ export function PassengerRow({
             Als Stammgast speichern
           </label>
         ) : (
-          <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700">
-            Stammgast ausgewählt
+          <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+            <p className="font-medium text-emerald-700">Stammgast ausgewählt</p>
+            <p className="mt-1">
+              Nummern und Hinweise kommen aus den Fahrgastinfos. Was du hier änderst, gilt nur für diese Fahrt.
+            </p>
           </div>
         )}
 
@@ -189,6 +197,26 @@ export function PassengerRow({
             updatePassengerField(passenger.id, "phone", event.target.value)
           }
           placeholder="Telefonnummer"
+          className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+        />
+
+        <input
+          type="text"
+          value={passenger.festnetznummer ?? ""}
+          onChange={(event) =>
+            updatePassengerField(passenger.id, "festnetznummer", event.target.value)
+          }
+          placeholder="Festnetznummer"
+          className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+        />
+
+        <input
+          type="text"
+          value={passenger.handynummer ?? ""}
+          onChange={(event) =>
+            updatePassengerField(passenger.id, "handynummer", event.target.value)
+          }
+          placeholder="Handynummer"
           className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
 
@@ -213,6 +241,17 @@ export function PassengerRow({
             className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
         )}
+
+        <textarea
+          value={passenger.hinweise ?? ""}
+          maxLength={1000}
+          onChange={(event) =>
+            updatePassengerField(passenger.id, "hinweise", event.target.value)
+          }
+          placeholder="Hinweise"
+          rows={2}
+          className="sm:col-span-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+        />
 
         <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
           {renderTimeField("time", "Abholung", "Abholung")}

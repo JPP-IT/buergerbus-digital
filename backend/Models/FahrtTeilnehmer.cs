@@ -14,6 +14,9 @@ namespace BuergerbusAPI.Models
         public string Nachname { get; set; } = string.Empty;
         public string? Adresse { get; set; }
         public string? Telefonnummer { get; set; }
+        public string? Festnetznummer { get; set; }
+        public string? Handynummer { get; set; }
+        public string? Hinweise { get; set; }
 
         public bool IstAbgehakt { get; set; }
         public DateTime? AbgehaktAm { get; set; }

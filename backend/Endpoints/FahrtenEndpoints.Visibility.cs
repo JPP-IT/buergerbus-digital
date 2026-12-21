@@ -93,5 +93,8 @@ public static partial class FahrtenEndpoints
             Art: segment.Art,
             Terminzeit: segment.Terminzeit)).ToList(),
         HatBegleitperson: passenger.HatBegleitperson,
-        Hilfsmittel: passenger.Hilfsmittel);
+        Hilfsmittel: passenger.Hilfsmittel,
+        Festnetznummer: passenger.Festnetznummer,
+        Handynummer: passenger.Handynummer,
+        Hinweise: passenger.Hinweise);
 }
