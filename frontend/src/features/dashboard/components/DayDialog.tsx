@@ -32,6 +32,50 @@ function getRideTimesText(ride: CalendarRide) {
   return formatTimeLabels(getRideTimeLabels(ride)) || getRideTimeSummary(ride);
 }
 
+type PassengerPhoneFields = { phone: string; handynummer?: string; festnetznummer?: string };
+
+// Every number of the passenger that is filled in, so the driver can try the next one.
+function getPassengerPhones(passenger: PassengerPhoneFields) {
+  return [
+    { label: "Telefon", number: passenger.phone },
+    { label: "Handy", number: passenger.handynummer ?? "" },
+    { label: "Festnetz", number: passenger.festnetznummer ?? "" },
+  ]
+    .map((entry) => ({ ...entry, number: entry.number.trim() }))
+    .filter((entry) => entry.number);
+}
+
+function PassengerPhoneList({ passenger }: { passenger: PassengerPhoneFields }) {
+  const phones = getPassengerPhones(passenger);
+  if (phones.length === 0) {
+    return <div className="mt-1 text-lg font-medium text-slate-800">-</div>;
+  }
+
+  return (
+    <ul className="mt-1 space-y-1">
+      {phones.map(({ label, number }) => {
+        const href = toTelHref(number);
+        return (
+          <li key={label} className="min-w-0">
+            {phones.length > 1 ? <span className="text-sm text-slate-600">{label}: </span> : null}
+            {href ? (
+              // On phones the number opens the dialler directly.
+              <a
+                href={href}
+                className="inline-flex min-h-11 max-w-full items-center break-all text-lg font-medium text-[#0053a0] underline underline-offset-4 hover:text-[#003d73]"
+              >
+                {number}
+              </a>
+            ) : (
+              <span className="break-all text-lg font-medium text-slate-800">{number}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // A driver sees passengers only on the own rides; other rides only say so.
 function getDriverDetailsToggleLabel(ride: CalendarRide, isOpen: boolean) {
   const subject = ride.isOverview ? "Details" : "Fahrgäste";
@@ -556,7 +600,6 @@ export function DayDialog({
                             {ride.passengers.map((passenger, passengerIndex) => {
                               const canEditChecks =
                                 canManagePassengerChecks(ride);
-                              const phoneHref = toTelHref(passenger.phone);
                               const furtherTimes = getPassengerTimeLabels(
                                 passenger,
                                 ride.time,
@@ -635,21 +678,19 @@ export function DayDialog({
                                         />
                                         Telefon
                                       </div>
-                                      {phoneHref ? (
-                                        // On phones the number opens the dialler directly.
-                                        <a
-                                          href={phoneHref}
-                                          className="mt-1 flex min-h-11 w-fit max-w-full items-center break-all text-lg font-medium text-[#0053a0] underline underline-offset-4 hover:text-[#003d73]"
-                                        >
-                                          {passenger.phone}
-                                        </a>
-                                      ) : (
-                                        <div className="mt-1 break-all text-lg font-medium text-slate-800">
-                                          {passenger.phone || "-"}
-                                        </div>
-                                      )}
+                                      <PassengerPhoneList passenger={passenger} />
                                     </div>
                                   </div>
+                                  {passenger.hinweise?.trim() ? (
+                                    <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+                                      <div className="text-xs font-semibold uppercase tracking-[0.16em]">
+                                        Hinweise
+                                      </div>
+                                      <p className="mt-1 whitespace-pre-line break-words">
+                                        {passenger.hinweise}
+                                      </p>
+                                    </div>
+                                  ) : null}
                                   <ReturnTripDetails
                                     passenger={passenger}
                                     departureTime={ride.time}
@@ -790,7 +831,9 @@ export function DayDialog({
                                         </div>
                                         <div className="mt-1 flex flex-col gap-1 text-xs text-slate-500 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
                                           <span className="break-words">
-                                            Telefon: {passenger.phone || "-"}
+                                            {getPassengerPhones(passenger)
+                                              .map(({ label, number }) => `${label}: ${number}`)
+                                              .join(" · ") || "Telefon: -"}
                                           </span>
                                           <span className="hidden text-slate-300 sm:inline">
                                             |
@@ -822,6 +865,11 @@ export function DayDialog({
                                             <span className="break-words font-semibold">Mit Begleitperson</span>
                                           ) : null}
                                         </div>
+                                        {passenger.hinweise?.trim() ? (
+                                          <p className="mt-1 whitespace-pre-line break-words text-xs text-amber-900">
+                                            Hinweise: {passenger.hinweise}
+                                          </p>
+                                        ) : null}
                                       </li>
                                     ),
                                   )}

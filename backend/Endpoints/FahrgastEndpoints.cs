@@ -113,6 +113,11 @@ public static class FahrgastEndpoints
                 return Results.Forbid();
             }
 
+            if (request.Hinweise?.Trim().Length > Fahrgast.MaxHinweiseLength)
+            {
+                return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
+            }
+
             var isAdmin = AuthUtils.IsAdmin(principal);
             var claimInitiativeId = AuthUtils.GetInitiativeId(principal);
 
@@ -192,6 +197,11 @@ public static class FahrgastEndpoints
             if (!AuthUtils.CanManagePassengers(principal))
             {
                 return Results.Forbid();
+            }
+
+            if (request.Hinweise?.Trim().Length > Fahrgast.MaxHinweiseLength)
+            {
+                return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
             }
 
             var isAdmin = AuthUtils.IsAdmin(principal);
@@ -370,7 +380,10 @@ public static class FahrgastEndpoints
                 .SetProperty(passenger => passenger.Nachname, fahrgast.Nachname)
                 .SetProperty(passenger => passenger.Adresse, string.Empty)
                 .SetProperty(passenger => passenger.Telefonnummer, string.Empty)
-                .SetProperty(passenger => passenger.Hilfsmittel, (string?)null));
+                .SetProperty(passenger => passenger.Hilfsmittel, (string?)null)
+                .SetProperty(passenger => passenger.Festnetznummer, (string?)null)
+                .SetProperty(passenger => passenger.Handynummer, (string?)null)
+                .SetProperty(passenger => passenger.Hinweise, (string?)null));
 
         await db.SaveChangesAsync();
     }

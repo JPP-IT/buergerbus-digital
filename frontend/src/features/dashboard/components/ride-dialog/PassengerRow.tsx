@@ -52,15 +52,6 @@ export function PassengerRow({
 }: PassengerRowProps) {
   const passengerName = passenger.name ?? "";
   const passengerSearchQuery = passengerName.trim().toLowerCase();
-  const selectedKnownGuest = passenger.sourceGuestId != null
-    ? knownGuests.find((guest) => guest.id === passenger.sourceGuestId) ?? null
-    : null;
-  const resolvedLandline = (passenger.festnetznummer ?? "").trim()
-    || (selectedKnownGuest?.festnetznummer ?? "").trim();
-  const resolvedMobile = (passenger.handynummer ?? "").trim()
-    || (selectedKnownGuest?.handynummer ?? "").trim();
-  const resolvedNotes = (passenger.hinweise ?? "").trim()
-    || (selectedKnownGuest?.hinweise ?? "").trim();
 
   const matchingGuests =
     passengerSearchQuery.length > 0
@@ -193,22 +184,9 @@ export function PassengerRow({
         ) : (
           <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
             <p className="font-medium text-emerald-700">Stammgast ausgewählt</p>
-            {selectedKnownGuest ? (
-              <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
-                <div>
-                  <dt className="font-semibold">Festnetznummer</dt>
-                  <dd>{resolvedLandline || "-"}</dd>
-                </div>
-                <div>
-                  <dt className="font-semibold">Handynummer</dt>
-                  <dd>{resolvedMobile || "-"}</dd>
-                </div>
-                <div>
-                  <dt className="font-semibold">Hinweise</dt>
-                  <dd className="break-words">{resolvedNotes || "-"}</dd>
-                </div>
-              </dl>
-            ) : null}
+            <p className="mt-1">
+              Nummern und Hinweise kommen aus den Fahrgastinfos. Was du hier änderst, gilt nur für diese Fahrt.
+            </p>
           </div>
         )}
 
@@ -224,7 +202,7 @@ export function PassengerRow({
 
         <input
           type="text"
-          value={resolvedLandline}
+          value={passenger.festnetznummer ?? ""}
           onChange={(event) =>
             updatePassengerField(passenger.id, "festnetznummer", event.target.value)
           }
@@ -234,7 +212,7 @@ export function PassengerRow({
 
         <input
           type="text"
-          value={resolvedMobile}
+          value={passenger.handynummer ?? ""}
           onChange={(event) =>
             updatePassengerField(passenger.id, "handynummer", event.target.value)
           }
@@ -265,7 +243,8 @@ export function PassengerRow({
         )}
 
         <textarea
-          value={resolvedNotes}
+          value={passenger.hinweise ?? ""}
+          maxLength={1000}
           onChange={(event) =>
             updatePassengerField(passenger.id, "hinweise", event.target.value)
           }

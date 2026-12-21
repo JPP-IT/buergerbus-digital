@@ -428,7 +428,8 @@ namespace BuergerbusAPI.Migrations
                         .HasColumnType("longtext");
 
                     b.Property<string>("Hinweise")
-                        .HasColumnType("longtext");
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
 
                     b.Property<int>("InitiativeId")
                         .HasColumnType("int");
@@ -524,12 +525,22 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("FahrtId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Festnetznummer")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Handynummer")
+                        .HasColumnType("longtext");
+
                     b.Property<bool>("HatBegleitperson")
                         .HasColumnType("tinyint(1)");
 
                     b.Property<string>("Hilfsmittel")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Hinweise")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
 
                     b.Property<bool>("IstAbgehakt")
                         .HasColumnType("tinyint(1)");

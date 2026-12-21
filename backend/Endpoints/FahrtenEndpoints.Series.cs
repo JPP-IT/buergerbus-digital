@@ -584,6 +584,7 @@ public static partial class FahrtenEndpoints
                 result = result with
                 {
                     Telefonnummer = now.Telefonnummer, Abholadresse = now.Abholadresse, Hilfsmittel = now.Hilfsmittel,
+                    Festnetznummer = now.Festnetznummer, Handynummer = now.Handynummer, Hinweise = now.Hinweise,
                     HatBegleitperson = now.HatBegleitperson,
                     Rueckfahrt = earlier.Rueckfahrt is null || moved.Rueckfahrt is null || result.Rueckfahrt is null
                         ? moved.Rueckfahrt
@@ -600,6 +601,9 @@ public static partial class FahrtenEndpoints
             if (Changes(earlier.Telefonnummer, now.Telefonnummer)) result = result with { Telefonnummer = now.Telefonnummer };
             if (Changes(earlier.Abholadresse, now.Abholadresse)) result = result with { Abholadresse = now.Abholadresse };
             if (Changes(earlier.Hilfsmittel, now.Hilfsmittel)) result = result with { Hilfsmittel = now.Hilfsmittel };
+            if (Changes(earlier.Festnetznummer, now.Festnetznummer)) result = result with { Festnetznummer = now.Festnetznummer };
+            if (Changes(earlier.Handynummer, now.Handynummer)) result = result with { Handynummer = now.Handynummer };
+            if (Changes(earlier.Hinweise, now.Hinweise)) result = result with { Hinweise = now.Hinweise };
             if (earlier.HatBegleitperson != now.HatBegleitperson) result = result with { HatBegleitperson = now.HatBegleitperson };
 
             // A way back that is added or removed, or the parts of it that change, as far as the other ride has one.
@@ -676,7 +680,7 @@ public static partial class FahrtenEndpoints
             segment?.Abholadresse ?? string.Empty, segment?.Zieladresse ?? string.Empty, segment?.Startzeit, segment?.Endzeit,
             segment?.Reihenfolge, segment?.Status, passenger.HatBegleitperson, passenger.Hilfsmittel, segment?.Terminzeit,
             wayBack is null ? null : new CreateRueckfahrtDto(wayBack.Abholadresse, wayBack.Zieladresse, wayBack.Startzeit, wayBack.Endzeit),
-            passenger.Id);
+            passenger.Id, passenger.Festnetznummer, passenger.Handynummer, passenger.Hinweise);
     }
 
     // Whether a change of one ride makes it differ from its series. Check marks do not, and neither does the driver:

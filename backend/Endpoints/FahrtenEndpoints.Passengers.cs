@@ -315,21 +315,16 @@ public static partial class FahrtenEndpoints
             passenger.IstTemporaer = regular is null;
             passenger.AlsStammgastGespeichert = isSameRegular ? passenger.AlsStammgastGespeichert : regular is not null && !request.FahrgastId.HasValue;
             phone ??= isSameRegular ? null : regular?.Telefonnummer;
-            landline ??= isSameRegular ? null : regular?.Festnetznummer;
-            mobile ??= isSameRegular ? null : regular?.Handynummer;
-            notes ??= isSameRegular ? null : regular?.Hinweise;
             segment.FahrgastId = regularId;
             segment.Fahrgast = regular;
-
-            if (request.AlsStammgastSpeichern && regular is not null && !request.FahrgastId.HasValue)
-            {
-                regular.Festnetznummer = landline;
-                regular.Handynummer = mobile;
-                regular.Hinweise = notes;
-            }
         }
 
         passenger.Telefonnummer = phone;
+        // What the driver needs of the passenger belongs to the ride. The form fills it in from the master data when
+        // a regular passenger is chosen; a change here does not change the master data.
+        passenger.Festnetznummer = landline;
+        passenger.Handynummer = mobile;
+        passenger.Hinweise = notes;
         passenger.HatBegleitperson = request.HatBegleitperson;
         passenger.Hilfsmittel = string.IsNullOrWhiteSpace(request.Hilfsmittel) ? null : request.Hilfsmittel.Trim();
         segment.Abholadresse = request.Abholadresse.Trim();

@@ -355,6 +355,9 @@ public static partial class FahrtenEndpoints
         if (request.Hilfsmittel?.Trim().Length > 200)
             return Results.BadRequest("Der Hinweis zum Hilfsmittel darf höchstens 200 Zeichen lang sein.");
 
+        if (request.Hinweise?.Trim().Length > Fahrgast.MaxHinweiseLength)
+            return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
+
         if (!isDraft)
         {
             // Deleting a regular passenger empties the addresses in the rides. What was already empty in a

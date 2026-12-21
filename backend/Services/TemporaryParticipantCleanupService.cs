@@ -67,6 +67,9 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
             teilnehmerEintrag.Telefonnummer = null;
             teilnehmerEintrag.Adresse = null;
             teilnehmerEintrag.Hilfsmittel = null;
+            teilnehmerEintrag.Festnetznummer = null;
+            teilnehmerEintrag.Handynummer = null;
+            teilnehmerEintrag.Hinweise = null;
             teilnehmerEintrag.AnonymisiertAm = anonymisiertAm;
         }
 

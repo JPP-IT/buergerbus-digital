@@ -30,7 +30,7 @@ public class FahrgastCleanupService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().GetAsync();
+        var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().ReadAsync();
 
         var cutoff = DateTime.UtcNow.AddDays(-settings.InactivePassengerRetentionDays);
 
