@@ -23,11 +23,8 @@ public class SmtpEmailService : IEmailService
 
         using var client = new SmtpClient();
         client.Timeout = 30_000;
-        var secureSocketOptions = _settings.UseSsl
-            ? SecureSocketOptions.SslOnConnect
-            : SecureSocketOptions.StartTlsWhenAvailable;
 
-        await client.ConnectAsync(_settings.SmtpHost, _settings.SmtpPort, secureSocketOptions);
+        await client.ConnectAsync(_settings.SmtpHost, _settings.SmtpPort, GetEncryption(_settings));
 
         if (!string.IsNullOrWhiteSpace(_settings.Username))
         {
@@ -48,6 +45,14 @@ public class SmtpEmailService : IEmailService
             await client.DisconnectAsync(true);
         }
     }
+
+    // Mails contain links that set a password. Only the test mailbox, which offers no encryption, gets them without.
+    public static SecureSocketOptions GetEncryption(EmailSettings settings) => settings switch
+    {
+        { UseSsl: true } => SecureSocketOptions.SslOnConnect,
+        _ when string.Equals(settings.SmtpHost, "mailpit", StringComparison.OrdinalIgnoreCase) => SecureSocketOptions.StartTlsWhenAvailable,
+        _ => SecureSocketOptions.StartTls
+    };
 
     public static MimeMessage CreateMessage(EmailSettings settings, string to, string subject, string htmlBody)
     {

@@ -15,6 +15,9 @@ nicht im Code. Wer eine Frist verkürzt, bestätigt das vorher. Jede Änderung s
 | Links für Einladung und neues Passwort (`PasswordResetTokens`) | fest 30 Tage nach Ablauf | – | – |
 | Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert | 7 | 1–365 |
 
+Protokolle der Container (Anwendung, Webserver, Datenbank) löscht Docker nach Größe, nicht nach Tagen:
+höchstens fünf Dateien mit je 10 MB je Container.
+
 Alles bis auf die einmaligen Fahrgäste löscht `RetentionCleanupService`. Die einmaligen Fahrgäste
 anonymisiert `TemporaryParticipantCleanupService`, heute nur bei Fahrten mit Status „Abgeschlossen“.
 Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrgastverwaltung und folgen dort.

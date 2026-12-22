@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronLeft, LockKeyhole } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { resetPassword } from '../services/passwordReset'
 import { isPasswordLongEnough } from '../utils/password'
@@ -33,8 +33,9 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
   const text = texts[variant]
   const navigate = useNavigate()
   const { logout } = useAuth()
-  const [searchParams] = useSearchParams()
-  const token = searchParams.get('token') ?? ''
+  const { hash, search } = useLocation()
+  // Mails sent before the token moved behind "#" still carry it behind "?".
+  const token = new URLSearchParams(hash.slice(1) || search).get('token') ?? ''
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)

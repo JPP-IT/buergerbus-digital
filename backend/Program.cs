@@ -272,6 +272,13 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+// Answers contain personal data and tokens; the browser must not keep them on a shared computer.
+app.Use((context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return next(context);
+});
+
 app.UseRouting();
 
 app.UseCors("FrontendCors");

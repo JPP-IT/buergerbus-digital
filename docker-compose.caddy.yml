@@ -17,6 +17,11 @@ services:
     labels:
       # Prüfsumme der eingebundenen Konfiguration aus start.sh: Ändert sie sich, legt Compose den Container neu an.
       buergerbus.proxy-config: ${PROXY_CONFIG_CHECKSUM:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     healthcheck:
       test: ["CMD", "busybox", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 15s

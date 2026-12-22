@@ -60,7 +60,7 @@ test.describe('F15 password pages', () => {
   // The same page opens for every invitation: eye buttons and the way back are large enough to tap.
   test('setting a new password fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)
-    await page.goto('/reset-password?token=test-token')
+    await page.goto('/reset-password#token=test-token')
 
     const password = page.getByLabel('Neues Passwort', { exact: true })
     await password.fill('Test-Passwort-2')
@@ -69,6 +69,26 @@ test.describe('F15 password pages', () => {
     await expect(page.getByRole('link', { name: 'Zurück zum Login' })).toBeVisible()
     await expectMobileLayout(page)
   })
+
+  // Mails sent before the token moved behind "#" are still in the mailbox.
+  for (const link of ['/konto-aktivieren#token=a_b-c', '/konto-aktivieren?token=a_b-c']) {
+    test(`the token of ${link} reaches the server only when the password is set`, async ({ page }) => {
+      api = await mockApi(page)
+      const requests: string[] = []
+      page.on('request', request => requests.push(request.url()))
+      await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
+        route.fulfill({ json: { message: 'ok' } }))
+      await page.goto(link)
+      await page.getByLabel('Neues Passwort', { exact: true }).fill('Test-Passwort-2')
+      await page.getByLabel('Passwort wiederholen', { exact: true }).fill('Test-Passwort-2')
+
+      const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/reset-password'))
+      await page.getByRole('button', { name: 'Konto aktivieren' }).click()
+
+      expect((await sent).postDataJSON()).toEqual({ token: 'a_b-c', newPassword: 'Test-Passwort-2' })
+      if (link.includes('#')) expect(requests.filter(url => url.split('#')[0].includes('a_b-c'))).toEqual([])
+    })
+  }
 
   test('asking for a new password fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)

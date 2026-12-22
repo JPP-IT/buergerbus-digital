@@ -206,7 +206,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
         using var client = api.CreateAnonymousClient();
         var email = await SendLinkAsync(client, invited);
 
-        var link = $"https://example.invalid/{page}?token={await api.ReadLatestLinkTokenAsync(email)}";
+        var link = $"https://example.invalid/{page}#token={await api.ReadLatestLinkTokenAsync(email)}";
 
         // The address stays visible, so it can still be copied.
         Assert.Contains($"<a href='{link}'>{link}</a>", await api.ReadLatestMailAsync(email));

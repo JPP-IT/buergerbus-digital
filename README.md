@@ -334,7 +334,11 @@ EMAIL_FROM_ADDRESS=Bürgerbus
 EMAIL_FROM_NAME=Bürgerbus
 ```
 
-Bei Port `587` wird in der Regel STARTTLS verwendet. Deshalb ist `EMAIL_USE_SSL=false` meistens korrekt.
+Bei Port `587` wird STARTTLS verwendet. Dafür ist `EMAIL_USE_SSL=false` richtig.
+
+Mails gehen nur verschlüsselt hinaus. Bietet der Mailserver bei `EMAIL_USE_SSL=false` kein STARTTLS an, bricht
+der Versand ab, und die Mail steht im Mailausgang als gescheitert. Nur das Testpostfach `mailpit` ist davon
+ausgenommen.
 
 Bei Port `465` wird meistens direktes SSL/TLS verwendet. Dann wäre typischerweise nötig:
 
@@ -357,7 +361,7 @@ FRONTEND_URL=https://<DOMAIN>
 Der Link in der E-Mail zeigt damit auf das Frontend:
 
 ```text
-https://<DOMAIN>/reset-password?token=...
+https://<DOMAIN>/reset-password#token=...
 ```
 
 Wichtig:

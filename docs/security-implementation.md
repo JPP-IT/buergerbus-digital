@@ -80,6 +80,22 @@ verbraucht. Zum Prüfen speichert die Datenbank nur den SHA-256-Hash des Links. 
 steht im Mail-Ausgang (`EmailOutbox`), bis die Mail verschickt ist, bei Einladungen höchstens bis
 zum letzten fehlgeschlagenen Versuch. Die Fristen stehen in `PasswordResetTokenHelper`.
 
+Der Token steht im Link hinter `#`. Diesen Teil schickt der Browser an keinen Server, er taucht also in
+keinem Zugriffsprotokoll auf. Links aus älteren Mails mit `?token=` öffnen dieselbe Seite.
+
+Mails verlassen den Server nur verschlüsselt: Bietet der Mailserver kein STARTTLS an, bricht der Versand
+ab (`SmtpEmailService.GetEncryption`). Ausgenommen ist nur das Testpostfach Mailpit.
+
+## Antworten und Protokolle
+
+Alle Antworten der API tragen `Cache-Control: no-store`, damit auf einem gemeinsam genutzten Rechner keine
+Personendaten im Zwischenspeicher des Browsers bleiben.
+
+Das Zugriffsprotokoll des Frontend-Nginx nennt nur Zeit, Adresse ohne Abfrageteil, Status und Größe. Das
+Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Client-Adresse. Docker hält je
+Container höchstens fünf Protokolldateien mit je 10 MB vor. Für einen eigenen TLS-Proxy davor gelten
+dessen Einstellungen.
+
 Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passwort gesetzt), „Aktiv“
 oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
 Einladung. Das dürfen Administration und Disposition, die Disposition nur in der eigenen Initiative.
