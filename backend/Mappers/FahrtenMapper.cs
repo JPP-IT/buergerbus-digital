@@ -54,7 +54,7 @@ public static class FahrtenMapper
     }
 
     // Without a stated end a rental lasts until the end of its last day, any other ride as RideTimes.PlannedEnd says.
-    private static DateTime? PlannedEnd(Fahrten f, int defaultDurationMinutes)
+    internal static DateTime? PlannedEnd(Fahrten f, int defaultDurationMinutes)
     {
         if (f.Startzeit == default)
             return f.Endzeit;

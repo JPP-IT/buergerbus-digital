@@ -1,0 +1,126 @@
+using System.Net;
+using System.Net.Http.Json;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Services;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+/// <summary>Vehicles and regular passengers that move to another initiative, and the rides of the former one.</summary>
+[Trait("Bereich", "Initiativen")]
+[Trait("Anforderung", "F14")]
+public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
+{
+    [MariaDbTheory]
+    [InlineData(true, "Das Fahrzeug ist noch für")]
+    [InlineData(false, "Der Fahrgast ist noch für")]
+    public async Task NobodyMovesAwayFromPlannedRides(bool isVehicle, string reason)
+    {
+        var (vehicle, passenger) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"));
+        var now = RideTimes.LocalNow();
+        // Rides that are over, cancelled or completed do not need them anymore.
+        await PlanAsync(now.Date.AddDays(-3).AddHours(9));
+        var cancelled = await PlanAsync(NextStart());
+        await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == cancelled.Id).ExecuteUpdateAsync(set => set.SetProperty(ride => ride.Status, "Storniert")));
+        await CheckOffAsync((await PlanAsync(NextStart())).Teilnehmer[0].Id);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeB));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeA));
+
+        // Without an end the ride is still on its way.
+        var running = await PlanAsync(now.AddMinutes(-5), withEnd: false);
+        var draft = await PlanAsync(NextStart(), "Gespeichert");
+        await PlanAsync(NextStart());
+
+        await AssertRefusedAsync(HttpStatusCode.Conflict, $"{reason} 3 Fahrten der bisherigen Initiative eingeplant.", await MoveAsync(api.Data.InitiativeB));
+        await DeleteAsync(running.Id);
+        await DeleteAsync(draft.Id);
+        await AssertRefusedAsync(HttpStatusCode.Conflict, $"{reason} 1 Fahrt der bisherigen Initiative eingeplant.", await MoveAsync(api.Data.InitiativeB));
+        // Everything else can be changed.
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeA));
+
+        async Task<HttpResponseMessage> MoveAsync(int initiative)
+        {
+            var admin = await api.ClientAsync(TestAccounts.AdminA);
+            return isVehicle
+                ? await admin.PutAsJsonAsync($"/api/v1/vehicles/{vehicle}", new UpdateFahrzeugRequest("T-UMZUG", "Testbus", 8, 0, new DateTime(2026, 1, 1), initiative, null, null))
+                : await admin.PutAsJsonAsync($"/api/v1/passengers/{passenger}", new CreateFahrgastDto("Anna", "Testgast", "Teststraße 1", null, "+49 000 111", null, null, null, null, null, true, initiative));
+        }
+
+        Task<FahrtenDto> PlanAsync(DateTime start, string status = "Offen", bool withEnd = true) => PlanRideAsync(vehicle, passenger, start, status, withEnd);
+    }
+
+    [MariaDbFact]
+    public async Task ARentedVehicleStaysUntilTheLastDay()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var start = RideTimes.LocalNow().Date.AddDays(-5).AddHours(9);
+        var rental = Request(start) with { Fahrt = Request(start).Fahrt with { Fahrttyp = "Vermietung", DatumBis = RideTimes.LocalNow().Date, Endzeit = null, FahrzeugId = vehicle } };
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", rental));
+
+        var moved = await (await api.ClientAsync(TestAccounts.AdminA)).PutAsJsonAsync($"/api/v1/vehicles/{vehicle}",
+            new UpdateFahrzeugRequest("T-MIETE", "Testbus", 8, 0, new DateTime(2026, 1, 1), api.Data.InitiativeB, null, null));
+
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "1 Fahrt der bisherigen Initiative", moved);
+    }
+
+    [MariaDbFact]
+    public async Task ChangesByAnotherInitiativeAreInTheHistoryOfTheRide()
+    {
+        var (vehicle, passenger) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"));
+        var ride = await PlanRideAsync(vehicle, passenger, NextStart());
+        await MoveAsync(vehicle, passenger, api.Data.InitiativeB);
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await dispatcher.DeleteAsync($"/api/v1/vehicles/{vehicle}"));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await dispatcher.DeleteAsync($"/api/v1/passengers/{passenger}"));
+
+        Assert.Equal(["Test Disponent B: Fahrgastdaten gelöscht", "Test Disponent B: Fahrzeug"], await ReadHistoryAsync(ride.Id));
+        Assert.Null((await ReadRideAsync(ride.Id)).FahrzeugId);
+        // The other initiative does not see the entry, because it names a ride that is not its own.
+        Assert.Equal([api.Data.InitiativeA], await InitiativesOfEntriesAsync(ride.Id));
+    }
+
+    [MariaDbFact]
+    public async Task RidesKeepTheNamesWhenTheNewInitiativeIsDeleted()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var (vehicle, passenger, initiative) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"), await api.AddDeletableInitiativeAsync());
+        var ride = await PlanRideAsync(vehicle, passenger, NextStart());
+        await MoveAsync(vehicle, passenger, initiative);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}"));
+
+        var after = await ReadRideAsync(ride.Id);
+        Assert.Equal((null, null, "Anna", "Abholstelle Anna"), (after.FahrzeugId, after.Teilnehmer[0].FahrgastId, after.Teilnehmer[0].Vorname, after.Teilnehmer[0].Teilstrecken[0].Abholadresse));
+        Assert.NotEqual(ride.Version, after.Version);
+        Assert.Equal(["Test Admin A: Fahrzeug, Stammgast (Anna Testgast)"], await ReadHistoryAsync(ride.Id));
+        Assert.Equal([api.Data.InitiativeA], await InitiativesOfEntriesAsync(ride.Id));
+        // From now on a passenger like any other without an entry in the list, whose data is deleted some time after the ride.
+        Assert.True(await api.WithDbAsync(db => db.FahrtTeilnehmer.Where(item => item.FahrtId == ride.Id).Select(item => item.IstTemporaer).SingleAsync()));
+    }
+
+    private async Task<FahrtenDto> PlanRideAsync(int vehicle, int passenger, DateTime start, string status = "Offen", bool withEnd = true)
+    {
+        var request = Request(start, Passenger("Anna") with { FahrgastId = passenger });
+        request = request with { Fahrt = request.Fahrt with { FahrzeugId = vehicle, Status = status, Endzeit = withEnd ? request.Fahrt.Endzeit : null } };
+        return await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides?confirmOverlaps=true", request));
+    }
+
+    // As it was possible earlier, although they are needed.
+    private Task MoveAsync(int vehicle, int passenger, int initiative) => api.WithDbAsync(async db =>
+    {
+        await db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, initiative));
+        return await db.Fahrgaeste.Where(item => item.Id == passenger).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, initiative));
+    });
+
+    // Newest first, without the entry about the creation.
+    private async Task<List<string>> ReadHistoryAsync(int ride)
+        => [.. (await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtVerlaufDto>>($"/api/v1/rides/{ride}/history"))!
+            .Where(entry => entry.Art != "Angelegt")
+            .Select(entry => $"{entry.Person}: {string.Join(", ", entry.Aenderungen.Select(change => change.Feld + (change.Fahrgast is null ? "" : $" ({change.Fahrgast})")))}")];
+
+    private Task<List<int?>> InitiativesOfEntriesAsync(int ride) => api.WithDbAsync(db => db.AuditLogs
+        .Where(entry => entry.EntityType == "Ride" && entry.EntityId == ride.ToString()).Select(entry => entry.InitiativeId).Distinct().ToListAsync());
+}

@@ -1,8 +1,8 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Endpoints;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
-using System.Data;
 
 namespace BuergerbusAPI.Services;
 
@@ -11,10 +11,12 @@ public class InitiativeDeletionService
     private const string DefaultInitiativeName = "Default";
 
     private readonly AppDbContext db;
+    private readonly AuditService audit;
 
-    public InitiativeDeletionService(AppDbContext db)
+    public InitiativeDeletionService(AppDbContext db, AuditService audit)
     {
         this.db = db;
+        this.audit = audit;
     }
 
     public async Task<InitiativeDeletePreviewDto?> GetDeletePreviewAsync(int id, CancellationToken cancellationToken = default)
@@ -67,7 +69,7 @@ public class InitiativeDeletionService
         );
     }
 
-    public async Task<(bool Ok, string? Error)> DeleteAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error)> DeleteAsync(int id, int? userId, CancellationToken cancellationToken = default)
     {
         var initiative = await db.Initiativen.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (initiative is null)
@@ -90,15 +92,23 @@ public class InitiativeDeletionService
             return (false, "Die Default-Initiative wurde nicht gefunden.");
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var initiativeId = initiative.Id;
+        var defaultInitiativeId = defaultInitiative.Id;
+
+        await FahrtenEndpoints.LockRidesAsync(db,
+            ride => ride.InitiativeId == initiativeId || ride.Fahrzeug!.InitiativeId == initiativeId
+                || ride.Teilnehmer.Any(passenger => passenger.Fahrgast!.InitiativeId == initiativeId),
+            async () =>
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE InitiativeId = {initiativeId} ORDER BY Id FOR UPDATE", cancellationToken);
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrzeuge WHERE InitiativeId = {initiativeId} ORDER BY Id FOR UPDATE", cancellationToken);
+                // Waits for accounts that are being assigned, and new ones wait for the deletion.
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {initiativeId} FOR UPDATE", cancellationToken);
+            });
+        await using var transaction = db.Database.CurrentTransaction!;
 
         try
         {
-            var initiativeId = initiative.Id;
-            var defaultInitiativeId = defaultInitiative.Id;
-
-            // Waits for accounts that are being assigned, and new ones wait for the deletion.
-            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {initiativeId} FOR UPDATE", cancellationToken);
             if (await FindRemainingAccountsAsync(initiativeId, cancellationToken) is { } remainingAccounts)
             {
                 return (false, remainingAccounts);
@@ -126,6 +136,8 @@ public class InitiativeDeletionService
             await db.Schaeden
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);
+
+            await FahrtenEndpoints.ReleaseFromInitiativeAsync(db, audit, userId, initiativeId);
 
             await db.Fahrten
                 .Where(item => item.InitiativeId == initiativeId)

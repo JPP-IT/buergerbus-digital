@@ -1,4 +1,5 @@
 using BuergerbusAPI.Data;
+using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
@@ -134,5 +135,34 @@ public static partial class FahrtenEndpoints
         }
 
         Task<List<int>> IdsAsync() => db.Fahrten.AcrossInitiatives().Where(concerned).Select(ride => ride.Id).Order().ToListAsync();
+    }
+
+    /// <summary>
+    /// A vehicle or a passenger, locked by the caller, only moves to another initiative when nothing is planned with it
+    /// anymore. Otherwise the new initiative could change rides of the former one.
+    /// </summary>
+    internal static async Task<IResult?> RefuseMoveAsync(
+        AppDbContext db, SystemSettingsService settings, string who, int formerInitiativeId, Expression<Func<Fahrten, bool>> concerned)
+    {
+        var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+        // Ride times in the database are local clock times from the planning form.
+        var localNow = RideTimes.LocalNow();
+        // A ride without an end can last until the day after its date, see RideTimeValidationService.
+        var earliestOpenDate = localNow.Date.AddDays(-3);
+        var rides = await db.Fahrten.AsNoTracking()
+            .Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
+            .Where(concerned)
+            .Where(ride => ride.InitiativeId == formerInitiativeId
+                && (ride.Endzeit > localNow || (ride.Endzeit == null && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
+            .ToListAsync();
+        // A draft can be without a time. It counts until the end of its day.
+        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && !IsCompleted(ride.Status)
+            && (FahrtenMapper.PlannedEnd(ride, defaultDuration) ?? ride.Datum.Date.AddDays(1)) > localNow);
+        return planned switch
+        {
+            0 => null,
+            1 => Results.Conflict($"{who} ist noch für 1 Fahrt der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrt, dann ist der Wechsel der Initiative möglich."),
+            _ => Results.Conflict($"{who} ist noch für {planned} Fahrten der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrten, dann ist der Wechsel der Initiative möglich.")
+        };
     }
 }

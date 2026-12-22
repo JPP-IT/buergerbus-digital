@@ -236,6 +236,12 @@ public static class FahrzeugServiceEndpoints
                 return Results.BadRequest("Initiative ist ungültig.");
             }
 
+            if (request.InitiativeId != fahrzeug.InitiativeId
+                && await FahrtenEndpoints.RefuseMoveAsync(db, settings, "Das Fahrzeug", fahrzeug.InitiativeId, ride => ride.FahrzeugId == id) is { } refusal)
+            {
+                return refusal;
+            }
+
             if (request.Kapazitaet < fahrzeug.Kapazitaet)
             {
                 var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;

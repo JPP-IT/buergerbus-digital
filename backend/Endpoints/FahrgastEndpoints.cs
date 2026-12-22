@@ -190,7 +190,8 @@ public static class FahrgastEndpoints
             int id,
             CreateFahrgastDto request,
             HttpContext httpContext,
-            AppDbContext db
+            AppDbContext db,
+            SystemSettingsService settings
         ) =>
         {
             var principal = httpContext.User;
@@ -263,6 +264,13 @@ public static class FahrgastEndpoints
             if (initiative is null)
             {
                 return Results.NotFound("Initiative wurde nicht gefunden.");
+            }
+
+            if (targetInitiativeId != fahrgast.InitiativeId
+                && await FahrtenEndpoints.RefuseMoveAsync(db, settings, "Der Fahrgast", fahrgast.InitiativeId,
+                    ride => ride.Teilnehmer.Any(passenger => passenger.FahrgastId == id)) is { } refusal)
+            {
+                return refusal;
             }
 
             fahrgast.Vorname = request.Vorname;
