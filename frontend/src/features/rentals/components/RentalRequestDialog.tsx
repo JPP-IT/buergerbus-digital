@@ -5,6 +5,7 @@ import { getFahrzeugBelegung, getFahrzeuge } from '../../../services/fahrzeugApi
 import { sendRentalRequest } from '../../../services/rentalRequestApi'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../../../types/FahrzeugBelegung'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 import {
   createRentalRequestForm, describePeriods, findFormError, findOccupancyOfDays, findTakenPeriods, formatPeriod, maxPersons,
   rentableVehicles, toRentalRequestInput, type RentalRequestForm,
@@ -123,13 +124,13 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
           <input type="number" inputMode="numeric" min={1} max={maxPersons} value={form.persons} onChange={(event) => change({ persons: event.target.value })} required className={ui.field} />
         </Field>
         <Field label="Name oder Verein" isRequired>
-          <input value={form.renter} maxLength={100} onChange={(event) => change({ renter: event.target.value })} required className={ui.field} />
+          <input autoComplete={NO_AUTOFILL} value={form.renter} maxLength={100} onChange={(event) => change({ renter: event.target.value })} required className={ui.field} />
         </Field>
         <Field label="Verantwortliche Person">
-          <input value={form.responsible} maxLength={100} onChange={(event) => change({ responsible: event.target.value })} className={ui.field} />
+          <input autoComplete={NO_AUTOFILL} value={form.responsible} maxLength={100} onChange={(event) => change({ responsible: event.target.value })} className={ui.field} />
         </Field>
         <Field label="Telefon für Rückfragen" isRequired isWide>
-          <input type="tel" value={form.phone} maxLength={50} onChange={(event) => change({ phone: event.target.value })} required autoComplete="tel" className={ui.field} />
+          <input type="tel" value={form.phone} maxLength={50} onChange={(event) => change({ phone: event.target.value })} required autoComplete={NO_AUTOFILL} className={ui.field} />
         </Field>
         <Field label="Bemerkung" isWide>
           <textarea value={form.remarks} rows={3} maxLength={600} onChange={(event) => change({ remarks: event.target.value })} className={ui.field} />

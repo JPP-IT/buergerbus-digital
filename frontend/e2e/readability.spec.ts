@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, today, type MockApi } from './mockApi'
+import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, targetAddress, today, type MockApi } from './mockApi'
 import { expectReadable, scrollAreas } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
@@ -243,6 +243,34 @@ for (const theme of ['light', 'dark'] as const) {
       await dialog.getByLabel('Grund').fill('Werkstatt')
       await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
       await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('target addresses of an admin', { tag: '@F03' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      api.targetAddresses = [targetAddress(1, 'Ärztehaus', { hinweise: 'Eingang über den Hof.' }), targetAddress(2, 'Bahnhof')]
+      await page.goto('/zieladressen')
+      await page.getByLabel('Bahnhof auswählen').filter({ visible: true }).click()
+      await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toHaveCSS('opacity', '1')
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+      await page.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('target addresses in the form of a ride', { tag: '@F03' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.targetAddresses = [targetAddress(1, 'Ärztehaus'), targetAddress(2, 'Bahnhof')]
+      await page.goto('/dashboard')
+      await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+      // The suggestions cover a part of it, and a contrast can only be measured with a text.
+      await page.getByPlaceholder('Hinweise').fill('Klingel defekt')
+      await page.getByPlaceholder('Zieladresse', { exact: true }).click()
+      await page.keyboard.press('ArrowDown')
+      await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toBeVisible()
       await expectReadable(page)
     })
 

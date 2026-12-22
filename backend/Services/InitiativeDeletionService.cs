@@ -44,6 +44,7 @@ public class InitiativeDeletionService
             .CountAsync(cancellationToken);
         var rentalRequests = await db.Mietanfragen.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
         var blockedPeriods = await db.Sperrzeiten.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
+        var targetAddresses = await db.Zieladressen.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
         var notices = await db.AdminNotifications.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
 
         var affected = new InitiativeDeletePreviewAffectedDto(
@@ -56,7 +57,8 @@ public class InitiativeDeletionService
             rideSegments,
             notices,
             rentalRequests,
-            blockedPeriods
+            blockedPeriods,
+            targetAddresses
         );
 
         var reason = isDefault
@@ -160,6 +162,10 @@ public class InitiativeDeletionService
                 .ExecuteDeleteAsync(cancellationToken);
 
             await db.Fahrgaeste
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            await db.Zieladressen
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);
 

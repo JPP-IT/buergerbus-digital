@@ -7,6 +7,7 @@ import type { Fahrgast } from '../../../types/Fahrgast'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { CalendarRide, RideHistoryEntry, RideStatus } from '../../../types/DashboardRide'
 import type { FahrerListItem } from '../../../types/FahrerListItem'
+import type { Zieladresse } from '../../../types/Zieladresse'
 import type { WriteOptions } from '../../../services/fahrtApi'
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from './useRideDialogState'
 
@@ -54,6 +55,10 @@ const guests = [{
   id: 5, vorname: 'Eva Marie', nachname: 'Stamm', adresse: 'Stammweg 5', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt',
 }] as Fahrgast[]
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
+// Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
+const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
+  id: index + 1, bezeichnung, adresse: `${bezeichnung} Neubau`, hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative',
+}))
 const nothing = () => undefined
 
 let canManageAsStaff = true
@@ -100,7 +105,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
+      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -216,7 +221,7 @@ const published = await save(incomplete, [])
 assertEqual([published.sent, published.message, published.isOpen], [null, MISSING_DEPARTURE_ERROR, true], 'Entwurf ohne Abfahrt veröffentlicht')
 await check('unvollständiger Fahrgast bleibt beim Veröffentlichen', incomplete, [(dialog) => dialog.updateRideField('departureTime', '09:00')], { fahrt: { status: 'Offen', startzeit: `${day}09:00:00` } })
 
-const change = (id: number, field: 'name' | 'phone' | 'pickupAddress' | 'destinationAddress' | 'time' | 'appointmentTime' | 'endTime' | 'returnTime' | 'hilfsmittel', value: string): Step => (dialog) => dialog.updatePassengerField(id, field, value)
+const change = (id: number, field: 'name' | 'phone' | 'pickupAddress' | 'destinationAddress' | 'time' | 'appointmentTime' | 'endTime' | 'returnTime' | 'returnPickupAddress' | 'returnDestinationAddress' | 'hilfsmittel', value: string): Step => (dialog) => dialog.updatePassengerField(id, field, value)
 const remove = (id: number): Step => (dialog) => dialog.removePassengerField(id)
 const add = (changes: Partial<Record<Parameters<typeof change>[1], string>>): Step[] => [
   (dialog) => dialog.addPassengerField(),
@@ -270,6 +275,18 @@ await check('neuer Fahrgast einer Themenfahrt', themeRide, add({ name: 'Dora Neu
 await check('Termin', doctorRide, [change(81, 'appointmentTime', '10:00')], { teilnehmer: { 81: { terminzeit: `${day}10:00:00` } } })
 await check('Rückfahrt später', doctorRide, [change(81, 'returnTime', '11:00')],
   { teilnehmer: { 81: { rueckfahrt: { abholadresse: 'Praxis', zieladresse: 'Testweg 81', startzeit: `${day}11:00:00`, endzeit: `${day}10:50:00` } } } })
+// F03: any address can be typed, also one that is close to a saved target address.
+for (const typed of ['Eigener Weg 7, 00000 Testort', 'Rathaus (Hintereingang)', 'rathaus neubau']) {
+  await check(`freie Zieladresse: ${typed}`, nightRide, [change(22, 'destinationAddress', typed)], { teilnehmer: { 22: { zieladresse: typed } } })
+  await check(`freie Adressen der Rückfahrt: ${typed}`, doctorRide, [change(81, 'returnPickupAddress', typed), change(81, 'returnDestinationAddress', `${typed} 2`)],
+    { teilnehmer: { 81: { rueckfahrt: { abholadresse: typed, zieladresse: `${typed} 2`, startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00` } } } })
+  await check(`freies Ziel einer Themenfahrt: ${typed}`, themeRide, [(dialog) => dialog.updateRideField('themeDestination', typed)], { fahrt: { zielort: typed }, teilnehmer: { 31: { zieladresse: typed } } })
+}
+// A ride shows the address it was saved with, whatever has become of the target address since.
+for (const [item, places] of [[nightRide, ['Klinik', 'Rathaus']], [doctorRide, ['Praxis', 'Testweg 81']], [themeRide, ['Marktplatz']]] as const) {
+  const { html } = await save(item, [])
+  assertEqual([...places.map((place) => html.includes(`value="${place}"`)), html.includes('Neubau')], [...places.map(() => true), false], `gespeicherte Adressen bleiben: ${places.join(', ')}`)
+}
 await check('Rückfahrt entfernt', doctorRide, [(dialog) => dialog.updatePassengerField(81, 'hasReturnTrip', false)], { teilnehmer: { 81: { rueckfahrt: null } } })
 
 // The ride, and the passengers only as far as they depend on it.

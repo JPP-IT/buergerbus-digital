@@ -18,6 +18,7 @@ import { getBlocksOfDay } from "../features/vehicles/blockedPeriods";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { saveDashboardState } from "../services/dashboardState";
+import { useTargetAddresses } from "../features/targetAddresses/useTargetAddresses";
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
 import { useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
 import {
@@ -47,6 +48,7 @@ function DashboardPage() {
     canManageDataCrud,
     canManageInitiatives,
     canManagePassengers,
+    canManageTargetAddresses,
     canViewRides,
     canViewDrivers,
     isAdmin,
@@ -123,6 +125,7 @@ function DashboardPage() {
     canViewRides,
     canViewDrivers,
   });
+  const targetAddresses = useTargetAddresses(canManageTargetAddresses, selectedInitiativeId);
 
   // Gäste sehen statt der Fahrten nur, wann welches Fahrzeug belegt ist
   const { occupiedTimes, hasOccupancyError } = useVehicleOccupancy(
@@ -653,6 +656,7 @@ function DashboardPage() {
         blockedPeriods={blockedPeriods}
         fahrerListe={fahrerListe}
         knownGuests={knownGuests}
+        targetAddresses={targetAddresses}
         rentalName={rentalName}
         setRentalName={setRentalName}
         rentalDateFrom={rentalDateFrom}

@@ -11,6 +11,7 @@ import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import { deleteUserProfile, updateUserProfile } from '../services/profile'
 import { fetchUserProfile } from '../services/users'
 import type { UserProfile } from '../types/UserProfile'
+import { NO_AUTOFILL } from '../utils/autofill'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 
 function createProfileForm(profile?: UserProfile | null) {
@@ -361,6 +362,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Vorname</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.firstName}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('firstName', event.target.value)}
@@ -372,6 +374,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nachname</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.lastName}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('lastName', event.target.value)}
@@ -383,6 +386,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Telefonnummer</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.phone}
                       maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('phone', event.target.value)}
@@ -426,6 +430,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Straße</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.street}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('street', event.target.value)}
@@ -437,6 +442,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Postleitzahl</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.postCode}
                       maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('postCode', event.target.value)}
@@ -448,6 +454,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Ort</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.city}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('city', event.target.value)}

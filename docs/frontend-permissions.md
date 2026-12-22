@@ -11,6 +11,7 @@ Der Dashboard-Hook `useDashboardData` lud die Fahrgastliste bei jeder Anmeldung.
 | Berechtigung | Rollen | Geschützte Daten |
 | --- | --- | --- |
 | `canManagePassengers` | Admin, Disponent | Fahrgäste |
+| `canManageTargetAddresses` | Admin, Disponent | Zieladressen |
 | `canViewRides` | Admin, Disponent, Fahrer | Fahrten, Sperrzeiten der Fahrzeuge (Fahrer ohne Grund) |
 | `canViewDrivers` | Admin, Disponent, Fahrer (nur eigener Eintrag) | Fahrerliste |
 | `canViewRentalRequests` | Admin, Disponent (alle der Initiative), Gast (nur eigene) | Mietanfragen |

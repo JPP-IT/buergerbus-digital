@@ -71,6 +71,9 @@ public static class AuthUtils
     public static bool CanManagePassengers(ClaimsPrincipal principal)
         => IsAdmin(principal) || IsDisponent(principal);
 
+    public static bool CanManageTargetAddresses(ClaimsPrincipal principal)
+        => IsAdmin(principal) || IsDisponent(principal);
+
     public static bool CanManageVehicles(ClaimsPrincipal principal)
         => IsAdmin(principal) || IsDisponent(principal);
 

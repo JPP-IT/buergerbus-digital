@@ -7,6 +7,7 @@ import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
+import type { Zieladresse } from "../../../types/Zieladresse";
 import type { WriteOptions } from "../../../services/fahrtApi";
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from "../hooks/useRideDialogState";
@@ -39,6 +40,7 @@ type RideDialogProps = {
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
   knownGuests: Fahrgast[];
+  targetAddresses: Zieladresse[];
 
   rentalName: string;
   setRentalName: Dispatch<SetStateAction<string>>;
@@ -113,6 +115,7 @@ function OpenRideDialog({
   blockedPeriods,
   fahrerListe,
   knownGuests,
+  targetAddresses,
   rentalName,
   setRentalName,
   rentalDateFrom,
@@ -260,6 +263,7 @@ function OpenRideDialog({
           {rideType === "theme" ? (
             <ThemeRideForm
               activeRideForm={activeRideForm}
+              targetAddresses={targetAddresses}
               updateRideField={updateRideField}
             />
           ) : null}
@@ -288,6 +292,7 @@ function OpenRideDialog({
               blockedPeriods={blockedPeriods}
               fahrerListe={fahrerListe}
               knownGuests={knownGuests}
+              targetAddresses={targetAddresses}
               selectedRideVehicle={selectedRideVehicle}
               defaultRideDurationMinutes={defaultRideDurationMinutes}
               updateRideField={updateRideField}

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout, findHorizontalOverflow, MIN_TARGET_PX } from './layout'
 import {
-  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, today, type MockApi,
+  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, targetAddress, today, type MockApi,
 } from './mockApi'
 
 // F15: login, calendar and day plan, own ride and the driver's availability on a phone and a tablet,
@@ -2011,5 +2011,386 @@ test.describe('F16 rental requests', () => {
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
     await expect(page.getByRole('button', { name: 'Abmelden' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Mietanfragen' })).toHaveCount(0)
+  })
+})
+
+test.describe('F03 target addresses', () => {
+  // A table from the tablet on, cards on a phone.
+  const names = (page: Page) => page.getByRole('main').evaluate(main =>
+    [...main.querySelectorAll('article h2, tbody td:nth-child(2)')].filter(entry => entry.checkVisibility()).map(entry => entry.textContent))
+  const entry = (page: Page, name: string) => page.getByLabel(new RegExp(`^${name} (auswählen|ausgewählt)$`)).filter({ visible: true })
+
+  test('the disposition adds, changes and deletes a target address', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = [
+      targetAddress(1, 'Gemeinschaftspraxis am Marktplatz Dr. Musterfrau', { hinweise: 'Eingang über den Hof.\nDer Aufzug ist rechts neben der Apotheke.' }),
+      targetAddress(2, 'Zentrum für Rehabilitation'),
+    ]
+    await page.goto('/dashboard')
+
+    // Right below the passengers.
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    const menu = page.getByRole('complementary', { name: 'Seitliche Navigation' })
+    const items = await menu.getByRole('button').allTextContents()
+    expect(items[items.indexOf('Fahrgastinfos') + 1]).toBe('Zieladressen')
+    await menu.getByRole('button', { name: 'Zieladressen' }).click()
+    await expect(page).toHaveURL(/\/zieladressen$/)
+    await expect(page.getByRole('heading', { name: 'Zieladressen' })).toBeVisible()
+    await expect(entry(page, 'Zentrum für Rehabilitation')).toBeVisible()
+    await expect(page.getByLabel('Initiative filtern')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
+    await expectMobileLayout(page)
+
+    await page.getByPlaceholder(/^Suche nach/).fill('Rehabilitation')
+    await expect.poll(() => names(page)).toEqual(['Zentrum für Rehabilitation'])
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
+    await expect(add.getByLabel('Initiative')).toHaveCount(0)
+    await add.getByLabel('Bezeichnung').fill('Ärztehaus')
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+    await expect(add.getByRole('alert')).toHaveText('Bitte gib eine Adresse an.')
+    await expectMobileLayout(page)
+    await add.getByLabel('Adresse').fill('Ringstraße 3, 12345 Musterstadt')
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+
+    // The new one is in sight and selected, although the search did not match it.
+    await expect(add).toBeHidden()
+    await expect.poll(() => names(page)).toEqual(['Ärztehaus', 'Gemeinschaftspraxis am Marktplatz Dr. Musterfrau', 'Zentrum für Rehabilitation'])
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    const edit = page.getByRole('dialog', { name: 'Zieladresse bearbeiten' })
+    await expect(edit.getByLabel('Adresse')).toHaveValue('Ringstraße 3, 12345 Musterstadt')
+    await edit.getByLabel('Bezeichnung').fill('Ärztehaus Nord')
+    await edit.getByLabel('Hinweise').fill('Zweiter Stock')
+    await edit.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(edit).toBeHidden()
+    await expect(entry(page, 'Ärztehaus Nord')).toBeVisible()
+    await expect(page.getByText('Zweiter Stock').filter({ visible: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    const question = page.getByRole('dialog', { name: 'Zieladresse löschen' })
+    await expect(question).toContainText('„Ärztehaus Nord“')
+    await question.getByRole('button', { name: 'Abbrechen' }).click()
+    expect(api.targetAddresses).toHaveLength(3)
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await question.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await expect.poll(() => names(page)).toEqual(['Gemeinschaftspraxis am Marktplatz Dr. Musterfrau', 'Zentrum für Rehabilitation'])
+    await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toBeDisabled()
+    expect(api.targetAddresses.map(({ id }) => id)).toEqual([1, 2])
+  })
+
+  test('an admin sorts, filters by initiative and chooses the initiative', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    const neighbour = { initiativeId: 2, initiativeName: 'Nachbarinitiative Oberdorf' }
+    api.targetAddresses = [targetAddress(1, 'Bahnhof'), targetAddress(2, 'Ärztehaus', neighbour), targetAddress(3, 'Zahnarzt', neighbour)]
+    await page.goto('/zieladressen')
+
+    await expect.poll(() => names(page)).toEqual(['Ärztehaus', 'Bahnhof', 'Zahnarzt'])
+    await page.getByLabel('Bezeichnung sortieren').selectOption('Z-A')
+    await expect.poll(() => names(page)).toEqual(['Zahnarzt', 'Bahnhof', 'Ärztehaus'])
+    await entry(page, 'Bahnhof').click()
+    await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toBeEnabled()
+    await page.getByLabel('Initiative filtern').selectOption('Nachbarinitiative Oberdorf')
+    await expect.poll(() => names(page)).toEqual(['Zahnarzt', 'Ärztehaus'])
+    // The selected one is out of sight, so nothing can happen to it.
+    await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toBeDisabled()
+    await expectMobileLayout(page)
+
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
+    await expect(add.getByLabel('Initiative')).toHaveValue('2')
+    await add.getByLabel('Bezeichnung').fill('Rathaus')
+    await add.getByLabel('Adresse').fill('Marktplatz 1, 12345 Musterstadt')
+    await add.getByLabel('Initiative').selectOption('Testinitiative')
+    await expectMobileLayout(page)
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+
+    await expect(page.getByLabel('Initiative filtern')).toHaveValue('')
+    await expect.poll(() => names(page)).toEqual(['Zahnarzt', 'Rathaus', 'Bahnhof', 'Ärztehaus'])
+    expect(api.targetAddresses.at(-1)).toMatchObject({ bezeichnung: 'Rathaus', initiativeId: 1 })
+  })
+
+  test('a target address deleted by somebody else disappears', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = [targetAddress(1, 'Bahnhof')]
+    await page.goto('/zieladressen')
+    await entry(page, 'Bahnhof').click()
+    api.targetAddresses = []
+
+    // Editing says so and keeps the entries.
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    const edit = page.getByRole('dialog', { name: 'Zieladresse bearbeiten' })
+    await edit.getByLabel('Hinweise').fill('Gleis 1')
+    await edit.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(edit.getByRole('alert')).toHaveText('Diese Zieladresse gibt es nicht mehr.')
+    await expect(edit.getByLabel('Hinweise')).toHaveValue('Gleis 1')
+    await edit.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Diese Zieladresse gibt es nicht mehr.')
+    await expect(page.getByText('Noch keine Zieladresse vorhanden.').filter({ visible: true })).toBeVisible()
+  })
+
+  test('a deletion that fails says so next to the buttons', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = ['Ärztehaus', 'Bahnhof', 'Klinik', 'Rathaus', 'Zahnarzt'].map((name, index) => targetAddress(index + 1, name, { hinweise: 'Eingang über den Hof.' }))
+    await page.route(url => url.pathname === '/api/v1/target-addresses/5', route => route.fulfill({ status: 500, json: 'Das Löschen ist fehlgeschlagen.' }))
+    await page.goto('/zieladressen')
+    await entry(page, 'Zahnarzt').click()
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Zieladresse löschen' }).click()
+
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 0.99 })
+    await expect(entry(page, 'Zahnarzt')).toBeVisible()
+    await expectMobileLayout(page)
+
+    // It is about the deletion, so it goes when something else has worked.
+    await entry(page, 'Bahnhof').click()
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await page.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('an answer after closing the form leaves the next form alone', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer = () => {}
+    const answered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/target-addresses', async route => {
+      if (route.request().method() === 'POST') await answered
+      return route.fallback()
+    })
+    await page.goto('/zieladressen')
+    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    await add.getByLabel('Bezeichnung').fill('Bahnhof')
+    await add.getByLabel('Adresse').fill('Bahnhofstraße 45, 12345 Musterstadt')
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+    await expect(add.getByRole('button', { name: 'Wird gespeichert …' })).toBeVisible()
+    await add.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    await add.getByLabel('Bezeichnung').fill('Rathaus')
+    answer()
+    // It was saved nevertheless, so it is in the list.
+    await expect.poll(() => names(page)).toEqual(['Bahnhof'])
+    await expect(add.getByLabel('Bezeichnung')).toHaveValue('Rathaus')
+    await add.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
+  })
+
+  test('a driver has no target addresses', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/zieladressen')
+
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await expect(page.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Zieladressen' })).toHaveCount(0)
+  })
+})
+
+test.describe('F03 target addresses in a ride', () => {
+  const station = 'Bahnhofstraße 45, 12345 Musterstadt'
+  const doctors = 'Marktplatz 3, 12345 Musterstadt'
+
+  async function openNewRide(page: Page) {
+    await page.goto('/dashboard')
+    const day = await openToday(page)
+    await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    return page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+  }
+
+  test('a standard ride offers them and takes any other address as well', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = [targetAddress(1, 'Bahnhof'), targetAddress(2, 'Ärztehaus am Markt', { adresse: doctors })]
+    const form = await openNewRide(page)
+    const field = form.getByPlaceholder('Zieladresse', { exact: true })
+    const suggestions = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' }).getByRole('option')
+
+    // An empty field offers all of them, typing narrows them down by name or address.
+    await expect(suggestions).toHaveCount(0)
+    await field.click()
+    await expect(suggestions).toHaveText([`Ärztehaus am Markt${doctors}`, `Bahnhof${station}`])
+    expect(await findHorizontalOverflow(page)).toEqual([])
+    expect((await suggestions.first().boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
+    await field.fill('ärzte')
+    await expect(suggestions).toHaveCount(1)
+    await suggestions.click()
+    await expect(field).toHaveValue(doctors)
+    await expect(field).toBeFocused()
+    await expect(suggestions).toHaveCount(0)
+
+    // With the keyboard. Escape only closes the suggestions.
+    await field.fill('')
+    await expect(suggestions).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(suggestions).toHaveCount(0)
+    await expect(form).toBeVisible()
+    await field.fill('musterstadt')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(suggestions.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Enter')
+    await expect(field).toHaveValue(station)
+
+    // The way back starts where the way there ends, and its fields offer them too.
+    await form.getByRole('checkbox', { name: 'Rückfahrt in dieser Fahrt' }).check()
+    await expect(form.getByLabel('Abholort Rückfahrt')).toHaveValue(station)
+    await form.getByLabel('Ziel Rückfahrt').fill('Markt')
+    await suggestions.click()
+    await expect(form.getByLabel('Ziel Rückfahrt')).toHaveValue(doctors)
+
+    // What was typed stays, also when it fits to a suggestion that was not chosen.
+    await field.fill('Bahnhof')
+    await expect(suggestions).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(suggestions).toHaveCount(0)
+    await expect(field).toHaveValue('Bahnhof')
+    await field.fill('Eigener Weg 7, 12345 Musterstadt')
+    await expect(suggestions).toHaveCount(0)
+    await form.getByPlaceholder('Hinweise').click()
+    await expect(field).toHaveValue('Eigener Weg 7, 12345 Musterstadt')
+  })
+
+  test('a theme ride offers those of the initiative an admin has selected', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    api.targetAddresses = [targetAddress(1, 'Bahnhof'), targetAddress(2, 'Ärztehaus am Markt', { adresse: doctors, initiativeId: 2 })]
+    const form = await openNewRide(page)
+    await form.getByRole('button', { name: 'Themenfahrt' }).click()
+    const field = form.getByLabel('Zieladresse', { exact: true })
+    const suggestions = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' }).getByRole('option')
+
+    // Both are to be seen, also where the field is at the lower edge of the form.
+    await field.click()
+    await expect(suggestions).toHaveText([`Bahnhof${station}`])
+    await expect(suggestions).toBeInViewport({ ratio: 0.99 })
+    await expect(field).toBeInViewport({ ratio: 0.99 })
+    await suggestions.click()
+    await expect(field).toHaveValue(station)
+    await field.fill('Weihnachtsmarkt Oberdorf')
+    await expect(suggestions).toHaveCount(0)
+    await expect(field).toHaveValue('Weihnachtsmarkt Oberdorf')
+  })
+
+  test('Tab goes on to the next field, however many there are', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = ['Ärztehaus', 'Bahnhof', 'Klinik', 'Rathaus', 'Schwimmbad', 'Zahnarzt'].map((name, index) => targetAddress(index + 1, name))
+    const form = await openNewRide(page)
+    const field = form.getByPlaceholder('Zieladresse', { exact: true })
+    const list = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' })
+
+    await field.click()
+    // A browser stops at an area that scrolls, unless it is told not to.
+    expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(form.getByPlaceholder('Hinweise')).toBeFocused()
+    await page.keyboard.type('Klingel defekt')
+    await expect(form.getByPlaceholder('Hinweise')).toHaveValue('Klingel defekt')
+    await page.keyboard.press('Shift+Tab')
+    await expect(field).toBeFocused()
+    await expect(list).toBeVisible()
+    await page.keyboard.press('Shift+Tab')
+    await expect(form.getByPlaceholder('Abholadresse')).toBeFocused()
+  })
+
+  test('a double click into the field does not choose anything', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = ['Ärztehaus', 'Bahnhof', 'Klinik', 'Rathaus', 'Schwimmbad', 'Zahnarzt'].map((name, index) => targetAddress(index + 1, name))
+    const form = await openNewRide(page)
+    await form.getByRole('button', { name: 'Themenfahrt' }).click()
+    const field = form.getByLabel('Zieladresse', { exact: true })
+    const list = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' })
+    // At the lower edge of the form, so that it has to scroll for the suggestions.
+    await field.evaluate(element => element.scrollIntoView({ block: 'end' }))
+
+    const { x, y, width, height } = (await field.boundingBox())!
+    await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 40 })
+    await expect(list).toBeInViewport({ ratio: 0.5 })
+    await expect(field).toBeInViewport({ ratio: 0.99 })
+    await expect(field).toHaveValue('')
+  })
+
+  test('without the target addresses every address can still be typed', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === '/api/v1/target-addresses', route => route.fulfill({ status: 500, json: {} }))
+    const form = await openNewRide(page)
+    const field = form.getByPlaceholder('Zieladresse', { exact: true })
+    await field.fill(station)
+    await expect(field).toHaveValue(station)
+    await expect(form.getByRole('alert')).toHaveCount(0)
+  })
+})
+
+test.describe('F03 no addresses or persons from the device', () => {
+  // Every field about a person or an address with its autocomplete value, plus the id or name a browser would remember it by.
+  const deviceFields = (container: Page | Locator) => container.locator('input:enabled').evaluateAll(inputs => inputs.flatMap(element => {
+    const input = element as HTMLInputElement
+    const before = input.previousElementSibling
+    const label = (input.labels?.[0]?.firstChild?.textContent || input.placeholder || (before instanceof HTMLLabelElement ? before.textContent : '') || '').replace(/[\s*]+$/, '')
+    if (!/^(name|vorname|nachname|fahrer |verantwortliche|e-mail|adresse|abhol(adresse|ort)|ziel|telefon|festnetz|handy|straße|postleitzahl|ort$)/i.test(label)) return []
+    return [[label, input.getAttribute('autocomplete'), input.id || input.name].filter(Boolean).join(' | ')]
+  }))
+  const protectedFields = (...labels: string[]) => labels.map(label => `${label} | none`)
+  const phones = ['Telefonnummer', 'Festnetznummer', 'Handynummer']
+  const PASSENGER = 'Name des Fahrgasts (z. B. Max)'
+
+  test('neither in a ride nor for a passenger or a target address', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const ride = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    await ride.getByRole('checkbox', { name: 'Rückfahrt in dieser Fahrt' }).check()
+    expect(await deviceFields(ride)).toEqual(protectedFields('Fahrer (max. 1)', PASSENGER, ...phones, 'Abholadresse', 'Zieladresse', 'Abholort Rückfahrt', 'Ziel Rückfahrt'))
+    await ride.getByRole('button', { name: 'Themenfahrt' }).click()
+    await expect(ride.getByLabel('Zieladresse', { exact: true })).toBeVisible()
+    expect((await deviceFields(ride)).slice(0, 7)).toEqual(protectedFields('Zieladresse', 'Fahrer (max. 1)', PASSENGER, ...phones, 'Abholadresse'))
+    await ride.getByRole('button', { name: 'Vermietung' }).click()
+    expect(await deviceFields(ride)).toEqual(protectedFields('Name'))
+
+    await page.goto('/fahrgastinfos')
+    await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
+    expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Vorname', 'Nachname', 'Adresse', 'E-Mail', ...phones))
+
+    await page.goto('/zieladressen')
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Adresse'))
+  })
+
+  const profileFields = protectedFields('Vorname', 'Nachname', 'Telefonnummer', 'Straße', 'Postleitzahl', 'Ort')
+
+  test('nor in the own profile', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    await expect(page.getByLabel('Straße')).toBeVisible()
+    expect(await deviceFields(page)).toEqual(profileFields)
+  })
+
+  test('nor in a rental request', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    await page.goto('/mietanfragen')
+    await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
+    expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Name oder Verein', 'Verantwortliche Person', 'Telefon für Rückfragen'))
+  })
+
+  test('nor in the profile of somebody else', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    await page.route(url => url.pathname === '/api/v1/users/8', route => route.fulfill({ json: { ...driver, id: 8 } }))
+    await page.goto('/users/8/profile')
+    await page.getByRole('button', { name: 'Profil bearbeiten' }).click()
+    expect(await deviceFields(page)).toEqual(profileFields)
+  })
+
+  test('nor for a new user', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    const lists: Record<string, unknown> = {
+      '/api/v1/users': { items: [], page: 1, pageSize: 25, totalItems: 0, totalPages: 0 }, '/api/v1/roles': [], '/api/v1/initiatives/options': [],
+    }
+    await page.route(url => url.pathname in lists, route => route.fulfill({ json: lists[new URL(route.request().url()).pathname] }))
+    await page.goto('/rollenverteilung')
+    await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
+    expect(await deviceFields(page.getByRole('region', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
   })
 })

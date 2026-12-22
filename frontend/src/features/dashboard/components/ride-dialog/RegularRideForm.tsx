@@ -21,6 +21,8 @@ import type { BlockedPeriod } from "../../../../types/BlockedPeriod";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
+import type { Zieladresse } from "../../../../types/Zieladresse";
+import { NO_AUTOFILL } from "../../../../utils/autofill";
 
 type PassengerForm = RideFormState["passengers"][number];
 
@@ -38,6 +40,7 @@ type RegularRideFormProps = {
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
   knownGuests: Fahrgast[];
+  targetAddresses: Zieladresse[];
 
   selectedRideVehicle: Fahrzeug | null;
   defaultRideDurationMinutes: number;
@@ -71,6 +74,7 @@ export function RegularRideForm({
   blockedPeriods,
   fahrerListe,
   knownGuests,
+  targetAddresses,
   selectedRideVehicle,
   defaultRideDurationMinutes,
   updateRideField,
@@ -195,43 +199,41 @@ export function RegularRideForm({
       </div>
 
       <div className="mt-6" ref={driverSearchRef}>
-        <label
-          htmlFor="driver-name"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700"
-        >
-          <UserRound className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
-          Fahrer (max. 1)
-          {isDriverAssigned ? (
-            <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              Fahrer zugewiesen
-            </span>
-          ) : null}
+        <label className="block text-sm font-semibold text-slate-700">
+          <span className="inline-flex items-center gap-2">
+            <UserRound className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
+            Fahrer (max. 1)
+            {isDriverAssigned ? (
+              <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Fahrer zugewiesen
+              </span>
+            ) : null}
+          </span>
+          <input
+            type="text"
+            autoComplete={NO_AUTOFILL}
+            value={activeRideForm?.driverName ?? ""}
+            onChange={(event) => {
+              updateRideField("driverName", event.target.value);
+              setIsDriverDropdownOpen(true);
+            }}
+            onFocus={() => {
+              if (driverQuery.length > 0) setIsDriverDropdownOpen(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setIsDriverDropdownOpen(false);
+              }
+              if (event.key === "Enter" && isDriverDropdownOpen && matchingDrivers.length > 0) {
+                event.preventDefault();
+                selectDriver(matchingDrivers[0].fahrerId);
+              }
+            }}
+            placeholder="Name des Fahrers"
+            className="mt-2 w-full text-base font-normal rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+          />
         </label>
-
-        <input
-          id="driver-name"
-          type="text"
-          value={activeRideForm?.driverName ?? ""}
-          onChange={(event) => {
-            updateRideField("driverName", event.target.value);
-            setIsDriverDropdownOpen(true);
-          }}
-          onFocus={() => {
-            if (driverQuery.length > 0) setIsDriverDropdownOpen(true);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              setIsDriverDropdownOpen(false);
-            }
-            if (event.key === "Enter" && isDriverDropdownOpen && matchingDrivers.length > 0) {
-              event.preventDefault();
-              selectDriver(matchingDrivers[0].fahrerId);
-            }
-          }}
-          placeholder="Name des Fahrers"
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
-        />
 
         {isDriverDropdownOpen && matchingDrivers.length > 0 ? (
           <div className="mt-1 max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -319,6 +321,7 @@ export function RegularRideForm({
         rideType={rideType}
         activeRideForm={activeRideForm}
         knownGuests={knownGuests}
+        targetAddresses={targetAddresses}
         selectedRideVehicle={selectedRideVehicle}
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}

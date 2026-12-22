@@ -26,6 +26,7 @@ export type InitiativeDeletePreviewAffected = {
   rideSegments: number
   rentalRequests: number
   blockedPeriods: number
+  targetAddresses: number
   notices: number
 }
 

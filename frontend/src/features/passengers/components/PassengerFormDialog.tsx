@@ -4,6 +4,7 @@ import type { FahrgastFormData } from '../../../types/Fahrgast'
 import type { Initiative } from '../../../types/Initiative'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
 import { ui } from '../../../design/ui'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 
 type PassengerFormDialogProps = {
   error: string
@@ -83,6 +84,7 @@ export function PassengerFormDialog({
               <input
                 type="text"
                 required
+                autoComplete={NO_AUTOFILL}
                 value={form.vorname ?? ''}
                 onChange={(event) => onFieldChange('vorname', event.target.value)}
                 className={ui.field}
@@ -94,6 +96,7 @@ export function PassengerFormDialog({
               <input
                 type="text"
                 required
+                autoComplete={NO_AUTOFILL}
                 value={form.nachname ?? ''}
                 onChange={(event) => onFieldChange('nachname', event.target.value)}
                 className={ui.field}
@@ -104,6 +107,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Adresse</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.adresse ?? ''}
                 onChange={(event) => onFieldChange('adresse', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -114,6 +118,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</label>
               <input
                 type="email"
+                autoComplete={NO_AUTOFILL}
                 value={form.email ?? ''}
                 onChange={(event) => onFieldChange('email', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -124,6 +129,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Telefonnummer</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.telefonnummer ?? ''}
                 onChange={(event) => onFieldChange('telefonnummer', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -134,6 +140,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Festnetznummer</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.festnetznummer ?? ''}
                 onChange={(event) => onFieldChange('festnetznummer', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -144,6 +151,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Handynummer</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.handynummer ?? ''}
                 onChange={(event) => onFieldChange('handynummer', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
