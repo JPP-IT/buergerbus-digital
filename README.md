@@ -481,6 +481,41 @@ In Tailwind ist `text-sm` deshalb 16 px und `text-xs` 14 px (`@theme` in `src/in
 
 `playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen beide Sätze mit `npm run test:e2e` im Job `e2e`.
 
+## Abnahmeszenarien
+
+Fünf Abläufe klickt Playwright so durch, wie es später Menschen tun: in der gebauten Oberfläche, mit dem echten Backend, einer leeren MariaDB und Mailpit als Postfach. Jeder Ablauf läuft am Bildschirm (1280 px) und in Smartphone-Breite (360 px).
+
+| Nr. | Ablauf | Anforderung |
+| --- | ------ | ----------- |
+| 1 | Einladung per E-Mail, Passwort setzen, anmelden; Link und falsches Passwort danach abgelehnt | F01 |
+| 4 | Fahrt mit mehreren Fahrgästen anlegen; Disposition und Fahrer sehen alle Angaben | F06, F07 |
+| 5 | Einen Fahrgast ändern und einen entfernen; alle anderen Angaben bleiben gleich | F07 |
+| 6 | Abholung, Termin und Rückfahrt mit eigener Zeit speichern, ändern und anzeigen | F08 |
+| 9 | Plätze bei mehreren Ein- und Ausstiegen; Überbelegung wird abgelehnt | F05 |
+
+MariaDB wie oben starten und `BUERGERBUS_TEST_MARIADB` setzen, dazu das Postfach:
+
+```bash
+docker run -d --name buergerbus-test-mail -p 127.0.0.1:1027:1025 -p 127.0.0.1:8027:8025 axllent/mailpit:v1.34.1
+```
+
+Dann die Tests starten:
+
+```bash
+cd frontend
+npx playwright install chromium
+npm run test:acceptance
+npm run test:acceptance -- --project=desktop --grep @F08
+```
+
+Die Tests bauen die Oberfläche und starten Backend und Oberfläche selbst, auf den Ports 5080 und 4174. Jeder Lauf legt eine eigene Datenbank `buergerbus_e2e_…` an, jeder Test darin eine eigene Initiative mit Disposition, Fahrer und Bus. Alle Personen sind erfunden, alle Adressen enden auf `@example.invalid`. Die Datenbanken bleiben für die Fehlersuche stehen und verschwinden mit dem Container. In der Pipeline laufen die Szenarien im Job `acceptance`, ohne Zugangsdaten und ohne fremde Server.
+
+Zum Schluss Postfach und Datenbank entfernen:
+
+```bash
+docker rm -f buergerbus-test-mail buergerbus-test-db
+```
+
 ---
 
 # API

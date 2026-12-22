@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:mobile": "playwright test e2e/mobile.spec.ts",
     "test:readability": "playwright test e2e/readability.spec.ts",
+    "test:acceptance": "playwright test --config playwright.acceptance.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -185,6 +185,21 @@ export function useRideDialogState({
     return fahrzeugListe;
   }, [canManageInitiatives, fahrzeugListe, selectedInitiativeId]);
 
+  // The form can open before the vehicles have been loaded. A new ride then gets the only vehicle as soon as it
+  // is known, as the form says. A saved ride without a vehicle stays without one.
+  const onlyVehicleId = visibleFahrzeuge.length === 1 ? visibleFahrzeuge[0].id : null;
+  useEffect(() => {
+    if (!isRideDialogOpen || rideInEditId !== null || onlyVehicleId === null) {
+      return;
+    }
+
+    setRideFormsByType(({ standard, theme }) => ({
+      standard: { ...standard, fahrzeugId: standard.fahrzeugId ?? onlyVehicleId },
+      theme: { ...theme, fahrzeugId: theme.fahrzeugId ?? onlyVehicleId },
+    }));
+    setRentalVehicleId((vehicleId) => vehicleId ?? onlyVehicleId);
+  }, [isRideDialogOpen, onlyVehicleId, rideInEditId]);
+
   const activeRideForm = useMemo(() => {
     if (!isRideFormType(rideType)) {
       return null;
