@@ -29,6 +29,11 @@ export function sortTargetAddresses(addresses: Zieladresse[], order: TargetAddre
   return order === 'za' ? sorted.reverse() : sorted
 }
 
+// A ride offers only those of its own initiative. Admins receive those of all initiatives.
+export function targetAddressesOfInitiative(addresses: Zieladresse[], initiativeId: number | null): Zieladresse[] {
+  return addresses.filter((item) => item.initiativeId === initiativeId)
+}
+
 // What fits to the typed text while filling in a ride. An empty field offers all of them.
 export function suggestTargetAddresses(addresses: Zieladresse[], typed: string): Zieladresse[] {
   const wanted = typed.trim().toLowerCase()

@@ -78,6 +78,30 @@ public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<
         await ApiAssert.StatusAsync(HttpStatusCode.NotFound, unknown);
     }
 
+    [MariaDbFact]
+    public async Task NobodyChangesOrAddsATargetAddressOfAnotherInitiative()
+    {
+        var foreign = await SaveAsync(await api.ClientAsync(TestAccounts.AdminA), HttpMethod.Post, Url, new("Testklinik", Address, null, api.Data.InitiativeB));
+        var before = await ReadAllAsync();
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+
+        // It answers like an entry that does not exist, so nobody learns that there is one.
+        foreach (var id in new[] { foreign.Id, int.MaxValue })
+        {
+            await AssertRefusedAsync(HttpStatusCode.NotFound, "Diese Zieladresse gibt es nicht mehr.", dispatcher.DeleteAsync($"{Url}/{id}"));
+            await AssertRefusedAsync(HttpStatusCode.NotFound, "Diese Zieladresse gibt es nicht mehr.",
+                dispatcher.PutAsJsonAsync($"{Url}/{id}", new SaveZieladresseRequest("Übernommen", Address, null, null)));
+        }
+        foreach (var request in new[] { dispatcher.PostAsJsonAsync(Url, Foreign()), dispatcher.PutAsJsonAsync($"{Url}/{foreign.Id}", Foreign()) })
+            await AssertRefusedAsync(HttpStatusCode.Forbidden, "", request);
+
+        Assert.Equal(before, await ReadAllAsync());
+
+        SaveZieladresseRequest Foreign() => new("Untergeschoben", Address, null, api.Data.InitiativeB);
+        Task<List<string>> ReadAllAsync()
+            => api.WithDbAsync(db => db.Zieladressen.OrderBy(item => item.Id).Select(item => $"{item.Id}|{item.Bezeichnung}|{item.Adresse}|{item.InitiativeId}").ToListAsync());
+    }
+
     [MariaDbTheory]
     [InlineData(" ", Address, 0, "Bitte gib eine Bezeichnung an.")]
     [InlineData("Testklinik", null, 0, "Bitte gib eine Adresse an.")]
@@ -117,6 +141,13 @@ public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<
         using var response = await client.SendAsync(message);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
         return (await response.Content.ReadFromJsonAsync<ZieladresseDto>())!;
+    }
+
+    private static async Task AssertRefusedAsync(HttpStatusCode status, string message, Task<HttpResponseMessage> request)
+    {
+        using var response = await request;
+        await ApiAssert.StatusAsync(status, response);
+        Assert.Contains(message, await response.Content.ReadAsStringAsync());
     }
 
     private static async Task<ZieladresseDto[]> ListAsync(HttpClient client)

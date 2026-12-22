@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getZieladressen } from '../../services/zieladresseApi'
 import type { Zieladresse } from '../../types/Zieladresse'
+import { targetAddressesOfInitiative } from './utils'
 
 /** The target addresses to choose from in a ride of the initiative. Only the staff may load them. */
 export function useTargetAddresses(canManageTargetAddresses: boolean, initiativeId: number | null): Zieladresse[] {
@@ -16,6 +17,5 @@ export function useTargetAddresses(canManageTargetAddresses: boolean, initiative
     return () => { isActive = false }
   }, [canManageTargetAddresses])
 
-  // Admins receive those of all initiatives.
-  return addresses.filter((item) => item.initiativeId === initiativeId)
+  return targetAddressesOfInitiative(addresses, initiativeId)
 }

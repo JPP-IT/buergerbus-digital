@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Zieladresse } from '../../types/Zieladresse'
 import {
-  createTargetAddressForm, filterTargetAddresses, findTargetAddressFormError, sortTargetAddresses, suggestTargetAddresses, toTargetAddressInput,
+  createTargetAddressForm, filterTargetAddresses, findTargetAddressFormError, sortTargetAddresses, suggestTargetAddresses,
+  targetAddressesOfInitiative, toTargetAddressInput,
 } from './utils.ts'
 
 function address(id: number, bezeichnung: string, overrides: Partial<Zieladresse> = {}): Zieladresse {
@@ -30,6 +31,28 @@ test('filters by initiative and by name, address and hints', () => {
   assert.deepEqual(idsOf(filterTargetAddresses(addresses, { search: 'am markt', initiativeId: null })), [4])
   assert.deepEqual(idsOf(filterTargetAddresses(addresses, { search: 'gleis', initiativeId: 1 })), [3])
   assert.deepEqual(idsOf(filterTargetAddresses(addresses, { search: 'gleis', initiativeId: 2 })), [])
+})
+
+test('searches for exactly what was typed', () => {
+  const special = [
+    address(1, 'Klinik (Haus B)', { hinweise: 'Eingang A.1' }),
+    address(2, 'Klinik Haus B', { adresse: 'Straße des 17. Juni 5/7, 00000 Testort', hinweise: 'Eingang A11' }),
+    address(3, 'Café Zoë'),
+  ]
+  // Characters with a meaning in search patterns count as they are.
+  for (const [typed, expected] of [['(haus', [1]], ['a.1', [1]], ['5/7', [2]], ['.*', []], ['%', []], ['ZOË', [3]], ['STRAßE des', [2]], ['klinik', [1, 2]], ['klinik zoë', []]] as const) {
+    assert.deepEqual(idsOf(filterTargetAddresses(special, { search: typed, initiativeId: null })), expected, typed)
+  }
+  for (const [typed, expected] of [['(', [1]], ['.*', []], ['5/7', [2]], ['klinik', [1, 2]]] as const) {
+    assert.deepEqual(idsOf(suggestTargetAddresses(special, typed)), expected, `Vorschläge: ${typed}`)
+  }
+})
+
+test('a ride only gets the target addresses of its initiative', () => {
+  assert.deepEqual(idsOf(targetAddressesOfInitiative(addresses, 1)), [1, 3, 4])
+  assert.deepEqual(idsOf(targetAddressesOfInitiative(addresses, 2)), [2])
+  assert.deepEqual(idsOf(targetAddressesOfInitiative(addresses, 3)), [])
+  assert.deepEqual(idsOf(targetAddressesOfInitiative(addresses, null)), [], 'without an initiative there is nothing to choose, not everything')
 })
 
 test('suggests by name and address, but not what is already there', () => {
