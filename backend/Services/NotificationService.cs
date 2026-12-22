@@ -61,7 +61,7 @@ public class NotificationService : INotificationService
         var roles = NormalizeRoles(request.Roles, request.RecipientGroup);
         var recipientGroup = await BuildRecipientGroupLabelAsync(initiativeIds, roles, request.RecipientGroup);
 
-        var recipients = await ResolveRecipientsAsync(initiativeIds, roles, request.RecipientUserIds);
+        var recipients = await ResolveRecipientsAsync(initiativeIds, roles);
         if (recipients.Count == 0)
         {
             throw new InvalidOperationException("Keine Empfänger gefunden.");
@@ -184,7 +184,7 @@ public class NotificationService : INotificationService
                 .ToList());
     }
 
-    private async Task<List<Benutzer>> ResolveRecipientsAsync(List<int> initiativeIds, List<string> roles, List<int>? recipientUserIds)
+    private async Task<List<Benutzer>> ResolveRecipientsAsync(List<int> initiativeIds, List<string> roles)
     {
         var users = await _db.Benutzer
             .AsNoTracking()
@@ -206,16 +206,6 @@ public class NotificationService : INotificationService
             filtered = filtered.Where(user => roles.Any(role => HasRole(user, role)));
         }
 
-        if (recipientUserIds is { Count: > 0 })
-        {
-            var selectedUsers = users.Where(user => recipientUserIds.Contains(user.Id)).ToList();
-            filtered = filtered
-                .Concat(selectedUsers)
-                .GroupBy(user => user.Id)
-                .Select(group => group.First())
-                .ToList();
-        }
-
         return filtered.ToList();
     }
 
@@ -227,9 +217,13 @@ public class NotificationService : INotificationService
 
     private static List<int> NormalizeInitiativeIds(List<int>? initiativeIds)
     {
-        return initiativeIds is { Count: > 0 }
-            ? initiativeIds.Where(id => id > 0).Distinct().ToList()
-            : new List<int>();
+        // An empty list means everybody, so an unusable entry must not just be left out.
+        if (initiativeIds?.Any(id => id <= 0) == true)
+        {
+            throw new InvalidOperationException("Initiative ist ungültig.");
+        }
+
+        return initiativeIds?.Distinct().ToList() ?? new List<int>();
     }
 
     private static List<string> NormalizeRoles(List<string>? roles, string? legacyRecipientGroup)

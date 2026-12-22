@@ -64,6 +64,36 @@ public sealed class BroadcastApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.Equal(expected, JsonDocument.Parse(entry.MetadataJson!).RootElement.GetProperty("RecipientCount").GetInt32());
     }
 
+    // Without a usable initiative the mail would go to everybody.
+    [MariaDbTheory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task AnImpossibleInitiativeIsRefused(int initiativeId)
+    {
+        var subject = NewSubject();
+
+        using var alone = await SendAsync(subject, initiativeIds: [initiativeId]);
+        using var together = await SendAsync(subject, initiativeIds: [api.Data.InitiativeA, initiativeId]);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, alone);
+        Assert.Equal("Initiative ist ungültig.", await alone.Content.ReadFromJsonAsync<string>());
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, together);
+        Assert.Equal(0, await CountMailsAsync(subject));
+    }
+
+    // Whoever names single people expects the mail to reach only them.
+    [MariaDbFact]
+    public async Task UnknownRecipientFieldsAreRefused()
+    {
+        var subject = NewSubject();
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        using var response = await admin.PostAsJsonAsync(Path, new { subject, message = "Testtext", type = "GeneralInfo", recipientUserIds = new[] { 1 } });
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal(0, await CountMailsAsync(subject));
+    }
+
     // The outbox has less room for a name than the account, for example for accounts from before the limits.
     [MariaDbFact]
     public async Task ALongNameDoesNotStopTheMail()
