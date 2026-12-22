@@ -136,6 +136,10 @@ Einladung. Das dürfen Administration und Disposition, die Disposition nur in de
 Alle Antworten der API tragen `Cache-Control: no-store`, damit auf einem gemeinsam genutzten Rechner keine
 Personendaten im Zwischenspeicher des Browsers bleiben.
 
+Auf einen unerwarteten Fehler antwortet die API außerhalb der Entwicklungsumgebung mit `500` und ohne
+Einzelheiten. Die Ursache steht nur im Log. Die Oberfläche sagt dann, was nicht geklappt hat, und bittet, es
+später noch einmal zu versuchen.
+
 Das Zugriffsprotokoll des Frontend-Nginx nennt nur Zeit, Adresse ohne Abfrageteil, Status und Größe. Das
 Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Client-Adresse. Docker hält je
 Container höchstens fünf Protokolldateien mit je 10 MB vor. Für einen eigenen TLS-Proxy davor gelten

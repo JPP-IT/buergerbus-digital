@@ -87,6 +87,7 @@ builder.Services.AddHostedService<TemporaryParticipantCleanupBackgroundService>(
 builder.Services.AddHostedService<RetentionCleanupBackgroundService>();
 builder.Services.AddHostedService<EmailBackgroundWorker>();
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -257,6 +258,13 @@ else if (!app.Environment.IsDevelopment())
 {
     app.Logger.LogWarning(
         "ReverseProxy:KnownProxy ist nicht gesetzt. Hinter einem Reverse Proxy zählen die Anmeldegrenzen je Client-Adresse dann für alle zusammen.");
+}
+
+// An unexpected failure is in the log. The answer only says that something went wrong; in Development
+// the page with the details takes its place.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler();
 }
 
 // The container checks readiness over local HTTP, including in Production. The reverse proxy passes on

@@ -12,17 +12,19 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "P6")]
 public sealed class RequestSizeTests
 {
-    [MariaDbFact]
-    public async Task NoEndpointAcceptsMoreThanOneMegabyte()
+    [MariaDbTheory]
+    [InlineData("Development")]
+    [InlineData("Staging")]
+    public async Task NoEndpointAcceptsMoreThanOneMegabyte(string environment)
     {
         const string email = "first-admin@example.invalid";
         const string password = "Synthetic start value for tests";
         var database = TestDatabase.CreateIsolatedConnectionString();
         try
         {
-            await using var host = new ApiTestHost(connectionString: database, settings: new Dictionary<string, string?>
+            await using var host = new ApiTestHost(environment, database, settings: new Dictionary<string, string?>
             {
-                ["SEED_ADMIN_EMAIL"] = email, ["SEED_ADMIN_PASSWORD"] = password
+                ["SEED_INITIATIVE_NAME"] = "Default", ["SEED_ADMIN_EMAIL"] = email, ["SEED_ADMIN_PASSWORD"] = password
             });
             host.UseKestrel(0);
             host.StartServer();
