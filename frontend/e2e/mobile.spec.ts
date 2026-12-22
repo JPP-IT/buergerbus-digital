@@ -1606,6 +1606,8 @@ test.describe('F16 rental requests', () => {
     await expect(form.getByRole('alert')).toContainText('Das Fahrzeug ist in dieser Zeit schon belegt:')
     await expect(form.getByRole('alert')).toContainText(taken)
     await expect(send).toBeDisabled()
+    // The times are still there to look for a gap.
+    await expect(form.getByRole('group', { name: 'Belegte Zeiten' }).getByRole('listitem')).toHaveCount(5)
     await expectMobileLayout(page)
 
     // Right after the ride it is free, on the same day.

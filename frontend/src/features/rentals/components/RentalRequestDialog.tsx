@@ -104,13 +104,15 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
         {vehicles?.length === 0 ? <p className="text-sm text-slate-700 sm:col-span-2">Zurzeit gibt es kein Fahrzeug, das du mieten kannst.</p> : null}
 
         <PeriodFields period={form} now={new Date()} onChange={change} />
-        {occupied.length > 0 && takenPeriods.length === 0 ? (
+        {occupied.length > 0 ? (
           <div role="status" className={`rounded-xl border px-4 py-3 text-sm sm:col-span-2 ${ui.attention}`}>
             <p>Zu diesen Zeiten ist das Fahrzeug schon belegt:</p>
-            {/* All of them, to find a free time in between. Several days may have many. */}
-            <ul className="mt-1 max-h-[30dvh] list-disc space-y-1 overflow-y-auto pl-5">
-              {occupied.map(({ von, bis }) => <li key={von + bis}>{formatPeriod(von, bis)}</li>)}
-            </ul>
+            {/* All of them, to find a free time in between. Several days may have many, the keyboard scrolls them too. */}
+            <div role="group" aria-label="Belegte Zeiten" tabIndex={0} className="mt-1 max-h-[30dvh] overflow-y-auto">
+              <ul className="list-disc space-y-1 pl-5">
+                {occupied.map(({ von, bis }) => <li key={von + bis}>{formatPeriod(von, bis)}</li>)}
+              </ul>
+            </div>
           </div>
         ) : null}
 

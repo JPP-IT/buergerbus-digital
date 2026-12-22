@@ -107,9 +107,11 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             Mögliche Überschneidung: {overlap.message}
           </p>
-          <ul className="mt-2 max-h-[20dvh] list-disc space-y-1 overflow-y-auto pl-5">
-            {overlap.overlaps.map((entry) => <li key={`${entry.fahrtId}-${entry.art}`}>{entry.hinweis}</li>)}
-          </ul>
+          <div role="group" aria-label="Überschneidungen" tabIndex={0} className="mt-2 max-h-[20dvh] overflow-y-auto">
+            <ul className="list-disc space-y-1 pl-5">
+              {overlap.overlaps.map((entry) => <li key={`${entry.fahrtId}-${entry.art}`}>{entry.hinweis}</li>)}
+            </ul>
+          </div>
         </div>
       ) : null}
     >
