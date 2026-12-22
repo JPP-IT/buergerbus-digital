@@ -2,6 +2,7 @@ import { createElement, type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from '../../../services/dashboardState'
+import type { BlockedPeriod } from '../../../types/BlockedPeriod'
 import type { Fahrgast } from '../../../types/Fahrgast'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { CalendarRide, RideHistoryEntry, RideStatus } from '../../../types/DashboardRide'
@@ -56,6 +57,7 @@ const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerI
 const nothing = () => undefined
 
 let canManageAsStaff = true
+let blockedPeriods: BlockedPeriod[] = []
 let answer: (request: string) => Response = () => new Response()
 let sent: BackendFahrtWriteDto | null = null
 let request = ''
@@ -98,7 +100,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
+      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -683,7 +685,7 @@ const later = async () => undefined
 function day16(item: CalendarRide, view: { dayRole?: 'dispo' | 'fahrer'; isRideCrudRestricted?: boolean; ridePendingDelete?: CalendarRide } = {}) {
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
-    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
+    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
     confirmDeleteRide: async () => null, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
@@ -705,6 +707,28 @@ const neverChanged = day16(mapBackendRideToCalendarRide(standardRide))
 assertEqual([neverChanged.includes('Zuletzt geändert'), neverChanged.includes('Verlauf anzeigen'), requests], [false, true, []], 'nie geändert, Verlauf noch nicht geladen')
 const checkedOff = mapBackendRideToCalendarRide({ ...standardRide, teilnehmer: [{ ...passenger(21, 'Anna', 'Test', null), istAbgehakt: true }] })
 assertEqual([day16(checkedOff, { ridePendingDelete: checkedOff }), day16(checkedOff, { ridePendingDelete: mapBackendRideToCalendarRide(standardRide) })].map((html) => html.includes('ist schon 1 Fahrgast abgehakt')), [true, false], 'Rückfrage nennt abgehakte Fahrgäste')
+
+// F19: a blocked vehicle is marked in the form and at the rides planned with it, only while it is blocked.
+const optionsOf = (html: string) => [...html.matchAll(/<option value="[34]"[^>]*>([^<]*)</g)].map(([, text]) => text.split(' – ')[3] ?? '')
+const blockedText = 'Das Fahrzeug ist gesperrt:'
+const plannedRide = { ...standardRide, geplantesEnde: `${day}11:00:00` }
+for (const [von, bis, marks, isMarked] of [
+  ['2026-12-16T00:00:00', '2026-12-17T00:00:00', ['gesperrt', ''], true],
+  ['2026-12-16T10:00:00', '2026-12-16T12:00:00', ['zeitweise gesperrt', ''], true],
+  ['2026-12-16T11:00:00', '2026-12-16T12:00:00', ['', ''], false],
+] as const) {
+  blockedPeriods = [{ id: 1, fahrzeugId: 3, von, bis, grund: 'Werkstatt' }]
+  const { html } = await save(standardRide, [])
+  assertEqual([optionsOf(html), html.includes(blockedText), html.includes('(Werkstatt)')], [marks, isMarked, isMarked], `Auswahl, gesperrt ab ${von}`)
+  assertEqual(day16(mapBackendRideToCalendarRide(plannedRide)).includes('Fahrzeug gesperrt'), isMarked, `Tagesplan, gesperrt ab ${von}`)
+}
+blockedPeriods = [{ id: 1, fahrzeugId: 3, von: '2026-12-16T10:00:00', bis: '2026-12-16T12:00:00', grund: null }]
+const newRide = await save(null, [(dialog) => dialog.setRideType('standard')])
+assertEqual([optionsOf(newRide.html)[0], newRide.html.includes(blockedText)], ['zeitweise gesperrt', true], 'Auswahl: ohne Abfahrt zählt der ganze Tag')
+assertEqual(optionsOf((await save(rental, [])).html)[0] !== '', true, 'Auswahl der Vermietung')
+const badges = [plannedRide, { ...plannedRide, status: 'Abgeschlossen', fahrerId: 11 }, { ...plannedRide, fahrzeugId: 4 }].map((item) => day16(mapBackendRideToCalendarRide(item)).includes('Fahrzeug gesperrt'))
+assertEqual(badges, [true, false, false], 'Tagesplan: nicht bei einer gefahrenen Fahrt oder einem anderen Fahrzeug')
+blockedPeriods = []
 
 const showHistory = (entries: RideHistoryEntry[] | null, error: string | null = null) => renderToStaticMarkup(createElement(RideHistoryView, { entries, error, onRetry: nothing }))
 const retention = 'Ältere Einträge werden nach Ablauf der Aufbewahrungsfrist gelöscht.'

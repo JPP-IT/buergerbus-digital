@@ -477,6 +477,206 @@ test.describe('F15 day plan of the disposition', () => {
   })
 })
 
+test.describe('F19 blocked vehicles', () => {
+  const vehicle = 'Bürgerbus 1 (XX-BB 101)'
+  const wholeDay = (day: string, grund: string | null = 'Werkstatt') => ({ id: 900, fahrzeugId: 1, von: `${day}T00:00:00`, bis: `${nextDay(day)}T00:00:00`, grund })
+  const shortDate = (day: string) => day.split('-').reverse().join('.')
+
+  function nextDay(day: string) {
+    const [year, month, date] = day.split('-').map(Number)
+    return new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10)
+  }
+
+  // The tab of the only vehicle.
+  async function openBlockedPeriods(page: Page) {
+    await page.route(url => /^\/api\/v1\/vehicles\/1\/(maintenance|damages)$/.test(url.pathname), route => route.fulfill({ json: [] }))
+    await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
+    await page.goto('/fahrzeuginfos')
+    await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
+    await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrzeugdaten bearbeiten' })
+    await dialog.getByRole('button', { name: 'Sperrzeiten' }).click()
+    // The page behind it is none of the core views of F15.
+    await page.addStyleTag({ content: 'main > :not(:has([role=dialog])) { visibility: hidden }' })
+    return dialog
+  }
+
+  test('the disposition blocks a vehicle, changes and deletes the period', { tag: '@F19' }, async ({ page }) => {
+    const [first, last] = [dayFromToday(1), dayFromToday(2)]
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const dialog = await openBlockedPeriods(page)
+    const list = dialog.getByRole('region', { name: 'Eingetragene Sperrzeiten' })
+    await expect(list).toContainText('Keine Sperrzeiten eingetragen.')
+    await expectMobileLayout(page)
+
+    await dialog.getByLabel('Gesperrt von').fill(first)
+    await expect(dialog.getByLabel('Letzter Tag')).toHaveValue(first)
+    await dialog.getByLabel('Letzter Tag').fill(last)
+    await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+    await expect(dialog.getByRole('alert')).toHaveText('Bitte gib an, warum das Fahrzeug gesperrt ist.')
+    await dialog.getByLabel('Grund').fill('Werkstatt')
+    await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+
+    await expect(list.getByRole('status')).toHaveText('Die Sperrzeit wurde eingetragen.')
+    await expect(list.getByRole('listitem')).toContainText(`${shortDate(last)}, ganztägig`)
+    await expect(list).toBeFocused()
+    expect(api.blockedPeriods).toEqual([{ ...wholeDay(first), bis: `${nextDay(last)}T00:00:00` }])
+    await expectMobileLayout(page)
+
+    await list.getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect(dialog.getByLabel('Letzter Tag')).toHaveValue(last)
+    await dialog.getByRole('checkbox', { name: 'Ganztägig' }).uncheck()
+    await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+    await dialog.getByLabel('Uhrzeit bis: Stunde').selectOption('12')
+    await expectMobileLayout(page)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(list.getByRole('listitem')).toContainText('09:00 Uhr bis')
+    expect(api.blockedPeriods).toMatchObject([{ von: `${first}T09:00:00`, bis: `${last}T12:00:00`, grund: 'Werkstatt' }])
+
+    // Escape answers the question and keeps the vehicle open.
+    await list.getByRole('button', { name: 'Löschen' }).click()
+    const question = page.getByRole('dialog', { name: 'Sperrzeit löschen' })
+    await expect(question).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(question).toBeHidden()
+    await expect(dialog).toBeVisible()
+    await list.getByRole('button', { name: 'Löschen' }).click()
+    await question.getByRole('button', { name: 'Sperrzeit löschen' }).click()
+    await expect(list).toContainText('Keine Sperrzeiten eingetragen.')
+    await expect(list).toBeFocused()
+    expect(api.blockedPeriods).toEqual([])
+  })
+
+  test('rides planned with the vehicle are named before it is blocked', { tag: '@F19' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const dialog = await openBlockedPeriods(page)
+    await dialog.getByLabel('Gesperrt von').fill(today())
+    await dialog.getByLabel('Grund').fill('Werkstatt')
+    await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+
+    const alert = dialog.getByRole('alert')
+    await expect(alert).toContainText('In diesem Zeitraum ist das Fahrzeug schon eingeplant.')
+    await expect(alert.getByRole('listitem')).toHaveCount(buildRides().length)
+    await expect(alert).toContainText(`Fahrt „${OWN_RIDE}“`)
+    // The answer is scrolled to, on a phone from its beginning.
+    await expect(alert.getByRole('paragraph').first()).toBeInViewport({ ratio: 1 })
+    expect(api.blockedPeriods).toEqual([])
+    await expectMobileLayout(page)
+
+    // Another period asks again.
+    await dialog.getByRole('checkbox', { name: 'Ganztägig' }).uncheck()
+    await expect(alert).toHaveCount(0)
+    await dialog.getByRole('checkbox', { name: 'Ganztägig' }).check()
+    await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+    await dialog.getByRole('button', { name: 'Trotzdem speichern' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Die Sperrzeit wurde eingetragen.')
+    expect(api.blockedPeriods).toEqual([wholeDay(today())])
+  })
+
+  test('a blocked vehicle is marked in the calendar and in the day', { tag: '@F19' }, async ({ page }) => {
+    const width = page.viewportSize()!.width
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.blockedPeriods = [{ ...wholeDay(today()), von: `${today()}T13:00:00` }]
+    await page.goto('/dashboard')
+
+    // On a phone the month shows only a sign, from 640 px the vehicle.
+    const day = page.getByRole('button', { name: `${dayLabel(today())}, 7 Fahrten. Gesperrt: Bürgerbus 1 (ab 13:00 Uhr)` })
+    await expect(day).toBeVisible()
+    if (width >= 640) await expect(day.getByText('Bürgerbus 1', { exact: true })).toBeVisible()
+    else await expect(day.locator('svg').filter({ visible: true })).toBeVisible()
+    await expect(page.getByText('Fahrzeug gesperrt', { exact: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    await page.getByRole('button', { name: 'Woche', exact: true }).click()
+    await expect(page.getByText(width < 1024 ? 'ab 13:00 Uhr, Werkstatt' : 'gesperrt ab 13:00 Uhr').filter({ visible: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    await page.getByRole('button', { name: 'Tag', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toHaveText(`${vehicle} gesperrt: ab 13:00 Uhr, Werkstatt`)
+    await expectMobileLayout(page)
+
+    // The day marks the rides that last until then or start later, at 12:15, 14:00 and 16:30, and no other one.
+    await page.getByRole('button', { name: new RegExp(OPEN_RIDE) }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toContainText(vehicle)
+    await expect(dialog.getByRole('article').filter({ hasText: 'Fahrzeug gesperrt' })).toHaveCount(3)
+    await expect(dialog.getByRole('article').filter({ hasText: OPEN_RIDE })).toContainText('Fahrzeug gesperrt')
+    await expectMobileLayout(page)
+  })
+
+  test('a blocked vehicle is marked when it is chosen for a ride', { tag: '@F19' }, async ({ page }) => {
+    const day = dayFromToday(1)
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.blockedPeriods = [{ ...wholeDay(day), von: `${day}T13:00:00` }]
+    await page.goto('/dashboard')
+    await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    const chosen = form.getByLabel('Fahrzeug', { exact: true }).locator('option:checked')
+    await expect(chosen).toHaveText('XX-BB 101 – Bürgerbus 1 – 8 Plätze')
+    await form.getByLabel('Datum der Fahrt').fill(day)
+    await expect(chosen).toHaveText('XX-BB 101 – Bürgerbus 1 – 8 Plätze – zeitweise gesperrt')
+    const hint = form.getByRole('status').filter({ hasText: 'Das Fahrzeug ist gesperrt:' })
+    await expect(hint).toContainText('(Werkstatt)')
+    expect.soft(await findHorizontalOverflow(page)).toEqual([])
+
+    // Only at the time of the ride.
+    await form.getByLabel('Abfahrt: Stunde').selectOption('09')
+    await expect(hint).toHaveCount(0)
+    await form.getByLabel('Abfahrt: Stunde').selectOption('15')
+    await expect(chosen).toHaveText('XX-BB 101 – Bürgerbus 1 – 8 Plätze – gesperrt')
+    await expect(hint).toBeVisible()
+
+    await form.getByRole('button', { name: 'Vermietung' }).click()
+    await expect(hint).toHaveCount(0)
+    await form.getByLabel('Datum von').fill(day)
+    await form.getByLabel('Datum bis').fill(day)
+    await expect(form.getByLabel('Fahrzeug', { exact: true }).locator('option:checked')).toContainText('gesperrt')
+    await expect(hint).toBeVisible()
+    expect.soft(await findHorizontalOverflow(page)).toEqual([])
+  })
+
+  test('the disposition sees it before accepting a rental', { tag: '@F19' }, async ({ page }) => {
+    const day = dayFromToday(5)
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.rentalRequests = [rentalRequest(1, day)]
+    api.blockedPeriods = [wholeDay(day)]
+    await page.goto('/mietanfragen')
+    await page.getByRole('button', { name: 'Annehmen' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
+    await expect(dialog.getByRole('status')).toContainText('ganztägig (Werkstatt)')
+    await expect(dialog.getByLabel('Fahrzeug').locator('option:checked')).toHaveText(`${vehicle}, 8 Plätze, gesperrt`)
+    await expectMobileLayout(page)
+  })
+
+  test('a driver sees that the vehicle is blocked, not why', { tag: '@F19' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.blockedPeriods = [wholeDay(today())]
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    await expect(day.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toHaveText(`${vehicle} gesperrt: ganztägig`)
+    await expect(day.getByRole('article').filter({ hasText: OWN_RIDE })).toContainText('Fahrzeug gesperrt')
+    await expectMobileLayout(page)
+  })
+
+  test('says so when the blocked periods could not be loaded', { tag: '@F19' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let isDown = true
+    await page.route(url => url.pathname === '/api/v1/blocked-periods', route => (isDown ? route.fulfill({ status: 503 }) : route.fallback()))
+    await page.goto('/dashboard')
+    await expect(page.getByRole('alert')).toContainText('Die Sperrzeiten konnten nicht geladen werden.')
+    await expectMobileLayout(page)
+
+    const dialog = await openBlockedPeriods(page)
+    await expect(dialog.getByRole('alert')).toContainText('Die Sperrzeiten konnten nicht geladen werden.')
+    isDown = false
+    await dialog.getByRole('button', { name: 'Erneut laden' }).click()
+    await expect(dialog.getByText('Keine Sperrzeiten eingetragen.')).toBeVisible()
+  })
+})
+
 test.describe('F15 own ride', () => {
   test('a driver reaches the passengers of the own ride in two taps', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
@@ -1254,7 +1454,7 @@ test.describe('F15 slow network and details', () => {
   test('an initiative with accounts cannot be deleted', { tag: '@F14' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     const reason = 'Dieser Initiative sind noch 2 Konten ohne Admin-Rolle zugeordnet.'
-    const affected = { users: 2, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0 }
+    const affected = { users: 2, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0, rentalRequests: 0, blockedPeriods: 0 }
     await page.route(url => url.pathname === '/api/v1/users/me', route =>
       route.fulfill({ json: { ...driver, activeRole: 'admin', roles: ['admin'] } }))
     await page.route(url => url.pathname === '/api/v1/admin/initiatives', route =>

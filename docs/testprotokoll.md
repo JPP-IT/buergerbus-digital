@@ -121,6 +121,10 @@ SHOW INDEX FROM NotificationRecipients;
 | Mietanfrage ablehnen | Im Kalender ändert sich nichts, der Gast bekommt eine E-Mail mit der Begründung | ⬜ | F16.3, automatisiert getestet |
 | Mietanfrage auf belegtem Fahrzeug annehmen | Ist das Fahrzeug inzwischen verplant, zeigt der Dialog die andere Fahrt; „Trotzdem annehmen“ trägt die Vermietung ein | ⬜ | F16.3, automatisiert getestet |
 | Mietanfragen je Rolle | Gäste sehen nur die eigenen Anfragen, Disponenten die ihrer Initiative; Fahrer haben den Menüpunkt nicht | ⬜ | F16.3, automatisiert getestet |
+| Fahrzeug sperren | Unter Fahrzeuginfos › Sperrzeiten trägt die Disposition Zeitraum und Grund ein, ganztägig oder mit Uhrzeiten, und kann sie ändern und löschen | ⬜ | F19.1, automatisiert getestet |
+| Fahrzeug mit geplanten Fahrten sperren | Der Dialog nennt die Fahrten und Vermietungen im Zeitraum, „Trotzdem speichern“ trägt die Sperrzeit ein; die Fahrten bleiben und sind im Tagesplan mit „Fahrzeug gesperrt“ gekennzeichnet | ⬜ | F19.1, F19.2, automatisiert getestet |
+| Gesperrtes Fahrzeug im Kalender | Monat, Woche, Tag und Tagesplan zeigen das gesperrte Fahrzeug, die Disposition sieht auch den Grund, Fahrer nur die Zeit; Gäste sehen es als belegt | ⬜ | F19.2, automatisiert getestet |
+| Gesperrtes Fahrzeug auswählen | In Fahrt, Vermietung und beim Annehmen einer Mietanfrage steht am Fahrzeug „gesperrt“ oder „zeitweise gesperrt“, darunter Zeitraum und Grund; beim Speichern kommt der Hinweis „Mögliche Überschneidung“ | ⬜ | F19.2, automatisiert getestet |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 
