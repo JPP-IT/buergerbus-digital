@@ -3,6 +3,9 @@ import { useAuth } from '../context/AuthContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import { getStoredToken } from '../services/httpClient'
 
+// Guests have the calendar and their rental requests (F16), nothing else.
+const guestPaths = ['/dashboard', '/mietanfragen']
+
 type ProtectedRouteProps = {
   allowedRoles?: string[]
 }
@@ -22,7 +25,7 @@ function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
     return <Navigate to="/" replace state={{ from: location.pathname }} />
   }
 
-  if (isGast && location.pathname !== '/dashboard') {
+  if (isGast && !guestPaths.includes(location.pathname)) {
     return <Navigate to="/dashboard" replace />
   }
 

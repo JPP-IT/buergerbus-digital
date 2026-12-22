@@ -13,6 +13,7 @@ Der Dashboard-Hook `useDashboardData` lud die Fahrgastliste bei jeder Anmeldung.
 | `canManagePassengers` | Admin, Disponent | Fahrgäste |
 | `canViewRides` | Admin, Disponent, Fahrer | Fahrten |
 | `canViewDrivers` | Admin, Disponent, Fahrer (nur eigener Eintrag) | Fahrerliste |
+| `canViewRentalRequests` | Admin, Disponent (alle der Initiative), Gast (nur eigene) | Mietanfragen |
 | `canViewInitiativeOptions` | Admin, Disponent | Initiativen-Optionsliste |
 | `canManageUsers` | Admin, Disponent | Benutzerliste |
 | `canManageRoles` | Admin, Disponent | Rollenverwaltung |
@@ -27,6 +28,7 @@ Die Werte werden erst nach abgeschlossener Authentifizierungsinitialisierung aus
 - Fahrer laden auf der Fahrzeugseite keine Initiativen-Optionsliste mehr.
 - Fahrer laden auf der Fahrzeugseite keine Wartungen und Schäden.
 - Gäste laden auf dem Dashboard weder Fahrten noch die Fahrerliste, sondern die Belegung der Fahrzeuge.
+- Gäste erreichen neben dem Kalender nur „Meine Mietanfragen“, Fahrer diese Seite nicht.
 - Die Seite „Fahrerinfos“ ist nur für Admins und Disponenten erreichbar, auch per Direkt-URL.
 - Fahrer können Fahrgast- und Rollenverwaltungsseiten nicht mehr per Direkt-URL mounten; daher erfolgen weder Fahrgast-, Benutzer-, Rollen- noch Initiativenabrufe.
 - Admin-/Disponenten-Requests bleiben über bestehende geschützte Routen begrenzt; es gibt keine Retry- oder pauschale 403-Unterdrückung.

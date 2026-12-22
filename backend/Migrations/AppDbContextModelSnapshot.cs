@@ -789,6 +789,91 @@ namespace BuergerbusAPI.Migrations
                     b.ToTable("Initiativen");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Mietanfrage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AngelegtAm")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Ansprechperson")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Antwort")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<DateTime?>("BearbeitetAm")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("BearbeitetVonUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Bemerkung")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<DateTime>("Bis")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("FahrtId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FahrzeugId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("GastId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Mieter")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("Personenzahl")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("Telefon")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<DateTime>("Von")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Zweck")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BearbeitetVonUserId");
+
+                    b.HasIndex("FahrtId");
+
+                    b.HasIndex("FahrzeugId");
+
+                    b.HasIndex("GastId");
+
+                    b.HasIndex("InitiativeId", "Status");
+
+                    b.ToTable("Mietanfragen", (string)null);
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1381,6 +1466,44 @@ namespace BuergerbusAPI.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("SitePage");
+                });
+
+            modelBuilder.Entity("BuergerbusAPI.Models.Mietanfrage", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Benutzer", null)
+                        .WithMany()
+                        .HasForeignKey("BearbeitetVonUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BuergerbusAPI.Models.Fahrten", "Fahrt")
+                        .WithMany()
+                        .HasForeignKey("FahrtId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BuergerbusAPI.Models.Fahrzeug", "Fahrzeug")
+                        .WithMany()
+                        .HasForeignKey("FahrzeugId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BuergerbusAPI.Models.Benutzer", "Gast")
+                        .WithMany()
+                        .HasForeignKey("GastId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Fahrt");
+
+                    b.Navigation("Fahrzeug");
+
+                    b.Navigation("Gast");
+
+                    b.Navigation("Initiative");
                 });
 
             modelBuilder.Entity("BuergerbusAPI.Models.NotificationRecipient", b =>

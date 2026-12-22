@@ -10,6 +10,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
+| Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
@@ -91,6 +92,30 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Eine neue Angabe an der Fahrt gehört in `ChangesOf` (`FahrtenEndpoints.Changes.cs`). Was dort fehlt, gilt nicht als Änderung. `RideHistoryApiTests` geht alle Angaben durch und schlägt sonst fehl.
 
 Noch offen (F18): Die Fahrerzuweisung und das Eintragen als Fahrer prüfen nicht, ob der Fahrer zur selben Zeit eine andere Fahrt hat.
+
+## Mietanfragen
+
+Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `POST /api/v1/rental-requests` | Anfrage stellen |
+| `GET /api/v1/rental-requests/mine` | eigene Anfragen |
+| `GET /api/v1/rental-requests` | alle Anfragen der Initiative, für die Disposition |
+| `POST /api/v1/rental-requests/{id}/accept` | annehmen, legt die Vermietung im Kalender an |
+| `POST /api/v1/rental-requests/{id}/reject` | ablehnen |
+
+- Pflicht sind `fahrzeugId`, `von`, `bis`, `zweck`, `personenzahl` (1 bis 100), `mieter` und `telefon`. `ansprechperson` und `bemerkung` sind freiwillig. Die Antwort geht an die E-Mail-Adresse des Kontos.
+- **Freie Zeiten:** Der Gast gibt den genauen Zeitraum mit Uhrzeit an. Ist das Fahrzeug darin eingeplant, antwortet der Server mit `409` und nennt die belegten Zeiten. Der Rest des Tages bleibt frei. Grundlage ist dieselbe Belegung wie im Kalender. Zeiträume sind halboffen: Eine Miete darf beginnen, wenn die vorige Fahrt endet.
+- Gesperrt ist das Fahrzeug erst mit dem Annehmen, genau für den angenommenen Zeitraum. Offene Anfragen belegen es nicht, sonst könnte jeder Gast ohne Freigabe Zeiten sperren. Mehrere Gäste können dieselbe Zeit anfragen, die Disposition wählt aus.
+- Der Beginn liegt in der Zukunft und höchstens zwei Jahre voraus. Je Konto sind höchstens zehn Anfragen offen, dieselbe nur einmal.
+- **Annehmen:** Vermietung und Entscheidung werden zusammen gespeichert oder gar nicht. Es gelten die Prüfungen einer Fahrt, also auch der Hinweis auf Überschneidungen mit `409` und `?confirmOverlaps=true`. Mit `fahrzeugId`, `von` und `bis` ändert die Disposition Fahrzeug und Zeitraum, ohne sie gilt, was der Gast angefragt hat. Geprüft wird der geänderte Zeitraum. Er steht danach an der Anfrage, und die Mail an den Gast nennt auch den angefragten. Mieter wird der Titel, Zweck, Personenzahl und Kontakt stehen in den Bemerkungen.
+- Entschieden wird einmal. Kommt eine zweite Entscheidung, antwortet der Server mit `409`.
+- Wird die Vermietung später gelöscht, bleibt die Anfrage angenommen und `fahrtId` ist leer. Wird das Fahrzeug gelöscht, bleibt die Anfrage ohne Fahrzeug stehen.
+- **E-Mails:** Über eine neue Anfrage bekommen alle aktiven Disponenten der Initiative eine Mail, ohne Zweck und Kontaktdaten. Gibt es keine, geht sie an die Admins. Der Gast bekommt eine Mail zur Entscheidung, mit `antwort`, wenn eine angegeben ist. Die Vorlagen heißen `RentalRequestReceived`, `RentalRequestAccepted` und `RentalRequestRejected`.
+- Im Änderungsprotokoll stehen nur Nummern und der Zeitraum, keine Namen, kein Zweck und keine Kontaktdaten.
+
+Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
 
 ## Bereinigungen
 

@@ -10,6 +10,8 @@ type DashboardToolbarProps = {
   shiftPeriod: (amount: number) => void;
   isRideCrudRestricted: boolean;
   openRideDialogForSelection: () => void;
+  // Only for guests (F16).
+  openRentalRequest?: () => void;
 };
 
 export function DashboardToolbar({
@@ -20,6 +22,7 @@ export function DashboardToolbar({
   shiftPeriod,
   isRideCrudRestricted,
   openRideDialogForSelection,
+  openRentalRequest,
 }: DashboardToolbarProps) {
   return (
     <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-5 sm:pb-4">
@@ -74,6 +77,16 @@ export function DashboardToolbar({
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               Fahrt
+            </button>
+          ) : null}
+          {openRentalRequest ? (
+            <button
+              type="button"
+              onClick={openRentalRequest}
+              className="col-span-full inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-2xl bg-[#0053a0] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_rgba(0,83,160,0.35)] transition hover:brightness-105 sm:col-span-auto sm:flex-none sm:px-5"
+            >
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Mietanfrage stellen
             </button>
           ) : null}
         </div>
