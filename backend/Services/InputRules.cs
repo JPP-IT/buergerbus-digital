@@ -21,10 +21,11 @@ public static class InputRules
 
     /// <summary>
     /// Liefert den Grund der Ablehnung oder null, wenn der Text gelten darf. Was schon gespeichert ist, darf
-    /// bleiben, damit sich ältere Einträge weiter ändern lassen. Leerzeichen am Rand entfernt die Oberfläche.
+    /// bleiben, damit sich ältere Einträge weiter ändern lassen, auch ohne die Leerzeichen am Rand, die die
+    /// Oberfläche entfernt. Länger werden darf es nicht.
     /// </summary>
     public static string? RejectLength(string field, string? value, int maxLength, params string?[] stored)
-        => value?.Length > maxLength && !stored.Any(item => item?.Trim() == value.Trim())
+        => value?.Length > maxLength && !stored.Any(item => item?.Length >= value.Length && item.Trim() == value.Trim())
             ? $"{field} darf höchstens {maxLength} Zeichen lang sein."
             : null;
 

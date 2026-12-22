@@ -68,6 +68,24 @@ public sealed class AccountInputApiTests(SeededApiFixture api) : IClassFixture<S
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, changed);
     }
 
+    // The same words with many blanks behind them are longer than what was saved.
+    [MariaDbTheory]
+    [InlineData("vorname")]
+    [InlineData("telefonnummer")]
+    [InlineData("bemerkung")]
+    [InlineData("fahrer")]
+    public async Task BlanksDoNotGetAroundTheLimit(string field)
+    {
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var client = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var saved = await SaveAsync(client, id, field, "Test");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+
+        using var padded = await SaveAsync(client, id, field, "Test" + new string(' ', 5_000));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, padded);
+    }
+
     [MariaDbTheory]
     [InlineData(101, null, "Name darf höchstens 100 Zeichen lang sein.")]
     [InlineData(20, 255, "E-Mail darf höchstens 254 Zeichen lang sein.")]
