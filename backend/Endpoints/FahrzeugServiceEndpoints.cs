@@ -242,7 +242,8 @@ public static class FahrzeugServiceEndpoints
             }
 
             if (request.InitiativeId != fahrzeug.InitiativeId
-                && await FahrtenEndpoints.RefuseMoveAsync(db, settings, "Das Fahrzeug", fahrzeug.InitiativeId, ride => ride.FahrzeugId == id) is { } refusal)
+                && (await FahrtenEndpoints.RefuseMoveAsync(db, settings, "Das Fahrzeug", fahrzeug.InitiativeId, ride => ride.FahrzeugId == id)
+                    ?? await FahrtenEndpoints.RefuseMoveWithOpenRequestsAsync(db, fahrzeug.InitiativeId, id)) is { } refusal)
             {
                 return refusal;
             }

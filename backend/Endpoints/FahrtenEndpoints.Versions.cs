@@ -176,4 +176,17 @@ public static partial class FahrtenEndpoints
             _ => Results.Conflict($"{who} ist noch für {planned} Fahrten der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrten, dann ist der Wechsel der Initiative möglich.")
         };
     }
+
+    /// <summary>
+    /// A vehicle, locked by the caller, only moves to another initiative when nobody waits for an answer about it (F16).
+    /// The request stays in the former initiative, which could not accept it for this vehicle anymore. That applies to a
+    /// period that is over as well, because the disposition can choose another one.
+    /// </summary>
+    internal static async Task<IResult?> RefuseMoveWithOpenRequestsAsync(AppDbContext db, int formerInitiativeId, int vehicleId)
+    {
+        var open = await db.Mietanfragen.CountAsync(request => request.FahrzeugId == vehicleId
+            && request.InitiativeId == formerInitiativeId && request.Status == MietanfrageStatus.Offen);
+        return open == 0 ? null : Results.Conflict(
+            $"Für das Fahrzeug gibt es in der bisherigen Initiative noch {(open == 1 ? "1 offene Mietanfrage" : $"{open} offene Mietanfragen")}. Bitte entscheide zuerst darüber, dann ist der Wechsel der Initiative möglich.");
+    }
 }

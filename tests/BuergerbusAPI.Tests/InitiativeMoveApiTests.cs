@@ -70,6 +70,45 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F16")]
+    public async Task AVehicleStaysUntilItsRentalRequestsAreDecided()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var (admin, dispatcher) = (await api.ClientAsync(TestAccounts.AdminA), await DispatcherAsync());
+        var (first, second) = (await AskAsync(60), await AskAsync(61));
+        // Even if the period is over, somebody still waits for an answer.
+        await api.WithDbAsync(db => db.Mietanfragen.Where(item => item.Id == second).ExecuteUpdateAsync(set => set
+            .SetProperty(item => item.Von, DateTime.Today.AddDays(-2)).SetProperty(item => item.Bis, DateTime.Today.AddDays(-1))));
+
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "in der bisherigen Initiative noch 2 offene Mietanfragen.", await MoveAsync(api.Data.InitiativeB));
+        // Everything else can be changed.
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeA));
+        await DecideAsync(second, "reject");
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "in der bisherigen Initiative noch 1 offene Mietanfrage.", await MoveAsync(api.Data.InitiativeB));
+
+        // From now on it is a rental, which keeps the vehicle like any other ride.
+        await DecideAsync(first, "accept");
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "1 Fahrt der bisherigen Initiative", await MoveAsync(api.Data.InitiativeB));
+        await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.FahrzeugId == vehicle).ExecuteUpdateAsync(set => set.SetProperty(ride => ride.Status, "Storniert")));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeB));
+
+        async Task<int> AskAsync(int inDays)
+        {
+            var start = RideTimes.LocalNow().Date.AddDays(inDays).AddHours(9);
+            using var asked = await dispatcher.PostAsJsonAsync("/api/v1/rental-requests",
+                new CreateMietanfrageRequest(vehicle, start, start.AddHours(8), "Vereinsausflug", 8, "Testverein", null, "+49 000 111", null));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, asked);
+            return (await asked.Content.ReadFromJsonAsync<MietanfrageDto>())!.Id;
+        }
+
+        async Task DecideAsync(int request, string decision)
+            => await ApiAssert.StatusAsync(HttpStatusCode.OK, await dispatcher.PostAsJsonAsync($"/api/v1/rental-requests/{request}/{decision}", new { }));
+
+        Task<HttpResponseMessage> MoveAsync(int initiative) => admin.PutAsJsonAsync($"/api/v1/vehicles/{vehicle}",
+            new UpdateFahrzeugRequest("T-ANFRAGE", "Testbus", 8, 0, new DateTime(2026, 1, 1), initiative, null, null));
+    }
+
+    [MariaDbFact]
     public async Task ChangesByAnotherInitiativeAreInTheHistoryOfTheRide()
     {
         var (vehicle, passenger) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"));
