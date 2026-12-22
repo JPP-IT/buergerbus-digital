@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -105,7 +107,7 @@ public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<
     [MariaDbTheory]
     [InlineData(" ", Address, 0, "Bitte gib eine Bezeichnung an.")]
     [InlineData("Testklinik", null, 0, "Bitte gib eine Adresse an.")]
-    [InlineData("Testklinik", Address, Zieladresse.MaxHinweiseLength + 1, "Die Hinweise dürfen höchstens 1000 Zeichen lang sein.")]
+    [InlineData("Testklinik", Address, InputRules.RemarkLength + 1, "Das Feld „Hinweise“ darf höchstens 1000 Zeichen lang sein.")]
     public async Task IncompleteOrTooLongTargetAddressIsRejected(string? name, string? address, int hintsLength, string message)
     {
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
@@ -122,17 +124,39 @@ public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<
     public async Task LongestTextsAreStored()
     {
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
-        var longest = new SaveZieladresseRequest(new string('ä', Zieladresse.MaxBezeichnungLength),
-            new string('ö', Zieladresse.MaxAdresseLength), new string('ü', Zieladresse.MaxHinweiseLength), null);
+        var longest = new SaveZieladresseRequest(new string('ä', InputRules.TextLength),
+            new string('ö', InputRules.TextLength), new string('ü', InputRules.RemarkLength), null);
 
-        var added = await SaveAsync(dispatcher, HttpMethod.Post, Url, longest);
+        // Spaces at the edges are removed, so they do not count.
+        var added = await SaveAsync(dispatcher, HttpMethod.Post, Url, longest with { Adresse = $" {longest.Adresse} " });
 
         Assert.Equal((longest.Bezeichnung, longest.Adresse, longest.Hinweise), (added.Bezeichnung, added.Adresse, added.Hinweise));
-        foreach (var tooLong in new[] { longest with { Bezeichnung = longest.Bezeichnung + "x" }, longest with { Adresse = longest.Adresse + "x" } })
+        foreach (var (field, tooLong) in new[] { ("Bezeichnung", longest with { Bezeichnung = longest.Bezeichnung + "x" }), ("Adresse", longest with { Adresse = longest.Adresse + "x" }) })
         {
-            using var response = await dispatcher.PostAsJsonAsync(Url, tooLong);
-            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, $"Das Feld „{field}“ darf höchstens 200 Zeichen lang sein.", dispatcher.PostAsJsonAsync(Url, tooLong));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, $"Das Feld „{field}“ darf höchstens 200 Zeichen lang sein.", dispatcher.PutAsJsonAsync($"{Url}/{added.Id}", tooLong));
         }
+    }
+
+    [MariaDbFact]
+    public async Task ATargetAddressThatIsBeingDeletedIsGoneForWhoeverChangesIt()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var id = (await SaveAsync(dispatcher, HttpMethod.Post, Url, new("Testklinik", Address, null, null))).Id;
+        Task<HttpResponseMessage>? change = null;
+
+        await api.WithDbAsync(async db =>
+        {
+            await using var deletion = await db.Database.BeginTransactionAsync();
+            await db.Zieladressen.Where(item => item.Id == id).ExecuteDeleteAsync();
+            change = dispatcher.PutAsJsonAsync($"{Url}/{id}", new SaveZieladresseRequest("Testbahnhof", Address, null, null));
+            await Task.Delay(1000);
+            Assert.False(change.IsCompleted);
+            await deletion.CommitAsync();
+            return true;
+        });
+
+        await AssertRefusedAsync(HttpStatusCode.NotFound, "Diese Zieladresse gibt es nicht mehr.", change!);
     }
 
     private static async Task<ZieladresseDto> SaveAsync(HttpClient client, HttpMethod method, string url, SaveZieladresseRequest request)
@@ -147,7 +171,8 @@ public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<
     {
         using var response = await request;
         await ApiAssert.StatusAsync(status, response);
-        Assert.Contains(message, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains(message, body.StartsWith('"') ? JsonSerializer.Deserialize<string>(body)! : body);
     }
 
     private static async Task<ZieladresseDto[]> ListAsync(HttpClient client)

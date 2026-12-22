@@ -5,6 +5,7 @@ namespace BuergerbusAPI.Models;
 /// </summary>
 public class Zieladresse
 {
+    // Size of the columns. How long an entry may be is up to InputRules.
     public const int MaxBezeichnungLength = 200;
     public const int MaxAdresseLength = 500;
     public const int MaxHinweiseLength = 1000;

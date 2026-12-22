@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -80,6 +81,18 @@ public sealed class TargetAddressRideApiTests(SeededApiFixture fixture) : RideAp
 
         // What was typed for one ride is not offered for the next ones.
         Assert.Equal(before, await ReadTargetAddressesAsync());
+    }
+
+    [MariaDbFact]
+    public async Task EvenTheLongestTargetAddressFitsIntoARide()
+    {
+        var longest = new string('ö', InputRules.TextLength);
+        using var response = await (await DispatcherAsync()).PostAsJsonAsync(Url, new SaveZieladresseRequest("Testklinik", longest, null, null));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var target = (await response.Content.ReadFromJsonAsync<ZieladresseDto>())!;
+
+        foreach (var type in new[] { "standard", "theme" })
+            Assert.Equal(ThereAndBack(longest), PlacesOf(await CreateRideToAsync(target.Adresse, NextStart(), type)));
     }
 
     private async Task<Zieladresse> AddTargetAddressAsync() => await api.WithDbAsync(async db =>

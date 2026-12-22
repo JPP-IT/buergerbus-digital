@@ -59,6 +59,10 @@ public static class ZieladresseEndpoints
                 return error!;
             }
 
+            // Somebody may be deleting the address at this moment.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Zieladressen WHERE Id = {id} FOR UPDATE");
+
             var address = await db.Zieladressen.FirstOrDefaultAsync(item => item.Id == id);
             if (address is null)
             {
@@ -67,6 +71,7 @@ public static class ZieladresseEndpoints
 
             Apply(request, initiative, address);
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Ok(ToDto(address, initiative));
         })
@@ -134,13 +139,11 @@ public static class ZieladresseEndpoints
             return "Bitte gib eine Adresse an.";
         }
 
-        return TooLong("Die Bezeichnung darf", request.Bezeichnung, Zieladresse.MaxBezeichnungLength)
-            ?? TooLong("Die Adresse darf", request.Adresse, Zieladresse.MaxAdresseLength)
-            ?? TooLong("Die Hinweise dürfen", request.Hinweise, Zieladresse.MaxHinweiseLength);
+        // The address must not be longer than in a ride, or nobody could use it there.
+        return InputRules.RejectLength("Bezeichnung", request.Bezeichnung.Trim(), InputRules.TextLength)
+            ?? InputRules.RejectLength("Adresse", request.Adresse.Trim(), InputRules.TextLength)
+            ?? InputRules.RejectLength("Hinweise", request.Hinweise?.Trim(), InputRules.RemarkLength);
     }
-
-    private static string? TooLong(string subject, string? text, int maxLength)
-        => text?.Trim().Length > maxLength ? $"{subject} höchstens {maxLength} Zeichen lang sein." : null;
 
     private static void Apply(SaveZieladresseRequest request, Initiativen initiative, Zieladresse address)
     {

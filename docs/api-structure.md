@@ -68,7 +68,7 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `400` und einem Satz ab, den die Oberfläche anzeigt. Die Grenzen stehen in `InputRules`, für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben: Ältere Einträge mit längeren Texten lassen sich weiter speichern.
 
-### Fahrten, Stammgäste und Fahrzeuge
+### Fahrten, Stammgäste, Zieladressen und Fahrzeuge
 
 | Angabe | Pflicht | Datum |
 | --- | --- | --- |
@@ -77,6 +77,7 @@ Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `40
 | Vermietung | Titel, Datum, Beginn und Fahrzeug, keine Fahrgäste | wie beim Entwurf |
 | Serie | wie die Fahrt, dazu die Regel | alle Termine 2020 bis 2100 |
 | Stammgast | Vorname und Nachname, die Adresse darf fehlen | |
+| Zieladresse | Bezeichnung und Adresse, bei Admins auch die Initiative | |
 | Fahrzeug | Kennzeichen, Bezeichnung, 1 bis 8 Plätze, Betriebsaufnahme, Initiative | Betriebsaufnahme 1990 bis 2100 |
 | Wartung | letzter Termin und Ort | 2020 bis 2100 |
 | Schaden | Beschreibung, Status und wann er entstanden ist | 2020 bis 2100 |
