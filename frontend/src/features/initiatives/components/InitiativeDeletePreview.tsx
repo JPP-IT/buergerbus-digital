@@ -13,10 +13,10 @@ export function InitiativeDeletePreview({
   deletePreview,
   isDeletePreviewLoading,
 }: InitiativeDeletePreviewProps) {
-  if (isDefaultInitiative(initiative)) {
+  if (isDefaultInitiative(initiative) || deletePreview?.canDelete === false) {
     return (
       <div className="break-words rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-700">
-        Die Standard-Initiative kann nicht gelöscht werden.
+        {deletePreview?.reason ?? 'Die Standard-Initiative kann nicht gelöscht werden.'}
       </div>
     )
   }
@@ -33,7 +33,7 @@ export function InitiativeDeletePreview({
           </p>
 
           <p>
-            Benutzer bleiben erhalten, werden der Default-Initiative zugeordnet und müssen sich neu
+            Admin-Konten bleiben erhalten, werden der Standard-Initiative zugeordnet und müssen sich neu
             anmelden.
           </p>
 
@@ -61,7 +61,7 @@ export function InitiativeDeletePreview({
           </p>
 
           <p>
-            Benutzer bleiben erhalten, werden der Default-Initiative zugeordnet und müssen sich neu
+            Admin-Konten bleiben erhalten, werden der Standard-Initiative zugeordnet und müssen sich neu
             anmelden.
           </p>
 

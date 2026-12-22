@@ -405,11 +405,11 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     }
 
     [MariaDbFact]
-    public async Task AccountOfADeletedInitiativeHasToLogInAgain()
+    public async Task AdminOfADeletedInitiativeHasToLogInAgain()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var initiativeId = await api.AddDeletableInitiativeAsync();
-        var (id, email) = await api.CreateExtraAccountAsync();
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
         await MoveAccountAsync(id, initiativeId);
         using var formerLogin = await api.LoginAsync(email, SeededApiFixture.Password);
 
@@ -420,6 +420,61 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         using var newLogin = await api.LoginAsync(email, SeededApiFixture.Password);
         using var profile = await newLogin.GetAsync("/api/v1/users/me");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, profile);
+    }
+
+    [MariaDbTheory]
+    [InlineData(1, "Dieser Initiative ist noch 1 Konto ohne Admin-Rolle zugeordnet.")]
+    [InlineData(2, "Dieser Initiative sind noch 2 Konten ohne Admin-Rolle zugeordnet.")]
+    public async Task InitiativeWithAccountsIsNotDeleted(int accounts, string reason)
+    {
+        // Somewhere else, these people would see the data of others.
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await api.AddDeletableInitiativeAsync();
+        var ids = new List<int>();
+        foreach (var role in new[] { AuthUtils.AdminRole, AuthUtils.GastRole, AuthUtils.FahrerRole }.Take(accounts + 1))
+        {
+            var (id, _) = await api.CreateExtraAccountAsync(role);
+            await MoveAccountAsync(id, initiativeId);
+            ids.Add(id);
+        }
+
+        var preview = await admin.GetFromJsonAsync<InitiativeDeletePreviewDto>($"/api/v1/admin/initiatives/{initiativeId}/delete-preview");
+        using var refused = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, refused);
+        Assert.StartsWith(reason, await refused.Content.ReadFromJsonAsync<string>());
+        Assert.False(preview!.CanDelete);
+        Assert.StartsWith(reason, preview.Reason);
+        Assert.Equal(accounts + 1, await api.WithDbAsync(db => db.Benutzer.CountAsync(user => ids.Contains(user.Id) && user.InitiativeId == initiativeId)));
+
+        foreach (var id in ids.Skip(1))
+            await MoveAccountAsync(id, api.Data.InitiativeA);
+        preview = await admin.GetFromJsonAsync<InitiativeDeletePreviewDto>($"/api/v1/admin/initiatives/{initiativeId}/delete-preview");
+        using var deleted = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+
+        Assert.True(preview!.CanDelete);
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
+    }
+
+    [MariaDbFact]
+    public async Task AccountAssignedWhileItsInitiativeIsDeletedIsNotMovedAlong()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await api.AddDeletableInitiativeAsync();
+        var (id, _) = await api.CreateExtraAccountAsync();
+
+        using var response = await api.WithDbAsync(async db =>
+        {
+            await using var assignment = await db.Database.BeginTransactionAsync();
+            await db.Benutzer.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, initiativeId));
+            var deletion = admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+            await Task.WhenAny(deletion, Task.Delay(500));
+            await assignment.CommitAsync();
+            return await deletion;
+        });
+
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, response);
+        Assert.Equal(initiativeId, await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.InitiativeId).SingleAsync()));
     }
 
     [MariaDbFact]

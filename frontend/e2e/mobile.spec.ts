@@ -979,6 +979,24 @@ test.describe('F15 slow network and details', () => {
     reloads[1]()
   })
 
+  test('an initiative with accounts cannot be deleted', { tag: '@F14' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const reason = 'Dieser Initiative sind noch 2 Konten ohne Admin-Rolle zugeordnet.'
+    const affected = { users: 2, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0 }
+    await page.route(url => url.pathname === '/api/v1/users/me', route =>
+      route.fulfill({ json: { ...driver, activeRole: 'admin', roles: ['admin'] } }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives', route =>
+      route.fulfill({ json: [{ id: 2, name: 'Zweite Initiative', beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }] }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives/2/delete-preview', route =>
+      route.fulfill({ json: { initiativeId: 2, initiativeName: 'Zweite Initiative', canDelete: false, isDefault: false, reason, affected } }))
+    await page.goto('/initiativen')
+
+    await page.getByRole('button', { name: 'Löschen', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Initiative löschen' })
+    await expect(dialog.getByText(reason)).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Löschen', exact: true })).toBeDisabled()
+  })
+
   // The server sends the two dates as midnight without a time zone. Saving something else must not move them.
   for (const own of [true, false]) {
     test(`saving ${own ? 'the own profile' : 'the profile of a user'} keeps the dates of the G25`, { tag: '@F15' }, async ({ page }) => {

@@ -101,7 +101,8 @@ export function InitiativeDeleteDialog({
             disabled={
               isDeleting ||
               isDefaultInitiative(initiative) ||
-              isDeletePreviewLoading
+              isDeletePreviewLoading ||
+              deletePreview?.canDelete === false
             }
           >
             {isDeleting ? 'Lösche...' : 'Löschen'}
