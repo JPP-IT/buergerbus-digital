@@ -174,7 +174,8 @@ public sealed class DriverDutyTimeApiTests(SeededApiFixture fixture) : RideApiTe
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var initiativeId = await api.AddDeletableInitiativeAsync();
-        var driver = await CreateDriverAsync();
+        // An admin who also drives, because an admin can be left in an initiative that is deleted.
+        var driver = await CreateDriverAsync(AuthUtils.AdminRole);
         await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == driver.UserId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.InitiativeId, initiativeId)));
         // The admin works in every initiative, and the entry takes the one of the driver.
@@ -229,9 +230,9 @@ public sealed class DriverDutyTimeApiTests(SeededApiFixture fixture) : RideApiTe
 
     private static (int, TimeOnly, TimeOnly) Times(DienstzeitDto time) => (time.Wochentag, time.Von, time.Bis);
 
-    private async Task<(int UserId, int Id, HttpClient Client)> CreateDriverAsync()
+    private async Task<(int UserId, int Id, HttpClient Client)> CreateDriverAsync(params string[] otherRoles)
     {
-        var (userId, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var (userId, email) = await api.CreateExtraAccountAsync([AuthUtils.FahrerRole, .. otherRoles]);
         var id = await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == userId).Select(item => item.Id).SingleAsync());
         return (userId, id, await api.LoginAsync(email, SeededApiFixture.Password));
     }

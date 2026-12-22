@@ -71,6 +71,64 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
     private static object Comparable(UserProfileDto profile) => (string.Join(",", profile.Roles), profile with { Roles = null! });
 
     [MariaDbFact]
+    public async Task DriverChangesTheOwnProfileAndTheDispositionSeesIt()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var driver = await CreateDriverAsync(user => (user.Telefonnummer, user.Bemerkung, user.Fahrer!.Bemerkung) = ("0000", "Alt", "Alt"));
+        var client = await api.LoginAsync(driver.Email, SeededApiFixture.Password);
+        var before = await ReadProfileAsync(client);
+        // As the profile page sends it.
+        var own = new UpdateUserProfileRequest("Erika", "Beispiel", before.Username, "Eigene Straße 1", "00000", "Eigenort", "D1",
+            new(2026, 1, 2), new(2031, 1, 2), "0123 4567", "Nur vormittags", null, new UpdateFahrerProfileRequest("Nur vormittags", null));
+
+        await SaveOwnAsync(own);
+
+        var expected = before with
+        {
+            Vorname = own.Vorname, Nachname = own.Nachname, Strasse = own.Strasse, Postleitzahl = own.Postleitzahl, Ort = own.Ort,
+            Fuehrerscheinklasse = own.Fuehrerscheinklasse, LetzteG25 = own.LetzteG25, NaechsteG25 = own.NaechsteG25,
+            Telefonnummer = own.Telefonnummer, Bemerkung = own.Bemerkung, Fahrer = before.Fahrer! with { Bemerkung = own.Bemerkung }
+        };
+        Assert.Equal(Comparable(expected), Comparable(await ReadProfileAsync(client)));
+        Assert.Equal(("Erika Beispiel", "Beispiel", "0123 4567", "Nur vormittags", true), await ListedAsync());
+
+        // Both change the same data, and the last one counts.
+        using var changed = await dispatcher.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", Request);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        await SaveOwnAsync(own with { Telefonnummer = null, Bemerkung = "Wieder ganztags", Fahrer = new("Wieder ganztags", null) });
+        Assert.Equal(("Erika Beispiel", "Beispiel", null, "Wieder ganztags", true), await ListedAsync());
+
+        async Task SaveOwnAsync(UpdateUserProfileRequest request)
+        {
+            using var response = await client.PutAsJsonAsync($"/api/v1/users/{driver.UserId}", request);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        }
+
+        async Task<(string, string?, string?, string?, bool)> ListedAsync()
+        {
+            var entry = (await ListAsync(dispatcher)).Single(item => item.FahrerId == driver.Id);
+            return (entry.Name, entry.Nachname, entry.Telefonnummer, entry.Bemerkung, entry.Aktiv);
+        }
+    }
+
+    // The disposition has its own request for a driver. The one of the account would also reach name and licence.
+    [MariaDbTheory]
+    [InlineData("disponent.a")]
+    [InlineData("fahrer.a")]
+    public async Task TheAccountOfADriverIsClosedForOthers(string accountKey)
+    {
+        var sender = await api.ClientAsync(TestAccounts.ByKey(accountKey));
+        var driver = await CreateDriverAsync(user => (user.Nachname, user.Ort) = ("Person", "Altort"));
+
+        using var response = await sender.PutAsJsonAsync($"/api/v1/users/{driver.UserId}", new UpdateUserProfileRequest(
+            "Test", "Anders", "Test Anders", null, null, "Neuort", "B", null, null, null, null, null, new UpdateFahrerProfileRequest("Anders", null)));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, response);
+        var user = await ReadAsync(driver.UserId);
+        Assert.Equal(("Person", "Altort", null, null), (user.Nachname, user.Ort, user.Fuehrerscheinklasse, user.Fahrer!.Bemerkung));
+    }
+
+    [MariaDbFact]
     public async Task EmptyFieldsAreCleared()
     {
         var sender = await api.ClientAsync(TestAccounts.DisponentA);
@@ -146,6 +204,42 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
 
         Assert.NotEmpty(other);
         Assert.DoesNotContain(other, item => item.FahrerId == driver.Id);
+    }
+
+    [MariaDbFact]
+    public async Task AdminFiltersByInitiativeAndStatus()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var (active, inactive) = (await CreateDriverAsync(_ => { }), await CreateInactiveDriverAsync("driver"));
+        var (foreignActive, foreignInactive) = (await CreateDriverAsync(_ => { }), await CreateInactiveDriverAsync("account"));
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == foreignActive.UserId || user.Id == foreignInactive.UserId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.InitiativeId, api.Data.InitiativeB)));
+        int[] all = [active.Id, inactive.Id, foreignActive.Id, foreignInactive.Id];
+
+        // Without an initiative it is the one of the admin.
+        Assert.Equal([active.Id], await FilterAsync(""));
+        Assert.Equal([active.Id, inactive.Id], await FilterAsync("?includeInactive=true"));
+        Assert.Equal([active.Id], await FilterAsync($"?initiativeId={api.Data.InitiativeA}"));
+        Assert.Equal([foreignActive.Id], await FilterAsync($"?initiativeId={api.Data.InitiativeB}"));
+        Assert.Equal([foreignActive.Id, foreignInactive.Id], await FilterAsync($"?initiativeId={api.Data.InitiativeB}&includeInactive=true"));
+
+        async Task<int[]> FilterAsync(string query) => [.. (await ListAsync(admin, query)).Select(item => item.FahrerId).Where(all.Contains)];
+    }
+
+    [MariaDbTheory]
+    [InlineData("disponent.a")]
+    [InlineData("fahrer.a")]
+    public async Task OthersFilterOnlyByTheirOwnInitiative(string accountKey)
+    {
+        var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
+
+        foreach (var list in new[] { "drivers", "absences" })
+        {
+            using var own = await client.GetAsync($"/api/v1/{list}?initiativeId={api.Data.InitiativeA}");
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, own);
+            using var foreign = await client.GetAsync($"/api/v1/{list}?initiativeId={api.Data.InitiativeB}&includeInactive=true");
+            await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, foreign);
+        }
     }
 
     [MariaDbFact]

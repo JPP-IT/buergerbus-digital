@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Absence } from '../../../types/Absence'
-import type { CalendarRide } from '../../../types/DashboardRide'
+import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
 import type { RideFormState } from '../types/rideFormTypes'
 import { countAbsentDrivers, describeAbsentDrivers, findAbsencesForForm, findAbsencesForRide, findAbsencesOnDay, nameAbsences } from './driverAbsences.ts'
-import { createInitialRideForms } from './rideFormUtils.ts'
+import { createEmptyPassenger, createInitialRideForms } from './rideFormUtils.ts'
 
 const absence = (id: number, von: string, bis: string, fahrerId = 7): Absence => ({ id, fahrerId, von, bis, art: 'Urlaub' })
 const morning = absence(1, '2027-03-10T10:00:00', '2027-03-10T12:00:00')
@@ -24,6 +24,22 @@ test('the form finds the absences from the departure to the planned end', () => 
   assert.deepEqual(forForm({ departureTime: '09:00', endTime: '10:05' }), [1])
   // Over midnight into the holiday.
   assert.deepEqual(forForm({ departureTime: '23:30' }), [2])
+})
+
+test('the times of the passengers count as well', () => {
+  const withPassenger = (changes: Partial<PassengerForm>, form: Partial<RideFormState> = {}) =>
+    forForm({ ...form, passengers: [{ ...createEmptyPassenger(1), ...changes }] })
+  // The first pickup is the departure, and without a drop-off a passenger rides the usual hour.
+  assert.deepEqual(withPassenger({ time: '08:30' }), [])
+  assert.deepEqual(withPassenger({ time: '09:30' }), [1])
+  assert.deepEqual(withPassenger({ time: '08:30', endTime: '10:15' }), [1])
+  assert.deepEqual(withPassenger({ time: '08:30', hasReturnTrip: true, returnTime: '09:30' }), [1])
+  // An end of its own comes first.
+  assert.deepEqual(withPassenger({ time: '08:30', endTime: '10:15' }, { endTime: '09:45' }), [])
+})
+
+test('a ride over several absences finds all of them', () => {
+  assert.deepEqual(forForm({ departureTime: '11:00', endTime: '01:00', endOnFollowingDay: true }), [1, 2])
 })
 
 test('without a departure the whole day counts, without a date or a driver nothing', () => {

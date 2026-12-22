@@ -167,8 +167,28 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
 
         Assert.Equal([foreign], ofInitiativeB!);
         Assert.Equal([own], await ReadAsync(admin, driver.Id));
+        Assert.Equal([foreign], await ReadAsync(admin, foreignDriver));
+        // For the disposition of initiative A this driver does not exist.
+        Assert.Empty(await ReadAsync(await api.ClientAsync(TestAccounts.DisponentA), foreignDriver));
         Assert.Equal(api.Data.InitiativeB, await api.WithDbAsync(db => db.Abwesenheiten
             .Where(item => item.Id == foreign.Id).Select(item => item.InitiativeId).SingleAsync()));
+    }
+
+    [MariaDbFact]
+    public async Task DispositionFiltersByDriver()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var (driver, colleague) = (await CreateDriverAsync(), await CreateDriverAsync());
+        var first = await AddAsync(dispatcher, driver.Id, 1, 2);
+        var second = await AddAsync(dispatcher, driver.Id, 5, 6);
+        var other = await AddAsync(dispatcher, colleague.Id, 1, 2);
+
+        Assert.Equal([first, second], await ReadAsync(dispatcher, driver.Id));
+        Assert.Equal([other], await ReadAsync(dispatcher, colleague.Id));
+        Assert.Equal([first, second], (await dispatcher.GetFromJsonAsync<AbwesenheitDto[]>(
+            $"/api/v1/absences?driverId={driver.Id}&initiativeId={api.Data.InitiativeA}"))!);
+        Assert.Equal([first, other, second], (await ReadAsync(dispatcher)).Where(item => item.FahrerId == driver.Id || item.FahrerId == colleague.Id));
+        Assert.Empty(await ReadAsync(dispatcher, int.MaxValue));
     }
 
     [MariaDbFact]

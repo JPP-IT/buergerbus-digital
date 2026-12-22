@@ -90,7 +90,8 @@ public sealed class DriverAbsenceTests(SeededApiFixture api) : IClassFixture<See
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var initiativeId = await api.AddDeletableInitiativeAsync();
-        var (userId, driverId) = await CreateDriverAsync();
+        // An admin who also drives, because an admin can be left in an initiative that is deleted.
+        var (userId, driverId) = await CreateDriverAsync(AuthUtils.AdminRole);
         await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == userId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.InitiativeId, initiativeId)));
         var id = await AddAsync(driverId, initiativeId);
@@ -102,9 +103,9 @@ public sealed class DriverAbsenceTests(SeededApiFixture api) : IClassFixture<See
         Assert.Equal(defaultInitiativeId, await InitiativeOfAsync(id));
     }
 
-    private async Task<(int UserId, int DriverId)> CreateDriverAsync()
+    private async Task<(int UserId, int DriverId)> CreateDriverAsync(params string[] otherRoles)
     {
-        var (userId, _) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var (userId, _) = await api.CreateExtraAccountAsync([AuthUtils.FahrerRole, .. otherRoles]);
         return (userId, await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == userId).Select(item => item.Id).SingleAsync()));
     }
 
