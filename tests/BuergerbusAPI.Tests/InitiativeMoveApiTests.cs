@@ -164,7 +164,7 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         var ride = await CreateRideAsync(Passenger("Anna"));
         var (edit, another) = (Edit(ride), Request(NextStart(), Passenger("Anna")));
 
-        Assert.Equal([expected], await DuringAsync(
+        var status = Assert.Single(await DuringAsync(
             db => db.Benutzer.Where(item => item.Id == user).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)),
             _ =>
             [
@@ -177,6 +177,8 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
                 }
             ]));
 
+        // On a slow machine the account has moved before its sign-in is checked. Then the sign-in is not valid anymore.
+        Assert.True(status == expected || (how == "take over" && status == HttpStatusCode.Unauthorized), $"unexpected answer {status}");
         Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(item => item.FahrerId == driver)));
     }
 

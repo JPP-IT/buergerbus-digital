@@ -1269,6 +1269,89 @@ test.describe('F15 slow network and details', () => {
     await expect(dialog.getByRole('button', { name: 'Löschen', exact: true })).toBeDisabled()
   })
 
+  // The button to save is always in sight, the field of the initiative is far away from the beginning or the end.
+  for (const [kind, path] of [['vehicles', '/fahrzeuginfos'], ['passengers', '/fahrgastinfos']] as const) {
+    test(`the reason why ${kind} cannot move to another initiative is in sight`, { tag: '@F14' }, async ({ page }) => {
+      const reason = 'Das ist noch für 1 Fahrt der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrt, dann ist der Wechsel der Initiative möglich.'
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      await page.route(url => ['/api/v1/admin/initiatives', '/api/v1/initiatives/options'].includes(url.pathname), route =>
+        route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Zweite Initiative' }] }))
+      await page.route(url => /^\/api\/v1\/vehicles\/1\/\w+$/.test(url.pathname), route => route.fulfill({ json: [] }))
+      await page.route(url => url.pathname === '/api/v1/passengers', route =>
+        route.fulfill({ json: [{ id: 1, vorname: 'Anna', nachname: 'Musterfrau', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative' }] }))
+      await page.route(url => new RegExp(`^/api/v1/${kind}/\\d+$`).test(url.pathname), route =>
+        route.request().method() === 'PUT' ? route.fulfill({ status: 409, json: reason }) : route.fallback())
+      await page.goto(path)
+
+      await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
+      await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
+      const dialog = page.getByRole('dialog', { name: /bearbeiten/i })
+      await dialog.getByRole('combobox').filter({ hasText: 'Zweite Initiative' }).selectOption({ label: 'Zweite Initiative' })
+      await dialog.getByRole('button', { name: /speichern/i }).click()
+
+      await expect(dialog.getByRole('alert')).toHaveText(reason)
+      await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    })
+  }
+
+  // Of two quick changes the second one starts before the first one is answered.
+  for (const accepted of [null, 2, 3]) {
+    test(`the list shows the initiative that was saved, of two quick changes ${accepted === null ? 'none' : accepted === 2 ? 'the first' : 'the second'}`, { tag: '@F14' }, async ({ page }) => {
+      const reason = 'Diese Person ist noch für 1 Fahrt der bisherigen Initiative eingeplant.'
+      const initiatives = [1, 2, 3].map(id => ({ id, name: `Initiative ${id}` }))
+      const user = { ...driver, initiative: initiatives[0], accountStatus: 'active' }
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: initiatives }))
+      await page.route(url => url.pathname === '/api/v1/roles', route => route.fulfill({ json: [{ id: 1, name: 'Fahrer' }] }))
+      await page.route(url => url.pathname === '/api/v1/users', route =>
+        route.fulfill({ json: { items: [user], page: 1, pageSize: 10, totalItems: 1, totalPages: 1 } }))
+      const asked: number[] = []
+      let goOn = () => {}
+      const allowed = new Promise<void>(resolve => { goOn = resolve })
+      await page.route(url => url.pathname === `/api/v1/users/${user.id}/initiative`, async route => {
+        const { initiativeId } = route.request().postDataJSON() as { initiativeId: number }
+        asked.push(initiativeId)
+        await allowed
+        // The answer to the first change takes longer.
+        if (initiativeId === 2) await new Promise(resolve => setTimeout(resolve, 200))
+        await route.fulfill(initiativeId === accepted ? { json: initiatives[initiativeId - 1] } : { status: 409, json: reason })
+      })
+      await page.goto('/rollenverteilung')
+
+      const initiative = page.getByRole('combobox').filter({ hasText: 'Initiative 3', visible: true })
+      await initiative.selectOption('2')
+      await initiative.selectOption('3')
+      const last = page.waitForResponse(response => response.url().endsWith('/initiative') && response.request().postDataJSON().initiativeId === 3)
+      goOn()
+      await settled(page, last)
+
+      await expect(page.getByText(reason)).toBeInViewport({ ratio: 1 })
+      await expect(initiative).toHaveValue(String(accepted ?? 1))
+      expect(asked).toEqual([2, 3])
+    })
+  }
+
+  test('tapping twice adds a passenger only once', { tag: '@F02' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let added = 0
+    await page.route(url => url.pathname === '/api/v1/passengers', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      added++
+      await new Promise(resolve => setTimeout(resolve, 300))
+      return route.fulfill({ json: { ...route.request().postDataJSON(), id: added, initiativeId: 1, initiativeName: 'Testinitiative' } })
+    })
+    await page.goto('/fahrgastinfos')
+    await page.getByRole('button', { name: /hinzufügen/i }).click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
+    await dialog.getByRole('textbox').nth(0).fill('Anna')
+    await dialog.getByRole('textbox').nth(1).fill('Musterfrau')
+    await dialog.getByRole('button', { name: 'Gast anlegen' }).dblclick()
+    await dialog.getByRole('textbox').nth(1).press('Enter')
+
+    await expect(dialog).toBeHidden()
+    expect(added).toBe(1)
+  })
+
   // The server sends the two dates as midnight without a time zone. Saving something else must not move them.
   for (const own of [true, false]) {
     test(`saving ${own ? 'the own profile' : 'the profile of a user'} keeps the dates of the G25`, { tag: '@F15' }, async ({ page }) => {

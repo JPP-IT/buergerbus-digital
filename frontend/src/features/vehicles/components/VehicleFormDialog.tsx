@@ -241,12 +241,6 @@ function VehicleFormDialog({
                   )
                 })}
 
-                {formError ? (
-                  <p className="col-span-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2 md:col-span-3" role="alert">
-                    {formError}
-                  </p>
-                ) : null}
-
               </form>
             ) : null}
 
@@ -306,7 +300,13 @@ function VehicleFormDialog({
         </div>
 
         {activeTab === 'stammdaten' ? (
-          <div className="grid shrink-0 grid-cols-1 gap-2 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex sm:justify-end sm:px-6 sm:pb-4">
+          <div className="grid max-h-[60dvh] shrink-0 grid-cols-1 gap-2 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex sm:flex-wrap sm:justify-end sm:px-6 sm:pb-4">
+            {/* Next to the button, because the fields are scrolled. */}
+            {formError ? (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:w-full" role="alert">
+                {formError}
+              </p>
+            ) : null}
             <button
               type="button"
               onClick={onClose}
