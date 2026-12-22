@@ -674,6 +674,8 @@ if [[ "$profile" != dev ]]; then
   PROXY_CONFIG_CHECKSUM="$(cat docker/caddy/Caddyfile docker/nginx/external-proxy.inc.template | sha256sum)" ||
     fail "Die Proxy-Konfiguration konnte nicht gelesen werden."
   export PROXY_CONFIG_CHECKSUM="${PROXY_CONFIG_CHECKSUM%% *}"
+  # Die Container lesen diese Dateien ohne Sonderrechte. Nach einem Update mit strenger umask könnten sie es nicht.
+  chmod a+r docker/caddy/Caddyfile docker/nginx/external-proxy.inc.template 2>/dev/null || true
 fi
 
 launch_options=(-p "$project" --env-file "$selected_env" "${compose_files[@]}" "${profiles[@]}")

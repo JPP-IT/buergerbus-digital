@@ -14,6 +14,8 @@ internal sealed class InterruptibleDatabase : IAsyncDisposable
     private readonly string directConnectionString = TestDatabase.CreateIsolatedConnectionString();
     private readonly Task accepting;
     private volatile bool available = true;
+    private volatile bool hangs;
+    private readonly TaskCompletionSource stopped = new();
 
     public InterruptibleDatabase()
     {
@@ -37,9 +39,18 @@ internal sealed class InterruptibleDatabase : IAsyncDisposable
 
     public void SwitchOn() => available = true;
 
+    // The database still accepts connections, but does not answer anymore.
+    public void Hang()
+    {
+        hangs = true;
+        foreach (var client in open.Keys)
+            client.Dispose();
+    }
+
     public async ValueTask DisposeAsync()
     {
         SwitchOff();
+        stopped.TrySetResult();
         listener.Stop();
         await accepting;
         await TestDatabase.DropQuietlyAsync(directConnectionString);
@@ -67,6 +78,12 @@ internal sealed class InterruptibleDatabase : IAsyncDisposable
         {
             if (!available)
                 return;
+
+            if (hangs)
+            {
+                await stopped.Task;
+                return;
+            }
 
             var target = new MySqlConnectionStringBuilder(directConnectionString);
             await server.ConnectAsync(target.Server, (int)target.Port);

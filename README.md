@@ -252,6 +252,8 @@ Zwischen Proxy und Anwendungsserver läuft HTTP ohne Verschlüsselung. Stehen be
 Konfiguriere die TLS-Terminierung und HTTP-Weiterleitung am zentralen Proxy. Leite den gesamten Ursprung mit unverändertem Pfad an den privaten Anwendungszugang weiter. Der Proxy setzt `Host`, `X-Forwarded-Proto: https` und `X-Forwarded-For` mit der ermittelten Client-IP aus seiner eigenen Verbindung. Für einen direkt am Internet stehenden Nginx-Proxy kann der TLS-Serverblock zum Beispiel so weiterleiten.
 
 ```nginx
+add_header Strict-Transport-Security "max-age=31536000" always;
+
 location / {
     proxy_pass http://10.50.0.12:8080;
     proxy_set_header Host $http_host;
@@ -259,6 +261,8 @@ location / {
     proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
+
+`Strict-Transport-Security` (HSTS) kann nur dieser Proxy setzen, weil nur er HTTPS spricht. Die übrigen Sicherheits-Kopfzeilen kommen vom Anwendungs-Nginx. Der eingebaute Caddy setzt HSTS selbst.
 
 Die Zugriffsprüfung am Anwendungs-Nginx verwendet die Quell-IP, die tatsächlich im Container ankommt. Prüfe bei NAT die vom Container gesehene Adresse und beschränke den Zielport per Firewall auf den zentralen Proxy. ASP.NET verarbeitet die Client-IP und das Schema ausschließlich von seinem unmittelbar angeschlossenen, konfigurierten Proxy. [ASP.NET-Core-Dokumentation zu Reverse Proxys](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 

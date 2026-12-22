@@ -64,6 +64,20 @@ public sealed class DatabaseOutageTests : IAsyncLifetime
         }
     }
 
+    // The driver itself waits 15 seconds for a database that takes the connection and then says nothing.
+    [MariaDbFact]
+    public async Task ADatabaseThatHangsIsReportedWithinSeconds()
+    {
+        using var client = Host.CreateApiClient();
+        Database.Hang();
+        var watch = Stopwatch.StartNew();
+
+        using var response = await client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 10);
+    }
+
     [MariaDbFact]
     public async Task TheDailyDeletionIsMadeUpForSoonAfterAnOutage()
     {
