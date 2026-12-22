@@ -48,6 +48,15 @@ test('searches for exactly what was typed', () => {
   }
 })
 
+test('every word may be somewhere else', () => {
+  const places = [address(1, 'Bahnhof', { adresse: 'Am Markt 2, 00000 Musterstadt' }), address(2, 'Bahnhof', { adresse: 'Testweg 1, 00000 Oberdorf', hinweise: 'Bus nach Musterstadt' })]
+  assert.deepEqual(idsOf(suggestTargetAddresses(places, 'Bahnhof Musterstadt')), [1])
+  assert.deepEqual(idsOf(suggestTargetAddresses(places, ' oberdorf  bahn ')), [2])
+  assert.deepEqual(idsOf(suggestTargetAddresses(places, 'Bahnhof Unterdorf')), [])
+  assert.deepEqual(idsOf(filterTargetAddresses(places, { search: 'bahnhof musterstadt', initiativeId: null })), [1, 2])
+  assert.deepEqual(idsOf(filterTargetAddresses(places, { search: 'markt musterstadt', initiativeId: null })), [1])
+})
+
 test('a ride only gets the target addresses of its initiative', () => {
   assert.deepEqual(idsOf(targetAddressesOfInitiative(addresses, 1)), [1, 3, 4])
   assert.deepEqual(idsOf(targetAddressesOfInitiative(addresses, 2)), [2])

@@ -3,6 +3,10 @@ import type { Zieladresse } from '../../../types/Zieladresse'
 import { NO_AUTOFILL } from '../../../utils/autofill'
 import { suggestTargetAddresses } from '../utils'
 
+// Longer than the time between the two clicks of a double click. If the form scrolled at once, the second one
+// would hit a suggestion.
+const SCROLL_DELAY_MS = 400
+
 type TargetAddressInputProps = {
   label?: string
   labelClassName?: string
@@ -29,8 +33,11 @@ export function TargetAddressInput({ label, labelClassName, value, onChange, tar
   // At the lower edge of the form the list would be hidden. If there is no room for both, the field stays in sight.
   useEffect(() => {
     if (suggestions.length === 0) return
-    listRef.current?.scrollIntoView({ block: 'nearest' })
-    inputRef.current?.scrollIntoView({ block: 'nearest' })
+    const timer = window.setTimeout(() => {
+      listRef.current?.scrollIntoView({ block: 'nearest' })
+      inputRef.current?.scrollIntoView({ block: 'nearest' })
+    }, SCROLL_DELAY_MS)
+    return () => window.clearTimeout(timer)
   }, [suggestions.length])
 
   useEffect(() => {
@@ -96,6 +103,8 @@ export function TargetAddressInput({ label, labelClassName, value, onChange, tar
           id={listId}
           role="listbox"
           aria-label="Gespeicherte Zieladressen"
+          // A list that scrolls would be a stop for the Tab key, and closing it would take the focus away.
+          tabIndex={-1}
           onMouseDown={(event) => event.preventDefault()}
           className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-xl"
         >

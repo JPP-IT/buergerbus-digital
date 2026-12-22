@@ -1864,6 +1864,55 @@ test.describe('F03 target addresses', () => {
     await expect(page.getByText('Noch keine Zieladresse vorhanden.').filter({ visible: true })).toBeVisible()
   })
 
+  test('a deletion that fails says so next to the buttons', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = ['Ärztehaus', 'Bahnhof', 'Klinik', 'Rathaus', 'Zahnarzt'].map((name, index) => targetAddress(index + 1, name, { hinweise: 'Eingang über den Hof.' }))
+    await page.route(url => url.pathname === '/api/v1/target-addresses/5', route => route.fulfill({ status: 500, json: 'Das Löschen ist fehlgeschlagen.' }))
+    await page.goto('/zieladressen')
+    await entry(page, 'Zahnarzt').click()
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Zieladresse löschen' }).click()
+
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 0.99 })
+    await expect(entry(page, 'Zahnarzt')).toBeVisible()
+    await expectMobileLayout(page)
+
+    // It is about the deletion, so it goes when something else has worked.
+    await entry(page, 'Bahnhof').click()
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await page.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('an answer after closing the form leaves the next form alone', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer = () => {}
+    const answered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/target-addresses', async route => {
+      if (route.request().method() === 'POST') await answered
+      return route.fallback()
+    })
+    await page.goto('/zieladressen')
+    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    await add.getByLabel('Bezeichnung').fill('Bahnhof')
+    await add.getByLabel('Adresse').fill('Bahnhofstraße 45, 12345 Musterstadt')
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+    await expect(add.getByRole('button', { name: 'Wird gespeichert …' })).toBeVisible()
+    await add.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    await add.getByLabel('Bezeichnung').fill('Rathaus')
+    answer()
+    // It was saved nevertheless, so it is in the list.
+    await expect.poll(() => names(page)).toEqual(['Bahnhof'])
+    await expect(add.getByLabel('Bezeichnung')).toHaveValue('Rathaus')
+    await add.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
+  })
+
   test('a driver has no target addresses', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.goto('/zieladressen')
@@ -1959,6 +2008,44 @@ test.describe('F03 target addresses in a ride', () => {
     await expect(field).toHaveValue('Weihnachtsmarkt Oberdorf')
   })
 
+  test('Tab goes on to the next field, however many there are', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = ['Ärztehaus', 'Bahnhof', 'Klinik', 'Rathaus', 'Schwimmbad', 'Zahnarzt'].map((name, index) => targetAddress(index + 1, name))
+    const form = await openNewRide(page)
+    const field = form.getByPlaceholder('Zieladresse', { exact: true })
+    const list = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' })
+
+    await field.click()
+    // A browser stops at an area that scrolls, unless it is told not to.
+    expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(form.getByPlaceholder('Hinweise')).toBeFocused()
+    await page.keyboard.type('Klingel defekt')
+    await expect(form.getByPlaceholder('Hinweise')).toHaveValue('Klingel defekt')
+    await page.keyboard.press('Shift+Tab')
+    await expect(field).toBeFocused()
+    await expect(list).toBeVisible()
+    await page.keyboard.press('Shift+Tab')
+    await expect(form.getByPlaceholder('Abholadresse')).toBeFocused()
+  })
+
+  test('a double click into the field does not choose anything', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = ['Ärztehaus', 'Bahnhof', 'Klinik', 'Rathaus', 'Schwimmbad', 'Zahnarzt'].map((name, index) => targetAddress(index + 1, name))
+    const form = await openNewRide(page)
+    await form.getByRole('button', { name: 'Themenfahrt' }).click()
+    const field = form.getByLabel('Zieladresse', { exact: true })
+    const list = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' })
+    // At the lower edge of the form, so that it has to scroll for the suggestions.
+    await field.evaluate(element => element.scrollIntoView({ block: 'end' }))
+
+    const { x, y, width, height } = (await field.boundingBox())!
+    await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 40 })
+    await expect(list).toBeInViewport({ ratio: 0.5 })
+    await expect(field).toBeInViewport({ ratio: 0.99 })
+    await expect(field).toHaveValue('')
+  })
+
   test('without the target addresses every address can still be typed', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.route(url => url.pathname === '/api/v1/target-addresses', route => route.fulfill({ status: 500, json: {} }))
@@ -1993,6 +2080,8 @@ test.describe('F03 no addresses or persons from the device', () => {
     await ride.getByRole('button', { name: 'Themenfahrt' }).click()
     await expect(ride.getByLabel('Zieladresse', { exact: true })).toBeVisible()
     expect((await deviceFields(ride)).slice(0, 7)).toEqual(protectedFields('Zieladresse', 'Fahrer (max. 1)', PASSENGER, ...phones, 'Abholadresse'))
+    await ride.getByRole('button', { name: 'Vermietung' }).click()
+    expect(await deviceFields(ride)).toEqual(protectedFields('Name'))
 
     await page.goto('/fahrgastinfos')
     await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()

@@ -24,7 +24,8 @@ function ZieladressenPage() {
   const [addresses, setAddresses] = useState<Zieladresse[] | null>(null)
   const [initiatives, setInitiatives] = useState<Initiative[]>([])
   const [loadError, setLoadError] = useState('')
-  const [error, setError] = useState('')
+  const [initiativesError, setInitiativesError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const [search, setSearch] = useState('')
   const [sortOrder, setSortOrder] = useState<TargetAddressSortOrder>('az')
   const [initiativeId, setInitiativeId] = useState<number | null>(null)
@@ -49,12 +50,15 @@ function ZieladressenPage() {
     let isActive = true
     void getInitiativen()
       .then((loaded) => { if (isActive) setInitiatives(loaded) })
-      .catch((reason: unknown) => { if (isActive) setError(messageOf(reason, 'Initiativen konnten nicht geladen werden.')) })
+      .catch((reason: unknown) => { if (isActive) setInitiativesError(messageOf(reason, 'Initiativen konnten nicht geladen werden.')) })
     return () => { isActive = false }
   }, [isAdmin])
 
-  function handleSaved(saved: Zieladresse) {
+  function handleSaved(saved: Zieladresse, isOpen: boolean) {
     setAddresses((current) => [...(current ?? []).filter((item) => item.id !== saved.id), saved])
+    setDeleteError('')
+    // Closed while it was still being saved. By now another form may be open, which stays as it is.
+    if (!isOpen) return
     setSelectedId(saved.id)
     setOpenDialog(null)
     // What was just saved is always in sight.
@@ -66,7 +70,7 @@ function ZieladressenPage() {
 
   async function handleDelete({ id }: Zieladresse) {
     const remove = () => setAddresses((current) => (current ?? []).filter((item) => item.id !== id))
-    setError('')
+    setDeleteError('')
     setIsDeleting(true)
     try {
       await deleteZieladresse(id)
@@ -74,7 +78,7 @@ function ZieladressenPage() {
     } catch (reason) {
       // Somebody else was faster.
       if (reason instanceof NotFoundError) remove()
-      setError(messageOf(reason, 'Die Zieladresse konnte nicht gelöscht werden.'))
+      setDeleteError(messageOf(reason, 'Die Zieladresse konnte nicht gelöscht werden.'))
     }
     setIsDeleting(false)
     setOpenDialog(null)
@@ -115,7 +119,7 @@ function ZieladressenPage() {
             </div>
           </div>
 
-          {error ? <p role="alert" className={`border-b px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>{error}</p> : null}
+          {initiativesError ? <p role="alert" className={`border-b px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>{initiativesError}</p> : null}
 
           <TargetAddressTable
             addresses={visible}
@@ -124,6 +128,8 @@ function ZieladressenPage() {
             onSelect={setSelectedId}
           />
 
+          {/* Next to the buttons, so that it is in sight when one of them was just pressed. */}
+          {deleteError ? <p role="alert" className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>{deleteError}</p> : null}
           <div className="flex w-full flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-end">
             <button type="button" onClick={() => setOpenDialog('add')} disabled={addresses === null} className="min-h-11 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
               Zieladresse hinzufügen

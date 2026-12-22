@@ -4,6 +4,7 @@ import { Bus } from "lucide-react";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
+import { NO_AUTOFILL } from "../../../../utils/autofill";
 
 type RentalRideFormProps = {
   rentalName: string;
@@ -43,21 +44,17 @@ export function RentalRideForm({
 }: RentalRideFormProps) {
   return (
     <div className="mt-6 rounded-2xl border border-[#0053a0]/25 bg-[#0053a0]/8 p-4">
-      <label
-        htmlFor="rental-name"
-        className="block text-sm font-semibold text-slate-700"
-      >
+      <label className="block text-sm font-semibold text-slate-700">
         Name
+        <input
+          type="text"
+          autoComplete={NO_AUTOFILL}
+          value={rentalName}
+          onChange={(event) => setRentalName(event.target.value)}
+          placeholder="Name der Vermietung"
+          className="mt-2 w-full text-base font-normal rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+        />
       </label>
-
-      <input
-        id="rental-name"
-        type="text"
-        value={rentalName}
-        onChange={(event) => setRentalName(event.target.value)}
-        placeholder="Name der Vermietung"
-        className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
-      />
 
       <div className="mt-4">
         <label

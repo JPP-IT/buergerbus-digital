@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { ui } from '../../../design/ui'
 import { createZieladresse, updateZieladresse } from '../../../services/zieladresseApi'
 import type { Initiative } from '../../../types/Initiative'
@@ -16,13 +17,20 @@ type TargetAddressFormDialogProps = {
   initiatives: Initiative[]
   isAdmin: boolean
   onClose: () => void
-  onSaved: (address: Zieladresse) => void
+  // isOpen: whether the form was still open when the answer came.
+  onSaved: (address: Zieladresse, isOpen: boolean) => void
 }
 
 export function TargetAddressFormDialog({ address, initiativeId, initiatives, isAdmin, onClose, onSaved }: TargetAddressFormDialogProps) {
   const [form, setForm] = useState(() => createTargetAddressForm(address, initiativeId))
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const isOpen = useRef(true)
+
+  useEffect(() => {
+    isOpen.current = true
+    return () => { isOpen.current = false }
+  }, [])
 
   function change(changes: Partial<TargetAddressForm>) {
     setError('')
@@ -37,7 +45,8 @@ export function TargetAddressFormDialog({ address, initiativeId, initiatives, is
     setIsSaving(true)
     try {
       const input = toTargetAddressInput(form, isAdmin)
-      onSaved(address ? await updateZieladresse(address.id, input) : await createZieladresse(input))
+      const saved = address ? await updateZieladresse(address.id, input) : await createZieladresse(input)
+      onSaved(saved, isOpen.current)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Die Zieladresse konnte nicht gespeichert werden.')
       setIsSaving(false)
@@ -57,13 +66,13 @@ export function TargetAddressFormDialog({ address, initiativeId, initiatives, is
       <p className="text-sm leading-6 text-slate-600">Felder mit <Required /> sind Pflicht.</p>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Bezeichnung" isRequired isWide>
-          <input value={form.name} maxLength={200} onChange={(event) => change({ name: event.target.value })} required placeholder="z. B. Ärztehaus am Markt" className={ui.field} />
+          <input value={form.name} maxLength={INPUT_LIMITS.text} onChange={(event) => change({ name: event.target.value })} required placeholder="z. B. Ärztehaus am Markt" className={ui.field} />
         </Field>
         <Field label="Adresse" isRequired isWide>
-          <input value={form.address} maxLength={500} onChange={(event) => change({ address: event.target.value })} required autoComplete={NO_AUTOFILL} placeholder="Straße Hausnummer, PLZ Ort" className={ui.field} />
+          <input value={form.address} maxLength={INPUT_LIMITS.text} onChange={(event) => change({ address: event.target.value })} required autoComplete={NO_AUTOFILL} placeholder="Straße Hausnummer, PLZ Ort" className={ui.field} />
         </Field>
         <Field label="Hinweise" isWide>
-          <textarea value={form.hints} rows={3} maxLength={1000} onChange={(event) => change({ hints: event.target.value })} placeholder="z. B. Eingang über den Hof" className={ui.field} />
+          <textarea value={form.hints} rows={3} maxLength={INPUT_LIMITS.remark} onChange={(event) => change({ hints: event.target.value })} placeholder="z. B. Eingang über den Hof" className={ui.field} />
         </Field>
         {isAdmin ? (
           <Field label="Initiative" isRequired isWide>

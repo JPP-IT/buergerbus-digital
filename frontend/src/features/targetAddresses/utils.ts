@@ -15,11 +15,16 @@ export type TargetAddressForm = {
   initiativeId: string
 }
 
+// Every typed word has to be somewhere, so "Bahnhof Musterstadt" finds the station in this town.
+function hasAllWords(texts: (string | null)[], typed: string): boolean {
+  const text = texts.join(' ').toLowerCase()
+  return typed.toLowerCase().split(/\s+/).every((word) => text.includes(word))
+}
+
 export function filterTargetAddresses(addresses: Zieladresse[], { search, initiativeId }: TargetAddressFilter): Zieladresse[] {
-  const wanted = search.trim().toLowerCase()
   return addresses.filter((item) =>
     (initiativeId === null || item.initiativeId === initiativeId)
-    && [item.bezeichnung, item.adresse, item.hinweise ?? ''].some((text) => text.toLowerCase().includes(wanted)))
+    && hasAllWords([item.bezeichnung, item.adresse, item.hinweise], search))
 }
 
 export function sortTargetAddresses(addresses: Zieladresse[], order: TargetAddressSortOrder): Zieladresse[] {
@@ -39,7 +44,7 @@ export function suggestTargetAddresses(addresses: Zieladresse[], typed: string):
   const wanted = typed.trim().toLowerCase()
   const fits = ({ bezeichnung, adresse }: Zieladresse) =>
     // The one that is already there is no suggestion.
-    adresse.toLowerCase() !== wanted && [bezeichnung, adresse].some((text) => text.toLowerCase().includes(wanted))
+    adresse.toLowerCase() !== wanted && hasAllWords([bezeichnung, adresse], typed)
   return sortTargetAddresses(addresses.filter(fits), 'az')
 }
 
