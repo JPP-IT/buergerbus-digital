@@ -1150,8 +1150,10 @@ test.describe('F04 absences', () => {
     const [first, last] = [dayFromToday(-1), dayFromToday(2)]
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/fahrerinfos')
-    const open = page.getByRole('button', { name: 'Abwesenheiten von Erika Beispiel' })
+    const open = page.getByRole('button', { name: 'Abwesenheiten', exact: true })
     await expect(page.getByText('Keine eingetragen').filter({ visible: true })).toBeVisible()
+    await expect(open).toBeDisabled()
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
     await open.click()
 
     const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
@@ -1171,6 +1173,93 @@ test.describe('F04 absences', () => {
     await expect(open).toBeFocused()
     const summary = page.getByText(`${shown(first)} bis ${shown(last)}`).filter({ visible: true })
     await expect(summary).toBeVisible()
+    await expectMobileLayout(page)
+  })
+
+  test('the disposition changes the contact data and the remark of a driver', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    // As with the passengers: tick somebody, then use a button below the list.
+    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
+    const selection = page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' })
+    await expect(selection).toBeVisible()
+    await expect(open).toBeDisabled()
+    await selection.check()
+    await expect(open).toBeEnabled()
+    // Whoever the search hides is not edited by mistake.
+    await page.getByPlaceholder(/^Suche/).fill('niemand')
+    await expect(open).toHaveCount(0)
+    await page.getByPlaceholder(/^Suche/).fill('')
+    await expect(selection).toBeChecked()
+    await expectMobileLayout(page)
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await expect(dialog.getByLabel('Straße und Hausnummer')).toHaveValue(driver.strasse)
+    await expect(dialog.getByText(driver.email)).toBeVisible()
+    await expectMobileLayout(page)
+    const phone = dialog.getByLabel('Telefonnummer')
+    await phone.fill('0987 654321 abends')
+    await dialog.getByLabel('Ort').fill('Neustadt')
+    await dialog.getByLabel('Bemerkung').fill('Nur dienstags')
+    // A key pressed by mistake does not throw away the entries.
+    await page.keyboard.press('Escape')
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Die Telefonnummer darf nur Ziffern')
+    await expect(dialog.getByLabel('Ort')).toHaveValue('Neustadt')
+    await expectMobileLayout(page)
+
+    const sent = page.waitForRequest(request => request.method() === 'PUT')
+    await phone.fill('0987 654321')
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    // Nothing else, so that the disposition cannot change the account by mistake.
+    expect((await sent).postDataJSON()).toEqual({
+      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags',
+    })
+    await expect(dialog).toHaveCount(0)
+    await expect(open).toBeFocused()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Angaben zu Erika Beispiel wurden gespeichert.' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '0987 654321' })).toBeVisible()
+    await expect(page.getByText('Nur dienstags').filter({ visible: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    // It is the own account here, so the own profile must not write the old data back later.
+    await page.evaluate(() => {
+      history.pushState({}, '', '/profil')
+      dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.getByRole('textbox', { name: 'Ort', exact: true })).toHaveValue('Neustadt')
+  })
+
+  test('only one driver is selected for editing', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const entry = (fahrerId: number, name: string) => ({ fahrerId, benutzerId: fahrerId, name, status: 'Aktiv', aktiv: true })
+    await page.route(url => url.pathname === '/api/v1/drivers', route => route.fulfill({ json: [entry(7, 'Erika Beispiel'), entry(8, 'Max Mustermann')] }))
+    await page.goto('/fahrerinfos')
+    const [erika, max] = ['Erika Beispiel', 'Max Mustermann'].map(name => page.getByRole('checkbox', { name: `${name} auswählen` }))
+    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
+
+    await erika.check()
+    await max.check()
+    await expect(erika).not.toBeChecked()
+    await max.uncheck()
+    await expect(open).toBeDisabled()
+    await max.check()
+    await page.route(url => url.pathname === '/api/v1/users/8', route => route.fulfill({ json: driver }))
+    await open.click()
+    await expect(page.getByRole('dialog', { name: 'Profil von Max Mustermann bearbeiten' }).getByLabel('Ort')).toBeVisible()
+  })
+
+  test('the profile of a driver that cannot be loaded cannot be saved either', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => route.fulfill({ status: 500 }))
+    await page.goto('/fahrerinfos')
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await expect(dialog.getByRole('alert')).toContainText('Profil konnte nicht geladen werden.')
+    await expect(dialog.getByRole('button', { name: 'Speichern' })).toHaveCount(0)
     await expectMobileLayout(page)
   })
 

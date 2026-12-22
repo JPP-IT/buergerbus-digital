@@ -225,6 +225,24 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    test('profile of a driver for the disposition', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/fahrerinfos')
+      await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+      await expectReadable(page)
+      await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+      await dialog.getByLabel('Telefonnummer').fill('abends')
+      await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+      await expect(dialog.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+
+      await dialog.getByLabel('Telefonnummer').fill('0987 654321')
+      await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+      await expect(page.getByRole('status').filter({ hasText: 'wurden gespeichert' })).toBeVisible()
+      await expectReadable(page)
+    })
+
     test('absences of a driver for the disposition', { tag: '@F04' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true, role: 'disponent' })
       api.absences = [
@@ -235,7 +253,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('und 1 weitere').filter({ visible: true })).toBeVisible()
       await expectReadable(page)
 
-      await page.getByRole('button', { name: 'Abwesenheiten von Erika Beispiel' }).click()
+      await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+      await page.getByRole('button', { name: 'Abwesenheiten', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
       await dialog.getByRole('button', { name: /^Löschen: Fortbildung/ }).click()
       await page.getByRole('dialog', { name: 'Abwesenheit löschen?' }).getByRole('button', { name: 'Löschen' }).click()

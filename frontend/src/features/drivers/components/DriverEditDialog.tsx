@@ -1,0 +1,107 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { DialogFrame } from '../../../components/dialogs/DialogFrame'
+import { ui } from '../../../design/ui'
+import { updateDriver, type DriverInput } from '../../../services/fahrerList'
+import { getUserProfileById } from '../../../services/profile'
+import type { FahrerListItem } from '../../../types/FahrerListItem'
+import { Field } from '../../rentals/components/PeriodFields'
+
+type DriverEditDialogProps = {
+  driver: FahrerListItem
+  onClose: () => void
+  onSaved: (driver: FahrerListItem) => void
+}
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Es ist ein Fehler aufgetreten.'
+
+/** The contact data and the remark of a driver, to be changed by the disposition (F04). */
+export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogProps) {
+  const [form, setForm] = useState<DriverInput | null>(null)
+  const [email, setEmail] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // The list has no address, and the driver may have changed something since it was loaded.
+  useEffect(() => {
+    let isOpen = true
+    getUserProfileById(driver.benutzerId)
+      .then((profile) => {
+        if (!isOpen) return
+        setEmail(profile.email)
+        setForm({
+          telefonnummer: profile.telefonnummer ?? '',
+          strasse: profile.strasse ?? '',
+          postleitzahl: profile.postleitzahl ?? '',
+          ort: profile.ort ?? '',
+          // A remark from before the person became a driver is only stored with the account.
+          bemerkung: profile.fahrer?.bemerkung ?? profile.bemerkung ?? '',
+        })
+      })
+      .catch((caught) => { if (isOpen) setError(messageOf(caught)) })
+    return () => { isOpen = false }
+  }, [driver.benutzerId])
+
+  function change(changes: Partial<DriverInput>) {
+    setForm((current) => current && { ...current, ...changes })
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!form || isSaving) return
+    setIsSaving(true)
+    setError(null)
+    try {
+      onSaved(await updateDriver(driver.fahrerId, form))
+    } catch (caught) {
+      setError(messageOf(caught))
+      setIsSaving(false)
+    }
+  }
+
+  const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm sm:col-span-2 ${ui.danger}`}>{error}</p> : null
+
+  return (
+    <DialogFrame title={`Profil von ${driver.name} bearbeiten`} onClose={onClose}>
+      {form ? (
+        <form noValidate autoComplete="off" onSubmit={(event) => void handleSubmit(event)} className="flex min-h-0 flex-1 flex-col">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 py-4 sm:grid-cols-2 sm:px-6">
+            <p className="text-sm text-slate-600 sm:col-span-2">
+              {driver.name} sieht diese Angaben im eigenen Profil und kann sie ändern. Urlaub, Krankheit und Fortbildung gehören unter „Abwesenheiten“.
+            </p>
+            <Field label="Telefonnummer">
+              <input type="tel" value={form.telefonnummer} maxLength={50} onChange={(event) => change({ telefonnummer: event.target.value })} className={ui.field} />
+            </Field>
+            <div className="min-w-0">
+              <p className={ui.label}>E-Mail</p>
+              <p className="mt-1 break-words py-2 text-sm text-slate-800">{email}</p>
+            </div>
+            <Field label="Straße und Hausnummer" isWide>
+              <input type="text" value={form.strasse} maxLength={200} onChange={(event) => change({ strasse: event.target.value })} className={ui.field} />
+            </Field>
+            <Field label="Postleitzahl">
+              <input type="text" inputMode="numeric" value={form.postleitzahl} maxLength={10} onChange={(event) => change({ postleitzahl: event.target.value })} className={ui.field} />
+            </Field>
+            <Field label="Ort">
+              <input type="text" value={form.ort} maxLength={100} onChange={(event) => change({ ort: event.target.value })} className={ui.field} />
+            </Field>
+            <Field label="Bemerkung" isWide>
+              <textarea value={form.bemerkung} rows={3} maxLength={1000} placeholder="Zum Beispiel: fährt nur dienstags und donnerstags" onChange={(event) => change({ bemerkung: event.target.value })} className={ui.field} />
+            </Field>
+            {errorMessage}
+          </div>
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:flex-row sm:justify-end sm:gap-3 sm:px-6">
+            <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>
+            {/* While saving only marked, so that the focus stays on it. */}
+            <button type="submit" aria-disabled={isSaving || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
+              {isSaving ? 'Wird gespeichert …' : 'Speichern'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="px-4 py-4 sm:px-6">
+          {errorMessage ?? <p className="text-sm text-slate-600">Angaben werden geladen …</p>}
+        </div>
+      )}
+    </DialogFrame>
+  )
+}

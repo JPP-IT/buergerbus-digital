@@ -7,10 +7,12 @@ import { getAbsences } from '../services/absenceApi'
 import { getAllFahrer } from '../services/fahrerList'
 import { AbsenceSection } from '../features/absences/components/AbsenceSection'
 import { AbsenceSummary } from '../features/absences/components/AbsenceSummary'
+import { DriverEditDialog } from '../features/drivers/components/DriverEditDialog'
 import { DialogFrame } from '../components/dialogs/DialogFrame'
 import { ui } from '../design/ui'
 import UserMenuButton from '../components/UserMenuButton'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
+import { useAuth } from '../context/AuthContext'
 import { useInitiative } from '../context/InitiativeContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 
@@ -18,6 +20,7 @@ function FahrerinfosPage() {
   const navigate = useNavigate()
   const { activeInitiativeId } = useInitiative()
   const { canManageInitiatives } = useRoleVisibility()
+  const { currentUser, refreshProfile } = useAuth()
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false)
   const [drivers, setDrivers] = useState<FahrerListItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -26,7 +29,9 @@ function FahrerinfosPage() {
   // Missing until they are loaded: "nothing entered" would be wrong then.
   const [absences, setAbsences] = useState<Absence[] | null>(null)
   const [absenceError, setAbsenceError] = useState<string | null>(null)
-  const [selectedDriver, setSelectedDriver] = useState<FahrerListItem | null>(null)
+  const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null)
+  const [openDialog, setOpenDialog] = useState<'absences' | 'profile' | null>(null)
+  const [success, setSuccess] = useState('')
 
   useEffect(() => {
     let isMounted = true
@@ -82,6 +87,13 @@ function FahrerinfosPage() {
     setIsSideMenuOpen(false)
   }
 
+  function handleSaved(saved: FahrerListItem) {
+    setDrivers((current) => current.map((driver) => driver.fahrerId === saved.fahrerId ? saved : driver))
+    setOpenDialog(null)
+    setSuccess(`Die Angaben zu ${saved.name} wurden gespeichert.`)
+    // A planner who drives as well: the own profile would still show the old data and write them back.
+    if (saved.benutzerId === currentUser?.id) void refreshProfile()
+  }
 
   function renderPhoneLink(phoneNumber?: string | null): ReactNode {
     if (!phoneNumber) {
@@ -111,12 +123,33 @@ function FahrerinfosPage() {
     const [next, ...further] = (absences ?? []).filter((absence) => absence.fahrerId === driver.fahrerId)
     return (
       <div className="flex flex-col items-start gap-2">
-        {next ? <AbsenceSummary absence={next} /> : absences ? <p>Keine eingetragen</p> : null}
+        {next ? <AbsenceSummary absence={next} /> : absences ? <p>Keine eingetragen</p> : absenceError ? <p>Nicht geladen</p> : null}
         {further.length ? <p className="text-slate-600">und {further.length} weitere</p> : null}
-        <button type="button" onClick={() => setSelectedDriver(driver)} aria-label={`Abwesenheiten von ${driver.name}`} className={ui.secondaryButton}>
-          Abwesenheiten
-        </button>
       </div>
+    )
+  }
+
+  // As with the passengers: one driver is ticked, and the buttons below the list are for that one.
+  function renderAction(dialog: 'absences' | 'profile', label: string) {
+    return (
+      <button type="button" disabled={!selectedDriver} onClick={() => { setOpenDialog(dialog); setSuccess('') }} className={ui.secondaryButton}>
+        {label}
+      </button>
+    )
+  }
+
+  function renderSelection(driver: FahrerListItem, label?: string) {
+    return (
+      <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+        <input
+          type="checkbox"
+          checked={selectedDriverId === driver.fahrerId}
+          onChange={(event) => setSelectedDriverId(event.target.checked ? driver.fahrerId : null)}
+          aria-label={`${driver.name} auswählen`}
+          className="h-5 w-5 shrink-0 accent-[#0053a0]"
+        />
+        {label}
+      </label>
     )
   }
 
@@ -124,6 +157,8 @@ function FahrerinfosPage() {
     const haystack = `${driver.fahrerId} ${driver.name} ${driver.telefonnummer ?? ''} ${driver.status} ${driver.bemerkung ?? ''}`.toLowerCase()
     return haystack.includes(searchQuery.trim().toLowerCase())
   })
+  // Not one that the search has hidden.
+  const selectedDriver = filteredDrivers.find((driver) => driver.fahrerId === selectedDriverId) ?? null
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900">
@@ -184,12 +219,13 @@ function FahrerinfosPage() {
             ) : (
               <>
                 {absenceError ? <p role="alert" className={`mb-4 rounded-2xl border p-4 text-sm ${ui.danger}`}>{absenceError}</p> : null}
-                <div className="space-y-3 md:hidden">
+                {/* The table needs more room than a tablet held upright has. */}
+                <div className="grid gap-3 md:grid-cols-2 lg:hidden">
                   {filteredDrivers.map((driver) => (
                     <article
                       key={driver.fahrerId}
                       className={`rounded-2xl border p-4 shadow-sm ${
-                        driver.aktiv ? 'border-slate-200 bg-white' : 'border-red-200 bg-red-50'
+                        selectedDriver === driver ? 'border-[#0053a0] bg-white ring-2 ring-[#0053a0]/20' : driver.aktiv ? 'border-slate-200 bg-white' : 'border-red-200 bg-red-50'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -236,14 +272,16 @@ function FahrerinfosPage() {
                           <dd className="mt-1 text-slate-800">{renderAbsences(driver)}</dd>
                         </div>
                       </dl>
+                      <div className="mt-3 border-t border-slate-200 pt-2">{renderSelection(driver, 'Auswählen')}</div>
                     </article>
                   ))}
                 </div>
 
-                <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 md:block">
+                <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 lg:block">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50">
+                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Auswahl</th>
                         <th className="px-4 py-3 text-left font-semibold text-slate-700">Fahrer-ID</th>
                         <th className="px-4 py-3 text-left font-semibold text-slate-700">Name</th>
                         <th className="px-4 py-3 text-left font-semibold text-slate-700">Telefonnummer</th>
@@ -255,6 +293,7 @@ function FahrerinfosPage() {
                     <tbody>
                       {filteredDrivers.map((driver) => (
                         <tr key={driver.fahrerId} className="border-b border-slate-100">
+                          <td className="px-4 py-3">{renderSelection(driver)}</td>
                           <td className="px-4 py-3">{driver.fahrerId}</td>
                           <td className="px-4 py-3">{driver.name}</td>
                           <td className="px-4 py-3">{renderPhoneLink(driver.telefonnummer)}</td>
@@ -266,14 +305,20 @@ function FahrerinfosPage() {
                     </tbody>
                   </table>
                 </div>
+
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+                  <p role="status" className={success ? `rounded-xl border px-4 py-3 text-sm sm:flex-1 ${ui.success}` : 'sr-only'}>{success}</p>
+                  {renderAction('absences', 'Abwesenheiten')}
+                  {renderAction('profile', 'Bearbeiten')}
+                </div>
               </>
             )}
           </div>
         </section>
       </div>
 
-      {selectedDriver ? (
-        <DialogFrame title={`Abwesenheiten von ${selectedDriver.name}`} onClose={() => setSelectedDriver(null)}>
+      {openDialog === 'absences' && selectedDriver ? (
+        <DialogFrame title={`Abwesenheiten von ${selectedDriver.name}`} onClose={() => setOpenDialog(null)}>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
             <AbsenceSection
               driverId={selectedDriver.fahrerId}
@@ -283,6 +328,8 @@ function FahrerinfosPage() {
           </div>
         </DialogFrame>
       ) : null}
+
+      {openDialog === 'profile' && selectedDriver ? <DriverEditDialog driver={selectedDriver} onClose={() => setOpenDialog(null)} onSaved={handleSaved} /> : null}
 
       <ProtectedSideMenu isOpen={isSideMenuOpen} onClose={closeSideMenu} />
     </main>

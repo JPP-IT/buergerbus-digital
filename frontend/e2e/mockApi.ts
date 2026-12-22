@@ -292,6 +292,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   let session = signedIn
   const rides = buildRides()
   const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
+  const driverList = drivers.map(entry => ({ ...entry }))
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({
     rideId: id, count: 1, entry: { zeitpunkt: `${today()}T05:00:00Z`, person: 'Disposition Test' as string | null, art: 'Angelegt', aenderungen: [] as Change[] },
@@ -359,7 +360,18 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
     if (key === 'GET /api/v1/rides') return json(route, rides)
-    if (key === 'GET /api/v1/drivers') return json(route, drivers)
+    if (key === 'GET /api/v1/drivers') return json(route, driverList)
+    if (key === `GET /api/v1/users/${driver.id}`) return json(route, profile)
+    if (key === 'PUT /api/v1/drivers/7' && role === 'disponent') {
+      const sent = request.postDataJSON() as { telefonnummer: string; bemerkung: string }
+      if (/[^\d\s+()/-]/.test(sent.telefonnummer)) {
+        return json(route, 'Die Telefonnummer darf nur Ziffern, Leerzeichen und die Zeichen + ( ) / - enthalten.', 400)
+      }
+      Object.assign(profile, sent)
+      Object.assign(profile.fahrer, { bemerkung: sent.bemerkung })
+      Object.assign(driverList[0], { telefonnummer: sent.telefonnummer, bemerkung: sent.bemerkung })
+      return json(route, driverList[0])
+    }
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
     if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
     if (key === 'GET /api/v1/vehicles/occupancy') return json(route, state.occupancy)

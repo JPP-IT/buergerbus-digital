@@ -65,6 +65,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("GET /api/v1/initiatives/options", Planners),
 
         new("GET /api/v1/drivers", PlannersAndDrivers) { Query = of => $"initiativeId={of.InitiativeId}" },
+        new("PUT /api/v1/drivers/{driverId:int}", Planners)
+        {
+            Path = [of => Task.FromResult($"{of.DriverId}")],
+            Body = _ => new UpdateFahrerRequest("0000 000", "Teststraße 1", "00000", "Testort", $"Test {Guid.NewGuid():N}")
+        },
 
         // Drivers reach only the absences of their own, see DriverAbsenceApiTests.
         new("GET /api/v1/absences", PlannersAndDrivers) { Query = of => $"initiativeId={of.InitiativeId}" },

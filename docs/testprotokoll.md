@@ -225,12 +225,14 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Disponent-Rechte        | Disponent sieht nur zulässige Bereiche | ⬜       |           |
 | Fahrer-Rechte           | Fahrer hat keine Verwaltungsrechte     | ⬜       |           |
 | Abwesenheit im eigenen Profil | Ein Fahrer trägt unter „Profil“ Art und Zeitraum ein, ändert und löscht sie; die Uhrzeiten sind freiwillig, ohne sie gilt der ganze Tag; die Disposition sieht sie unter „Fahrerinfos“ | ⬜ | F04.2, automatisiert getestet |
-| Abwesenheit durch die Disposition | Unter „Fahrerinfos“ trägt die Disposition eine Abwesenheit für einen Fahrer ein, er sieht sie in seinem Profil und kann sie ändern | ⬜ | F04.2, automatisiert getestet |
+| Abwesenheit durch die Disposition | Unter „Fahrerinfos“ hakt die Disposition einen Fahrer an und trägt über „Abwesenheiten“ unter der Liste eine ein, er sieht sie in seinem Profil und kann sie ändern | ⬜ | F04.2, automatisiert getestet |
 | Abwesenheiten je Rolle | Fahrer sehen nur die eigenen, Disponenten die ihrer Initiative, Gäste keine; das Änderungsprotokoll nennt die Art nicht | ⬜ | F04.2, automatisiert getestet |
 | Doppelte Abwesenheit | Überschneidet sich ein Zeitraum mit einer eingetragenen Abwesenheit, wird er abgelehnt, die Meldung nennt den eingetragenen und die Eingaben bleiben stehen | ⬜ | F04.2, automatisiert getestet |
 | Abwesender Fahrer in der Auswahl | Im Fahrtformular steht bei einem Fahrer, der zur Zeit der Fahrt abwesend ist, „Abwesend“ mit Art und Zeitraum; er lässt sich trotzdem wählen, beim Speichern kommt ein Hinweis, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F04.3, automatisiert getestet |
 | Abwesender Fahrer an einer Fahrt | Ist der Fahrer einer geplanten Fahrt abwesend, steht das im Tagesplan an der Fahrt; Fahrer sehen es nur bei den eigenen, bei abgeschlossenen Fahrten steht nichts | ⬜ | F04.3, automatisiert getestet |
 | Abwesenheiten im Kalender | Die Disposition sieht im Monat ein Zeichen je Tag, bei mehreren Fahrern mit der Anzahl, in der Woche die Namen, am Tag und im geöffneten Tagesplan auch Art und Zeitraum; Fahrer sehen nur die eigenen, Gäste keine | ⬜ | F04.4, automatisiert getestet |
+| Fahrerprofil durch die Disposition | Unter „Fahrerinfos“ hakt die Disposition einen Fahrer an und ändert über „Bearbeiten“ unter der Liste Telefonnummer, Anschrift und Bemerkung; er sieht die neuen Angaben in seinem Profil, alles andere bleibt, wie es war | ⬜ | F04.5, automatisiert getestet |
+| Fahrerprofil in anderer Initiative | Ein Disponent sieht Fahrer einer anderen Initiative nicht und kann sie nicht ändern, auch nicht über die Schnittstelle; Fahrer und Gäste ändern keine fremden Profile | ⬜ | F04.5, automatisiert getestet |
 | Fremdes Profil anzeigen | Admin kann Profile öffnen              | ⬜       |           |
 | Fremdes Profil löschen  | Admin kann fremdes Profil löschen      | ⬜       |           |
 | Eigenes Profil löschen  | Wird verhindert oder nicht angeboten   | ⬜       |           |
