@@ -1081,7 +1081,10 @@ test.describe('F16 rental requests', () => {
     const day = dayFromToday(3)
     const taken = `${day.split('-').reverse().join('.')}, 09:30 bis 10:30 Uhr`
     api = await mockApi(page, { signedIn: true, role: 'gast' })
-    api.occupancy = [{ fahrzeugId: 1, von: `${day}T09:30:00`, bis: `${day}T10:30:00` }]
+    api.occupancy = [
+      { fahrzeugId: 1, von: `${day}T09:30:00`, bis: `${day}T10:30:00` },
+      ...[18, 19, 20, 21].map(hour => ({ fahrzeugId: 1, von: `${day}T${hour}:00:00`, bis: `${day}T${hour}:30:00` })),
+    ]
     await page.goto('/dashboard')
 
     await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
@@ -1096,6 +1099,7 @@ test.describe('F16 rental requests', () => {
     // The day tells when the vehicle is needed, so that the guest can choose the times by it.
     await form.getByLabel('Datum von').fill(day)
     await expect(form.getByLabel('Datum bis')).toHaveValue(day)
+    await expect(form.getByRole('status').getByRole('listitem')).toHaveCount(5)
     await expect(form.getByRole('status')).toContainText(taken)
     await expect(send).toBeEnabled()
 
@@ -1225,20 +1229,76 @@ test.describe('F16 rental requests', () => {
     expect(api.rentalRequests[0]).toMatchObject({ status: 'Angenommen', von: `${day}T11:00:00`, bis: `${day}T17:00:00` })
   })
 
-  test('the disposition rejects a request with a reason', { tag: '@F16' }, async ({ page }) => {
+  test('vehicles that could not be loaded can be loaded again', { tag: '@F16' }, async ({ page }) => {
+    const failed = 'Der Server ist gerade nicht erreichbar.'
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     api.rentalRequests = [rentalRequest(1, dayFromToday(5))]
+    let isFailing = true
+    await page.route(url => url.pathname === '/api/v1/vehicles', route => isFailing ? route.fulfill({ status: 503, json: { detail: failed } }) : route.fallback())
     await page.goto('/mietanfragen')
 
-    await page.getByRole('button', { name: 'Ablehnen' }).click()
+    await page.getByRole('button', { name: 'Annehmen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
+    await expect(dialog.getByRole('alert')).toContainText(failed)
+    // Another time does not bring the vehicles, so the message stays.
+    await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('11')
+    await expect(dialog.getByRole('alert')).toContainText(failed)
+    await expect(dialog.getByRole('button', { name: 'Anfrage annehmen' })).toBeDisabled()
+    await expectMobileLayout(page)
+
+    isFailing = false
+    await dialog.getByRole('button', { name: 'Erneut versuchen' }).click()
+    await expect(dialog.getByLabel('Fahrzeug')).toHaveValue('1')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await expect(dialog.getByLabel('Uhrzeit von: Stunde')).toHaveValue('11')
+    await expect(dialog).toBeFocused()
+  })
+
+  test('nothing can be changed while the decision is being sent', { tag: '@F16' }, async ({ page }) => {
+    const day = dayFromToday(5)
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.rentalRequests = [rentalRequest(1, day)]
+    api.occupancy = [{ fahrzeugId: 1, von: `${day}T10:00:00`, bis: `${day}T11:00:00` }]
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname.endsWith('/accept'), async route => { await isAnswered; await route.fallback() })
+    await page.goto('/mietanfragen')
+
+    await page.getByRole('button', { name: 'Annehmen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
+    const hour = dialog.getByLabel('Uhrzeit von: Stunde')
+    await expect(dialog.getByRole('button', { name: 'Anfrage annehmen' })).toBeEnabled()
+    // Sent with the keyboard from a field.
+    await dialog.getByLabel('Datum von').press('Enter')
+
+    await expect(hour).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Wird gesendet …' })).toBeFocused()
+    answer()
+    await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toBeFocused()
+    await expect(hour).toBeEnabled()
+  })
+
+  test('the disposition rejects a request with a reason', { tag: '@F16' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    // More than fit on the screen.
+    const others = [1, 2, 3, 4].map(id => rentalRequest(id, dayFromToday(5), { mieter: `Verein ${id}` }))
+    api.rentalRequests = [...others, rentalRequest(5, dayFromToday(6))]
+    await page.goto('/mietanfragen')
+
+    const card = page.getByRole('article', { name: /^Sportverein Musterstadt/ })
+    await card.getByRole('button', { name: 'Ablehnen' }).click()
     const dialog = page.getByRole('dialog', { name: 'Mietanfrage ablehnen' })
     await dialog.getByLabel('Nachricht an den Gast').fill('An diesem Tag ist die Werkstatt dran.')
     await expectMobileLayout(page)
     await dialog.getByRole('button', { name: 'Anfrage ablehnen' }).click()
 
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('article')).toContainText('An diesem Tag ist die Werkstatt dran.')
-    await expect(page.getByRole('button', { name: 'Ablehnen' })).toHaveCount(0)
+    // The page was scrolled down to the request. The confirmation comes into sight and takes the focus.
+    const notice = page.getByRole('status').filter({ hasText: 'Die Anfrage von Sportverein Musterstadt ist abgelehnt.' })
+    await expect(notice).toBeFocused()
+    await expect(notice).toBeInViewport({ ratio: 1 })
+    await expect(card).toContainText('An diesem Tag ist die Werkstatt dran.')
+    await expect(card.getByRole('button', { name: 'Ablehnen' })).toHaveCount(0)
   })
 
   test('a driver has no rental requests', { tag: '@F16' }, async ({ page }) => {
