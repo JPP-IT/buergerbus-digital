@@ -70,6 +70,7 @@ export function useDashboardData({
   const reloadCount = useRef(0);
   const shownReload = useRef(0);
   const shownInitiativeId = useRef(selectedInitiativeId);
+  const runningReloads = useRef(0);
 
   useEffect(() => {
     fahrerListeRef.current = fahrerListe;
@@ -258,10 +259,13 @@ export function useDashboardData({
 
     const isOutdated = () =>
       reload < shownReload.current || selectedInitiativeId !== shownInitiativeId.current;
+    runningReloads.current += 1;
     // The failure of an outdated reload says nothing about what is on the screen.
     const data = await getFahrten(selectedInitiativeId).catch((error: unknown) => {
       if (isOutdated()) return null;
       throw error;
+    }).finally(() => {
+      runningReloads.current -= 1;
     });
     if (data === null || isOutdated()) {
       return;
@@ -272,9 +276,24 @@ export function useDashboardData({
     setRidesError(null);
   }, [selectedInitiativeId]);
 
+  // A single ride as the server has just answered it is newer than a reload still on its way. That one is dropped,
+  // and asked for again because of the other rides.
+  const changeCalendarRides = useCallback((change: SetStateAction<CalendarRide[]>) => {
+    // Saved before another initiative was selected.
+    if (selectedInitiativeId !== shownInitiativeId.current) {
+      return;
+    }
+
+    setCalendarRides(change);
+    if (runningReloads.current > 0) {
+      shownReload.current = reloadCount.current + 1;
+      void reloadFahrten().catch(() => undefined);
+    }
+  }, [reloadFahrten, selectedInitiativeId]);
+
   return {
     calendarRides,
-    setCalendarRides,
+    setCalendarRides: changeCalendarRides,
     fahrerListe,
     fahrzeugListe,
     initiativeListe,
