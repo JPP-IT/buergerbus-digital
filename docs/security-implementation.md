@@ -141,6 +141,10 @@ Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Cli
 Container höchstens fünf Protokolldateien mit je 10 MB vor. Für einen eigenen TLS-Proxy davor gelten
 dessen Einstellungen.
 
+Scheitert der Versand einer Mail, stehen im Log des Backends die Nummer des Eintrags im Mailausgang, die Art des
+Fehlers und der Statuscode des Mailservers. Dessen Antwort steht dort nicht, denn sie wiederholt oft die Adresse
+(`EmailBackgroundWorker`). Auch das erste Admin-Konto steht nur mit seiner Nummer im Log.
+
 Das Änderungsprotokoll in der Datenbank übernimmt von jedem Text höchstens 500 Zeichen (`AuditService`). Wie
 lang Angaben zu Konten sein dürfen, steht in [api-structure.md](api-structure.md#höchstlängen).
 

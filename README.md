@@ -339,8 +339,8 @@ EMAIL_FROM_NAME=Bürgerbus
 Bei Port `587` wird STARTTLS verwendet. Dafür ist `EMAIL_USE_SSL=false` richtig.
 
 Mails gehen nur verschlüsselt hinaus. Bietet der Mailserver bei `EMAIL_USE_SSL=false` kein STARTTLS an, bricht
-der Versand ab, und die Mail steht im Mailausgang als gescheitert. Nur das Testpostfach ist davon ausgenommen
-(`mailpit`, `localhost` oder `127.0.0.1`).
+der Versand ab, und die Mail steht im Mailausgang als gescheitert. Im Log des Backends steht dann
+`NotSupportedException`. Nur das Testpostfach ist davon ausgenommen (`mailpit`, `localhost` oder `127.0.0.1`).
 
 Je Minute gehen höchstens 100 Mails hinaus (Einstellung `maxEmailsPerMinute`, die E-Mail-Verwaltung zeigt den
 Wert). Was darüber liegt, wartet im Mailausgang.

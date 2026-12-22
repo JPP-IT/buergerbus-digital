@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -5,9 +6,14 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
+using MailKit.Net.Smtp;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using MimeKit;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -90,6 +96,33 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         }
     }
 
+    // The answer of a mail server repeats the address it refuses.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task TheLogTellsTheKindOfFailureButNoAddress()
+    {
+        await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());
+        await QueueAsync(1);
+        var log = new FullLog();
+        await using var host = api.Host.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services => services.AddScoped<IEmailService, RefusingMailServer>());
+            builder.ConfigureLogging(logging => logging.AddProvider(log).AddFilter<FullLog>(null, LogLevel.Trace));
+        });
+        using var worker = new EmailBackgroundWorker(
+            host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<ILogger<EmailBackgroundWorker>>());
+
+        await worker.StartAsync(CancellationToken.None);
+        await UntilAttemptedAsync(1, Stopwatch.StartNew());
+        await worker.StopAsync(CancellationToken.None);
+
+        var mail = await api.WithDbAsync(db => db.EmailOutbox.AsNoTracking().SingleAsync());
+        var failure = Assert.Single(log.Messages, message => message.Contains(mail.Id.ToString()));
+        Assert.Contains("SmtpCommandException 550", failure);
+        Assert.DoesNotContain(log.Messages, message => message.Contains("example.invalid") || message.Contains("unbekanntes Postfach"));
+        Assert.DoesNotContain("example.invalid", mail.LastError);
+    }
+
     private Task<int> QueueAsync(int count) => api.WithDbAsync(db =>
     {
         db.EmailOutbox.AddRange(Enumerable.Range(0, count).Select(_ => new EmailOutbox
@@ -148,5 +181,25 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         {
             await worker.StopAsync(CancellationToken.None);
         }
+    }
+
+    private sealed class RefusingMailServer : IEmailService
+    {
+        public Task SendEmailAsync(string to, string subject, string htmlBody)
+            => throw new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable,
+                new MailboxAddress(null, to), $"5.1.1 <{to}>: unbekanntes Postfach");
+    }
+
+    private sealed class FullLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentBag<string> Messages { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Messages.Add($"{formatter(state, exception)} {exception}");
     }
 }

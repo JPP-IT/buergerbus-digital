@@ -4,7 +4,6 @@ using System.Net.Sockets;
 using System.Text;
 using BuergerbusAPI.Services;
 using MailKit.Security;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -28,7 +27,7 @@ public sealed class MailEncryptionTests
             FromAddress = "buergerbus@example.invalid",
             FromName = "Buergerbus test",
             UseSsl = false
-        }, NullLogger<SmtpEmailService>.Instance);
+        });
 
         await Assert.ThrowsAsync<NotSupportedException>(() => service.SendEmailAsync("driver@example.invalid", "Test", "<p>Test</p>"));
 

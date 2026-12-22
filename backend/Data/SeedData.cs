@@ -162,8 +162,8 @@ public static class SeedData
                 metadata: new { username = user.Nutzername, role = adminRole.Rollenname });
 
             logger.LogInformation(
-                "Seed-Admin-Benutzer {Email} wurde erstellt (InitiativeId={InitiativeId}).",
-                email,
+                "Seed: Admin-Konto {UserId} wurde erstellt (InitiativeId={InitiativeId}).",
+                user.Id,
                 user.InitiativeId
             );
         }
@@ -178,8 +178,8 @@ public static class SeedData
                 metadata: new { username = user.Nutzername, previousRoles, roles = previousRoles.Append(adminRole.Rollenname).Order() });
 
             logger.LogInformation(
-                "Seed: Benutzer {Email} wurde Rolle {RoleName} zugeordnet.",
-                user.Email,
+                "Seed: Konto {UserId} wurde Rolle {RoleName} zugeordnet.",
+                user.Id,
                 adminRole.Rollenname
             );
         }

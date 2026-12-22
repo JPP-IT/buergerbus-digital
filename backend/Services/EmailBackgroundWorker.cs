@@ -1,6 +1,8 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.Models;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
+using System.Net.Sockets;
 using System.Text.Json;
 
 namespace BuergerbusAPI.Services;
@@ -47,7 +49,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         // The mail history is deleted by the daily retention cleanup.
     }
 
-    private static async Task SendAsync(IServiceScope scope, Guid id, int maxAttempts, CancellationToken ct)
+    private async Task SendAsync(IServiceScope scope, Guid id, int maxAttempts, CancellationToken ct)
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var email = await db.EmailOutbox.FirstAsync(item => item.Id == id, ct);
@@ -65,7 +67,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         }
         catch (Exception ex)
         {
-            scope.ServiceProvider.GetRequiredService<ILogger<EmailBackgroundWorker>>().LogWarning(ex, "E-Mail-Outbox-Eintrag {EmailId} konnte nicht versendet werden.", id);
+            logger.LogWarning("E-Mail-Outbox-Eintrag {EmailId} konnte nicht versendet werden: {Failure}", id, DescribeFailure(ex));
             email.Attempts++;
             email.LastError = "SMTP-Versand fehlgeschlagen.";
             if (email.Attempts >= Math.Clamp(maxAttempts, 1, 5))
@@ -85,6 +87,14 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
             }
         }
     }
+
+    // Without the text of the exception, because mail servers repeat the address in their answer.
+    private static string DescribeFailure(Exception ex) => ex switch
+    {
+        SmtpCommandException command => $"{nameof(SmtpCommandException)} {(int)command.StatusCode}",
+        SocketException socket => $"{nameof(SocketException)} {socket.SocketErrorCode}",
+        _ => ex.GetType().Name
+    };
 
     private static async Task UpdateNotificationAsync(AppDbContext db, EmailOutbox email, string recipientStatus, CancellationToken ct)
     {

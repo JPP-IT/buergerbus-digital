@@ -9,12 +9,10 @@ namespace BuergerbusAPI.Services;
 public class SmtpEmailService : IEmailService
 {
     private readonly EmailSettings _settings;
-    private readonly ILogger<SmtpEmailService> _logger;
 
-    public SmtpEmailService(EmailSettings settings, ILogger<SmtpEmailService> logger)
+    public SmtpEmailService(EmailSettings settings)
     {
         _settings = settings;
-        _logger = logger;
     }
 
     public async Task SendEmailAsync(string to, string subject, string htmlBody)
@@ -34,11 +32,6 @@ public class SmtpEmailService : IEmailService
         try
         {
             await client.SendAsync(message);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Fehler beim SMTP-Versand.");
-            throw;
         }
         finally
         {
