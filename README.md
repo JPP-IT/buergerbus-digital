@@ -144,6 +144,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrtenkalender
 * Fahrerregistrierung
 * Fahrtteilnahme stornieren
+* Mietanfragen von Gästen annehmen und ablehnen
 
 ### Benachrichtigungssystem
 
@@ -540,7 +541,7 @@ GET /api/v1/rides
 | Disponent | Verwaltung von Fahrten, Fahrgästen und Fahrzeugen |
 | Fahrer    | Registrierung auf Fahrten                         |
 | Benutzer  | Eigene Daten verwalten                            |
-| Gast      | Sieht, wann Fahrzeuge belegt sind                 |
+| Gast      | Sieht, wann Fahrzeuge belegt sind, stellt Mietanfragen |
 
 ---
 

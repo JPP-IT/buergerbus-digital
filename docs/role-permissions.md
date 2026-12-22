@@ -20,6 +20,7 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
 | `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
 | Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
+| Mietanfragen (F16) | alle der Initiative, annehmen und ablehnen | nur die eigenen, in der Oberfläche nicht angeboten | stellen, nur die eigenen sehen |
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
 | Fremde Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |
@@ -58,6 +59,15 @@ Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die
 - Entwürfe, stornierte Fahrten und Fahrten ohne Fahrzeug stehen nicht darin.
 - Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt nur bei älteren Fahrten. Haken ändern die geplanten Zeiten nicht mehr.
 - Die Oberfläche zeigt je Fahrzeug eine Farbe. Ein Klick auf einen Tag öffnet die Tagesansicht.
+
+## Mietanfragen
+
+Gäste fragen ein Fahrzeug für freie Tage an (F16). Den Ablauf und die Regeln beschreibt [api-structure.md](api-structure.md#mietanfragen).
+
+- Ein Gast sieht nur die eigenen Anfragen, ihren Stand und die Nachricht der Disposition, aber nicht, wer entschieden hat.
+- Ist das Fahrzeug belegt, nennt die Antwort nur die Tage. Mehr als im Kalender erfährt ein Gast nicht.
+- Weil es keine Prüfung auf „ist Gast“ gibt, nimmt der Server eine Anfrage von jedem Konto an. Die Oberfläche bietet sie nur reinen Gästen an. Wer plant, trägt eine Vermietung direkt ein.
+- Kontaktdaten und Zweck einer angenommenen Anfrage stehen in den Bemerkungen der Vermietung. Fahrer sehen sie dort nicht, siehe oben.
 
 ## Neue Endpunkte
 

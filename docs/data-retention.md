@@ -19,6 +19,10 @@ Alles bis auf die einmaligen Fahrgäste löscht `RetentionCleanupService`. Die e
 anonymisiert `TemporaryParticipantCleanupService`, heute nur bei Fahrten mit Status „Abgeschlossen“.
 Fristen für Stammgäste und für Fahrgäste anderer Fahrten gehören zur Fahrgastverwaltung und folgen dort.
 
+Für **Mietanfragen** (`Mietanfragen`, F16) gibt es noch keine Frist. Sie enthalten Name, Telefonnummer und Zweck
+und werden mit dem Konto des Gasts oder mit der Initiative gelöscht. Eine angenommene Anfrage steht außerdem als
+Vermietung im Kalender, die bleibt.
+
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
 setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;
