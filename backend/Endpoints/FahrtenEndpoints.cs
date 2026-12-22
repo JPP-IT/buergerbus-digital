@@ -12,6 +12,7 @@ public static partial class FahrtenEndpoints
         MapAssignmentEndpoints(app);
         MapCompletionEndpoints(app);
         MapSeriesEndpoints(app);
+        MapRentalRequestEndpoints(app);
 
         return app;
     }

@@ -1,6 +1,7 @@
 import {
   Bell,
   Bus,
+  CalendarClock,
   Mail,
   LogOut,
   MapPin,
@@ -33,6 +34,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
   const {
     canManageInitiatives,
     canManageRoleAssignments,
+    canViewRentalRequests,
     isAdmin,
     isFahrer,
     isGast,
@@ -44,6 +46,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
 
   const items: NavItem[] = [
     { icon: Bus, label: 'Dashboard', path: '/dashboard', visible: true },
+    { icon: CalendarClock, label: isGast ? 'Meine Mietanfragen' : 'Mietanfragen', path: '/mietanfragen', visible: canViewRentalRequests },
     { icon: UserRound, label: 'Fahrerinfos', path: '/fahrerinfos', visible: !isFahrer && !isGast },
     { icon: Bus, label: 'Fahrzeuginfos', path: '/fahrzeuginfos', visible: !isGast },
     { icon: UserRoundPlus, label: 'Fahrgastinfos', path: '/fahrgastinfos', visible: !isFahrer && !isGast },

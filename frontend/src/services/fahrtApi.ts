@@ -65,7 +65,7 @@ export type BackendFahrtSerieGeloeschtDto = { geloescht: number; behalten: numbe
 // The server explains a refusal with a JSON string, or with the details of a problem. Anything else, such as the
 // error page of a proxy, is nothing for the user. An error of the server may go away by itself: the message
 // then says to try again later (F20).
-async function readError(res: Response, fallback: string): Promise<Error> {
+export async function readError(res: Response, fallback: string): Promise<Error> {
   const body: unknown = await res.json().catch(() => null)
   if (res.status >= 500) {
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? body.detail : ''
@@ -101,7 +101,7 @@ function withQuery(url: string, query: { version?: string; since?: string; confi
   return text ? `${url}?${text}` : url
 }
 
-async function sendJson<T>(url: string, method: string, data: unknown, fallback: string): Promise<T> {
+export async function sendJson<T>(url: string, method: string, data: unknown, fallback: string): Promise<T> {
   const res = await apiFetch(url, {
     method,
     headers: {

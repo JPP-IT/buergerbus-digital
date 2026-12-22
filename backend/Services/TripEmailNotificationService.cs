@@ -43,4 +43,46 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         var context = new TripUpdatedTemplateContext(user.Nutzername ?? user.Vorname ?? "", ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", ride.Initiative?.Name ?? "Bürgerbus", changedFieldsSummary);
         await QueueRenderedAsync("TripUpdated", await templates.RenderAsync("TripUpdated", context), user, ride.InitiativeId);
     }
+
+    /// <summary>To everybody who plans for the initiative. Who asks and for what stands in the application only.</summary>
+    public async Task SendRentalRequestReceivedEmailsAsync(Mietanfrage request, string vehicleName)
+    {
+        var active = db.Benutzer.AsNoTracking().Where(user => user.Aktiv && user.AktiviertAm != null);
+        var recipients = await active
+            .Where(user => user.InitiativeId == request.InitiativeId && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.DisponentRole))
+            .OrderBy(user => user.Id).ToListAsync();
+        if (recipients.Count == 0)
+        {
+            // Admins work for all initiatives, so the request does not get lost.
+            logger.LogWarning("Für Initiative {InitiativeId} gibt es keine aktive Disposition. Die Mietanfrage geht an die Administration.", request.InitiativeId);
+            recipients = await active.AcrossInitiatives()
+                .Where(user => user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.AdminRole))
+                .OrderBy(user => user.Id).ToListAsync();
+        }
+
+        var initiativeName = await InitiativeNameAsync(request.InitiativeId);
+        foreach (var user in recipients)
+        {
+            var context = new RentalRequestReceivedTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), request.Personenzahl.ToString(), initiativeName);
+            await QueueRenderedAsync("RentalRequestReceived", await templates.RenderAsync("RentalRequestReceived", context), user, request.InitiativeId);
+        }
+    }
+
+    /// <param name="askedPeriod">What the guest had asked for, if the disposition has changed the period.</param>
+    public async Task SendRentalRequestDecidedEmailAsync(Mietanfrage request, string vehicleName, string? askedPeriod)
+    {
+        // An account that is blocked or has moved to another initiative gets no more data of this one.
+        var user = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(user => user.Id == request.GastId && user.Aktiv && user.InitiativeId == request.InitiativeId);
+        if (user is null) return;
+
+        var type = request.Status == MietanfrageStatus.Angenommen ? "RentalRequestAccepted" : "RentalRequestRejected";
+        var message = request.Antwort is null ? "Bei Fragen wende dich bitte an deine Bürgerbus-Initiative." : $"Nachricht der Disposition: {request.Antwort}";
+        if (askedPeriod is not null)
+            message = $"Die Disposition hat den Zeitraum angepasst. Angefragt hattest du das Fahrzeug {askedPeriod}. {message}";
+        var context = new RentalRequestDecisionTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), await InitiativeNameAsync(request.InitiativeId), message);
+        await QueueRenderedAsync(type, await templates.RenderAsync(type, context), user, request.InitiativeId);
+    }
+
+    private async Task<string> InitiativeNameAsync(int id)
+        => await db.Initiativen.AsNoTracking().Where(item => item.Id == id).Select(item => item.Name).FirstOrDefaultAsync() ?? "Bürgerbus";
 }

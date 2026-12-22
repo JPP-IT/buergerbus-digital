@@ -38,6 +38,7 @@ namespace BuergerbusAPI.Data
         public DbSet<FahrtTeilnehmer> FahrtTeilnehmer { get; set; }
         public DbSet<Teilstrecke> Teilstrecken { get; set; }
         public DbSet<FahrtSerie> FahrtSerien { get; set; }
+        public DbSet<Mietanfrage> Mietanfragen { get; set; }
 
         // Fahrer
         public DbSet<Fahrer> Fahrer { get; set; }
@@ -351,6 +352,27 @@ namespace BuergerbusAPI.Data
                 .Property(s => s.Regel)
                 .HasConversion<string>()
                 .HasMaxLength(20);
+
+            // Mietanfragen (F16). They go with the account of the guest. The vehicle, the rental and whoever decided
+            // may go without them.
+
+            modelBuilder.Entity<Mietanfrage>(entity =>
+            {
+                entity.ToTable("Mietanfragen");
+                entity.Property(item => item.Zweck).HasMaxLength(Mietanfrage.MaxZweckLength);
+                entity.Property(item => item.Mieter).HasMaxLength(Mietanfrage.MaxMieterLength);
+                entity.Property(item => item.Ansprechperson).HasMaxLength(Mietanfrage.MaxAnsprechpersonLength);
+                entity.Property(item => item.Telefon).HasMaxLength(Mietanfrage.MaxTelefonLength);
+                entity.Property(item => item.Bemerkung).HasMaxLength(Mietanfrage.MaxBemerkungLength);
+                entity.Property(item => item.Antwort).HasMaxLength(Mietanfrage.MaxAntwortLength);
+                entity.Property(item => item.Status).HasConversion<string>().HasMaxLength(20);
+                entity.HasIndex(item => new { item.InitiativeId, item.Status });
+                entity.HasOne(item => item.Initiative).WithMany().HasForeignKey(item => item.InitiativeId);
+                entity.HasOne(item => item.Gast).WithMany().HasForeignKey(item => item.GastId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(item => item.Fahrzeug).WithMany().HasForeignKey(item => item.FahrzeugId).OnDelete(DeleteBehavior.SetNull);
+                entity.HasOne(item => item.Fahrt).WithMany().HasForeignKey(item => item.FahrtId).OnDelete(DeleteBehavior.SetNull);
+                entity.HasOne<Benutzer>().WithMany().HasForeignKey(item => item.BearbeitetVonUserId).OnDelete(DeleteBehavior.SetNull);
+            });
 
             // Initiative -> Fahrzeuge (1:n)
 
