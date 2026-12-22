@@ -46,11 +46,12 @@ public class SmtpEmailService : IEmailService
         }
     }
 
-    // Mails contain links that set a password. Only the test mailbox, which offers no encryption, gets them without.
+    // Mails contain links that set a password. Only the test mailbox, which offers no encryption, gets them without,
+    // in Docker under its name and otherwise on this computer.
     public static SecureSocketOptions GetEncryption(EmailSettings settings) => settings switch
     {
         { UseSsl: true } => SecureSocketOptions.SslOnConnect,
-        _ when string.Equals(settings.SmtpHost, "mailpit", StringComparison.OrdinalIgnoreCase) => SecureSocketOptions.StartTlsWhenAvailable,
+        _ when settings.SmtpHost.ToLowerInvariant() is "mailpit" or "localhost" or "127.0.0.1" => SecureSocketOptions.StartTlsWhenAvailable,
         _ => SecureSocketOptions.StartTls
     };
 

@@ -339,8 +339,8 @@ EMAIL_FROM_NAME=Bürgerbus
 Bei Port `587` wird STARTTLS verwendet. Dafür ist `EMAIL_USE_SSL=false` richtig.
 
 Mails gehen nur verschlüsselt hinaus. Bietet der Mailserver bei `EMAIL_USE_SSL=false` kein STARTTLS an, bricht
-der Versand ab, und die Mail steht im Mailausgang als gescheitert. Nur das Testpostfach `mailpit` ist davon
-ausgenommen.
+der Versand ab, und die Mail steht im Mailausgang als gescheitert. Nur das Testpostfach ist davon ausgenommen
+(`mailpit`, `localhost` oder `127.0.0.1`).
 
 Bei Port `465` wird meistens direktes SSL/TLS verwendet. Dann wäre typischerweise nötig:
 

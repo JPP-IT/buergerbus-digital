@@ -20,7 +20,8 @@ public sealed class MailEncryptionTests
         await using var server = new UnencryptedMailServer();
         var service = new SmtpEmailService(new EmailSettings
         {
-            SmtpHost = "127.0.0.1",
+            // 127.0.0.1 in another spelling, because the usual one counts as the test mailbox.
+            SmtpHost = "127.1",
             SmtpPort = server.Port,
             Username = "synthetic-user",
             Password = "synthetic-password",
@@ -36,13 +37,17 @@ public sealed class MailEncryptionTests
             || line.StartsWith("MAIL", StringComparison.Ordinal));
     }
 
-    // Mailpit is the test mailbox next to the application and offers no encryption.
+    // Mailpit is the test mailbox next to the application and offers no encryption. Mails to this computer stay on it.
     [Theory]
     [InlineData("mail.example.invalid", false, SecureSocketOptions.StartTls)]
     [InlineData("mail.example.invalid", true, SecureSocketOptions.SslOnConnect)]
     [InlineData("mailpit", false, SecureSocketOptions.StartTlsWhenAvailable)]
     [InlineData("Mailpit", false, SecureSocketOptions.StartTlsWhenAvailable)]
+    [InlineData("localhost", false, SecureSocketOptions.StartTlsWhenAvailable)]
+    [InlineData("127.0.0.1", false, SecureSocketOptions.StartTlsWhenAvailable)]
+    [InlineData("127.0.0.1", true, SecureSocketOptions.SslOnConnect)]
     [InlineData("mailpit.example.invalid", false, SecureSocketOptions.StartTls)]
+    [InlineData("localhost.example.invalid", false, SecureSocketOptions.StartTls)]
     public void OnlyTheTestMailboxWorksWithoutEncryption(string host, bool useSsl, SecureSocketOptions expected)
         => Assert.Equal(expected, SmtpEmailService.GetEncryption(new EmailSettings { SmtpHost = host, UseSsl = useSsl }));
 

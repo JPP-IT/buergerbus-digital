@@ -123,7 +123,8 @@ Der Token steht im Link hinter `#`. Diesen Teil schickt der Browser an keinen Se
 keinem Zugriffsprotokoll auf. Links aus älteren Mails mit `?token=` öffnen dieselbe Seite.
 
 Mails verlassen den Server nur verschlüsselt: Bietet der Mailserver kein STARTTLS an, bricht der Versand
-ab (`SmtpEmailService.GetEncryption`). Ausgenommen ist nur das Testpostfach Mailpit.
+ab (`SmtpEmailService.GetEncryption`). Ausgenommen ist nur das Testpostfach: Mailpit im Docker-Netz oder
+auf demselben Rechner (`localhost`, `127.0.0.1`).
 
 Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passwort gesetzt), „Aktiv“
 oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
