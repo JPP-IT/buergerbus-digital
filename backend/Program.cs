@@ -278,6 +278,7 @@ app.MapRoleEndpoints();
 app.MapInitiativeEndpoints();
 app.MapFahrzeugServiceEndpoints();
 app.MapFahrgastEndpoints();
+app.MapZieladresseEndpoints();
 app.MapFahrerEndpoints();
 
 app.MapFahrtenEndpoints();

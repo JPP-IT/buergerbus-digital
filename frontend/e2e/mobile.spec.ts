@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout, findHorizontalOverflow, MIN_TARGET_PX } from './layout'
 import {
-  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, today, type MockApi,
+  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, targetAddress, today, type MockApi,
 } from './mockApi'
 
 // F15: login, calendar and day plan, own ride and the driver's availability on a phone and a tablet,
@@ -1245,5 +1245,133 @@ test.describe('F16 rental requests', () => {
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
     await expect(page.getByRole('button', { name: 'Abmelden' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Mietanfragen' })).toHaveCount(0)
+  })
+})
+
+test.describe('F03 target addresses', () => {
+  // A table from the tablet on, cards on a phone.
+  const names = (page: Page) => page.getByRole('main').evaluate(main =>
+    [...main.querySelectorAll('article h2, tbody td:nth-child(2)')].filter(entry => entry.checkVisibility()).map(entry => entry.textContent))
+  const entry = (page: Page, name: string) => page.getByLabel(new RegExp(`^${name} (auswählen|ausgewählt)$`)).filter({ visible: true })
+
+  test('the disposition adds, changes and deletes a target address', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = [
+      targetAddress(1, 'Gemeinschaftspraxis am Marktplatz Dr. Musterfrau', { hinweise: 'Eingang über den Hof.\nDer Aufzug ist rechts neben der Apotheke.' }),
+      targetAddress(2, 'Zentrum für Rehabilitation'),
+    ]
+    await page.goto('/dashboard')
+
+    // Right below the passengers.
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    const menu = page.getByRole('complementary', { name: 'Seitliche Navigation' })
+    const items = await menu.getByRole('button').allTextContents()
+    expect(items[items.indexOf('Fahrgastinfos') + 1]).toBe('Zieladressen')
+    await menu.getByRole('button', { name: 'Zieladressen' }).click()
+    await expect(page).toHaveURL(/\/zieladressen$/)
+    await expect(page.getByRole('heading', { name: 'Zieladressen' })).toBeVisible()
+    await expect(entry(page, 'Zentrum für Rehabilitation')).toBeVisible()
+    await expect(page.getByLabel('Initiative filtern')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
+    await expectMobileLayout(page)
+
+    await page.getByPlaceholder(/^Suche nach/).fill('Rehabilitation')
+    await expect.poll(() => names(page)).toEqual(['Zentrum für Rehabilitation'])
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
+    await expect(add.getByLabel('Initiative')).toHaveCount(0)
+    await add.getByLabel('Bezeichnung').fill('Ärztehaus')
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+    await expect(add.getByRole('alert')).toHaveText('Bitte gib eine Adresse an.')
+    await expectMobileLayout(page)
+    await add.getByLabel('Adresse').fill('Ringstraße 3, 12345 Musterstadt')
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+
+    // The new one is in sight and selected, although the search did not match it.
+    await expect(add).toBeHidden()
+    await expect.poll(() => names(page)).toEqual(['Ärztehaus', 'Gemeinschaftspraxis am Marktplatz Dr. Musterfrau', 'Zentrum für Rehabilitation'])
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    const edit = page.getByRole('dialog', { name: 'Zieladresse bearbeiten' })
+    await expect(edit.getByLabel('Adresse')).toHaveValue('Ringstraße 3, 12345 Musterstadt')
+    await edit.getByLabel('Bezeichnung').fill('Ärztehaus Nord')
+    await edit.getByLabel('Hinweise').fill('Zweiter Stock')
+    await edit.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(edit).toBeHidden()
+    await expect(entry(page, 'Ärztehaus Nord')).toBeVisible()
+    await expect(page.getByText('Zweiter Stock').filter({ visible: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    const question = page.getByRole('dialog', { name: 'Zieladresse löschen' })
+    await expect(question).toContainText('„Ärztehaus Nord“')
+    await question.getByRole('button', { name: 'Abbrechen' }).click()
+    expect(api.targetAddresses).toHaveLength(3)
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await question.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await expect.poll(() => names(page)).toEqual(['Gemeinschaftspraxis am Marktplatz Dr. Musterfrau', 'Zentrum für Rehabilitation'])
+    await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toBeDisabled()
+    expect(api.targetAddresses.map(({ id }) => id)).toEqual([1, 2])
+  })
+
+  test('an admin sorts, filters by initiative and chooses the initiative', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    const neighbour = { initiativeId: 2, initiativeName: 'Nachbarinitiative Oberdorf' }
+    api.targetAddresses = [targetAddress(1, 'Bahnhof'), targetAddress(2, 'Ärztehaus', neighbour), targetAddress(3, 'Zahnarzt', neighbour)]
+    await page.goto('/zieladressen')
+
+    await expect.poll(() => names(page)).toEqual(['Ärztehaus', 'Bahnhof', 'Zahnarzt'])
+    await page.getByLabel('Bezeichnung sortieren').selectOption('Z-A')
+    await expect.poll(() => names(page)).toEqual(['Zahnarzt', 'Bahnhof', 'Ärztehaus'])
+    await entry(page, 'Bahnhof').click()
+    await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toBeEnabled()
+    await page.getByLabel('Initiative filtern').selectOption('Nachbarinitiative Oberdorf')
+    await expect.poll(() => names(page)).toEqual(['Zahnarzt', 'Ärztehaus'])
+    // The selected one is out of sight, so nothing can happen to it.
+    await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toBeDisabled()
+    await expectMobileLayout(page)
+
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
+    await expect(add.getByLabel('Initiative')).toHaveValue('2')
+    await add.getByLabel('Bezeichnung').fill('Rathaus')
+    await add.getByLabel('Adresse').fill('Marktplatz 1, 12345 Musterstadt')
+    await add.getByLabel('Initiative').selectOption('Testinitiative')
+    await expectMobileLayout(page)
+    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+
+    await expect(page.getByLabel('Initiative filtern')).toHaveValue('')
+    await expect.poll(() => names(page)).toEqual(['Zahnarzt', 'Rathaus', 'Bahnhof', 'Ärztehaus'])
+    expect(api.targetAddresses.at(-1)).toMatchObject({ bezeichnung: 'Rathaus', initiativeId: 1 })
+  })
+
+  test('a target address deleted by somebody else disappears', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = [targetAddress(1, 'Bahnhof')]
+    await page.goto('/zieladressen')
+    await entry(page, 'Bahnhof').click()
+    api.targetAddresses = []
+
+    // Editing says so and keeps the entries.
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    const edit = page.getByRole('dialog', { name: 'Zieladresse bearbeiten' })
+    await edit.getByLabel('Hinweise').fill('Gleis 1')
+    await edit.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(edit.getByRole('alert')).toHaveText('Diese Zieladresse gibt es nicht mehr.')
+    await expect(edit.getByLabel('Hinweise')).toHaveValue('Gleis 1')
+    await edit.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Zieladresse löschen' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Diese Zieladresse gibt es nicht mehr.')
+    await expect(page.getByText('Noch keine Zieladresse vorhanden.').filter({ visible: true })).toBeVisible()
+  })
+
+  test('a driver has no target addresses', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/zieladressen')
+
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await expect(page.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Zieladressen' })).toHaveCount(0)
   })
 })

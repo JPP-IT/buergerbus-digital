@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, today, type MockApi } from './mockApi'
+import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, targetAddress, today, type MockApi } from './mockApi'
 import { expectReadable } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
@@ -181,6 +181,20 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(dialog.getByRole('status')).toBeVisible()
       await dialog.getByRole('button', { name: 'Anfrage annehmen' }).click()
       await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toHaveCSS('opacity', '1')
+      await expectReadable(page)
+    })
+
+    test('target addresses of an admin', { tag: '@F03' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      api.targetAddresses = [targetAddress(1, 'Ärztehaus', { hinweise: 'Eingang über den Hof.' }), targetAddress(2, 'Bahnhof')]
+      await page.goto('/zieladressen')
+      await page.getByLabel('Bahnhof auswählen').filter({ visible: true }).click()
+      await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toHaveCSS('opacity', '1')
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+      await page.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
       await expectReadable(page)
     })
 

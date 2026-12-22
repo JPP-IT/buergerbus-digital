@@ -1,0 +1,124 @@
+using System.Net;
+using System.Net.Http.Json;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+// Which role may call what is covered by EndpointRulesApiTests.
+[Trait("Bereich", "Zieladressen")]
+[Trait("Anforderung", "F03")]
+public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
+{
+    private const string Url = "/api/v1/target-addresses";
+    private const string Address = "Teststraße 5, 00000 Testort";
+
+    [MariaDbFact]
+    public async Task DispatcherAddsChangesAndDeletesATargetAddress()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+
+        var added = await SaveAsync(dispatcher, HttpMethod.Post, Url, new(" Testklinik ", $" {Address} ", " Aufzug links ", null));
+        Assert.Equal(new ZieladresseDto(added.Id, "Testklinik", Address, "Aufzug links", api.Data.InitiativeA, "Testinitiative A"), added);
+        Assert.Contains(added, await ListAsync(dispatcher));
+
+        var changed = await SaveAsync(dispatcher, HttpMethod.Put, $"{Url}/{added.Id}", new("Testbahnhof", "Testplatz 1", " ", api.Data.InitiativeA));
+        Assert.Equal(added with { Bezeichnung = "Testbahnhof", Adresse = "Testplatz 1", Hinweise = null }, changed);
+        Assert.Contains(changed, await ListAsync(dispatcher));
+
+        using var deleted = await dispatcher.DeleteAsync($"{Url}/{added.Id}");
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
+        Assert.DoesNotContain(await ListAsync(dispatcher), item => item.Id == added.Id);
+
+        // Somebody else still has the page open.
+        using var again = await dispatcher.DeleteAsync($"{Url}/{added.Id}");
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, again);
+        using var late = await dispatcher.PutAsJsonAsync($"{Url}/{added.Id}", new SaveZieladresseRequest("Testklinik", Address, null, null));
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, late);
+    }
+
+    [MariaDbFact]
+    public async Task DispatchersSeeTheirOwnInitiativeAndAdminsSeeAll()
+    {
+        var name = $"Test {Guid.NewGuid():N}";
+        await api.WithDbAsync(db =>
+        {
+            foreach (var initiative in new[] { api.Data.InitiativeA, api.Data.InitiativeB })
+                db.Zieladressen.Add(new Zieladresse { Bezeichnung = name, Adresse = Address, InitiativeId = initiative });
+            return db.SaveChangesAsync();
+        });
+
+        Assert.Equal(["Testinitiative A"], await InitiativesAsync(TestAccounts.DisponentA));
+        Assert.Equal(["Testinitiative B"], await InitiativesAsync(TestAccounts.DisponentB));
+        Assert.Equal(["Testinitiative A", "Testinitiative B"], await InitiativesAsync(TestAccounts.AdminA));
+
+        async Task<IEnumerable<string?>> InitiativesAsync(TestAccount account)
+            => (await ListAsync(await api.ClientAsync(account))).Where(item => item.Bezeichnung == name).Select(item => item.InitiativeName).Order();
+    }
+
+    [MariaDbFact]
+    public async Task AdminChoosesTheInitiativeAndCanChangeIt()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+
+        var added = await SaveAsync(admin, HttpMethod.Post, Url, new("Testklinik", Address, null, api.Data.InitiativeB));
+        Assert.Equal("Testinitiative B", added.InitiativeName);
+        var moved = await SaveAsync(admin, HttpMethod.Put, $"{Url}/{added.Id}", new("Testklinik", Address, null, api.Data.InitiativeA));
+        Assert.Equal("Testinitiative A", moved.InitiativeName);
+
+        Assert.DoesNotContain(await ListAsync(await api.ClientAsync(TestAccounts.DisponentB)), item => item.Id == added.Id);
+        Assert.Contains(moved, await ListAsync(await api.ClientAsync(TestAccounts.DisponentA)));
+
+        using var without = await admin.PostAsJsonAsync(Url, new SaveZieladresseRequest("Testklinik", Address, null, null));
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, without);
+        using var unknown = await admin.PostAsJsonAsync(Url, new SaveZieladresseRequest("Testklinik", Address, null, int.MaxValue));
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, unknown);
+    }
+
+    [MariaDbTheory]
+    [InlineData(" ", Address, 0, "Bitte gib eine Bezeichnung an.")]
+    [InlineData("Testklinik", null, 0, "Bitte gib eine Adresse an.")]
+    [InlineData("Testklinik", Address, Zieladresse.MaxHinweiseLength + 1, "Die Hinweise dürfen höchstens 1000 Zeichen lang sein.")]
+    public async Task IncompleteOrTooLongTargetAddressIsRejected(string? name, string? address, int hintsLength, string message)
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var before = await api.WithDbAsync(db => db.Zieladressen.CountAsync());
+
+        using var response = await dispatcher.PostAsJsonAsync(Url, new SaveZieladresseRequest(name, address, new string('x', hintsLength), null));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal(message, await response.Content.ReadFromJsonAsync<string>());
+        Assert.Equal(before, await api.WithDbAsync(db => db.Zieladressen.CountAsync()));
+    }
+
+    [MariaDbFact]
+    public async Task LongestTextsAreStored()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var longest = new SaveZieladresseRequest(new string('ä', Zieladresse.MaxBezeichnungLength),
+            new string('ö', Zieladresse.MaxAdresseLength), new string('ü', Zieladresse.MaxHinweiseLength), null);
+
+        var added = await SaveAsync(dispatcher, HttpMethod.Post, Url, longest);
+
+        Assert.Equal((longest.Bezeichnung, longest.Adresse, longest.Hinweise), (added.Bezeichnung, added.Adresse, added.Hinweise));
+        foreach (var tooLong in new[] { longest with { Bezeichnung = longest.Bezeichnung + "x" }, longest with { Adresse = longest.Adresse + "x" } })
+        {
+            using var response = await dispatcher.PostAsJsonAsync(Url, tooLong);
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+        }
+    }
+
+    private static async Task<ZieladresseDto> SaveAsync(HttpClient client, HttpMethod method, string url, SaveZieladresseRequest request)
+    {
+        using var message = new HttpRequestMessage(method, url) { Content = JsonContent.Create(request) };
+        using var response = await client.SendAsync(message);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        return (await response.Content.ReadFromJsonAsync<ZieladresseDto>())!;
+    }
+
+    private static async Task<ZieladresseDto[]> ListAsync(HttpClient client)
+        => (await client.GetFromJsonAsync<ZieladresseDto[]>(Url))!;
+}

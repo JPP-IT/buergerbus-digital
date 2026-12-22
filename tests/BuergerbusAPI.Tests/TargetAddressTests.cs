@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
@@ -32,9 +34,11 @@ public sealed class TargetAddressTests(SeededApiFixture api) : IClassFixture<See
         var deletedId = await AddAsync(initiativeId);
         var keptId = await AddAsync(api.Data.InitiativeA);
 
+        var preview = await admin.GetFromJsonAsync<InitiativeDeletePreviewDto>($"/api/v1/admin/initiatives/{initiativeId}/delete-preview");
         using var response = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
 
         await ApiAssert.StatusAsync(HttpStatusCode.NoContent, response);
+        Assert.Equal(1, preview!.Affected.TargetAddresses);
         Assert.Equal([keptId], await api.WithDbAsync(db => db.Zieladressen
             .Where(item => item.Id == deletedId || item.Id == keptId).Select(item => item.Id).ToListAsync()));
     }

@@ -1,0 +1,55 @@
+import type { Zieladresse, ZieladresseInput } from '../../types/Zieladresse'
+
+export type TargetAddressSortOrder = 'az' | 'za'
+
+export type TargetAddressFilter = {
+  search: string
+  // null shows every initiative.
+  initiativeId: number | null
+}
+
+export type TargetAddressForm = {
+  name: string
+  address: string
+  hints: string
+  initiativeId: string
+}
+
+export function filterTargetAddresses(addresses: Zieladresse[], { search, initiativeId }: TargetAddressFilter): Zieladresse[] {
+  const wanted = search.trim().toLowerCase()
+  return addresses.filter((item) =>
+    (initiativeId === null || item.initiativeId === initiativeId)
+    && [item.bezeichnung, item.adresse, item.hinweise ?? ''].some((text) => text.toLowerCase().includes(wanted)))
+}
+
+export function sortTargetAddresses(addresses: Zieladresse[], order: TargetAddressSortOrder): Zieladresse[] {
+  const compare = (first: string, second: string) => first.localeCompare(second, 'de', { sensitivity: 'base' })
+  const sorted = [...addresses].sort((first, second) =>
+    compare(first.bezeichnung, second.bezeichnung) || compare(first.adresse, second.adresse) || first.id - second.id)
+  return order === 'za' ? sorted.reverse() : sorted
+}
+
+export function createTargetAddressForm(address: Zieladresse | null, initiativeId: number | null = null): TargetAddressForm {
+  return {
+    name: address?.bezeichnung ?? '',
+    address: address?.adresse ?? '',
+    hints: address?.hinweise ?? '',
+    initiativeId: String(address?.initiativeId ?? initiativeId ?? ''),
+  }
+}
+
+export function findTargetAddressFormError(form: TargetAddressForm, isAdmin: boolean): string | null {
+  if (!form.name.trim()) return 'Bitte gib eine Bezeichnung an.'
+  if (!form.address.trim()) return 'Bitte gib eine Adresse an.'
+  if (isAdmin && !form.initiativeId) return 'Bitte wähle eine Initiative aus.'
+  return null
+}
+
+export function toTargetAddressInput(form: TargetAddressForm, isAdmin: boolean): ZieladresseInput {
+  return {
+    bezeichnung: form.name.trim(),
+    adresse: form.address.trim(),
+    hinweise: form.hints.trim() || null,
+    ...(isAdmin ? { initiativeId: Number(form.initiativeId) } : {}),
+  }
+}
