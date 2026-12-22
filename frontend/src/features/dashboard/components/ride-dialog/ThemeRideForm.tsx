@@ -35,20 +35,14 @@ export function ThemeRideForm({
         className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
       />
 
-      <label
-        className="mt-4 block text-sm font-semibold text-slate-700"
-        htmlFor="theme-destination"
-      >
-        Zieladresse
-      </label>
-
       <TargetAddressInput
-        id="theme-destination"
+        label="Zieladresse"
+        labelClassName="mt-4 block text-sm font-semibold text-slate-700"
         targetAddresses={targetAddresses}
         value={activeRideForm?.themeDestination ?? ""}
         onChange={(value) => updateRideField("themeDestination", value)}
         placeholder="z. B. Marktplatz 1, Frankfurt"
-        className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+        className="mt-2 w-full text-base font-normal rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
       />
     </div>
   );

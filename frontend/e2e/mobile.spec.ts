@@ -1470,3 +1470,72 @@ test.describe('F03 target addresses in a ride', () => {
     await expect(form.getByRole('alert')).toHaveCount(0)
   })
 })
+
+test.describe('F03 no addresses or persons from the device', () => {
+  // Every field about a person or an address with its autocomplete value, plus the id or name a browser would remember it by.
+  const deviceFields = (container: Page | Locator) => container.locator('input:enabled').evaluateAll(inputs => inputs.flatMap(element => {
+    const input = element as HTMLInputElement
+    const before = input.previousElementSibling
+    const label = (input.labels?.[0]?.firstChild?.textContent || input.placeholder || (before instanceof HTMLLabelElement ? before.textContent : '') || '').replace(/[\s*]+$/, '')
+    if (!/^(name|vorname|nachname|fahrer |verantwortliche|e-mail|adresse|abhol(adresse|ort)|ziel|telefon|festnetz|handy|straße|postleitzahl|ort$)/i.test(label)) return []
+    return [[label, input.getAttribute('autocomplete'), input.id || input.name].filter(Boolean).join(' | ')]
+  }))
+  const protectedFields = (...labels: string[]) => labels.map(label => `${label} | none`)
+  const phones = ['Telefonnummer', 'Festnetznummer', 'Handynummer']
+  const PASSENGER = 'Name des Fahrgasts (z. B. Max)'
+
+  test('neither in a ride nor for a passenger or a target address', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const ride = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    await ride.getByRole('checkbox', { name: 'Rückfahrt in dieser Fahrt' }).check()
+    expect(await deviceFields(ride)).toEqual(protectedFields('Fahrer (max. 1)', PASSENGER, ...phones, 'Abholadresse', 'Zieladresse', 'Abholort Rückfahrt', 'Ziel Rückfahrt'))
+    await ride.getByRole('button', { name: 'Themenfahrt' }).click()
+    await expect(ride.getByLabel('Zieladresse', { exact: true })).toBeVisible()
+    expect((await deviceFields(ride)).slice(0, 7)).toEqual(protectedFields('Zieladresse', 'Fahrer (max. 1)', PASSENGER, ...phones, 'Abholadresse'))
+
+    await page.goto('/fahrgastinfos')
+    await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
+    expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Vorname', 'Nachname', 'Adresse', 'E-Mail', ...phones))
+
+    await page.goto('/zieladressen')
+    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+    expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Adresse'))
+  })
+
+  const profileFields = protectedFields('Vorname', 'Nachname', 'Telefonnummer', 'Straße', 'Postleitzahl', 'Ort')
+
+  test('nor in the own profile', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    await expect(page.getByLabel('Straße')).toBeVisible()
+    expect(await deviceFields(page)).toEqual(profileFields)
+  })
+
+  test('nor in a rental request', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    await page.goto('/mietanfragen')
+    await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
+    expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Name oder Verein', 'Verantwortliche Person', 'Telefon für Rückfragen'))
+  })
+
+  test('nor in the profile of somebody else', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    await page.route(url => url.pathname === '/api/v1/users/8', route => route.fulfill({ json: { ...driver, id: 8 } }))
+    await page.goto('/users/8/profile')
+    await page.getByRole('button', { name: 'Profil bearbeiten' }).click()
+    expect(await deviceFields(page)).toEqual(profileFields)
+  })
+
+  test('nor for a new user', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    const lists: Record<string, unknown> = {
+      '/api/v1/users': { items: [], page: 1, pageSize: 25, totalItems: 0, totalPages: 0 }, '/api/v1/roles': [], '/api/v1/initiatives/options': [],
+    }
+    await page.route(url => url.pathname in lists, route => route.fulfill({ json: lists[new URL(route.request().url()).pathname] }))
+    await page.goto('/rollenverteilung')
+    await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
+    expect(await deviceFields(page.getByRole('region', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
+  })
+})

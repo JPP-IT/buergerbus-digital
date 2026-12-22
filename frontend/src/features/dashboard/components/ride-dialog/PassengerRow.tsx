@@ -1,10 +1,10 @@
-import { useId } from "react";
 import { Trash2, Undo2 } from "lucide-react";
 
 import { TargetAddressInput } from "../../../targetAddresses/components/TargetAddressInput";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 import { isPassengerTimeOnFollowingDay } from "../../utils/rideFormUtils";
 import { isTimeValue } from "../../utils/rideTimes";
+import { NO_AUTOFILL } from "../../../../utils/autofill";
 
 import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
 import type { PassengerTimeField, RideType } from "../../../../types/DashboardRide";
@@ -55,7 +55,6 @@ export function PassengerRow({
   updatePassengerSaveAsGuest,
   removePassengerField,
 }: PassengerRowProps) {
-  const rowId = useId();
   const passengerName = passenger.name ?? "";
   const passengerSearchQuery = passengerName.trim().toLowerCase();
 
@@ -122,19 +121,16 @@ export function PassengerRow({
     label: string,
     placeholder: string,
   ) {
-    const id = `${rowId}-${field}`;
     return (
       <div className="min-w-0 text-sm text-slate-700">
-        <label htmlFor={id} className="mb-2 block font-semibold">
-          {label}
-        </label>
         <TargetAddressInput
-          id={id}
+          label={label}
+          labelClassName="block font-semibold"
           targetAddresses={targetAddresses}
           value={passenger[field] ?? ""}
           onChange={(value) => updatePassengerField(passenger.id, field, value)}
           placeholder={placeholder}
-          className={textFieldClassName}
+          className={`mt-2 font-normal ${textFieldClassName}`}
         />
       </div>
     );
@@ -161,6 +157,7 @@ export function PassengerRow({
         <div className="relative sm:col-span-2">
           <input
             type="text"
+            autoComplete={NO_AUTOFILL}
             value={passengerName}
             onChange={(event) =>
               updatePassengerField(passenger.id, "name", event.target.value)
@@ -226,6 +223,7 @@ export function PassengerRow({
             updatePassengerField(passenger.id, "phone", event.target.value)
           }
           placeholder="Telefonnummer"
+          autoComplete={NO_AUTOFILL}
           className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
 
@@ -236,6 +234,7 @@ export function PassengerRow({
             updatePassengerField(passenger.id, "festnetznummer", event.target.value)
           }
           placeholder="Festnetznummer"
+          autoComplete={NO_AUTOFILL}
           className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
 
@@ -246,6 +245,7 @@ export function PassengerRow({
             updatePassengerField(passenger.id, "handynummer", event.target.value)
           }
           placeholder="Handynummer"
+          autoComplete={NO_AUTOFILL}
           className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
 
@@ -256,6 +256,7 @@ export function PassengerRow({
             updatePassengerField(passenger.id, "pickupAddress", event.target.value)
           }
           placeholder="Abholadresse"
+          autoComplete={NO_AUTOFILL}
           className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
 

@@ -3,6 +3,7 @@ import { ui } from '../../../design/ui'
 import { createZieladresse, updateZieladresse } from '../../../services/zieladresseApi'
 import type { Initiative } from '../../../types/Initiative'
 import type { Zieladresse } from '../../../types/Zieladresse'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 import { Field, Required } from '../../rentals/components/PeriodFields'
 import { RentalDialog, RentalError } from '../../rentals/components/RentalDialog'
 import { createTargetAddressForm, findTargetAddressFormError, toTargetAddressInput, type TargetAddressForm } from '../utils'
@@ -59,7 +60,7 @@ export function TargetAddressFormDialog({ address, initiativeId, initiatives, is
           <input value={form.name} maxLength={200} onChange={(event) => change({ name: event.target.value })} required placeholder="z. B. Ärztehaus am Markt" className={ui.field} />
         </Field>
         <Field label="Adresse" isRequired isWide>
-          <input value={form.address} maxLength={500} onChange={(event) => change({ address: event.target.value })} required placeholder="Straße Hausnummer, PLZ Ort" className={ui.field} />
+          <input value={form.address} maxLength={500} onChange={(event) => change({ address: event.target.value })} required autoComplete={NO_AUTOFILL} placeholder="Straße Hausnummer, PLZ Ort" className={ui.field} />
         </Field>
         <Field label="Hinweise" isWide>
           <textarea value={form.hints} rows={3} maxLength={1000} onChange={(event) => change({ hints: event.target.value })} placeholder="z. B. Eingang über den Hof" className={ui.field} />

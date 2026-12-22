@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { Zieladresse } from '../../../types/Zieladresse'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 import { suggestTargetAddresses } from '../utils'
 
 type TargetAddressInputProps = {
-  id?: string
+  label?: string
+  labelClassName?: string
   value: string
   onChange: (value: string) => void
   targetAddresses: Zieladresse[]
@@ -12,7 +14,7 @@ type TargetAddressInputProps = {
 }
 
 /** A text field that offers the saved target addresses. Any other address can be typed as well (F03). */
-export function TargetAddressInput({ id, value, onChange, targetAddresses, placeholder, className }: TargetAddressInputProps) {
+export function TargetAddressInput({ label, labelClassName, value, onChange, targetAddresses, placeholder, className }: TargetAddressInputProps) {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
@@ -61,29 +63,32 @@ export function TargetAddressInput({ id, value, onChange, targetAddresses, place
     }
   }
 
+  const input = (
+    <input
+      ref={inputRef}
+      type="text"
+      role="combobox"
+      autoComplete={NO_AUTOFILL}
+      aria-autocomplete="list"
+      aria-expanded={suggestions.length > 0}
+      aria-controls={suggestions.length > 0 ? listId : undefined}
+      aria-activedescendant={activeId}
+      value={value}
+      placeholder={placeholder}
+      className={className}
+      onChange={(event) => {
+        onChange(event.target.value)
+        toggle(true)
+      }}
+      onFocus={() => toggle(true)}
+      onBlur={() => toggle(false)}
+      onKeyDown={handleKeyDown}
+    />
+  )
+
   return (
     <div className="relative">
-      <input
-        ref={inputRef}
-        id={id}
-        type="text"
-        role="combobox"
-        autoComplete="off"
-        aria-autocomplete="list"
-        aria-expanded={suggestions.length > 0}
-        aria-controls={suggestions.length > 0 ? listId : undefined}
-        aria-activedescendant={activeId}
-        value={value}
-        placeholder={placeholder}
-        className={className}
-        onChange={(event) => {
-          onChange(event.target.value)
-          toggle(true)
-        }}
-        onFocus={() => toggle(true)}
-        onBlur={() => toggle(false)}
-        onKeyDown={handleKeyDown}
-      />
+      {label ? <label className={labelClassName}>{label}{input}</label> : input}
       {suggestions.length > 0 ? (
         // Above the fields below, so that nothing moves when it closes. The focus stays in the field.
         <ul

@@ -10,6 +10,7 @@ import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import { deleteUserProfile, updateUserProfile } from '../services/profile'
 import { fetchUserProfile } from '../services/users'
 import type { UserProfile } from '../types/UserProfile'
+import { NO_AUTOFILL } from '../utils/autofill'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 
 function createProfileForm(profile?: UserProfile | null) {
@@ -359,6 +360,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Vorname</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.firstName}
                       onChange={(event) => handleInputChange('firstName', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -369,6 +371,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nachname</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.lastName}
                       onChange={(event) => handleInputChange('lastName', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -379,6 +382,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Telefonnummer</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.phone}
                       onChange={(event) => handleInputChange('phone', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -420,6 +424,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Straße</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.street}
                       onChange={(event) => handleInputChange('street', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -430,6 +435,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Postleitzahl</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.postCode}
                       onChange={(event) => handleInputChange('postCode', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -440,6 +446,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Ort</label>
                     <input
                       type="text"
+                      autoComplete={NO_AUTOFILL}
                       value={formData.city}
                       onChange={(event) => handleInputChange('city', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"

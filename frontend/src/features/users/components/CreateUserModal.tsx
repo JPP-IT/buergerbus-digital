@@ -2,6 +2,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react'
 import { X } from 'lucide-react'
 import type { InitiativeSummary, RoleSummary } from '../../../types/UserProfile'
 import type { CreateUserForm } from '../types'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 
 type CreateUserModalProps = {
   canManageRoleAssignments: boolean
@@ -107,6 +108,7 @@ function CreateUserModal({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Name</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={createForm.name}
                 onChange={(event) => setCreateForm((prev) => ({ ...prev, name: event.target.value }))}
                 className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -121,6 +123,7 @@ function CreateUserModal({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</label>
               <input
                 type="email"
+                autoComplete={NO_AUTOFILL}
                 value={createForm.email}
                 onChange={(event) => setCreateForm((prev) => ({ ...prev, email: event.target.value }))}
                 className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
