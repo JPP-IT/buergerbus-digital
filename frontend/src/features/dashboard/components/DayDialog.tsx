@@ -21,6 +21,8 @@ import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
+import { RideLastChange } from "./RideLastChange";
+import { describeCheckedPassengers } from "../utils/rideHistory";
 import type { DeleteScope } from "../hooks/useDashboardRideActions";
 type DayRole = "dispo" | "fahrer";
 
@@ -171,7 +173,7 @@ type DayDialogProps = {
   closeDayDialog: () => void;
   openRideDialogForSelection: () => void;
   openEditRideDialog: (ride: CalendarRide) => void | Promise<void>;
-  requestDeleteRide: (ride: CalendarRide) => void;
+  requestDeleteRide: (ride: CalendarRide) => Promise<void>;
   cancelDeleteRide: () => void;
   confirmDeleteRide: (scope?: DeleteScope) => Promise<string | null>;
 
@@ -181,6 +183,7 @@ type DayDialogProps = {
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   canManagePassengerChecks: (ride: CalendarRide) => boolean;
   togglePassengerCompleted: (
+    ride: CalendarRide,
     passengerId: number,
     checked: boolean,
   ) => void | Promise<void>;
@@ -222,9 +225,9 @@ export function DayDialog({
   // A tick waits for the server too, but only that one: quick taps on the next passengers go through.
   const [pendingChecks, setPendingChecks] = useState<number[]>([]);
   const pendingCheckIds = useRef(new Set<number>());
-  // "Bearbeiten" loads the ride first: the day stays open until it is there.
-  const [loadingRideId, setLoadingRideId] = useState<number | null>(null);
-  // Only the newest load of a ride says when "Bearbeiten" is done.
+  // "Bearbeiten" and "Löschen" load the ride first: the day stays open until it is there.
+  const [loadingRide, setLoadingRide] = useState<{ id: number; action: "edit" | "delete" } | null>(null);
+  // Only the newest load of a ride says when its button is done.
   const rideLoads = useRef(0);
   const headingId = useId();
   // While a deletion runs, a second click would ask for a ride that is already gone. The ref stops a double
@@ -251,6 +254,12 @@ export function DayDialog({
       (target.isConnected ? target : dialogRef.current)?.focus();
     }
   }, [ridePendingDelete, dialogRef]);
+  // The same when a refused action has taken its ride, and with it the pressed button, out of the day.
+  useEffect(() => {
+    if (actionError && document.activeElement === document.body) {
+      dialogRef.current?.focus();
+    }
+  }, [actionError, dialogRef]);
 
   async function runAction(action: () => void | Promise<void>) {
     setActionError(null);
@@ -282,7 +291,7 @@ export function DayDialog({
     }
   }
 
-  async function toggleCheck(passengerId: number, checked: boolean) {
+  async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
     if (pendingCheckIds.current.has(passengerId)) {
       return;
     }
@@ -290,24 +299,26 @@ export function DayDialog({
     pendingCheckIds.current.add(passengerId);
     setPendingChecks([...pendingCheckIds.current]);
     try {
-      await runAction(() => togglePassengerCompleted(passengerId, checked));
+      await runAction(() => togglePassengerCompleted(ride, passengerId, checked));
     } finally {
       pendingCheckIds.current.delete(passengerId);
       setPendingChecks([...pendingCheckIds.current]);
     }
   }
 
-  async function editRide(ride: CalendarRide) {
-    if (loadingRideId !== null) {
-      return;
-    }
-
+  async function loadRide(ride: CalendarRide, action: "edit" | "delete", open: (ride: CalendarRide) => void | Promise<void>) {
     const load = ++rideLoads.current;
-    setLoadingRideId(ride.id);
+    setLoadingRide({ id: ride.id, action });
     try {
-      await openEditRideDialog(ride);
+      await runAction(() => open(ride));
     } finally {
-      if (load === rideLoads.current) setLoadingRideId(null);
+      if (load === rideLoads.current) setLoadingRide(null);
+    }
+  }
+
+  async function editRide(ride: CalendarRide) {
+    if (loadingRide === null) {
+      await loadRide(ride, "edit", openEditRideDialog);
     }
   }
 
@@ -329,16 +340,20 @@ export function DayDialog({
     }
   }
 
-  // A message of an earlier deletion does not belong to the next one.
-  function askToDelete(ride: CalendarRide) {
-    setActionError(null);
-    // The ride that "Bearbeiten" is loading is dropped, so its button no longer waits.
-    setLoadingRideId(null);
+  // The ride that "Bearbeiten" is loading is dropped, so its button no longer waits.
+  async function askToDelete(ride: CalendarRide) {
+    if (loadingRide?.action === "delete") {
+      return;
+    }
+
     const focused = document.activeElement;
     focusBeforeDeletion.current =
       focused instanceof HTMLElement && dialogRef.current?.contains(focused) ? focused : dialogRef.current;
-    requestDeleteRide(ride);
+    await loadRide(ride, "delete", requestDeleteRide);
   }
+
+  const isLoadingRide = (ride: CalendarRide, action: "edit" | "delete") =>
+    loadingRide?.id === ride.id && loadingRide.action === action;
 
   function cancelDeletion() {
     if (deletionRuns.current) {
@@ -348,6 +363,8 @@ export function DayDialog({
     setActionError(null);
     cancelDeleteRide();
   }
+
+  const checkedPassengers = ridePendingDelete && describeCheckedPassengers(ridePendingDelete.passengers);
 
   return (
     <div
@@ -621,7 +638,7 @@ export function DayDialog({
                                         disabled={!canEditChecks}
                                         aria-disabled={pendingChecks.includes(passenger.id) || undefined}
                                         onChange={(event) =>
-                                          void toggleCheck(passenger.id, event.target.checked)
+                                          void toggleCheck(ride, passenger.id, event.target.checked)
                                         }
                                         className={`h-6 w-6 shrink-0 rounded-md border-slate-300 aria-disabled:opacity-40 ${canEditChecks ? "" : "cursor-not-allowed opacity-50"}`}
                                       />
@@ -707,6 +724,7 @@ export function DayDialog({
                         </div>
                       )}
                       <RideDispatchDetails ride={ride} part="seats" />
+                      {!isRideCrudRestricted ? <RideLastChange ride={ride} /> : null}
                     </>
                   ) : (
                     <>
@@ -772,6 +790,11 @@ export function DayDialog({
                               </span>{" "}
                               {ride.createdByName || "-"}
                             </div>
+                            {!isRideCrudRestricted ? (
+                              <div className="sm:col-span-2">
+                                <RideLastChange ride={ride} />
+                              </div>
+                            ) : null}
                             <div className="sm:col-span-2">
                               <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
@@ -888,19 +911,21 @@ export function DayDialog({
                         <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
                           <button
                             type="button"
-                            onClick={() => askToDelete(ride)}
-                            className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+                            onClick={() => void askToDelete(ride)}
+                            aria-disabled={loadingRide?.action === "delete" || undefined}
+                            aria-busy={isLoadingRide(ride, "delete") || undefined}
+                            className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 aria-disabled:opacity-60"
                           >
-                            Löschen
+                            {isLoadingRide(ride, "delete") ? "Lädt …" : "Löschen"}
                           </button>
                           <button
                             type="button"
                             onClick={() => void editRide(ride)}
-                            aria-disabled={loadingRideId !== null || undefined}
-                            aria-busy={loadingRideId === ride.id || undefined}
+                            aria-disabled={loadingRide !== null || undefined}
+                            aria-busy={isLoadingRide(ride, "edit") || undefined}
                             className="min-h-11 rounded-xl bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105 aria-disabled:opacity-60"
                           >
-                            {loadingRideId === ride.id ? "Lädt …" : "Bearbeiten"}
+                            {isLoadingRide(ride, "edit") ? "Lädt …" : "Bearbeiten"}
                           </button>
                         </div>
                       ) : null}
@@ -936,6 +961,11 @@ export function DayDialog({
                 </span>{" "}
                 wird dauerhaft aus dem Kalender entfernt.
               </p>
+              {checkedPassengers ? (
+                <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950">
+                  {checkedPassengers}
+                </p>
+              ) : null}
               {ridePendingDelete.series ? (
                 <p className="mt-2 text-sm text-slate-600">
                   Sie gehört zu einer Serie. Mit den folgenden Terminen oder der ganzen Serie bleiben

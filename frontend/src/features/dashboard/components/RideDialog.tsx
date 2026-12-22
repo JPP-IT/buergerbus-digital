@@ -8,7 +8,7 @@ import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { WriteOptions } from "../../../services/fahrtApi";
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
-import type { RideOverlapWarning } from "../hooks/useRideDialogState";
+import type { RideChangeNotice as RideChange, RideOverlapWarning } from "../hooks/useRideDialogState";
 
 import { RentalRideForm } from "./ride-dialog/RentalRideForm";
 import { RideTypeTabs } from "./ride-dialog/RideTypeTabs";
@@ -16,6 +16,7 @@ import { ThemeRideForm } from "./ride-dialog/ThemeRideForm";
 import { RegularRideForm } from "./ride-dialog/RegularRideForm";
 import { RideSeriesSection } from "./ride-dialog/RideSeriesSection";
 import { RideOverlapNotice } from "./ride-dialog/RideOverlapNotice";
+import { RideChangeNotice, RideReloadedNotice } from "./ride-dialog/RideChangeNotice";
 
 type RideDialogProps = {
   isOpen: boolean;
@@ -29,6 +30,7 @@ type RideDialogProps = {
 
   rideSaveError: string | null;
   rideOverlapWarning: RideOverlapWarning | null;
+  rideChangeNotice: RideChange | null;
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
@@ -84,9 +86,15 @@ type RideDialogProps = {
   removePassengerField: (passengerId: number) => void;
 
   saveRide: (statusOverride?: RideStatus, options?: WriteOptions) => void | Promise<void>;
+  loadCurrentState: () => Promise<void>;
 };
 
-export function RideDialog({
+// Every opening starts anew: an answer that never comes for a form that was closed must not lock the next one.
+export function RideDialog(props: RideDialogProps) {
+  return props.isOpen ? <OpenRideDialog {...props} /> : null;
+}
+
+function OpenRideDialog({
   isOpen,
   isRideCrudRestricted,
   rideInEditId,
@@ -96,6 +104,7 @@ export function RideDialog({
   activeRideForm,
   rideSaveError,
   rideOverlapWarning,
+  rideChangeNotice,
   closeRideDialog,
   visibleFahrzeuge,
   fahrerListe,
@@ -127,8 +136,10 @@ export function RideDialog({
   addPassengerField,
   removePassengerField,
   saveRide,
+  loadCurrentState,
 }: RideDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingCurrent, setIsLoadingCurrent] = useState(false);
   // While saving, the buttons are only marked with aria-disabled: the focus stays on them and in the dialog.
   // The ref keeps a second tap from saving twice before the state has been rendered.
   const savingRuns = useRef(false);
@@ -139,17 +150,13 @@ export function RideDialog({
     closeOnEscape: false,
   });
 
-  if (!isOpen) {
-    return null;
-  }
-
   const isRegularRide = rideType !== "rental";
   const isNewSeries = isRegularRide && rideInEditId === null
     && activeRideForm !== null && activeRideForm.series.repeat !== "none";
   const changesFollowingDates = isRegularRide && rideInEditId !== null
     && Boolean(activeRideForm?.loadedRide?.series) && activeRideForm?.seriesScope === "following";
 
-  async function save(status?: RideStatus, options?: WriteOptions) {
+  async function runOnce(action: () => void | Promise<void>) {
     if (savingRuns.current || isRideCrudRestricted) {
       return;
     }
@@ -157,12 +164,23 @@ export function RideDialog({
     savingRuns.current = true;
     setIsSaving(true);
     try {
-      await saveRide(status, options);
+      await action();
     } finally {
       savingRuns.current = false;
       setIsSaving(false);
     }
   }
+
+  const save = (status?: RideStatus, options?: WriteOptions) => runOnce(() => saveRide(status, options));
+
+  const loadCurrent = () => runOnce(async () => {
+    setIsLoadingCurrent(true);
+    try {
+      await loadCurrentState();
+    } finally {
+      setIsLoadingCurrent(false);
+    }
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-2 backdrop-blur-sm sm:p-4">
@@ -202,11 +220,10 @@ export function RideDialog({
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 [@media(max-height:480px)]:py-2">
-          {rideSaveError ? (
-            <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-              {rideSaveError}
-            </div>
+        {/* What is typed while the current state is loading would be lost. */}
+        <div inert={isLoadingCurrent} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 [@media(max-height:480px)]:py-2">
+          {rideChangeNotice?.kind === "reloaded" ? (
+            <RideReloadedNotice notice={rideChangeNotice} isLoading={isLoadingCurrent} followingDates={changesFollowingDates} />
           ) : null}
 
           {/* Another type starts with an empty form. Saving that would delete the passengers of the ride. */}
@@ -312,11 +329,24 @@ export function RideDialog({
             reached. Otherwise the form above it gives way. */}
         <footer className="min-h-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 sm:max-h-[calc(100dvh-13rem)] sm:shrink-0 [@media(max-height:480px)]:max-h-[calc(100dvh-7rem)] [@media(max-height:480px)]:py-2">
           {/* Next to the buttons, where the planner looks after saving. */}
+          {rideSaveError ? (
+            <div role="alert" className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 [@media(max-height:480px)]:mb-2 [@media(max-height:480px)]:py-2">
+              {rideSaveError}
+            </div>
+          ) : null}
           {rideOverlapWarning ? (
             <RideOverlapNotice
               warning={rideOverlapWarning}
               isSaving={isSaving}
               onConfirm={() => save(rideOverlapWarning.status, { confirmOverlaps: true })}
+            />
+          ) : null}
+          {rideChangeNotice && rideChangeNotice.kind !== "reloaded" ? (
+            <RideChangeNotice
+              notice={rideChangeNotice}
+              isBusy={isSaving}
+              isLoading={isLoadingCurrent}
+              onLoadCurrent={() => void loadCurrent()}
             />
           ) : null}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">

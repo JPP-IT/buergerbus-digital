@@ -14,6 +14,13 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
 
     public async Task WriteAsync(string action, string entityType, string result, int? userId = null, string? entityId = null, int? initiativeId = null, object? metadata = null)
     {
+        Add(action, entityType, result, userId, entityId, initiativeId, metadata);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Saved together with the next changes, for example many entries at once.</summary>
+    public void Add(string action, string entityType, string result, int? userId = null, string? entityId = null, int? initiativeId = null, object? metadata = null)
+    {
         var context = httpContextAccessor.HttpContext;
         db.AuditLogs.Add(new AuditLog
         {
@@ -27,7 +34,6 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
             CorrelationId = context?.TraceIdentifier,
             MetadataJson = metadata is null ? null : JsonSerializer.Serialize(metadata, MetadataOptions)
         });
-        await db.SaveChangesAsync();
     }
 
     private sealed class ShortTextConverter : JsonConverter<string>

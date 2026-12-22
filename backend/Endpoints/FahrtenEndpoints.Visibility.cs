@@ -60,11 +60,20 @@ public static partial class FahrtenEndpoints
         Tour: ride.Tour,
         SerieId: null,
         SerieEinzelnGeaendert: false,
-        Serie: null);
+        Serie: null,
+        Version: RideVersion.ForDrivers(ride.Version),
+        GeaendertAm: null,
+        GeaendertVon: null);
 
-    // The whole ride, but only those details of the passengers that are needed to pick them up.
-    private static FahrtenDto ToOwnRide(FahrtenDto ride)
-        => ride with { Teilnehmer = ride.Teilnehmer.Select(ToPassengerForDriver).ToList() };
+    // The whole ride, but only those details of the passengers that are needed to pick them up. Who changed it last
+    // is for planning.
+    private static FahrtenDto ToOwnRide(FahrtenDto ride) => ride with
+    {
+        Teilnehmer = ride.Teilnehmer.Select(ToPassengerForDriver).ToList(),
+        Version = RideVersion.ForDrivers(ride.Version),
+        GeaendertAm = null,
+        GeaendertVon = null
+    };
 
     private static FahrtTeilnehmerDto ToPassengerForDriver(FahrtTeilnehmerDto passenger) => new(
         Id: passenger.Id,

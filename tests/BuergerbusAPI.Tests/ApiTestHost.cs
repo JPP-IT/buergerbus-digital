@@ -5,6 +5,7 @@ using BuergerbusAPI.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,11 +88,8 @@ internal sealed class ApiTestHost(
 
     public HttpClient CreateApiClient(IPAddress? clientAddress = null)
     {
-        var client = CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost"),
-            AllowAutoRedirect = false
-        });
+        // Like CreateClient without redirects, plus the version every client has to send back with a change of a ride.
+        var client = CreateDefaultClient(new Uri("https://localhost"), new CookieContainerHandler(), new CurrentRideVersionHandler(this));
         if (clientAddress is not null)
             client.DefaultRequestHeaders.Add(ClientAddressHeader, clientAddress.ToString());
 

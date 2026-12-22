@@ -158,7 +158,7 @@ lang Angaben zu Konten sein dürfen, steht in [api-structure.md](api-structure.m
 
 ## Noch erforderliche Ausbaustufen
 
-MFA, Concurrency-Tokens und ein externer Address-Provider benötigen migrations- und betriebsspezifische
+MFA und ein externer Address-Provider benötigen migrations- und betriebsspezifische
 Entscheidungen (z. B. Schlüsselverwaltung und Provider-Vertrag). Sie sind nicht ohne diese
 produktionsrelevanten Festlegungen sicher aktivierbar.
 

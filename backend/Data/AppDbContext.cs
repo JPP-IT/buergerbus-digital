@@ -105,6 +105,13 @@ namespace BuergerbusAPI.Data
                 .HasOne(f => f.AngelegtVonUser)
                 .WithMany(b => b.AngelegteFahrten)
                 .HasForeignKey(f => f.AngelegtVonUserId);
+
+            // The ride stays when the account of whoever changed it last is deleted.
+            modelBuilder.Entity<Fahrten>()
+                .HasOne<Benutzer>()
+                .WithMany()
+                .HasForeignKey(f => f.GeaendertVonUserId)
+                .OnDelete(DeleteBehavior.SetNull);
                  
 
             // Fahrzeug -> Wartungen (1:n)
@@ -247,6 +254,10 @@ namespace BuergerbusAPI.Data
 
             modelBuilder.Entity<AuditLog>()
                 .HasIndex(log => new { log.TimestampUtc, log.Action });
+
+            // The history of one ride.
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(log => new { log.EntityType, log.EntityId });
 
             modelBuilder.Entity<AdminNotification>(entity =>
             {

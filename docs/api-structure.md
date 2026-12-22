@@ -9,7 +9,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
-| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
+| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
@@ -37,7 +37,7 @@ Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort
 - Bei einer veröffentlichten Fahrt verhindert ein inzwischen stillgelegtes Fahrzeug, ein gesperrter Fahrer oder ein gelöschter Stammgast nicht, dass eine andere Angabe gespeichert wird. Titel, Ziel und Zeiten prüft der Server dagegen immer, wenn die ganze Fahrt gespeichert wird.
 - Die Zeiten eines einzelnen Fahrgasts prüft der Server nach denselben Regeln wie beim Speichern der ganzen Fahrt, mit den Zeiten der übrigen Fahrgäste. Ohne Endzeit verlängert ein späterer Fahrgast die geplante Fahrt (`geplantesEnde`), höchstens bis zum Ende des Folgetags. Wächst dabei eine veröffentlichte Fahrt, prüft der Server auch Fahrer und Fahrzeug auf Überschneidungen.
 - Die Fahrgastplätze prüft der Server je Fahrtabschnitt, auch wenn nur ein Fahrgast hinzukommt oder geändert wird. Eine Begleitperson belegt einen eigenen Platz. Eine Fahrt, die schon vorher überbelegt war, lässt sich weiter ändern, solange zu keiner Zeit mehr Personen mitfahren als bisher. Ein überbelegter Entwurf lässt sich erst veröffentlichen, wenn die Plätze reichen.
-- Jeder Aufruf speichert alles oder nichts, auch den Eintrag im Protokoll. Zwei Änderungen derselben Fahrt laufen nacheinander, die zweite wird gegen den neuen Stand geprüft. Das gilt auch für Haken, Fahrer- und Fahrzeugzuweisung und das Löschen der Fahrt.
+- Jeder Aufruf speichert alles oder nichts, auch den Eintrag im Protokoll. Was bei zwei Änderungen derselben Fahrt geschieht, steht unter „Mehrere Personen gleichzeitig“.
 - Den Status leitet der Server aus der Fahrt ab (`ResolveStatus`). Entwürfe behalten ihren, stornierte Fahrten ebenso, bis die ganze Fahrt gespeichert wird. Wird eine Fahrt dabei `Abgeschlossen`, merkt sich der Server den Zeitpunkt in `AbgeschlossenAm`. Verliert sie den Status wieder, etwa durch einen neuen Fahrgast oder einen entfernten Haken, wird er geleert.
 
 ## Serien und Überschneidungen (F09)
@@ -78,6 +78,37 @@ Fehlt eine Pflichtangabe oder ist ein Text zu lang, antwortet die API mit `400` 
 Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammern. Eine Testmail nennt ihre Adresse im Anfragetext, nicht in der Aufrufadresse.
 
 Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle Rollen. Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
+
+## Mehrere Personen gleichzeitig (F13)
+
+Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, den er gesehen hat. Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben, sondern abgelehnt.
+
+- `version` steht in jeder Antwort mit einer Fahrt und geht unverändert als `?version=…` zurück. Der Inhalt ist nur für den Server bestimmt. Das gilt für alle Aufrufe, die eine bestehende Fahrt ändern: speichern, löschen, Serie, Fahrgäste, Haken, Fahrer- und Fahrzeugzuweisung, übernehmen und abgeben.
+- Der Server sperrt die Fahrt, vergleicht dann den Stand und speichert in derselben Transaktion. Von zwei gleichzeitigen Änderungen gelingt deshalb genau eine.
+
+| Antwort | Bedeutung |
+| --- | --- |
+| `409` mit `inzwischenGeaendert: true` | Die Fahrt hat einen neueren Stand. `detail` ist der Hinweis für die Person. `vonDir: true` heißt: Es fehlt nur die eigene letzte Änderung, etwa nach einem Verbindungsabbruch. |
+| `409` mit `ueberschneidungen` | Hinweis auf eine Überschneidung. Er kommt erst, wenn der Stand der Fahrt stimmt. |
+| `428` | `version` fehlt oder ist unlesbar, meist bei einer Seite, die vor einem Update geöffnet wurde. Neu laden hilft. |
+
+- Speichern ohne Änderung erhöht den Stand nicht und schreibt keinen Eintrag.
+- Ein Haken erhöht den Stand der Fahrt nicht, damit Fahrer die Planung nicht stören. Nur wer einen Haken entfernen würde, den er nicht gesehen hat, wird abgelehnt.
+- Bei einer Serie zählt zusätzlich der Stand aller Termine, die geändert oder gelöscht werden. Der Hinweis nennt diese Termine.
+- Zwei Fahrer übernehmen dieselbe Fahrt: Der erste bekommt sie, der zweite einen Hinweis. Wer die Fahrt schon hat, bekommt noch einmal dieselbe Antwort.
+- Wird ein Fahrzeug, ein Fahrerkonto oder ein Stammgast gelöscht, zählt das als Änderung jeder betroffenen Fahrt. Verliert eine Fahrt dabei ihren Fahrer, ist sie wieder offen. Fahrten einer anderen Initiative, aus der das Fahrzeug oder der Stammgast stammt, bekommen den neuen Stand, aber keinen Eintrag im Verlauf.
+- Ohne neuen Stand bleiben: die nächtliche Anonymisierung (ältere Formulare lehnt der Server hier am Fahrgast ab) und das Löschen einer ganzen Initiative.
+- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
+
+**Verlauf.** `GET /api/v1/rides/{id}/history` zeigt Admins und Disponenten die letzten 200 Änderungen, neueste zuerst: `zeitpunkt`, `person`, `art` (`Angelegt`, `Geaendert`) und je Angabe `feld`, `alt`, `neu` und `fahrgast`. Mit `?since=<version>` kommt nur, was seit diesem Stand geschehen ist. `geaendertAm` und `geaendertVon` an der Fahrt nennen die letzte Änderung ohne Haken.
+
+- Grundlage ist das Änderungsprotokoll. Der Verlauf reicht deshalb nur so weit zurück wie dessen Frist, siehe [data-retention.md](data-retention.md). Einträge von vor F13 fehlen, außer dem Anlegen.
+- Alte und neue Werte stehen im Protokoll für Datum, Zeiten, Fahrtart, Status, Fahrzeug, Tour und Fahrer, bei einem Fahrgast nur für seine Zeiten und ob er zurückfährt, jeweils mit seiner Nummer statt des Namens. Alles andere kann etwas über Personen verraten, auch Titel, Ziel und Bemerkungen. Dort steht nur, dass es geändert wurde.
+- Namen setzt der Server erst beim Lesen ein. `person` ist leer, wenn das Konto gelöscht ist.
+- Einzelne Haken stehen nicht im Verlauf, nur wenn einer entfernt oder die Fahrt dadurch abgeschlossen oder wieder geöffnet wird.
+- Eine neue Angabe an der Fahrt gehört in `ChangesOf` (`FahrtenEndpoints.Changes.cs`). Was dort fehlt, gilt nicht als Änderung. `RideHistoryApiTests` geht alle Angaben durch und schlägt sonst fehl.
+
+Noch offen (F18): Die Fahrerzuweisung und das Eintragen als Fahrer prüfen nicht, ob der Fahrer zur selben Zeit eine andere Fahrt hat.
 
 ## Bereinigungen
 

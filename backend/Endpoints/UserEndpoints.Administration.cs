@@ -523,22 +523,37 @@ public static partial class UserEndpoints
             var auditUsername = user.Nutzername;
             var auditInitiativeId = user.InitiativeId;
 
-            if (user.Fahrer is not null)
+            // The rides stay without a driver, which is a change of them like any other. Then they are open again.
+            var driverId = user.Fahrer?.Id;
+            await FahrtenEndpoints.LockRidesAsync(db,
+                ride => ride.AngelegtVonUserId == id || ride.GeaendertVonUserId == id || (driverId != null && ride.FahrerId == driverId),
+                async () =>
+                {
+                    await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
+                    // Waits for an assignment of this driver that is not finished yet.
+                    await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrer WHERE BenutzerId = {id} FOR UPDATE");
+                });
+            if (!await db.Benutzer.AnyAsync(u => u.Id == id))
             {
-                await db.Fahrten
-                    .Where(f => f.FahrerId == user.Fahrer.Id)
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(f => f.FahrerId, (int?)null));
+                return Results.NotFound("Benutzer wurde nicht gefunden.");
             }
 
+            // Before any ride is loaded: one that still belongs to the account would be deleted with it.
             await db.Fahrten
                 .Where(f => f.AngelegtVonUserId == id)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(f => f.AngelegtVonUserId, requesterUserId.Value));
 
+            if (driverId.HasValue)
+            {
+                await FahrtenEndpoints.ChangeRidesAsync(db, audit, "DriverRemoved", requesterUserId, ride => ride.FahrerId == driverId,
+                    new FahrtenEndpoints.RideChange("Fahrer", AltFahrerId: driverId), ride => ride.FahrerId = null);
+            }
+
             db.Benutzer.Remove(user);
             await db.SaveChangesAsync();
             await audit.WriteAsync("Deleted", "User", "Success", requesterUserId, id.ToString(), auditInitiativeId, new { username = auditUsername });
+            await db.Database.CommitTransactionAsync();
 
             return Results.NoContent();
         })

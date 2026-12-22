@@ -4,7 +4,7 @@ import { getPassengerTimestamps } from './rideFormUtils.ts'
 const msPerDay = 86_400_000
 
 // The form has one field for the whole name. If only one part was corrected, the other one stays as it is stored.
-function splitName({ name: typedName, stored }: PassengerForm) {
+export function splitName({ name: typedName, stored }: PassengerForm) {
   const name = typedName.trim().replace(/\s+/g, ' ')
   if (stored?.name === typedName.trim()) return { vorname: stored.vorname, nachname: stored.nachname }
   if (stored?.vorname && name.startsWith(`${stored.vorname} `)) return { vorname: stored.vorname, nachname: name.slice(stored.vorname.length + 1) }

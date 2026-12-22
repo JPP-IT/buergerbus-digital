@@ -7,7 +7,7 @@ nicht im Code. Wer eine Frist verkürzt, bestätigt das vorher. Jede Änderung s
 
 | Daten | Frist | Startwert | Grenzen |
 |---|---|---|---|
-| Änderungsprotokoll (`AuditLogs`) | Tage ab dem Eintrag | 180 | 30–3650 |
+| Änderungsprotokoll (`AuditLogs`), damit auch der Verlauf einer Fahrt | Tage ab dem Eintrag | 180 | 30–3650 |
 | Versandprotokoll der Benachrichtigungen (`Notifications` samt `NotificationRecipients`) | Tage ab dem Anlegen | 180 | 1–3650 |
 | Hinweise im Dashboard (`AdminNotifications`) | dieselbe Frist wie die Benachrichtigungen, gezählt wie unten beschrieben | 180 | 1–3650 |
 | Mailverlauf (`EmailOutbox`, versendet, gescheitert oder abgebrochen) | Tage ab dem Anlegen | 180 | 1–3650 |
@@ -40,6 +40,9 @@ Datenbank. Eine kürzere Frist braucht keine Rückfrage.
   Link meldet „ungültig“ und verweist auf „Passwort vergessen“. Anmeldung verlängern, abmelden, neue Passwörter
   und neue Links ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht
   in die Quere. Eine abgelaufene Einladung eines schon aktiven Kontos meldet „Passwort schon gesetzt“.
+- **Verlauf einer Fahrt (F13):** Er kommt aus dem Änderungsprotokoll und endet mit dessen Frist. Weil das Protokoll
+  länger bleibt als die Fahrgastdaten, enthalten seine Einträge zu Fahrten keine Namen, Adressen, Telefonnummern,
+  Titel oder Bemerkungen. Einträge von vor F13 können noch den Titel einer Fahrt enthalten und laufen mit der Frist aus.
 - **Nachweise:** Einträge `SETTINGS_CHANGED` und `RETENTION_CLEANUP` belegen, wer eine Frist geändert hat und
   was gelöscht wurde. Dazu zählen die früheren Einträge `EMAIL_SETTINGS_CHANGED` bestehender Installationen, die
   nur die Feldnamen nennen. Sie alle bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine

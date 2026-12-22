@@ -345,9 +345,20 @@ public static class FahrzeugServiceEndpoints
                 return authResult;
             }
 
+            // The rides stay without a vehicle, which is a change of them like any other.
+            await FahrtenEndpoints.LockRidesAsync(db, ride => ride.FahrzeugId == id, () => RideOccupancyService.LockVehicleAsync(db, id));
+            if (!await db.Fahrzeuge.AnyAsync(f => f.Id == id))
+            {
+                return Results.NotFound("Fahrzeug wurde nicht gefunden.");
+            }
+
+            await FahrtenEndpoints.ChangeRidesAsync(db, audit, "VehicleRemoved", AuthUtils.GetUserId(httpContext.User), ride => ride.FahrzeugId == id,
+                new FahrtenEndpoints.RideChange("Fahrzeug", Alt: FahrtenEndpoints.VehicleName(fahrzeug)), ride => ride.FahrzeugId = null);
+
             db.Fahrzeuge.Remove(fahrzeug);
             await db.SaveChangesAsync();
             await audit.WriteAsync("Deleted", "Vehicle", "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), auditVehicle.InitiativeId, new { label = auditVehicle.Bezeichnung, licensePlate = auditVehicle.Kennzeichen });
+            await db.Database.CommitTransactionAsync();
 
             return Results.NoContent();
         })

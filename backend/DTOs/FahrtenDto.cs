@@ -27,4 +27,9 @@ public record FahrtenDto(
     // The series this ride is a date of, with its rule.
     int? SerieId = null,
     bool SerieEinzelnGeaendert = false,
-    SerienRegelDto? Serie = null);
+    SerienRegelDto? Serie = null,
+    // What the client has seen of the ride. Every change of it sends this back unchanged, see RideVersion.
+    string Version = "",
+    // The last change in UTC and who made it, only for planning. Without a name the account has been deleted.
+    DateTime? GeaendertAm = null,
+    string? GeaendertVon = null);

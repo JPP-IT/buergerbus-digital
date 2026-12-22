@@ -66,6 +66,8 @@ export type RideOccupancy = {
 
 export type CalendarRide = {
   id: number
+  // The state the server knows the ride by (F13). Every write sends it back exactly as it came.
+  version: string
   date: Date
   dateBis?: Date | null
   type: RideType
@@ -83,6 +85,10 @@ export type CalendarRide = {
   fahrzeugId: number | null
   driverName: string
   createdByName: string
+  // The last change (F13), in UTC. The name is only sent to the administration and the disposition; without it
+  // the account is deleted.
+  changedAt: string | null
+  changedByName: string | null
   passengers: PassengerForm[]
   occupancy?: RideOccupancy | null
   remarks: string
@@ -110,4 +116,23 @@ export type RideSeriesInfo = {
 }
 
 // A ride while it is edited, before the server has answered.
-export type CalendarRideDraft = Omit<CalendarRide, 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored' | 'series'> & { destination: string }
+export type CalendarRideDraft = Omit<CalendarRide, 'version' | 'changedAt' | 'changedByName' | 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored' | 'series'> & { destination: string }
+
+// One change of a ride as the server describes it (F13). Without both values only the field is known, because
+// the server does not keep them; without one of them the field was or is empty.
+export type RideChange = {
+  feld: string
+  alt: string | null
+  neu: string | null
+  // The passenger it concerns.
+  fahrgast: string | null
+}
+
+export type RideHistoryEntry = {
+  // In UTC.
+  zeitpunkt: string
+  // Nobody for a deleted account.
+  person: string | null
+  art: 'Angelegt' | 'Geaendert'
+  aenderungen: RideChange[]
+}

@@ -1,13 +1,13 @@
-import { createElement } from 'react'
+import { createElement, type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from '../../../services/dashboardState'
 import type { Fahrgast } from '../../../types/Fahrgast'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
-import type { CalendarRide, RideStatus } from '../../../types/DashboardRide'
+import type { CalendarRide, RideHistoryEntry, RideStatus } from '../../../types/DashboardRide'
 import type { FahrerListItem } from '../../../types/FahrerListItem'
 import type { WriteOptions } from '../../../services/fahrtApi'
-import type { RideOverlapWarning } from './useRideDialogState'
+import type { RideChangeNotice as RideChange, RideOverlapWarning } from './useRideDialogState'
 
 // Opens a ride in the form as the server sends it, changes it there and looks at what is sent back.
 // Vite loads the modules, because node alone knows neither their imports nor import.meta.env.
@@ -22,10 +22,15 @@ const vite = await createServer({
 const load = (path: string) => vite.ssrLoadModule(`/src/${path}`)
 const { useRideDialogState } = await load('features/dashboard/hooks/useRideDialogState.ts') as typeof import('./useRideDialogState')
 const { useDashboardRideActions } = await load('features/dashboard/hooks/useDashboardRideActions.ts') as typeof import('./useDashboardRideActions')
+const { useDashboardData } = await load('features/dashboard/hooks/useDashboardData.ts') as typeof import('./useDashboardData')
 const { mapBackendRideToCalendarRide } = await load('services/dashboardState.ts') as typeof import('../../../services/dashboardState')
+const { getFahrtVerlauf, NotFoundError, RideChangedError, updateFahrt } = await load('services/fahrtApi.ts') as typeof import('../../../services/fahrtApi')
 const { MISSING_DEPARTURE_ERROR } = await load('features/dashboard/utils/rideFormUtils.ts') as typeof import('../utils/rideFormUtils')
 const { RideDialog } = await load('features/dashboard/components/RideDialog.tsx') as typeof import('../components/RideDialog')
 const { RideOverlapNotice } = await load('features/dashboard/components/ride-dialog/RideOverlapNotice.tsx') as typeof import('../components/ride-dialog/RideOverlapNotice')
+const { DayDialog } = await load('features/dashboard/components/DayDialog.tsx') as typeof import('../components/DayDialog')
+const { RideHistoryView } = await load('features/dashboard/components/RideLastChange.tsx') as typeof import('../components/RideLastChange')
+const { RideChangeNotice, RideReloadedNotice } = await load('features/dashboard/components/ride-dialog/RideChangeNotice.tsx') as typeof import('../components/ride-dialog/RideChangeNotice')
 
 // Without regard to the order of the fields.
 const json = (value: unknown) => JSON.stringify(value, (_, item: unknown) =>
@@ -51,54 +56,61 @@ const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerI
 const nothing = () => undefined
 
 let canManageAsStaff = true
-let answer: () => Response = () => new Response()
+let answer: (request: string) => Response = () => new Response()
 let sent: BackendFahrtWriteDto | null = null
 let request = ''
+let requests: string[] = []
 globalThis.fetch = async (url, init) => {
   const { pathname, search } = new URL(String(url))
   request = `${init?.method ?? 'GET'} ${pathname}${search}`
+  requests.push(request)
   sent = init?.body ? JSON.parse(String(init.body)) as BackendFahrtWriteDto : null
-  return answer()
+  return answer(request)
 }
 
 /** Each step is one action in the form. Then the ride is saved. */
-async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideStatus, response?: () => Response, options?: WriteOptions) {
+async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideStatus, response?: (request: string, dialog: Dialog) => Response, options?: WriteOptions, pendingDelete: CalendarRide | null = null) {
   const messages: Array<string | null> = []
   // Another ride is in the calendar too, and has to stay there as it is.
-  let calendar = [{ ...mapBackendRideToCalendarRide(otherRide) }, ...(ride ? [{ ...mapBackendRideToCalendarRide(ride), title: 'vor dem Speichern' }] : [])]
-  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null, notice: null as string | null }
+  let calendar = [{ ...mapBackendRideToCalendarRide(otherRide) }, ...(ride ? [{ ...mapBackendRideToCalendarRide(ride), title: 'vor dem Speichern', version: 'aus dem Kalender' }] : [])]
+  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null, notice: null as string | null, change: null as RideChange | null, pendingDelete, merged: [] as string[] }
   const start: Step = (dialog) => ride ? dialog.loadRideIntoDialog(mapBackendRideToCalendarRide(ride, [])) : dialog.openRideDialog('2026-12-16', 3)
   const waiting = [start, ...steps]
   let actions = {} as ReturnType<typeof useDashboardRideActions>
+  let shown = {} as Dialog
 
   // React renders again after every step, because each one changes the state.
   const html = renderToStaticMarkup(createElement(function Form() {
     const dialog = useRideDialogState({
       initialDateValue: '2026-12-14', selectedInitiativeId: 1, canManageInitiatives: false, knownGuests: guests, fahrerListe: drivers, fahrzeugListe: vehicles,
     })
+    shown = dialog
     actions = useDashboardRideActions({
       ...dialog, isRideCrudRestricted: false, calendarRides: calendar, setCalendarRides: (change) => { calendar = typeof change === 'function' ? change(calendar) : change }, selectedDate: new Date(2026, 11, 14), setSelectedDate: nothing,
-      setCurrentMonth: nothing, selectedInitiativeId: 1, nextRideId: 99, setNextRideId: nothing, ridePendingDelete: null, setRidePendingDelete: nothing,
-      setExpandedRideIds: nothing, currentDriverIdentity: '', currentCreatorDisplayName: '', fahrerListe: drivers, canManageAsStaff, canSelfRegisterAsDriver: false,
+      setCurrentMonth: nothing, selectedInitiativeId: 1, nextRideId: 99, setNextRideId: nothing, ridePendingDelete: pendingDelete, setRidePendingDelete: (value) => { result.pendingDelete = value as CalendarRide | null },
+      setExpandedRideIds: nothing, currentDriverIdentity: 'Frieda Fahrer', currentCreatorDisplayName: '', fahrerListe: drivers, canManageAsStaff, canSelfRegisterAsDriver: true,
       setRideInEditId: nothing, setIsRideDialogOpen: (value) => { result.isOpen = Boolean(value) },
       setRideSaveError: (message) => { messages.push(message as string | null) }, reloadFahrten: async () => { result.reloads += 1 },
       setRideOverlapWarning: (warning) => { result.warning = warning as RideOverlapWarning | null },
       setRideNotice: (message) => { result.notice = message },
+      setRideChangeNotice: (value) => { result.change = typeof value === 'function' ? value(result.change) : value },
+      mergeCurrentRide: (current) => { result.merged.push(current.version); return dialog.mergeCurrentRide(current) },
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
       ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
-      saveRide: actions.saveRide,
+      saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
   assertEqual(waiting.length, 0, 'alle Schritte ausgeführt')
 
   sent = null
-  request = ''
-  answer = response ?? (() => new Response(JSON.stringify(ride ?? nightRide)))
+  requests = []
+  answer = response ? (sentRequest) => response(sentRequest, shown) : () => new Response(JSON.stringify(ride ?? nightRide))
   await actions.saveRide(status, options)
+  const saved = { request: requests[0] ?? '', sent: sent as BackendFahrtWriteDto | null }
   return {
-    ...result, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), request, sent: sent as BackendFahrtWriteDto | null, message: messages.at(-1) ?? null,
+    ...result, ...saved, html, canCheck: (item: CalendarRide) => actions.canManagePassengerChecks(item), message: messages.at(-1) ?? null, actions, now: () => ({ ...result, message: messages.at(-1) ?? null }),
     inCalendar: calendar.map(({ title }) => title), loadCurrentRide: actions.loadCurrentRide, calendar: () => calendar,
   }
 }
@@ -116,7 +128,7 @@ function passenger(id: number, vorname: string, nachname: string, startzeit: str
 
 function ride(changes: Partial<BackendFahrtDto>): BackendFahrtDto {
   return {
-    id: 1, titel: 'Standardfahrt', datum: `${day}00:00:00`, datumBis: null, zielort: 'Rathaus', fahrttyp: 'standard', startzeit: `${day}09:00:00`, endzeit: `${day}11:00:00`,
+    id: 1, version: '3.0.7+', geaendertAm: null, geaendertVon: null, titel: 'Standardfahrt', datum: `${day}00:00:00`, datumBis: null, zielort: 'Rathaus', fahrttyp: 'standard', startzeit: `${day}09:00:00`, endzeit: `${day}11:00:00`,
     bemerkung: 'Rampe nötig', status: 'Offen', fahrerId: null, fahrzeugId: 3, teilnehmer: [], anzahlFahrgaeste: 0, fahrerEingetragen: false, nurUebersicht: false, ...changes,
   }
 }
@@ -160,7 +172,7 @@ async function check(label: string, from: BackendFahrtDto, steps: Step[], expect
     fahrt: { ...before.fahrt, ...expected.fahrt },
     teilnehmer: byId([...passengers, ...(expected.added ? [{ ...added, ...expected.added }] : [])]),
   }, label)
-  assertEqual([result.request, result.message, result.isOpen, result.inCalendar], ['PUT /api/v1/rides/1', null, false, ['andere Fahrt', from.titel]], `${label}: gespeichert und im Kalender`)
+  assertEqual([result.request, result.message, result.isOpen, result.inCalendar], ['PUT /api/v1/rides/1?version=3.0.7%2B', null, false, ['andere Fahrt', from.titel]], `${label}: gespeichert und im Kalender`)
 }
 
 const otherRide = ride({ id: 2, titel: 'andere Fahrt' })
@@ -371,7 +383,7 @@ const following = await save(seriesRide, [
   (dialog) => dialog.updateRideField('remarks', 'Neu'),
 ], undefined, seriesAnswer)
 assertEqual([following.request, following.sent?.fahrt.datum, following.sent?.fahrt.bemerkung, (following.sent as SeriesWrite).einzelnGeaenderteEinbeziehen, following.isOpen, following.reloads],
-  ['PUT /api/v1/rides/1/series', '2026-12-16', 'Neu', true, false, 1], 'ab diesem Termin: Datum bleibt')
+  ['PUT /api/v1/rides/1/series?version=3.0.7%2B', '2026-12-16', 'Neu', true, false, 1], 'ab diesem Termin: Datum bleibt')
 assertEqual(['Ab diesem Termin übernehmen', 'Auch einzeln geänderte Termine anpassen'].map((text) => following.html.includes(text)), [true, true], 'ab diesem Termin: Auswahl im Dialog')
 assertEqual(following.notice, null, 'ab diesem Termin: alle Termine geändert, kein Hinweis')
 const leftOut = await save(seriesRide, [(dialog) => dialog.updateRideSeries({ seriesScope: 'following' }), (dialog) => dialog.updateRideField('remarks', 'Neu')], undefined,
@@ -399,7 +411,7 @@ assertEqual(overlapOfDraft.warning?.status, 'saved', 'Hinweis merkt sich den Ent
 const newOverlap = await save(null, createRide, undefined, overlapAnswer)
 assertEqual([newOverlap.message, newOverlap.isOpen, newOverlap.warning?.overlaps.length], [null, true, 1], 'neue Fahrt: Überschneidung ist ein Hinweis')
 const confirmed = await save(nightRide, [change(22, 'phone', '+49 000 999')], undefined, undefined, { confirmOverlaps: true })
-assertEqual([confirmed.request, confirmed.isOpen], ['PUT /api/v1/rides/1?confirmOverlaps=true', false], 'Überschneidung bestätigt')
+assertEqual([confirmed.request, confirmed.isOpen], ['PUT /api/v1/rides/1?version=3.0.7%2B&confirmOverlaps=true', false], 'Überschneidung bestätigt')
 const confirmedSeries = await save(null, [...createRide, (dialog) => dialog.updateRideSeries({ series: { repeat: 'daily', count: '2' } })], undefined, seriesAnswer, { confirmOverlaps: true })
 assertEqual(confirmedSeries.request, 'POST /api/v1/ride-series?confirmOverlaps=true', 'Überschneidung einer Serie bestätigt')
 
@@ -419,5 +431,288 @@ const savingNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
 }))
 assertEqual([savingNotice.includes('aria-disabled="true"'), /\sdisabled=""/.test(savingNotice), /\sdisabled=""|aria-disabled="/.test(notice)],
   [true, false, false], 'Hinweis: beim Speichern nur aria-disabled')
+
+// F13: somebody else saved the ride while it was open in the form.
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+const problem = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } })
+const changedMessage = 'Diese Fahrt wurde inzwischen geändert. Bitte prüfe den aktuellen Stand und versuche es dann noch einmal.'
+const deletedMessage = 'Diese Fahrt wurde inzwischen gelöscht.'
+const changedAnswer = (vonDir = false) => problem(409, { title: 'Fahrt inzwischen geändert', detail: changedMessage, inzwischenGeaendert: true, vonDir })
+const history: RideHistoryEntry[] = [{ zeitpunkt: '2026-12-15T09:05:00Z', person: 'Dora Dispo', art: 'Geaendert', aenderungen: [{ feld: 'Abfahrt', alt: '09:00', neu: '09:30', fahrgast: null }, { feld: 'Telefon', alt: null, neu: null, fahrgast: 'Anna Test' }] }]
+const isWrite = (sentRequest: string) => !sentRequest.startsWith('GET ')
+const conflictAnswer = (sentRequest: string) => isWrite(sentRequest) ? changedAnswer() : new Response(JSON.stringify(history))
+const describe = (notice: RideChange | null) => notice && [notice.kind, notice.ride.version, 'message' in notice ? notice.message : null, 'changes' in notice ? notice.changes.length : null]
+
+// The version is an unknown text, and an empty one is sent as well, so that the server can refuse it.
+const refusal = async (response: () => Response, base = 'a+b/ü 1') => {
+  answer = response
+  return updateFahrt(1, base, unchanged(rental), { confirmOverlaps: true }).then(() => null, (error: unknown) => error)
+}
+const byMyself = await refusal(() => changedAnswer(true))
+assertEqual([request, byMyself instanceof RideChangedError && [byMyself.message, byMyself.byYourself]], ['PUT /api/v1/rides/1?version=a%2Bb%2F%C3%BC+1&confirmOverlaps=true', [changedMessage, true]], 'Stand in der Adresse, selbst geändert')
+const byOthers = await refusal(() => changedAnswer(), '')
+assertEqual([request, byOthers instanceof RideChangedError && byOthers.byYourself], ['PUT /api/v1/rides/1?version=&confirmOverlaps=true', false], 'leerer Stand, von anderen geändert')
+assertEqual([await refusal(() => problem(404, 'Fahrt wurde nicht gefunden.')) instanceof NotFoundError, await refusal(() => problem(409, { detail: 'Etwas anderes.' })) instanceof RideChangedError], [true, false], 'andere Ablehnungen')
+// Safari before 17 does not know the size of the parameters.
+const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size')!
+delete (URLSearchParams.prototype as { size?: number }).size
+await refusal(() => changedAnswer())
+Object.defineProperty(URLSearchParams.prototype, 'size', size)
+assertEqual(request, 'PUT /api/v1/rides/1?version=a%2Bb%2F%C3%BC+1&confirmOverlaps=true', 'Stand in der Adresse bei älteren Browsern')
+answer = () => new Response('[]')
+await getFahrtVerlauf(1)
+assertEqual(request, 'GET /api/v1/rides/1/history', 'ganzer Verlauf')
+
+const standardRide = ride({ teilnehmer: [passenger(21, 'Anna', 'Test', `${day}09:00:00`), passenger(22, 'Bert', 'Test', `${day}09:15:00`)] })
+for (const [label, from, steps, url] of [
+  ['Fahrt', standardRide, [], '/api/v1/rides/1'],
+  ['Themenfahrt', themeRide, [], '/api/v1/rides/1'],
+  ['Vermietung', rental, [], '/api/v1/rides/1'],
+  ['Serie', seriesRide, [(dialog: Dialog) => dialog.updateRideSeries({ seriesScope: 'following' })], '/api/v1/rides/1/series'],
+] as Array<[string, BackendFahrtDto, Step[], string]>) {
+  const conflict = await save(from, steps, undefined, conflictAnswer)
+  // The calendar has a newer state by now. A second try still names the one of the form, so nothing is overwritten.
+  await conflict.actions.saveRide()
+  await settled()
+  const { change: conflictNotice, isOpen, message, reloads } = conflict.now()
+  assertEqual([describe(conflictNotice), isOpen, message, reloads], [['conflict', '3.0.7+', changedMessage, 1], true, null, 2], `Konflikt, ${label}: Hinweis, Formular bleibt offen`)
+  assertEqual(requests, Array(2).fill([`PUT ${url}?version=3.0.7%2B`, 'GET /api/v1/rides/1/history?since=3.0.7%2B']).flat(), `Konflikt, ${label}: Stand des Formulars`)
+}
+const withoutHistory = await save(standardRide, [], undefined, (sentRequest) => isWrite(sentRequest) ? changedAnswer(true) : new Response('', { status: 500 }))
+await settled()
+assertEqual([describe(withoutHistory.now().change), withoutHistory.now().message], [['conflict', '3.0.7+', changedMessage, 0], null], 'Konflikt ohne Verlauf: Hinweis ohne Liste')
+const withoutVersion = await save(standardRide, [], undefined, () => problem(428, { detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }))
+assertEqual([withoutVersion.message, withoutVersion.change], ['Bitte lade die Seite neu und versuche es noch einmal.', null], 'Stand fehlt: normale Meldung')
+
+// The answer comes after the form was closed, and another one may be open: that one is left alone.
+const closedMeanwhile = async (from: BackendFahrtDto | null, response: (sentRequest: string) => Response, steps: Step[] = []) => {
+  const late = await save(from, steps, undefined, (sentRequest, dialog) => {
+    if (isWrite(sentRequest)) dialog.openRideDialog('2026-12-20', 3)
+    return response(sentRequest)
+  })
+  await settled()
+  return [late.isOpen, late.message, late.warning, late.change]
+}
+for (const [label, from] of Object.entries({ standardRide, rental, neu: null })) {
+  assertEqual(await closedMeanwhile(from, () => new Response(JSON.stringify(from ?? standardRide)), from ? [] : createRide), [true, null, null, null], `späte Antwort, ${label}: anderes Formular bleibt offen`)
+  for (const [refusedBy, response] of [['Konflikt', conflictAnswer], ['Überschneidung', overlapAnswer], ['Ablehnung', () => problem(400, 'Geht nicht.')]] as const) {
+    assertEqual(await closedMeanwhile(from, response, from ? [] : createRide), [true, null, null, null], `späte Antwort, ${label}, ${refusedBy}: keine Meldung im anderen Formular`)
+  }
+}
+assertEqual((await closedMeanwhile(seriesRide, seriesAnswer, [(dialog) => dialog.updateRideSeries({ seriesScope: 'following' })]))[0], true, 'späte Antwort, Serie: anderes Formular bleibt offen')
+
+// The own changes on top of the current ride. Then the normal button saves it, with the version of now.
+const changedRide: BackendFahrtDto = { ...standardRide, version: '4.0.7', startzeit: `${day}08:30:00`, bemerkung: 'Von Dora', teilnehmer: [passenger(21, 'Anna', 'Test', `${day}09:00:00`, { hinweise: 'Klingel defekt' }), passenger(23, 'Emil', 'Anders', `${day}09:20:00`)] }
+const loadCurrent = (current: BackendFahrtDto): Step => (dialog) => { dialog.mergeCurrentRide(mapBackendRideToCalendarRide(current, drivers)) }
+const mergedRide = await save(standardRide, [change(21, 'phone', '999'), change(22, 'phone', '888'), ...add({ name: 'Dora Neu', time: '09:30' }), loadCurrent(changedRide)])
+assertEqual([mergedRide.request, mergedRide.sent?.fahrt.startzeit, mergedRide.sent?.fahrt.bemerkung], ['PUT /api/v1/rides/1?version=4.0.7', `${day}08:30:00`, 'Von Dora'], 'Zusammenführen: neuer Stand')
+assertEqual(mergedRide.sent?.teilnehmer.map(({ id, vorname, telefonnummer, hinweise }) => [id, vorname, telefonnummer, hinweise]),
+  [[21, 'Anna', '999', 'Klingel defekt'], [23, 'Emil', '+49 000 23', null], [null, 'Dora', null, null]], 'Zusammenführen: Fahrgäste')
+// The server compares the form with the date of today, so an unchanged field has to come from there.
+const mergedSeries = await save(seriesRide, [
+  (dialog) => dialog.updateRideSeries({ seriesScope: 'following' }), (dialog) => dialog.updateRideField('remarks', 'Neu'), loadCurrent({ ...seriesRide, version: '4.0.8', datum: `${next}00:00:00`, startzeit: `${next}08:00:00`, endzeit: null }),
+], undefined, seriesAnswer)
+assertEqual([mergedSeries.request, mergedSeries.sent?.fahrt.datum, mergedSeries.sent?.fahrt.startzeit, mergedSeries.sent?.fahrt.endzeit, mergedSeries.sent?.fahrt.bemerkung],
+  ['PUT /api/v1/rides/1/series?version=4.0.8', '2026-12-17', `${next}08:00:00`, null, 'Neu'], 'Zusammenführen: ab diesem Termin')
+const mergedRental = await save(rental, [(dialog) => dialog.setRentalName('Mein Verein'), loadCurrent({ ...rental, version: '4.0.7', datumBis: '2026-12-20T00:00:00', endzeit: '2026-12-20T07:00:00', bemerkung: 'Von Dora' }), (dialog) => dialog.setRentalDateFrom('2026-12-19')])
+assertEqual([mergedRental.request, mergedRental.sent?.fahrt.titel, mergedRental.sent?.fahrt.datumBis, mergedRental.sent?.fahrt.endzeit, mergedRental.sent?.fahrt.bemerkung],
+  ['PUT /api/v1/rides/1?version=4.0.7', 'Mein Verein', '2026-12-20', '2026-12-20T07:00:00', 'Von Dora'], 'Zusammenführen: Vermietung')
+assertEqual((await save(null, [(dialog) => dialog.loadRideIntoDialog(mapBackendRideToCalendarRide(standardRide)), (dialog) => dialog.openRideDialog('2026-12-20', 3), (dialog) => { loadCurrent(changedRide)(dialog); change(1, 'time', '10:00')(dialog) }])).request, 'POST /api/v1/rides', 'neue Fahrt hat keinen Stand')
+
+/** Saves, is refused, and presses "Aktuellen Stand laden". */
+async function reload(from: BackendFahrtDto, steps: Step[], current: () => Response, status?: RideStatus) {
+  const refused = await save(from, steps, status, conflictAnswer)
+  await settled()
+  requests = []
+  answer = current
+  await refused.actions.loadCurrentState()
+  await settled()
+  return { ...refused.now(), requests, calendar: refused.calendar().map(({ version }) => version) }
+}
+const json200 = (body: unknown) => () => new Response(JSON.stringify(body))
+const reloaded = await reload(standardRide, [(dialog) => dialog.updateRideField('remarks', 'Meine'), change(22, 'phone', '888')], json200(changedRide))
+assertEqual([reloaded.requests, reloaded.merged, reloaded.calendar, reloaded.warning, reloaded.isOpen], [['GET /api/v1/rides/1'], ['4.0.7'], ['3.0.7+', '4.0.7'], null, true], 'aktueller Stand geladen, nichts gespeichert')
+assertEqual(reloaded.change && 'hasOwnChanges' in reloaded.change && [reloaded.change.kind, reloaded.change.ride.version, reloaded.change.hasOwnChanges, reloaded.change.changedByBoth, reloaded.change.removedPassengers, reloaded.change.message],
+  ['reloaded', '4.0.7', true, ['Bemerkungen: Von Dora'], ['Bert Test'], null], 'Hinweis nach dem Laden')
+// The refusal was about another date of the series. This one is as it was, so what the server said still counts.
+const otherDate = await reload(seriesRide, [(dialog) => dialog.updateRideSeries({ seriesScope: 'following' }), (dialog) => dialog.updateRideField('remarks', 'Neu')], json200({ ...seriesRide, version: '3.1.7' }))
+assertEqual(otherDate.change?.kind === 'reloaded' && [otherDate.change.message, otherDate.change.hasOwnChanges], [changedMessage, true], 'anderer Termin der Serie geändert')
+const leftOver = async (from: BackendFahrtDto, status?: RideStatus) => {
+  const { change: left } = await reload(from, [], json200({ ...from, version: '4.0.7' }), status)
+  return left?.kind === 'reloaded' && left.hasOwnChanges
+}
+// Publishing a draft, or the other way round, is something of one's own without a change in the form.
+assertEqual([await leftOver(standardRide), await leftOver(standardRide, 'saved'), await leftOver({ ...standardRide, status: 'Gespeichert' }), await leftOver({ ...standardRide, status: 'Gespeichert' }, 'saved')],
+  [false, true, true, false], 'nichts Eigenes übrig, außer Entwurf oder Veröffentlichung')
+const gone = await reload(standardRide, [], () => problem(404, 'Fahrt wurde nicht gefunden.'))
+assertEqual([describe(gone.change), gone.isOpen, gone.reloads, gone.merged], [['deleted', '3.0.7+', null, null], true, 2, []], 'beim Laden gelöscht')
+const offline = await reload(standardRide, [], () => { throw new TypeError('Failed to fetch') })
+assertEqual([describe(offline.change), offline.change?.kind === 'conflict' && offline.change.error], [['conflict', '3.0.7+', changedMessage, 1], 'Keine Verbindung zum Server. Bitte prüfe die Internetverbindung und versuche es noch einmal.'], 'ohne Verbindung bleibt der Hinweis')
+
+// The server also misses a vehicle or a passenger with 404.
+const deletedMeanwhile = await save(standardRide, [], undefined, () => problem(404, 'Fahrt wurde nicht gefunden.'))
+assertEqual([describe(deletedMeanwhile.change), deletedMeanwhile.message, deletedMeanwhile.isOpen, deletedMeanwhile.reloads], [['deleted', '3.0.7+', null, null], null, true, 1], 'beim Speichern gelöscht')
+const withoutVehicle = await save(standardRide, [], undefined, (sentRequest) => isWrite(sentRequest) ? problem(404, 'Fahrzeug wurde nicht gefunden.') : new Response(JSON.stringify(standardRide)))
+assertEqual([withoutVehicle.change, withoutVehicle.message, withoutVehicle.reloads], [null, 'Fahrzeug wurde nicht gefunden.', 1], 'nur das Fahrzeug fehlt')
+answer = () => problem(404, 'Fahrt wurde nicht gefunden.')
+const failure = (action: () => Promise<unknown>) => action().then(() => null, (error: Error) => error.message)
+assertEqual([await failure(() => withoutVehicle.loadCurrentRide(mapBackendRideToCalendarRide(standardRide))), withoutVehicle.now().reloads], [deletedMessage, 2], 'gelöschte Fahrt lässt sich nicht bearbeiten')
+
+// Deleting: the version of the question, and the calendar as it is afterwards.
+async function remains(scope: 'single' | 'following' | 'all', response: (sentRequest: string) => Response) {
+  const asked = { ...mapBackendRideToCalendarRide(standardRide), version: '3.0.7 Rückfrage' }
+  const deletion = await save(standardRide, [], undefined, () => problem(400, 'nicht gespeichert'), undefined, asked)
+  requests = []
+  answer = response
+  const message = await failure(() => deletion.actions.confirmDeleteRide(scope))
+  const { reloads, pendingDelete } = deletion.now()
+  return [requests, message, reloads - deletion.reloads, pendingDelete === null, deletion.calendar().length]
+}
+const version = 'version=3.0.7+R%C3%BCckfrage'
+const deletedAnswer = json200({ geloescht: 2, behalten: 0 })
+assertEqual(await remains('single', deletedAnswer), [[`DELETE /api/v1/rides/1?${version}`], null, 1, true, 1], 'einzeln gelöscht und neu geladen')
+assertEqual(await remains('following', deletedAnswer), [[`DELETE /api/v1/rides/1/series?${version}`], null, 1, true, 2], 'ab diesem Termin gelöscht')
+assertEqual(await remains('all', deletedAnswer), [[`DELETE /api/v1/rides/1/series?${version}&all=true`], null, 1, true, 2], 'ganze Serie gelöscht')
+for (const scope of ['single', 'all'] as const) {
+  assertEqual((await remains(scope, () => changedAnswer())).slice(1), [changedMessage, 1, true, 2], `Löschen (${scope}): inzwischen geändert`)
+  assertEqual((await remains(scope, () => problem(404, 'Fahrt wurde nicht gefunden.'))).slice(1), [deletedMessage, 1, true, 2], `Löschen (${scope}): schon gelöscht`)
+  assertEqual((await remains(scope, () => problem(400, 'Geht nicht.'))).slice(1), ['Geht nicht.', 1, false, 2], `Löschen (${scope}): abgelehnt, Rückfrage bleibt`)
+}
+
+// Drivers enter themselves and take themselves out for the ride they see.
+const { actions: driverActions, now: driverNow } = withoutVehicle
+const shownRide = { ...mapBackendRideToCalendarRide(standardRide, drivers), version: '5' }
+requests = []
+answer = json200({})
+await driverActions.toggleDriverSelfAssignment(shownRide)
+await driverActions.toggleDriverSelfAssignment({ ...shownRide, status: 'assigned', fahrerId: 11, driverName: 'Frieda Fahrer', hasDriver: true })
+assertEqual(requests, ['POST /api/v1/rides/1/self-registration?version=5', 'DELETE /api/v1/rides/1/self-registration?version=5'], 'Übernehmen und Austragen mit Stand')
+answer = () => problem(409, { detail: 'Diese Fahrt hat schon jemand anderes übernommen.', inzwischenGeaendert: true, vonDir: false })
+const reloadsBefore = driverNow().reloads
+assertEqual([await failure(() => driverActions.toggleDriverSelfAssignment(shownRide)), driverNow().reloads - reloadsBefore], ['Diese Fahrt hat schon jemand anderes übernommen.', 1], 'schon von jemand anderem übernommen')
+
+/** Ticks Anna off. The ride has changed meanwhile, so the server refuses the first try, or all of them. */
+async function tick(current: BackendFahrtDto | null, checked = true, refusesAll = false) {
+  requests = []
+  answer = (sentRequest) => {
+    if (sentRequest.startsWith('GET ')) return current ? new Response(JSON.stringify(current)) : problem(404, 'Fahrt wurde nicht gefunden.')
+    return refusesAll || sentRequest.includes('version=5') ? changedAnswer() : new Response('{}')
+  }
+  return [await failure(() => driverActions.togglePassengerCompleted(shownRide, 21, checked)), requests.map((item) => item.replace('/api/v1/', ''))]
+}
+const first = 'PATCH participants/21/completion?version=5'
+const again = 'PATCH participants/21/completion?version=6'
+const loads = 'GET rides/1'
+const anna = (changes: object = {}): BackendFahrtDto => ({ ...standardRide, version: '6', bemerkung: 'Neu', teilnehmer: [{ ...passenger(21, 'Anna', 'Test', `${day}09:00:00`), ...changes }] })
+assertEqual(await tick(anna()), [null, [first, loads, again]], 'Abhaken trotz geänderter Bemerkung')
+assertEqual(await tick(anna(), true, true), [changedMessage, [first, loads, again]], 'Abhaken: nur einmal wiederholt')
+assertEqual(await tick(anna({ vorname: 'Emil' })), [changedMessage, [first, loads]], 'Abhaken: jemand anderes in der Zeile')
+assertEqual(await tick(anna({ istAbgehakt: true })), [changedMessage, [first, loads]], 'Abhaken: schon abgehakt')
+assertEqual(await tick(anna({ istAbgehakt: true }), false), [null, [first, loads, again]], 'Haken entfernen')
+assertEqual(await tick({ ...standardRide, version: '6', teilnehmer: [] }), [changedMessage, [first, loads]], 'Abhaken: nicht mehr in der Fahrt')
+assertEqual(await tick(null), [changedMessage, [first, loads]], 'Abhaken: Fahrt lässt sich nicht laden')
+
+// The notice below the form.
+const showChange = (changeNotice: Record<string, unknown>, isLoading = false) => renderToStaticMarkup(createElement(RideChangeNotice, {
+  isBusy: isLoading, isLoading, onLoadCurrent: nothing, notice: { ride: shownRide, ...changeNotice } as unknown as ComponentProps<typeof RideChangeNotice>['notice'],
+}))
+const contains = (html: string, texts: string[]) => texts.filter((text) => !html.includes(text))
+const conflictHtml = showChange({ kind: 'conflict', message: changedMessage, changes: history })
+assertEqual(contains(conflictHtml, ['role="alert"', changedMessage, 'am 15.12.2026 um 10:05 Uhr von Dora Dispo', 'Abfahrt: 09:30 (vorher 09:00)', 'Anna Test: Telefon geändert', 'Aktuellen Stand laden', 'Deine Eingaben bleiben erhalten.']), [], 'Konflikthinweis')
+assertEqual([conflictHtml.includes('Trotzdem'), conflictHtml.match(/<button/g)?.length, conflictHtml.includes('aria-busy')], [false, 1, false], 'Konflikthinweis: nur ein Knopf')
+const conflictWithoutList = showChange({ kind: 'conflict', message: changedMessage, changes: [], error: 'Keine Verbindung.' })
+assertEqual([conflictWithoutList.includes('<ul'), conflictWithoutList.includes('Keine Verbindung.')], [false, true], 'Konflikthinweis ohne Liste')
+const loadingHtml = showChange({ kind: 'conflict', message: changedMessage, changes: [] }, true)
+assertEqual([contains(loadingHtml, ['aria-disabled="true"', 'aria-busy="true"', 'Lädt …']), loadingHtml.includes('Aktuellen Stand laden')], [[], false], 'Konflikthinweis: beim Laden')
+assertEqual([contains(showChange({ kind: 'deleted' }), [deletedMessage]), showChange({ kind: 'deleted' }).includes('<button')], [[], false], 'Hinweis: gelöscht')
+
+// The notice above the entries, once the current state is loaded.
+const own = { hasOwnChanges: true, message: null as string | null, changedByBoth: ['Bemerkungen: Rollstuhl nötig', 'Telefon (Anna Test): 456'], removedPassengers: ['Bert Test'], addedTwice: ['Dora Neu'], alreadyThere: ['Fahrer'], formKey: null }
+const showReloaded = (changes: Partial<typeof own> = {}, followingDates = false) => renderToStaticMarkup(createElement(RideReloadedNotice, {
+  isLoading: false, followingDates, notice: { kind: 'reloaded', ride: shownRide, ...own, ...changes },
+}))
+const noLists = { changedByBoth: [], removedPassengers: [], addedTwice: [], alreadyThere: [] }
+const reloadedHtml = showReloaded()
+assertEqual(contains(reloadedHtml, ['role="alert"', 'Der aktuelle Stand ist geladen.', 'Deine Eingaben sind noch da.', 'speichere noch einmal', 'Bemerkungen: Rollstuhl nötig', 'Telefon (Anna Test): 456', 'Bert Test', 'zweimal in der Fahrt: Dora Neu']), [], 'Hinweis: Stand geladen')
+assertEqual([reloadedHtml.includes('<button'), reloadedHtml.includes('Fahrer'), reloadedHtml.includes('folgenden Termine')], [false, false, false], 'Hinweis: einzelne Fahrt')
+const nothingLeft = showReloaded({ ...noLists, hasOwnChanges: false })
+assertEqual([contains(nothingLeft, ['Deine Änderungen sind schon gespeichert.']), nothingLeft.includes('noch einmal'), nothingLeft.includes('folgenden Termine'), nothingLeft.includes('<ul')], [[], false, false, false], 'Hinweis: nichts Eigenes übrig')
+assertEqual(contains(showReloaded({ ...noLists, hasOwnChanges: false }, true), ['an diesem Termin', 'folgenden Termine']), [], 'Hinweis: nichts Eigenes übrig in einer Serie')
+const otherDateMessage = 'Die Termine am 28.12.2026 und 30.12.2026 wurden inzwischen geändert.'
+const askedToCheck = 'Bitte prüfe den aktuellen Stand und versuche es dann noch einmal.'
+assertEqual(showReloaded({ message: `${otherDateMessage} ${askedToCheck}` }, true).includes(askedToCheck), false, 'Hinweis: die Bitte steht nur einmal da')
+assertEqual(contains(showReloaded({ message: `${otherDateMessage} ${askedToCheck}` }, true), ['Deine Eingaben sind noch da.', otherDateMessage, 'auch für die folgenden Termine', 'Was dort geändert wurde, siehst du im Kalender.', 'nicht auf die folgenden Termine übertragen: Fahrer']), [], 'Hinweis: in einer Serie')
+
+// "Schon gespeichert" is only true until somebody types again.
+const alreadySaved: Step = (dialog) => {
+  const current = mapBackendRideToCalendarRide({ ...standardRide, version: '4.0.7' }, drivers)
+  dialog.setRideChangeNotice({ kind: 'reloaded', ride: current, message: null, ...dialog.mergeCurrentRide(current)! })
+}
+const savedText = ['Deine Änderungen sind schon gespeichert.', 'Deine Eingaben sind noch da.']
+assertEqual(contains((await save(standardRide, [alreadySaved])).html, savedText), [savedText[1]], 'schon gespeichert')
+assertEqual(contains((await save(standardRide, [alreadySaved, (dialog) => dialog.updateRideField('remarks', 'Noch etwas')])).html, savedText), [savedText[0]], 'schon gespeichert, danach weiter getippt')
+const savedRental: Step = (dialog) => {
+  const current = mapBackendRideToCalendarRide({ ...rental, version: '4.0.7' }, drivers)
+  dialog.setRideChangeNotice({ kind: 'reloaded', ride: current, message: null, ...dialog.mergeCurrentRide(current)! })
+}
+assertEqual(contains((await save(rental, [savedRental])).html, savedText), [savedText[1]], 'Vermietung schon gespeichert')
+assertEqual(contains((await save(rental, [savedRental, (dialog) => dialog.setRentalName('Anderer Verein')])).html, savedText), [savedText[0]], 'Vermietung schon gespeichert, danach weiter getippt')
+
+// A refusal stands next to the buttons, where it is seen and read out.
+const refusedHtml = (await save(standardRide, [(dialog) => dialog.setRideSaveError('Keine Verbindung.')])).html
+assertEqual(/<footer[^>]*>.*<div role="alert"[^>]*>Keine Verbindung\.<\/div>.*Abbrechen/s.test(refusedHtml), true, 'Meldung steht bei den Knöpfen')
+
+// A ride that has just been saved is newer than the answer of a reload still on its way. That one is asked for again.
+let data = {} as ReturnType<typeof useDashboardData>
+renderToStaticMarkup(createElement(function Data() {
+  data = useDashboardData({ selectedInitiativeId: 1, canManageInitiatives: false, canManagePassengers: true, canViewRides: true, canViewDrivers: true })
+  return null
+}))
+requests = []
+answer = json200([])
+data.setCalendarRides((rides) => rides)
+assertEqual(requests.length, 0, 'ohne laufendes Neuladen wird nichts geladen')
+const running = data.reloadFahrten()
+data.setCalendarRides((rides) => rides)
+await running
+await settled()
+assertEqual(requests, Array(2).fill('GET /api/v1/rides?initiativeId=1'), 'laufendes Neuladen wird wiederholt')
+
+// The day: who changed a ride last and its history are only for planning. Drivers see neither.
+const later = async () => undefined
+function day16(item: CalendarRide, view: { dayRole?: 'dispo' | 'fahrer'; isRideCrudRestricted?: boolean; ridePendingDelete?: CalendarRide } = {}) {
+  return renderToStaticMarkup(createElement(DayDialog, {
+    dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
+    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
+    confirmDeleteRide: async () => null, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
+    togglePassengerCompleted: nothing, ...view,
+  }))
+}
+requests = []
+const lastChange = { geaendertAm: '2026-12-15T09:05:00Z', geaendertVon: 'Dora Dispo' }
+const lastChangeText = 'Zuletzt geändert am 15.12.2026 um 10:05 Uhr von Dora Dispo'
+for (const [label, item] of Object.entries({ standardRide, themeRide, rental })) {
+  const changedItem = mapBackendRideToCalendarRide({ ...item, ...lastChange })
+  assertEqual([changedItem.version, changedItem.changedAt, changedItem.changedByName], ['3.0.7+', lastChange.geaendertAm, 'Dora Dispo'], `${label}: Stand und letzte Änderung`)
+  for (const dayRole of ['dispo', 'fahrer'] as const) {
+    assertEqual(contains(day16(changedItem, { dayRole }), [lastChangeText, `aria-label="Verlauf anzeigen: ${changedItem.title}"`, 'aria-expanded="false"']), [], `${label}, ${dayRole}: letzte Änderung`)
+    const forDrivers = day16(changedItem, { dayRole, isRideCrudRestricted: true })
+    assertEqual([forDrivers.includes('Zuletzt geändert'), forDrivers.includes('Verlauf')], [false, false], `${label}, ${dayRole}: nicht für Fahrer`)
+  }
+}
+assertEqual(contains(day16(mapBackendRideToCalendarRide({ ...standardRide, ...lastChange, geaendertVon: null })), ['um 10:05 Uhr von einem gelöschten Konto']), [], 'letzte Änderung: gelöschtes Konto')
+const neverChanged = day16(mapBackendRideToCalendarRide(standardRide))
+assertEqual([neverChanged.includes('Zuletzt geändert'), neverChanged.includes('Verlauf anzeigen'), requests], [false, true, []], 'nie geändert, Verlauf noch nicht geladen')
+const checkedOff = mapBackendRideToCalendarRide({ ...standardRide, teilnehmer: [{ ...passenger(21, 'Anna', 'Test', null), istAbgehakt: true }] })
+assertEqual([day16(checkedOff, { ridePendingDelete: checkedOff }), day16(checkedOff, { ridePendingDelete: mapBackendRideToCalendarRide(standardRide) })].map((html) => html.includes('ist schon 1 Fahrgast abgehakt')), [true, false], 'Rückfrage nennt abgehakte Fahrgäste')
+
+const showHistory = (entries: RideHistoryEntry[] | null, error: string | null = null) => renderToStaticMarkup(createElement(RideHistoryView, { entries, error, onRetry: nothing }))
+const retention = 'Ältere Einträge werden nach Ablauf der Aufbewahrungsfrist gelöscht.'
+assertEqual([showHistory(null).includes('Verlauf wird geladen'), showHistory(null).includes(retention)], [true, false], 'Verlauf lädt')
+assertEqual(contains(showHistory(null, 'Keine Verbindung.'), ['role="alert"', 'Keine Verbindung.', 'Noch einmal versuchen']), [], 'Verlauf: Fehler')
+assertEqual(contains(showHistory([]), ['Keine Einträge vorhanden.', retention]), [], 'Verlauf: leer')
+assertEqual(contains(showHistory(history), ['Geändert am 15.12.2026 um 10:05 Uhr von Dora Dispo', 'Abfahrt: 09:30 (vorher 09:00)', retention]), [], 'Verlauf ohne Anlegen')
+const complete = showHistory([...history, { zeitpunkt: '2026-12-01T08:00:00Z', person: null, art: 'Angelegt', aenderungen: [] }])
+assertEqual([contains(complete, ['Angelegt am 01.12.2026 um 09:00 Uhr von einem gelöschten Konto']), complete.includes(retention)], [[], false], 'Verlauf vollständig')
 
 await vite.close()

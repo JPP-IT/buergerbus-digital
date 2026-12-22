@@ -3,6 +3,7 @@ import { SERVER_ERROR_HINT } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from './dashboardState'
 import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
+import type { RideHistoryEntry } from '../types/DashboardRide'
 
 // Another ride that needs the same vehicle or driver at the same time. Termin is the date of a series it concerns.
 export type RideOverlap = {
@@ -23,6 +24,26 @@ export class RideOverlapError extends Error {
     super(message)
     this.name = 'RideOverlapError'
     this.overlaps = overlaps
+  }
+}
+
+// The ride has been changed since it was loaded (F13), so nothing was saved.
+export class RideChangedError extends Error {
+  // The last change came from the own account, for example because its answer got lost on the way.
+  byYourself: boolean
+
+  constructor(message: string, byYourself: boolean) {
+    super(message)
+    this.name = 'RideChangedError'
+    this.byYourself = byYourself
+  }
+}
+
+// The ride is gone. When saving, it can also be the vehicle or a passenger.
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NotFoundError'
   }
 }
 
@@ -50,11 +71,15 @@ async function readError(res: Response, fallback: string): Promise<Error> {
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? body.detail : ''
     return new Error(`${detail || fallback} ${SERVER_ERROR_HINT}`)
   }
+  if (res.status === 404) return new NotFoundError(typeof body === 'string' && body ? body : fallback)
   if (typeof body === 'string' && body) return new Error(body)
 
   if (body && typeof body === 'object') {
-    const { detail, ueberschneidungen } = body as { detail?: unknown; ueberschneidungen?: unknown }
+    const { detail, ueberschneidungen, inzwischenGeaendert, vonDir } = body as Record<string, unknown>
     const message = typeof detail === 'string' && detail ? detail : null
+    if (res.status === 409 && inzwischenGeaendert === true) {
+      return new RideChangedError(message ?? 'Diese Fahrt wurde inzwischen geändert.', vonDir === true)
+    }
     if (res.status === 409 && Array.isArray(ueberschneidungen)) {
       return new RideOverlapError(message ?? 'Mögliche Überschneidung', ueberschneidungen as RideOverlap[])
     }
@@ -64,8 +89,16 @@ async function readError(res: Response, fallback: string): Promise<Error> {
   return new Error(fallback)
 }
 
-function withConfirmation(url: string, options?: WriteOptions) {
-  return options?.confirmOverlaps ? `${url}?confirmOverlaps=true` : url
+// What an address needs besides the ride: the version it is based on, and what the user has confirmed or chosen.
+// An empty version is sent too, so that the server refuses it.
+function withQuery(url: string, query: { version?: string; since?: string; confirmOverlaps?: boolean; all?: boolean }) {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined && value !== false) params.set(name, String(value))
+  }
+  // Not params.size, which Safari before 17 does not know.
+  const text = params.toString()
+  return text ? `${url}?${text}` : url
 }
 
 async function sendJson<T>(url: string, method: string, data: unknown, fallback: string): Promise<T> {
@@ -93,7 +126,7 @@ function buildInitiativeQuery(initiativeId?: number | null) {
 }
 
 export function createFahrt(data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
-  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/rides`, options), 'POST', data, 'Die Fahrt konnte nicht gespeichert werden.')
+  return sendJson(withQuery(`${API_BASE_URL}/api/v1/rides`, { ...options }), 'POST', data, 'Die Fahrt konnte nicht gespeichert werden.')
 }
 
 // A ride and the further dates of its series, each a ride of its own.
@@ -101,7 +134,7 @@ export function createFahrtSerie(
   data: BackendFahrtWriteDto & { regel: SeriesRuleDto },
   options?: WriteOptions,
 ): Promise<BackendFahrtSerieDto> {
-  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/ride-series`, options), 'POST', data, 'Die Serie konnte nicht gespeichert werden.')
+  return sendJson(withQuery(`${API_BASE_URL}/api/v1/ride-series`, { ...options }), 'POST', data, 'Die Serie konnte nicht gespeichert werden.')
 }
 
 /* =========================
@@ -132,29 +165,43 @@ export async function getFahrt(id: number): Promise<BackendFahrtDto> {
   return await res.json()
 }
 
+// Who changed what and when, newest first. With a version only what came after it.
+export async function getFahrtVerlauf(id: number, since?: string): Promise<RideHistoryEntry[]> {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${id}/history`, { since }))
+
+  if (!res.ok) {
+    throw await readError(res, 'Der Verlauf konnte nicht geladen werden.')
+  }
+
+  return await res.json()
+}
+
 /* =========================
    UPDATE
+
+   Every change of a ride names the version it is based on (F13), as the ride brought it along.
 ========================= */
 
-export function updateFahrt(id: number, data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
-  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/rides/${id}`, options), 'PUT', data, 'Die Fahrt konnte nicht gespeichert werden.')
+export function updateFahrt(id: number, version: string, data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
+  return sendJson(withQuery(`${API_BASE_URL}/api/v1/rides/${id}`, { version, ...options }), 'PUT', data, 'Die Fahrt konnte nicht gespeichert werden.')
 }
 
 // This date of a series and the following ones, as far as the form changes them.
 export function updateFahrtSerie(
   id: number,
+  version: string,
   data: BackendFahrtWriteDto & { einzelnGeaenderteEinbeziehen: boolean },
   options?: WriteOptions,
 ): Promise<BackendFahrtSerieDto> {
-  return sendJson(withConfirmation(`${API_BASE_URL}/api/v1/rides/${id}/series`, options), 'PUT', data, 'Die Serie konnte nicht gespeichert werden.')
+  return sendJson(withQuery(`${API_BASE_URL}/api/v1/rides/${id}/series`, { version, ...options }), 'PUT', data, 'Die Serie konnte nicht gespeichert werden.')
 }
 
 /* =========================
    DELETE
 ========================= */
 
-export async function deleteFahrt(id: number) {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${id}`, {
+export async function deleteFahrt(id: number, version: string) {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${id}`, { version }), {
     method: 'DELETE',
   })
 
@@ -166,8 +213,8 @@ export async function deleteFahrt(id: number) {
 }
 
 // This date and the following ones, or the whole series. Completed and checked off dates stay.
-export async function deleteFahrtSerie(id: number, all: boolean): Promise<BackendFahrtSerieGeloeschtDto> {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${id}/series${all ? '?all=true' : ''}`, {
+export async function deleteFahrtSerie(id: number, version: string, all: boolean): Promise<BackendFahrtSerieGeloeschtDto> {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${id}/series`, { version, all }), {
     method: 'DELETE',
   })
 
@@ -178,8 +225,9 @@ export async function deleteFahrtSerie(id: number, all: boolean): Promise<Backen
   return await res.json()
 }
 
-export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boolean) {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/participants/${id}/completion`, {
+// The version is the one of the ride.
+export async function updateFahrtteilnehmerAbgehakt(id: number, version: string, istAbgehakt: boolean) {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/participants/${id}/completion`, { version }), {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -194,8 +242,8 @@ export async function updateFahrtteilnehmerAbgehakt(id: number, istAbgehakt: boo
   return await res.json()
 }
 
-export async function meldeFahrerAn(fahrtId: number) {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${fahrtId}/self-registration`, {
+export async function meldeFahrerAn(fahrtId: number, version: string) {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${fahrtId}/self-registration`, { version }), {
     method: 'POST',
   })
 
@@ -208,8 +256,8 @@ export async function meldeFahrerAn(fahrtId: number) {
   return await res.json()
 }
 
-export async function meldeFahrerAb(fahrtId: number) {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides/${fahrtId}/self-registration`, {
+export async function meldeFahrerAb(fahrtId: number, version: string) {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${fahrtId}/self-registration`, { version }), {
     method: 'DELETE',
   })
 
