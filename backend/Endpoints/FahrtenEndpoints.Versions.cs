@@ -153,10 +153,14 @@ public static partial class FahrtenEndpoints
             .Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
             .Where(concerned)
             .Where(ride => ride.InitiativeId == formerInitiativeId
-                && (ride.Endzeit > localNow || (ride.Endzeit == null && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
+                && (ride.Endzeit > localNow
+                    || ((ride.Endzeit == null || ride.Endzeit <= ride.Startzeit) && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
             .ToListAsync();
         DateTime EndOf(Fahrten ride)
         {
+            // Older rides can have an end before the start. It counts as missing, as in the occupancy of the vehicles.
+            if (ride.Endzeit <= ride.Startzeit)
+                ride.Endzeit = null;
             var end = FahrtenMapper.PlannedEnd(ride, defaultDuration);
             // A draft without a time is stored with the beginning of its day. It counts until the end of the day.
             var endOfDay = RideTimes.EndOfDay(ride.DatumBis ?? ride.Datum);

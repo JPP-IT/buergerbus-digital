@@ -250,6 +250,26 @@ public sealed class RideInputApiTests(SeededApiFixture fixture) : RideApiTests(f
         Assert.Equal(start.Date, saved.Datum);
     }
 
+    [MariaDbTheory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public async Task AnOlderDraftOnTheLastDatesThereAreCanBeChanged(int daysBefore)
+    {
+        var last = DateTime.MaxValue.Date.AddDays(-daysBefore);
+        var draft = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", Draft(NextStart(), 1)));
+        await api.WithDbAsync(async db =>
+        {
+            await db.Teilstrecken.Where(leg => leg.FahrtId == draft.Id).ExecuteUpdateAsync(set => set.SetProperty(leg => leg.Startzeit, (DateTime?)null));
+            return await db.Fahrten.Where(ride => ride.Id == draft.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(ride => ride.Datum, last).SetProperty(ride => ride.Startzeit, last).SetProperty(ride => ride.Endzeit, (DateTime?)null));
+        });
+        var edit = Edit(await ReadRideAsync(draft.Id));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await PutAsync(edit with { Fahrt = edit.Fahrt with { Startzeit = last.AddHours(9) } }, draft.Id));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await ChangeAsync(draft.Teilnehmer[0].Id, edit.Teilnehmer[0] with { Handynummer = "+49 000 333" }));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await AddAsync(draft.Id, Passenger("Berta")));
+    }
+
     // Without a vehicle, so the seats do not matter.
     private CreateFahrtRequest Draft(DateTime start, int passengers, string status = "Gespeichert")
     {

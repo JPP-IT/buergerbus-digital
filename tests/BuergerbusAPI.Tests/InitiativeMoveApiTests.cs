@@ -119,6 +119,28 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         return await db.Fahrgaeste.Where(item => item.Id == passenger).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, initiative));
     });
 
+    // The vehicle calendar treats an end before the start as missing as well.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NobodyMovesAwayFromAnOlderRideThatEndsBeforeItStarts(bool isVehicle)
+    {
+        var (vehicle, passenger) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"));
+        var request = Request(NextStart(), Passenger("Anna") with { FahrgastId = passenger });
+        var ride = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides",
+            request with { Fahrt = request.Fahrt with { FahrzeugId = vehicle } }));
+        var (start, end) = (RideTimes.LocalNow().AddHours(1), RideTimes.LocalNow().AddHours(-1));
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(item => item.Datum, start.Date).SetProperty(item => item.Startzeit, start).SetProperty(item => item.Endzeit, end)));
+
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var moved = isVehicle
+            ? await admin.PutAsJsonAsync($"/api/v1/vehicles/{vehicle}", new UpdateFahrzeugRequest("T-ENDE", "Testbus", 8, 0, new DateTime(2026, 1, 1), api.Data.InitiativeB, null, null))
+            : await admin.PutAsJsonAsync($"/api/v1/passengers/{passenger}", new CreateFahrgastDto("Anna", "Testgast", "Teststraße 1", null, "+49 000 111", null, null, null, null, null, true, api.Data.InitiativeB));
+
+        await AssertRefusedAsync(HttpStatusCode.Conflict, "1 Fahrt der bisherigen Initiative", moved);
+    }
+
     // Newest first, without the entry about the creation.
     private async Task<List<string>> ReadHistoryAsync(int ride)
         => [.. (await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtVerlaufDto>>($"/api/v1/rides/{ride}/history"))!
