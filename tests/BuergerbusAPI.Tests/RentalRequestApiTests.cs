@@ -74,7 +74,8 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         await DecideAsync(disposition, asked.Id, "reject", new RejectMietanfrageRequest(null));
 
         Assert.Empty(await RidesOfAsync(vehicle));
-        Assert.Equal(MietanfrageStatus.Abgelehnt, Assert.Single(await MineAsync(guest)).Status);
+        var own = Assert.Single(await MineAsync(guest));
+        Assert.Equal((MietanfrageStatus.Abgelehnt, false), (own.Status, own.VermietungEntfallen));
         var answer = WebUtility.HtmlDecode(await api.ReadLatestMailAsync(email));
         Assert.Contains("abgelehnt", answer);
         Assert.Contains("Bei Fragen wende dich bitte an deine Bürgerbus-Initiative.", answer);
@@ -241,15 +242,55 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         var asked = await AskAsync(guest, RequestFor(vehicle) with { Von = Day.AddHours(fromHour), Bis = Day.AddDays(days) });
         var accepted = await DecideAsync(disposition, asked.Id, "accept", new { });
         var ride = (await disposition.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{accepted.FahrtId}"))!;
-        var form = new UpdateFahrtRequest(new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, "", "rental", ride.Startzeit,
-            ride.DatumBis!.Value.Date + ride.Endzeit!.Value.TimeOfDay, "Kaution bezahlt", "Vermietung", null, ride.FahrzeugId, ride.InitiativeId), []);
 
-        using var saved = await disposition.PutAsJsonAsync($"/api/v1/rides/{ride.Id}?version={ride.Version}", form);
+        var saved = await SaveRideAsync(disposition, ride.Id, form => form with { Endzeit = ride.DatumBis!.Value.Date + ride.Endzeit!.Value.TimeOfDay, Bemerkung = "Kaution bezahlt" });
 
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
-        Assert.Equal(Day.AddDays(days), (await saved.Content.ReadFromJsonAsync<FahrtenDto>())!.Endzeit);
+        Assert.Equal(Day.AddDays(days), saved.Endzeit);
         // The day after is still free.
         await AskAsync(guest, RequestFor(vehicle) with { Von = Day.AddDays(days), Bis = Day.AddDays(days).AddHours(8) });
+    }
+
+    // Guest and disposition see the same as the calendar, whatever happens to the rental after it was accepted.
+    [MariaDbFact]
+    public async Task AnAcceptedRequestFollowsItsRentalInTheCalendar()
+    {
+        var (vehicle, other) = (await AddVehicleAsync(), await AddVehicleAsync());
+        var (guest, _) = await GuestAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var asked = await AskAsync(guest, RequestFor(vehicle));
+        Assert.False(asked.VermietungEntfallen);
+        var accepted = await DecideAsync(disposition, asked.Id, "accept", new { });
+        Assert.False(accepted.VermietungEntfallen);
+        var ride = accepted.FahrtId!.Value;
+
+        async Task AssertBothSeeAsync(int? vehicleId, DateTime from, DateTime to, bool isGone)
+        {
+            var planned = Assert.Single(await ListAsync(disposition), item => item.Id == asked.Id);
+            var own = Assert.Single(await MineAsync(guest));
+            Assert.All([planned, own], seen => Assert.Equal(
+                (MietanfrageStatus.Angenommen, vehicleId, from, to, isGone), (seen.Status, seen.FahrzeugId, seen.Von, seen.Bis, seen.VermietungEntfallen)));
+            Assert.Equal(planned.Fahrzeug, own.Fahrzeug);
+            Assert.Null(own.FahrtId);
+        }
+
+        var next = Day.AddDays(1);
+        await SaveRideAsync(disposition, ride, form => form with { Datum = next, DatumBis = next, Startzeit = next.AddHours(10), Endzeit = next.AddHours(12), FahrzeugId = other });
+        await AssertBothSeeAsync(other, next.AddHours(10), next.AddHours(12), isGone: false);
+        Assert.NotEqual(accepted.Fahrzeug, Assert.Single(await MineAsync(guest)).Fahrzeug);
+
+        // Without an end it lasts until the end of its last day.
+        await SaveRideAsync(disposition, ride, form => form with { Endzeit = null });
+        await AssertBothSeeAsync(other, next.AddHours(10), next.AddDays(1), isGone: false);
+
+        // A draft plans nothing. What is shown then is what was accepted.
+        await SaveRideAsync(disposition, ride, form => form with { Status = "Gespeichert" });
+        await AssertBothSeeAsync(vehicle, Day.AddHours(9), Day.AddHours(17), isGone: true);
+        await SaveRideAsync(disposition, ride, form => form with { Status = "Offen" });
+        await AssertBothSeeAsync(other, next.AddHours(10), next.AddDays(1), isGone: false);
+
+        using var deleted = await disposition.DeleteAsync($"/api/v1/rides/{ride}");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
+        await AssertBothSeeAsync(vehicle, Day.AddHours(9), Day.AddHours(17), isGone: true);
     }
 
     [MariaDbFact]
@@ -403,7 +444,7 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         using var rideDeleted = await disposition.DeleteAsync($"/api/v1/rides/{accepted.FahrtId}");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, rideDeleted);
         var kept = Assert.Single(await ListAsync(disposition), item => item.Id == asked.Id);
-        Assert.Equal((MietanfrageStatus.Angenommen, null), (kept.Status, kept.FahrtId));
+        Assert.Equal((MietanfrageStatus.Angenommen, null, true), (kept.Status, kept.FahrtId, kept.VermietungEntfallen));
     }
 
     [MariaDbFact]
@@ -449,6 +490,16 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
     private static async Task<List<MietanfrageDto>> MineAsync(HttpClient client) => (await client.GetFromJsonAsync<List<MietanfrageDto>>($"{Requests}/mine"))!;
 
     private static async Task<List<MietanfrageDto>> ListAsync(HttpClient client) => (await client.GetFromJsonAsync<List<MietanfrageDto>>(Requests))!;
+
+    // Opens the rental in the ride form, changes something and saves it.
+    private static async Task<FahrtenDto> SaveRideAsync(HttpClient client, int id, Func<FahrtMetaDto, FahrtMetaDto> change)
+    {
+        var ride = (await client.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{id}"))!;
+        var form = change(new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, "", "rental", ride.Startzeit, ride.Endzeit, ride.Bemerkung, "Vermietung", null, ride.FahrzeugId, ride.InitiativeId));
+        using var saved = await client.PutAsJsonAsync($"/api/v1/rides/{id}?version={ride.Version}", new UpdateFahrtRequest(form, []));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        return (await saved.Content.ReadFromJsonAsync<FahrtenDto>())!;
+    }
 
     private Task<(HttpClient Client, string Email)> GuestAsync() => AccountAsync(AuthUtils.GastRole);
 

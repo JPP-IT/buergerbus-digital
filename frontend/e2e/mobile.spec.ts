@@ -1149,6 +1149,7 @@ test.describe('F16 rental requests', () => {
     api = await mockApi(page, { signedIn: true, role: 'gast' })
     api.rentalRequests = [
       rentalRequest(2, dayFromToday(9)),
+      rentalRequest(3, dayFromToday(7), { status: 'Angenommen', vermietungEntfallen: true, bearbeitetAm: `${today()}T08:00:00Z` }),
       rentalRequest(1, dayFromToday(5), { status: 'Abgelehnt', antwort: 'An diesem Tag ist die Werkstatt dran.', bearbeitetAm: `${today()}T07:00:00Z` }),
     ]
     await page.goto('/dashboard')
@@ -1158,6 +1159,10 @@ test.describe('F16 rental requests', () => {
     await expect(page).toHaveURL(/\/mietanfragen$/)
     await expect(page.getByRole('heading', { name: 'Offen (1)' })).toBeVisible()
     await expect(page.getByRole('article').last()).toContainText('An diesem Tag ist die Werkstatt dran.')
+    // Accepted, and later taken out of the calendar.
+    const cancelled = page.getByRole('article').filter({ hasText: 'findet aber nicht mehr statt' })
+    await expect(cancelled.getByText('Entfallen', { exact: true })).toBeVisible()
+    await expect(cancelled.getByText('Angenommen', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Annehmen' })).toHaveCount(0)
     await expectMobileLayout(page)
   })

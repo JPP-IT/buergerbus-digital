@@ -251,6 +251,7 @@ export function rentalRequest(id: number, day: string, overrides: Record<string,
     bearbeitetAm: null as string | null,
     bearbeitetVon: null as string | null,
     fahrtId: null as number | null,
+    vermietungEntfallen: false,
     ...overrides,
   }
 }

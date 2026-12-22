@@ -21,7 +21,8 @@ public record RejectMietanfrageRequest(string? Antwort);
 
 /// <summary>
 /// The guest gets it without BearbeitetVon and FahrtId. Email is the address of the account; it is missing when the
-/// account has moved to another initiative.
+/// account has moved to another initiative. As long as the accepted rental is planned, vehicle and period are those of
+/// the calendar. VermietungEntfallen says that it is not planned any more; they are then the last ones of the request.
 /// </summary>
 public record MietanfrageDto(
     int Id,
@@ -43,4 +44,5 @@ public record MietanfrageDto(
     DateTime AngelegtAm,
     DateTime? BearbeitetAm,
     string? BearbeitetVon,
-    int? FahrtId);
+    int? FahrtId,
+    bool VermietungEntfallen);

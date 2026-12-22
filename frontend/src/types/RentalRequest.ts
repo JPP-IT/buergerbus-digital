@@ -5,6 +5,7 @@ export type RentalRequest = {
   id: number
   initiativeId: number
   initiative: string | null
+  // Vehicle and period are those of the calendar, as long as the accepted rental is planned there.
   // Missing when the vehicle has been deleted since.
   fahrzeugId: number | null
   fahrzeug: string | null
@@ -21,9 +22,11 @@ export type RentalRequest = {
   antwort: string | null
   angelegtAm: string
   bearbeitetAm: string | null
-  // Only for the disposition. An accepted request without a ride: the rental has been deleted from the calendar.
+  // Only for the disposition.
   bearbeitetVon: string | null
   fahrtId: number | null
+  // It was accepted, but the disposition has taken the rental out of the calendar again.
+  vermietungEntfallen: boolean
 }
 
 export type RentalRequestInput = {
