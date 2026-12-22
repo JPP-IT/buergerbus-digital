@@ -86,6 +86,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/passengers/{id:int}", Planners) { Path = [of => of.PassengerAsync()], Body = Passenger },
         new("DELETE /api/v1/passengers/{id:int}", Planners) { Path = [of => of.PassengerAsync()] },
 
+        new("GET /api/v1/target-addresses", Planners),
+        new("POST /api/v1/target-addresses", Planners) { Body = TargetAddress },
+        new("PUT /api/v1/target-addresses/{id:int}", Planners) { Path = [of => of.TargetAddressAsync()], Body = TargetAddress },
+        new("DELETE /api/v1/target-addresses/{id:int}", Planners) { Path = [of => of.TargetAddressAsync()] },
+
         new("GET /api/v1/rides", PlannersAndDrivers),
         new("POST /api/v1/rides", Planners) { Body = of => of.NewRide() },
         new("GET /api/v1/rides/{id:int}", PlannersAndDrivers) { Path = [of => of.RideAsync()] },
@@ -156,7 +161,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
     // Calls that can move something to another initiative.
     private static readonly string[] Moves =
-        ["PUT /api/v1/users/{id:int}/initiative", "PUT /api/v1/vehicles/{id:int}", "PUT /api/v1/passengers/{id:int}"];
+        ["PUT /api/v1/users/{id:int}/initiative", "PUT /api/v1/vehicles/{id:int}", "PUT /api/v1/passengers/{id:int}", "PUT /api/v1/target-addresses/{id:int}"];
 
     public static TheoryData<string> AllRules => [.. Rules.Select(rule => rule.Name)];
 
@@ -297,6 +302,8 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
     private static object Passenger(Sample of)
         => new CreateFahrgastDto("Testgast", "Rechte", "Teststraße 1, 00000 Testort", null, null, null, null, null, null, null, true, of.InitiativeId);
 
+    private static object TargetAddress(Sample of) => new SaveZieladresseRequest("Testklinik", "Teststraße 5, 00000 Testort", null, of.InitiativeId);
+
     private static object Notice(Sample of)
         => new AdminNotificationRequestDto("Testhinweis", "Testtext", AdminNotificationAudience.All, of.InitiativeId, default, DateTime.UtcNow, null, true);
 
@@ -391,6 +398,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             Vorname = "Testgast", Nachname = "Rechte", Adresse = "Teststraße 1, 00000 Testort", Aktiv = true,
             AngelegtAm = DateTime.UtcNow, InitiativeId = InitiativeId
         }, passenger => passenger.Id);
+
+        public Task<string> TargetAddressAsync() => AddAsync(new Zieladresse
+        {
+            Bezeichnung = "Testklinik", Adresse = "Teststraße 5, 00000 Testort", InitiativeId = InitiativeId
+        }, address => address.Id);
 
         // Every ride gets its own day, so drivers and vehicles never overlap.
         public CreateFahrtRequest NewRide(int? driverId = null)

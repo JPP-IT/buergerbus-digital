@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import type { InitiativeSummary, RoleSummary } from '../../../types/UserProfile'
 import type { CreateUserForm } from '../types'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 
 type CreateUserModalProps = {
   canManageRoleAssignments: boolean
@@ -108,6 +109,7 @@ function CreateUserModal({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Name</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={createForm.name}
                 maxLength={INPUT_LIMITS.username}
                 onChange={(event) => setCreateForm((prev) => ({ ...prev, name: event.target.value }))}
@@ -123,6 +125,7 @@ function CreateUserModal({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</label>
               <input
                 type="email"
+                autoComplete={NO_AUTOFILL}
                 value={createForm.email}
                 maxLength={INPUT_LIMITS.email}
                 onChange={(event) => setCreateForm((prev) => ({ ...prev, email: event.target.value }))}

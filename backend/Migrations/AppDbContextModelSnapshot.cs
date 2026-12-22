@@ -1298,6 +1298,38 @@ namespace BuergerbusAPI.Migrations
                     b.ToTable("Wartungen");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Zieladresse", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Adresse")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("Bezeichnung")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Hinweise")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InitiativeId");
+
+                    b.ToTable("Zieladressen");
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.AdminNotification", b =>
                 {
                     b.HasOne("BuergerbusAPI.Models.Initiativen", null)
@@ -1595,6 +1627,17 @@ namespace BuergerbusAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("Fahrzeug");
+
+                    b.Navigation("Initiative");
+                });
+
+            modelBuilder.Entity("BuergerbusAPI.Models.Zieladresse", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Initiative");
                 });

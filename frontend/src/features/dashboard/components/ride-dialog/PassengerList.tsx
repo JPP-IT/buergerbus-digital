@@ -7,6 +7,7 @@ import type { FollowingDayTarget, RideFormState } from "../../types/rideFormType
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
+import type { Zieladresse } from "../../../../types/Zieladresse";
 
 type PassengerForm = RideFormState["passengers"][number];
 
@@ -20,6 +21,7 @@ type PassengerListProps = {
   rideType: RideType;
   activeRideForm: RideFormState | null;
   knownGuests: Fahrgast[];
+  targetAddresses: Zieladresse[];
 
   selectedRideVehicle: Fahrzeug | null;
 
@@ -41,6 +43,7 @@ export function PassengerList({
   rideType,
   activeRideForm,
   knownGuests,
+  targetAddresses,
   selectedRideVehicle,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
@@ -75,6 +78,7 @@ export function PassengerList({
             rideType={rideType}
             departureTime={departureTime}
             knownGuests={knownGuests}
+            targetAddresses={targetAddresses}
             updatePassengerField={updatePassengerField}
             autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}
             updatePassengerSaveAsGuest={updatePassengerSaveAsGuest}

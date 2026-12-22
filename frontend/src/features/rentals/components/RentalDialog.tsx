@@ -8,6 +8,7 @@ type RentalDialogProps = {
   // Next to the buttons, so that it is in sight when the button was just pressed.
   notice?: ReactNode
   submitLabel: string
+  sendingLabel?: string
   isDanger?: boolean
   isSending: boolean
   isSubmitDisabled?: boolean
@@ -17,7 +18,7 @@ type RentalDialogProps = {
 }
 
 /** The frame of the dialogs about rental requests: on a phone it fills the screen and only the form scrolls. */
-export function RentalDialog({ title, notice, submitLabel, isDanger = false, isSending, isSubmitDisabled = false, onClose, onSubmit, children }: RentalDialogProps) {
+export function RentalDialog({ title, notice, submitLabel, sendingLabel = 'Wird gesendet …', isDanger = false, isSending, isSubmitDisabled = false, onClose, onSubmit, children }: RentalDialogProps) {
   const titleId = useId()
   // Escape does not close it, because all entries would be gone.
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, true, { closeOnEscape: false })
@@ -64,7 +65,7 @@ export function RentalDialog({ title, notice, submitLabel, isDanger = false, isS
                 aria-disabled={isSending || undefined}
                 className={`${isDanger ? ui.dangerButton : ui.primaryButton} aria-disabled:opacity-60`}
               >
-                {isSending ? 'Wird gesendet …' : submitLabel}
+                {isSending ? sendingLabel : submitLabel}
               </button>
             </div>
           </div>
