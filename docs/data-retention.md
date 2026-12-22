@@ -13,7 +13,7 @@ nicht im Code. Wer eine Frist verkürzt, bestätigt das vorher. Jede Änderung s
 | Mailverlauf (`EmailOutbox`, versendet, gescheitert oder abgebrochen) | Tage ab dem Anlegen | 180 | 1–3650 |
 | Anmeldesitzungen (`RefreshSessions`) | fest 30 Tage nach Ablauf | – | – |
 | Links für Einladung und neues Passwort (`PasswordResetTokens`) | fest 30 Tage nach Ablauf | – | – |
-| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert | 7 | 1–365 |
+| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert, gezählt wie unten beschrieben | 7 | 1–365 |
 
 Protokolle der Container (Anwendung, Webserver, Datenbank) löscht Docker nach Größe, nicht nach Tagen:
 höchstens fünf Dateien mit je 10 MB je Container.
@@ -28,6 +28,10 @@ setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inakti
 unter „Fahrgastinfos“ lassen sie sich wieder aktiv setzen. Auch dieser Dienst liest die Frist direkt aus der
 Datenbank. Eine kürzere Frist braucht keine Rückfrage.
 
+- **Einmalige Fahrgäste:** Die Frist zählt ab dem Abschluss der Fahrt oder ab ihrem geplanten Ende, je nachdem, was
+  später liegt. Sind alle Fahrgäste schon vor der Fahrt abgehakt, bleiben ihre Daten also trotzdem bis nach der Fahrt.
+  Ohne Endzeit gilt das geplante Ende wie im Kalender. Wird eine Initiative gelöscht, zählen ihre Stammgäste in Fahrten
+  anderer Initiativen ab dann als einmalige Fahrgäste.
 - **Hinweise im Dashboard:** Mit Enddatum zählt die Frist ab dem Enddatum. Ohne Enddatum bleibt ein Hinweis,
   solange er eingeschaltet ist; ausgeschaltet zählt sie ab der letzten Änderung oder ab seinem Beginn, je
   nachdem, was später liegt. Ein ausgeschaltet vorbereiteter Hinweis für später bleibt also stehen.
