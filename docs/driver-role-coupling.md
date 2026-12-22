@@ -13,7 +13,7 @@ Ein Fahrer ist für neue Zuweisungen und normale Listen nur verfügbar, wenn all
 - Der Benutzer besitzt die Rolle `Fahrer`.
 - Benutzer und Fahrt gehören zur selben Initiative.
 
-`GET /api/v1/drivers` sowie Fahrer-Dropdowns verwenden diese Regel. Fahrer erhalten dort nur den eigenen Eintrag, Gäste keinen (siehe [role-permissions.md](role-permissions.md)). Bereits vorhandene `FahrerId`-Verweise in Fahrten bleiben erhalten. Einen Namen zeigt die Oberfläche nur für Personen aus dieser Liste.
+`GET /api/v1/drivers` sowie Fahrer-Dropdowns verwenden diese Regel. Fahrer erhalten dort nur den eigenen Eintrag, Gäste keinen (siehe [role-permissions.md](role-permissions.md)). Bereits vorhandene `FahrerId`-Verweise in Fahrten bleiben erhalten. Einen Namen zeigt die Oberfläche nur für Personen aus dieser Liste; der Verlauf einer Fahrt nennt auch frühere Fahrer, bei gelöschten Konten „gelöschtes Konto“.
 
 ## Rollen- und Benutzerstatus
 

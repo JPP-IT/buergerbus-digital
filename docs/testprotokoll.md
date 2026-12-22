@@ -111,6 +111,9 @@ SHOW INDEX FROM NotificationRecipients;
 | Serie löschen | Ein Termin, dieser und die folgenden oder die ganze Serie; abgeschlossene und abgehakte Termine bleiben, bei der ganzen Serie auch vergangene | ⬜ | F09.3, automatisiert getestet |
 | Überschneidung als Hinweis | Fahrzeug oder Fahrer doppelt verplant: Der Dialog zeigt den Hinweis mit der anderen Fahrt, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F09.4, automatisiert getestet |
 | Fahrzeugtour | Zwei Fahrten derselben Tour mit demselben Fahrzeug am selben Tag überschneiden sich ohne Hinweis, außer mit verschiedenen Fahrern oder wenn zusammen mehr Plätze belegt sind, als das Fahrzeug hat | ⬜ | F09.5, automatisiert getestet |
+| Zwei Personen bearbeiten dieselbe Fahrt | Die zweite Speicherung überschreibt nichts: Der Dialog sagt, dass die Fahrt inzwischen geändert wurde, und zeigt, wer was geändert hat; „Aktuellen Stand laden“ behält die eigenen Eingaben und nennt doppelt geänderte Angaben | ⬜ | F13.1, F13.2, automatisiert getestet |
+| Zwei Fahrer übernehmen dieselbe Fahrt | Der erste bekommt sie, der zweite liest, dass sie schon jemand anderes übernommen hat | ⬜ | F13, automatisiert getestet |
+| Verlauf einer Fahrt | Admin und Disponent sehen im Tagesplan die letzte Änderung mit Person und Zeitpunkt und über „Verlauf anzeigen“ alle Änderungen; Fahrer und Gäste sehen beides nicht | ⬜ | F13, automatisiert getestet |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 

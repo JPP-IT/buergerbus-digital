@@ -7,27 +7,27 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import {
-  getRentalStartTime,
-  snapTimeToFiveMinuteStep,
-} from "../utils/timeUtils";
+import { snapTimeToFiveMinuteStep } from "../utils/timeUtils";
 import { normalizePassengerText } from "../utils/rideDisplayUtils";
 import {
   applyThemeDestinationToPassengers,
   chooseFollowingDay,
   createEmptyPassenger,
   createInitialRideForms,
-  getEarliestPickupTime,
   setPassengerReturnTrip,
+  toRentalForm,
+  toRideForm,
 } from "../utils/rideFormUtils";
+import { mergeRentalForms, mergeRideForms, type RideMerge } from "../utils/rideMerge";
 import type {
   FollowingDayTarget,
+  RentalFormState,
   RideFormField,
   RideFormState,
   RideFormType,
   RideSeriesChange,
 } from "../types/rideFormTypes";
-import type { CalendarRide, RideStatus, RideType } from "../../../types/DashboardRide";
+import type { CalendarRide, RideHistoryEntry, RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
@@ -45,6 +45,19 @@ export type RideOverlapWarning = {
   formKey: unknown;
 };
 
+// What the planner has to know because somebody else changed the ride meanwhile (F13). It belongs to the state of
+// the ride the form is based on, and disappears with it.
+export type RideChangeNotice = { ride: CalendarRide } & (
+  // Nothing was saved. Only the current state helps now, so there is no way to save anyway.
+  | { kind: "conflict"; message: string; changes: RideHistoryEntry[]; isDraft: boolean; error?: string }
+  // The message is that of the refusal, where it was about another date of the series.
+  | ({ kind: "reloaded"; message: string | null } & RideMergeResult)
+  | { kind: "deleted" }
+);
+
+// The form it was found for: changed since then, there is something to save again.
+export type RideMergeResult = Omit<RideMerge<unknown>, "form"> & { formKey: unknown };
+
 type UseRideDialogStateParams = {
   initialDateValue: string;
   selectedInitiativeId: number | null;
@@ -59,6 +72,14 @@ type UseRideDialogStateResult = {
   setIsRideDialogOpen: Dispatch<SetStateAction<boolean>>;
   rideInEditId: number | null;
   setRideInEditId: Dispatch<SetStateAction<number | null>>;
+  // The ride as it was when the form was opened: its version is the one that a change is based on.
+  rideInEdit: CalendarRide | null;
+  // Puts the own changes in the form on top of the current state of the ride, which it is based on from then on.
+  mergeCurrentRide: (current: CalendarRide) => RideMergeResult | null;
+  // Another number says that the form was closed or opened again, so an answer for it is out of date.
+  getFormOpening: () => number;
+  rideChangeNotice: RideChangeNotice | null;
+  setRideChangeNotice: Dispatch<SetStateAction<RideChangeNotice | null>>;
   rideType: RideType;
   setRideType: Dispatch<SetStateAction<RideType>>;
   rideFormsByType: Record<RideFormType, RideFormState>;
@@ -122,6 +143,9 @@ type PassengerFormView = RideFormState["passengers"][number];
 
 const passengerTimeFields = new Set<string>(["time", "appointmentTime", "endTime", "returnTime", "returnEndTime"]);
 
+const rentalKey = ({ name, dateFrom, dateTo, timeFrom, timeTo, vehicleId, remarks }: RentalFormState) =>
+  JSON.stringify([name, dateFrom, dateTo, timeFrom, timeTo, vehicleId, remarks]);
+
 function isRideFormType(value: RideType): value is RideFormType {
   return value === "standard" || value === "theme";
 }
@@ -136,6 +160,8 @@ export function useRideDialogState({
 }: UseRideDialogStateParams): UseRideDialogStateResult {
   const [isRideDialogOpen, setIsRideDialogOpen] = useState(false);
   const [rideInEditId, setRideInEditId] = useState<number | null>(null);
+  const [rideInEdit, setRideInEdit] = useState<CalendarRide | null>(null);
+  const formOpenings = useRef(0);
   const [defaultRideDurationMinutes, setDefaultRideDurationMinutes] = useState(60);
   const rentalPeriod = useRef({ from: "", to: "" });
 
@@ -162,13 +188,16 @@ export function useRideDialogState({
   const [rentalVehicleId, setRentalVehicleId] = useState<number | null>(null);
   const [rideSaveError, setRideSaveError] = useState<string | null>(null);
   const [overlapWarning, setRideOverlapWarning] = useState<RideOverlapWarning | null>(null);
+  const [changeNotice, setRideChangeNotice] = useState<RideChangeNotice | null>(null);
 
   // A dialog belongs to exactly one initiative. Closing it on a switch prevents
   // an already opened dialog from saving a driver or regular passenger selected
   // for the previous initiative.
   useEffect(() => {
+    formOpenings.current += 1;
     setIsRideDialogOpen(false);
     setRideInEditId(null);
+    setRideInEdit(null);
     setRideFormsByType(createInitialRideForms());
     setRentalVehicleId(null);
     setRideSaveError(null);
@@ -210,31 +239,46 @@ export function useRideDialogState({
 
   // What the planner sees in the form. Every change gives a new key, so a warning about overlaps is shown only
   // for the form it was found for.
-  const rentalFormKey = useMemo(
-    () => JSON.stringify([rentalName, rentalDateFrom, rentalDateTo, rentalTimeFrom, rentalTimeTo, rentalVehicleId, rentalRemarks]),
-    [rentalName, rentalDateFrom, rentalDateTo, rentalTimeFrom, rentalTimeTo, rentalVehicleId, rentalRemarks],
-  );
-  const currentFormKey: unknown = rideType === "rental" ? rentalFormKey : activeRideForm;
+  const rentalForm: RentalFormState = {
+    name: rentalName,
+    remarks: rentalRemarks,
+    dateFrom: rentalDateFrom,
+    dateTo: rentalDateTo,
+    timeFrom: rentalTimeFrom,
+    timeTo: rentalTimeTo,
+    vehicleId: rentalVehicleId,
+  };
+  const currentFormKey: unknown = rideType === "rental" ? rentalKey(rentalForm) : activeRideForm;
   const rideOverlapWarning = overlapWarning?.formKey === currentFormKey ? overlapWarning : null;
+  const currentNotice = changeNotice && changeNotice.ride === rideInEdit ? changeNotice : null;
+  // "Already saved" is only true until somebody types again.
+  const rideChangeNotice = currentNotice?.kind === "reloaded" && currentNotice.formKey !== currentFormKey
+    ? { ...currentNotice, hasOwnChanges: true }
+    : currentNotice;
 
   const resetRideForms = useCallback(() => {
     setRideFormsByType(createInitialRideForms());
   }, []);
 
-  const resetRentalForm = useCallback((dateValue: string) => {
-    setRentalName("");
-    setRentalRemarks("");
-    setRentalDateFrom(dateValue);
-    setRentalDateTo(dateValue);
-    rentalPeriod.current = { from: dateValue, to: dateValue };
-    setRentalTimeFrom("");
-    setRentalTimeTo("");
-    setRentalVehicleId(null);
+  const fillRentalForm = useCallback((form: RentalFormState) => {
+    setRentalName(form.name);
+    setRentalRemarks(form.remarks);
+    setRentalDateFrom(form.dateFrom);
+    setRentalDateTo(form.dateTo);
+    rentalPeriod.current = { from: form.dateFrom, to: form.dateTo };
+    setRentalTimeFrom(form.timeFrom);
+    setRentalTimeTo(form.timeTo);
+    setRentalVehicleId(form.vehicleId);
   }, []);
+
+  const resetRentalForm = useCallback((dateValue: string) => {
+    fillRentalForm({ name: "", remarks: "", dateFrom: dateValue, dateTo: dateValue, timeFrom: "", timeTo: "", vehicleId: null });
+  }, [fillRentalForm]);
 
   const clearRideMessages = useCallback(() => {
     setRideSaveError(null);
     setRideOverlapWarning(null);
+    setRideChangeNotice(null);
   }, []);
 
   // The end stays, unless the rental would start after it. Then it moves along, so the rental keeps its length.
@@ -255,8 +299,10 @@ export function useRideDialogState({
 
   const openRideDialog = useCallback(
     (dateValue: string, initialVehicleId: number | null) => {
+      formOpenings.current += 1;
       clearRideMessages();
       setRideInEditId(null);
+      setRideInEdit(null);
       resetRideForms();
       resetRentalForm(dateValue);
       setRideFormsByType((currentState) => ({
@@ -270,82 +316,54 @@ export function useRideDialogState({
   );
 
   const closeRideDialog = useCallback(() => {
+    formOpenings.current += 1;
     clearRideMessages();
     setRideInEditId(null);
+    setRideInEdit(null);
     setIsRideDialogOpen(false);
   }, [clearRideMessages]);
 
   const loadRideIntoDialog = useCallback(
     (ride: CalendarRide) => {
+      formOpenings.current += 1;
       clearRideMessages();
       setRideInEditId(ride.id);
+      setRideInEdit(ride);
       setRideType(ride.type);
       setIsRideDialogOpen(true);
 
       if (ride.type === "rental") {
-        const rideDateValue = toDateInputValue(ride.date);
-
         resetRideForms();
-        resetRentalForm(rideDateValue);
-        setRentalName(ride.title);
-        setRentalRemarks(ride.remarks);
-        const rentalEnd = ride.dateBis ? toDateInputValue(ride.dateBis) : rideDateValue;
-        setRentalDateTo(rentalEnd);
-        rentalPeriod.current = { from: rideDateValue, to: rentalEnd };
-        setRentalTimeFrom(getRentalStartTime(ride.time));
-        setRentalTimeTo(
-          normalizePassengerText(ride.endTime).trim() ||
-            normalizePassengerText(ride.time).split("-")[1]?.trim() ||
-            "",
-        );
-        setRentalVehicleId(ride.fahrzeugId ?? null);
+        fillRentalForm(toRentalForm(ride));
         return;
       }
 
-      const rideDateValue = toDateInputValue(ride.date);
-      const seededForms = createInitialRideForms();
-      const rideFormKey: RideFormType =
-        ride.type === "theme" ? "theme" : "standard";
-      const themeDestination =
-        rideFormKey === "theme"
-          ? ride.stored?.destination || (ride.passengers[0]?.destinationAddress ?? "")
-          : "";
-      const passengersForEdit =
-        ride.passengers.length > 0
-          ? ride.passengers
-          : applyThemeDestinationToPassengers([createEmptyPassenger(1)], themeDestination);
-
-      const departureTime = normalizePassengerText(ride.time).trim();
-
-      seededForms[rideFormKey] = {
-        date: rideDateValue,
-        // A departure at the first pickup stays empty, so that it moves along when the pickups change.
-        departureTime:
-          departureTime === getEarliestPickupTime(ride.passengers) ? "" : departureTime,
-        // Somebody who has been deactivated is not in the list, but stays in the ride until the field is emptied.
-        driverName: ride.driverName || (ride.fahrerId ? "Fahrer nicht in der Liste" : ""),
-        fahrerId: ride.fahrerId,
-        fahrzeugId: ride.fahrzeugId,
-        endTime: normalizePassengerText(ride.endTime).trim(),
-        // Kept as saved, so that a ride ending on the following day, also after 24 hours, keeps its end.
-        endOnFollowingDay: ride.endOnFollowingDay ?? null,
-        themeTitle: rideFormKey === "theme" ? ride.title : "",
-        themeDestination,
-        remarks: ride.remarks,
-        tour: ride.tour ?? "",
-        passengers: passengersForEdit,
-        // A series is created with its first ride; a ride of a series changes this date unless chosen otherwise.
-        series: seededForms[rideFormKey].series,
-        seriesScope: "single",
-        includeChangedDates: false,
-        loadedRide: ride,
-      };
-
-      resetRentalForm(rideDateValue);
-      setRideFormsByType(seededForms);
+      resetRentalForm(toDateInputValue(ride.date));
+      setRideFormsByType({ ...createInitialRideForms(), [ride.type]: toRideForm(ride) });
     },
-    [clearRideMessages, resetRentalForm, resetRideForms],
+    [clearRideMessages, fillRentalForm, resetRentalForm, resetRideForms],
   );
+
+  const mergeCurrentRide = (current: CalendarRide): RideMergeResult | null => {
+    if (!rideInEdit) {
+      return null;
+    }
+
+    setRideInEdit(current);
+    if (rideType === "rental") {
+      const { form, ...result } = mergeRentalForms(toRentalForm(rideInEdit), rentalForm, toRentalForm(current), visibleFahrzeuge);
+      fillRentalForm(form);
+      return { ...result, formKey: rentalKey(form) };
+    }
+
+    const { form, ...result } = mergeRideForms(
+      toRideForm(rideInEdit), rideFormsByType[rideType], toRideForm(current), rideType, visibleFahrzeuge,
+    );
+    setRideFormsByType((forms) => ({ ...forms, [rideType]: form }));
+    return { ...result, formKey: form };
+  };
+
+  const getFormOpening = useCallback(() => formOpenings.current, []);
 
   const addPassengerField = useCallback(() => {
     if (rideType === "rental") {
@@ -681,6 +699,11 @@ export function useRideDialogState({
     setIsRideDialogOpen,
     rideInEditId,
     setRideInEditId,
+    rideInEdit,
+    mergeCurrentRide,
+    getFormOpening,
+    rideChangeNotice,
+    setRideChangeNotice,
     rideType,
     setRideType,
     rideFormsByType,

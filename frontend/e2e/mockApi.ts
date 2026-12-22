@@ -91,6 +91,10 @@ type Passenger = ReturnType<typeof passenger>
 
 export type Ride = {
   id: number
+  // F13: what the client has seen, sent back with every change. Here "changes of the ride"."check marks".
+  version: string
+  geaendertAm: string | null
+  geaendertVon: string | null
   titel: string
   datum: string
   datumBis: string | null
@@ -125,6 +129,9 @@ function later(time: string, minutes: number) {
 export function ride(id: number, date: string, start: string, overrides: Partial<Ride> = {}, minutes = 60): Ride {
   return {
     id,
+    version: '1.0',
+    geaendertAm: null,
+    geaendertVon: null,
     titel: 'Einkaufsfahrt',
     datum: `${date}T00:00:00`,
     datumBis: null,
@@ -224,7 +231,16 @@ const drivers = [{
 // role 'disponent' plans the rides: the day plan shows editing and deleting.
 type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' }
 
-export type MockApi = { unhandled: string[] }
+type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
+
+export type MockApi = {
+  unhandled: string[]
+  // F13: somebody else changes a ride, or deletes it, while the page is open.
+  changeRide: (id: number, changes: Partial<Ride>, aenderungen: Change[]) => void
+  deleteRide: (id: number) => void
+}
+
+export const colleague = 'Vera Vertretung'
 
 // Answers all requests to /api/ like the backend would for a driver; anything not covered is
 // answered with 404 and listed in unhandled, so that a test can fail on it.
@@ -232,14 +248,34 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   let session = signedIn
   const rides = buildRides()
   const profile = { ...driver, fahrer: { ...driver.fahrer }, activeRole: role, roles: [role] }
-  const state: MockApi = { unhandled: [] }
+  // F13: the changes of the rides, newest first, each with the count of changes it led to.
+  const history = rides.map(({ id }) => ({
+    rideId: id, count: 1, entry: { zeitpunkt: `${today()}T05:00:00Z`, person: 'Disposition Test' as string | null, art: 'Angelegt', aenderungen: [] as Change[] },
+  }))
+  const countOf = (version: string) => Number(version.split('.')[0])
+  const countChange = (target: Ride, person: string, aenderungen: Change[]) => {
+    const [changes, checkMarks] = target.version.split('.').map(Number)
+    const zeitpunkt = `${today()}T06:00:00Z`
+    Object.assign(target, { version: `${changes + 1}.${checkMarks}`, geaendertAm: zeitpunkt, geaendertVon: person })
+    history.unshift({ rideId: target.id, count: changes + 1, entry: { zeitpunkt, person, art: 'Geaendert', aenderungen } })
+  }
+  const deleteRide = (id: number) => { rides.splice(rides.findIndex(entry => entry.id === id), 1) }
+  const state: MockApi = {
+    unhandled: [],
+    changeRide: (id, changes, aenderungen) => {
+      const target = rides.find(entry => entry.id === id)!
+      Object.assign(target, changes)
+      countChange(target, colleague, aenderungen)
+    },
+    deleteRide,
+  }
 
   const json = (route: Route, body: unknown, status = 200) =>
     route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const request = route.request()
-    const { pathname } = new URL(request.url())
+    const { pathname, searchParams } = new URL(request.url())
     const method = request.method()
     const key = `${method} ${pathname}`
 
@@ -280,11 +316,45 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
     if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
 
-    // "Bearbeiten" loads the ride again before the form opens.
+    // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.
+    const refuseOutdated = (target: Ride) => {
+      const version = searchParams.get('version')
+      if (!version) return json(route, { title: 'Stand der Fahrt fehlt', detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }, 428)
+      if (countOf(version) === countOf(target.version)) return null
+      return json(route, {
+        title: 'Fahrt inzwischen geändert',
+        detail: 'Diese Fahrt wurde inzwischen geändert. Bitte prüfe den aktuellen Stand und versuche es dann noch einmal.',
+        inzwischenGeaendert: true,
+        vonDir: false,
+      }, 409)
+    }
+
+    // "Bearbeiten" and "Löschen" load the ride again first. Drivers do so when a tick is refused.
     const single = pathname.match(/^\/api\/v1\/rides\/(\d+)$/)
-    if (single && method === 'GET' && role === 'disponent') {
+    if (single && (method === 'GET' || (role === 'disponent' && ['PUT', 'DELETE'].includes(method)))) {
       const target = rides.find(entry => entry.id === Number(single[1]))
-      return target ? json(route, target) : json(route, { message: 'Nicht gefunden.' }, 404)
+      if (!target) return json(route, 'Fahrt wurde nicht gefunden.', 404)
+      if (method === 'GET') return json(route, target)
+
+      const refused = refuseOutdated(target)
+      if (refused) return refused
+      if (method === 'DELETE') {
+        deleteRide(target.id)
+        return json(route, 'Fahrt wurde gelöscht.')
+      }
+
+      // The passengers stay as they are, apart from the number to call.
+      const { fahrt, teilnehmer } = request.postDataJSON() as { fahrt: Partial<Ride>; teilnehmer: Array<{ id: number | null; telefonnummer: string }> }
+      Object.assign(target, { ...fahrt, datum: `${fahrt.datum}T00:00:00` })
+      for (const item of target.teilnehmer) Object.assign(item, { telefonnummer: teilnehmer.find(({ id }) => id === item.id)?.telefonnummer })
+      countChange(target, 'Disposition Test', [{ feld: 'Bemerkungen', alt: null, neu: null, fahrgast: null }])
+      return json(route, target)
+    }
+
+    const changes = pathname.match(/^\/api\/v1\/rides\/(\d+)\/history$/)
+    if (changes && method === 'GET' && role === 'disponent') {
+      const since = countOf(searchParams.get('since') ?? '0')
+      return json(route, history.filter(({ rideId, count }) => rideId === Number(changes[1]) && count > since).map(({ entry }) => entry))
     }
 
     const registration = pathname.match(/^\/api\/v1\/rides\/(\d+)\/self-registration$/)
@@ -292,6 +362,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const target = rides.find(entry => entry.id === Number(registration[1]))
       if (!target) return json(route, { message: 'Nicht gefunden.' }, 404)
       const signUp = method === 'POST'
+      const refused = refuseOutdated(target)
+      if (refused) return refused
+      countChange(target, driver.username, [{ feld: 'Fahrer', alt: signUp ? null : 'Erika Beispiel', neu: signUp ? 'Erika Beispiel' : null, fahrgast: null }])
       Object.assign(target, signUp
         ? { fahrerId: 7, fahrerEingetragen: true, status: 'Zugewiesen', nurUebersicht: false }
         : { fahrerId: null, fahrerEingetragen: false, status: 'Offen', nurUebersicht: true })
@@ -304,7 +377,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const owner = rides.find(entry => entry.teilnehmer.some(item => item.id === Number(completion[1])))
       const item = owner?.teilnehmer.find(entry => entry.id === Number(completion[1]))
       if (!owner || !item) return json(route, { message: 'Nicht gefunden.' }, 404)
+      const refused = refuseOutdated(owner)
+      if (refused) return refused
       item.istAbgehakt = istAbgehakt
+      // A form that is open somewhere stays valid.
+      owner.version = `${countOf(owner.version)}.${Number(owner.version.split('.')[1]) + 1}`
       return json(route, owner)
     }
 

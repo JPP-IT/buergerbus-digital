@@ -58,6 +58,7 @@ public static partial class FahrtenEndpoints
 
             var ride = await db.Fahrten
                 .Include(f => f.Fahrzeug)
+                .Include(f => f.Serie)
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Fahrgast)
                 .Include(f => f.Teilnehmer)
@@ -85,24 +86,27 @@ public static partial class FahrtenEndpoints
         .RequireAuthorization();
     }
 
-    // Admins plan rides for every initiative, so the creator may belong to another one. As part of the
-    // ride query the filter for the initiative would then hide the whole ride; only the name is read here.
+    // Admins plan rides for every initiative, so whoever created or changed a ride may belong to another one. As part
+    // of the ride query the filter for the initiative would then hide the whole ride; only the names are read here.
     private static async Task<List<FahrtenDto>> ToDtosAsync(
         AppDbContext db, IReadOnlyCollection<Fahrten> rides, int defaultDurationMinutes)
     {
-        var creatorIds = rides.Select(ride => ride.AngelegtVonUserId).Distinct().ToList();
+        var userIds = rides.Select(ride => ride.AngelegtVonUserId).Concat(rides.Select(ride => ride.GeaendertVonUserId).OfType<int>()).Distinct().ToList();
         var names = await db.Benutzer.AcrossInitiatives()
-            .Where(user => creatorIds.Contains(user.Id))
+            .Where(user => userIds.Contains(user.Id))
             .Select(user => new { user.Id, user.Nutzername })
             .ToDictionaryAsync(user => user.Id, user => user.Nutzername);
-        var seriesIds = rides.Select(ride => ride.SerieId).OfType<int>().Distinct().ToList();
+        // The version of the series has to be as old as the ride. Read later, it could hide a change made in between, so
+        // the queries of the endpoints read both together. Here are only rides that are locked.
+        var seriesIds = rides.Where(ride => ride.Serie is null).Select(ride => ride.SerieId).OfType<int>().Distinct().ToList();
         var series = seriesIds.Count == 0 ? new Dictionary<int, FahrtSerie>() : await db.FahrtSerien.AsNoTracking()
             .Where(item => seriesIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id);
 
         return rides.Select(ride => FahrtenMapper.ToDto(ride,
             names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty), defaultDurationMinutes,
-            ride.SerieId is int seriesId ? series.GetValueOrDefault(seriesId) : null)).ToList();
+            ride.Serie ?? (ride.SerieId is int seriesId ? series.GetValueOrDefault(seriesId) : null),
+            ride.GeaendertVonUserId is int userId ? names.GetValueOrDefault(userId) : null)).ToList();
     }
 
     private static async Task<int?> ResolveFahrerIdAsync(AppDbContext db, int? userId)
@@ -159,6 +163,7 @@ public static partial class FahrtenEndpoints
 
         var query = db.Fahrten
             .Include(f => f.Fahrzeug)
+            .Include(f => f.Serie)
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Fahrgast)
             .Include(f => f.Teilnehmer)

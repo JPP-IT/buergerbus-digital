@@ -87,8 +87,8 @@ function DashboardPage() {
   const [nextRideId, setNextRideId] = useState(1);
   // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
   const [rideNotice, setRideNotice] = useState<string | null>(null);
-  // Counts the openings of the ride form: an answer for "Bearbeiten" that arrives after the day was closed or
-  // another ride was opened is out of date and is dropped.
+  // Counts the openings of the ride form and of the question whether to delete: an answer for "Bearbeiten" or
+  // "Löschen" that arrives after the day was closed or another ride was opened is out of date and is dropped.
   const rideFormOpenings = useRef(0);
   // On a phone the page may be scrolled down to the day when the dialog closes: the notice comes into view.
   const rideNoticeRef = useRef<HTMLDivElement>(null);
@@ -130,6 +130,11 @@ function DashboardPage() {
   const {
     rideInEditId,
     setRideInEditId,
+    rideInEdit,
+    mergeCurrentRide,
+    getFormOpening,
+    rideChangeNotice,
+    setRideChangeNotice,
     isRideDialogOpen,
     setIsRideDialogOpen,
     rideType,
@@ -201,6 +206,7 @@ function DashboardPage() {
   const {
     saveRide,
     loadCurrentRide,
+    loadCurrentState,
     confirmDeleteRide,
     toggleDriverSelfAssignment,
     canToggleDriverAssignment,
@@ -214,6 +220,10 @@ function DashboardPage() {
 
     rideInEditId,
     setRideInEditId,
+    rideInEdit,
+    mergeCurrentRide,
+    getFormOpening,
+    setRideChangeNotice,
     setIsRideDialogOpen,
 
     rideType,
@@ -337,16 +347,29 @@ function DashboardPage() {
     );
   }
 
-  // Fahrt bearbeiten oder löschen. Das Formular startet mit dem aktuellen Stand der Fahrt. Bis er geladen ist,
-  // bleibt der Tagesplan offen; eine überholte Antwort wird verworfen.
+  // Fahrt bearbeiten oder löschen. Formular und Rückfrage starten mit dem aktuellen Stand der Fahrt. Bis er
+  // geladen ist, bleibt der Tagesplan offen; eine überholte Antwort wird verworfen.
+  async function loadLatest(ride: CalendarRide): Promise<CalendarRide | null> {
+    const opening = ++rideFormOpenings.current;
+    const isOutdated = () => opening !== rideFormOpenings.current;
+    try {
+      const current = await loadCurrentRide(ride);
+      return isOutdated() ? null : current;
+    } catch (error) {
+      if (isOutdated()) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async function openEditRideDialog(ride: CalendarRide) {
     if (isRideCrudRestricted) {
       return;
     }
 
-    const opening = ++rideFormOpenings.current;
-    const current = await loadCurrentRide(ride);
-    if (opening !== rideFormOpenings.current) {
+    const current = await loadLatest(ride);
+    if (!current) {
       return;
     }
 
@@ -356,14 +379,16 @@ function DashboardPage() {
     loadRideIntoDialog(current);
   }
 
-  function requestDeleteRide(ride: CalendarRide) {
+  // Who asks to delete no longer waits for the ride that "Bearbeiten" is loading.
+  async function requestDeleteRide(ride: CalendarRide) {
     if (isRideCrudRestricted) {
       return;
     }
 
-    // Who asks to delete no longer waits for the ride that "Bearbeiten" is loading.
-    rideFormOpenings.current += 1;
-    setRidePendingDelete(ride);
+    const current = await loadLatest(ride);
+    if (current) {
+      setRidePendingDelete(current);
+    }
   }
 
   function cancelDeleteRide() {
@@ -581,6 +606,7 @@ function DashboardPage() {
         activeRideForm={activeRideForm}
         rideSaveError={rideSaveError}
         rideOverlapWarning={rideOverlapWarning}
+        rideChangeNotice={rideChangeNotice}
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
         fahrerListe={fahrerListe}
@@ -612,6 +638,7 @@ function DashboardPage() {
         addPassengerField={addPassengerField}
         removePassengerField={removePassengerField}
         saveRide={saveRide}
+        loadCurrentState={loadCurrentState}
       />
     </main>
   );

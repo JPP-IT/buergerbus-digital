@@ -256,7 +256,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         var path = $"/api/v1/rides/{ride.Id}/self-registration";
 
         using var registration = await driver.PostAsync(path, null);
-        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, registration);
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, registration);
         await AssertForbiddenAsync(driver.DeleteAsync(path));
 
         Assert.Equal(("Zugewiesen", colleague), await StatusAndDriverAsync(ride.Id));

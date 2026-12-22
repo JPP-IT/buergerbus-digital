@@ -101,6 +101,31 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    test('changes of somebody else', { tag: '@F13' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      const change = [{ feld: 'Abfahrt', alt: '08:45', neu: '08:30', fahrgast: null }, { feld: 'Telefon', alt: null, neu: null, fahrgast: 'Anna Testperson' }]
+      api.changeRide(1, {}, change)
+      await page.goto('/dashboard')
+
+      const day = await openToday(page)
+      const own = day.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Arztfahrt und Einkauf mit Rückfahrt' }) })
+      await own.getByRole('button', { name: 'Verlauf anzeigen' }).click()
+      await expect(own.getByText('Abfahrt: 08:30 (vorher 08:45)')).toBeVisible()
+      await expectReadable(page)
+
+      await own.getByRole('button', { name: 'Bearbeiten' }).click()
+      const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+      await form.getByRole('textbox', { name: 'Bemerkungen' }).fill('Bitte zweimal klingeln.')
+      api.changeRide(1, { bemerkung: 'Bitte anrufen.' }, change)
+      await form.getByRole('button', { name: 'Änderungen übernehmen' }).click()
+      await expect(form.getByRole('alert')).toContainText('Anna Testperson: Telefon geändert')
+      await expectReadable(page)
+      await form.getByRole('button', { name: 'Aktuellen Stand laden' }).click()
+      await expect(form.getByRole('alert')).toContainText('Bemerkungen: Bitte anrufen.')
+      await expectReadable(page)
+    })
+
     test('own ride of a driver', { tag: '@F20' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/dashboard')

@@ -30,13 +30,13 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
         };
 
         var saved = await SaveAsync(Edit(changed), ride.Id);
-        AssertSame(changed with { Belegung = saved.Belegung, GeplantesEnde = changed.Endzeit }, saved);
+        AssertSameContent(changed with { Belegung = saved.Belegung, GeplantesEnde = changed.Endzeit }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
 
         // And back, with everything that may be empty.
         var emptied = before with { DatumBis = null, Bemerkung = null, FahrerId = null };
-        AssertSame(emptied, await SaveAsync(Edit(emptied), ride.Id));
-        AssertSame(emptied, await ReadRideAsync(ride.Id));
+        AssertSameContent(emptied, await SaveAsync(Edit(emptied), ride.Id));
+        AssertSameContent(emptied, await ReadRideAsync(ride.Id));
         var theme = await SaveAsync(Edit(emptied) with { Fahrt = Edit(emptied).Fahrt with { Fahrttyp = "theme" } }, ride.Id);
         Assert.Equal("Themenfahrt", theme.Status);
     }
@@ -193,7 +193,7 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
             await ApiAssert.StatusAsync(HttpStatusCode.OK, registration);
         using (var leaving = await client.DeleteAsync($"/api/v1/rides/{ride.Id}/self-registration"))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, leaving);
-        AssertSame(ride, await ReadRideAsync(ride.Id));
+        AssertSameContent(ride, await ReadRideAsync(ride.Id));
         Assert.Equal(["TripSelfRegistered"], (await MailsAsync(email)).Select(mail => mail.Split(':')[0]));
 
         foreach (var _ in new[] { 1, 2 })
@@ -201,7 +201,7 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
             using var assigned = await AssignAsync(ride.Id, $"driver/{driver}");
             await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
         }
-        AssertSame(ride with { FahrerId = driver, FahrerEingetragen = true, Status = "Zugewiesen" }, await ReadRideAsync(ride.Id));
+        AssertSameContent(ride with { FahrerId = driver, FahrerEingetragen = true, Status = "Zugewiesen" }, await ReadRideAsync(ride.Id));
         Assert.Equal(["TripSelfRegistered", "TripDriverAssigned"], (await MailsAsync(email)).Select(mail => mail.Split(':')[0]));
 
         var old = await AddVehicleAsync(capacity: 4, isActive: false);

@@ -4,6 +4,7 @@ import {
   createFahrt,
   createFahrtSerie,
   getFahrt,
+  getFahrtVerlauf,
   updateFahrt,
   updateFahrtSerie,
   deleteFahrt,
@@ -11,6 +12,8 @@ import {
   updateFahrtteilnehmerAbgehakt,
   meldeFahrerAn,
   meldeFahrerAb,
+  NotFoundError,
+  RideChangedError,
   RideOverlapError,
   type BackendFahrtSerieDto,
   type WriteOptions,
@@ -31,7 +34,8 @@ import type {
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { isNetworkError, NETWORK_ERROR_MESSAGE } from "../../../services/errorMessage";
 import type { RideFormState } from "../types/rideFormTypes";
-import type { RideOverlapWarning } from "./useRideDialogState";
+import type { RideChangeNotice, RideMergeResult, RideOverlapWarning } from "./useRideDialogState";
+import { RIDE_DELETED_MESSAGE } from "../utils/rideHistory";
 import { describeSeriesDeletion, describeSeriesResult, toSeriesRuleDto, validateSeriesRule } from "../utils/rideSeries";
 
 // What a deletion removes: the ride, or with a series also the following dates or all of them.
@@ -61,6 +65,12 @@ type UseDashboardRideActionsParams = {
 
   rideInEditId: number | null;
   setRideInEditId: Dispatch<SetStateAction<number | null>>;
+  // The ride the form is based on, see useRideDialogState. Its version is sent with the change, never the one in
+  // the calendar: that is loaded again after a refusal, and a second try would then overwrite the other change.
+  rideInEdit: CalendarRide | null;
+  mergeCurrentRide: (current: CalendarRide) => RideMergeResult | null;
+  getFormOpening: () => number;
+  setRideChangeNotice: Dispatch<SetStateAction<RideChangeNotice | null>>;
   setIsRideDialogOpen: Dispatch<SetStateAction<boolean>>;
 
   rideType: RideType;
@@ -117,12 +127,19 @@ export function normalizeErrorMessage(error: unknown) {
   return rawMessage.replace(/^"|"$/g, "").replace(/^Error:\s*/i, "");
 }
 
+const isRideDeleted = (rideId: number) =>
+  getFahrt(rideId).then(() => false, (error: unknown) => error instanceof NotFoundError);
+
 export function useDashboardRideActions({
   isRideCrudRestricted,
   calendarRides,
   setCalendarRides,
   rideInEditId,
   setRideInEditId,
+  rideInEdit,
+  mergeCurrentRide,
+  getFormOpening,
+  setRideChangeNotice,
   setIsRideDialogOpen,
   rideType,
   activeRideForm,
@@ -181,8 +198,8 @@ export function useDashboardRideActions({
 
       await runAndReload(() =>
         isRideAssignedToDriver(ride, currentDriverIdentity)
-          ? meldeFahrerAb(ride.id)
-          : meldeFahrerAn(ride.id),
+          ? meldeFahrerAb(ride.id, ride.version)
+          : meldeFahrerAn(ride.id, ride.version),
       );
     },
     [canSelfRegisterAsDriver, currentDriverIdentity, runAndReload],
@@ -202,9 +219,28 @@ export function useDashboardRideActions({
     [canManageAsStaff],
   );
 
+  // A driver ticks off a person. If something else in the ride has changed since the day was opened, such as a
+  // remark, that is still right: tried again once with the current state, without a word.
   const togglePassengerCompleted = useCallback(
-    (passengerId: number, checked: boolean) =>
-      runAndReload(() => updateFahrtteilnehmerAbgehakt(passengerId, checked)),
+    (ride: CalendarRide, passengerId: number, checked: boolean) =>
+      runAndReload(async () => {
+        try {
+          await updateFahrtteilnehmerAbgehakt(passengerId, ride.version, checked);
+        } catch (error) {
+          if (!(error instanceof RideChangedError)) {
+            throw error;
+          }
+
+          const current = await getFahrt(ride.id).then(mapBackendRideToCalendarRide, () => null);
+          const [shown, now] = [ride, current].map((item) =>
+            item?.passengers.find((passenger) => passenger.id === passengerId));
+          if (!current || !now || now.name !== shown?.name || Boolean(now.istAbgehakt) === checked) {
+            throw error;
+          }
+
+          await updateFahrtteilnehmerAbgehakt(passengerId, current.version, checked);
+        }
+      }),
     [runAndReload],
   );
 
@@ -215,17 +251,28 @@ export function useDashboardRideActions({
       return null;
     }
 
-    const rideId = ridePendingDelete.id;
+    const { id: rideId, version } = ridePendingDelete;
     let notice: string | null = null;
+    let isDone = false;
 
-    if (scope === "single") {
-      await deleteFahrt(rideId);
-      setCalendarRides((current) => current.filter((ride) => ride.id !== rideId));
-    } else {
+    try {
       await runAndReload(async () => {
-        const result = await deleteFahrtSerie(rideId, scope === "all");
-        notice = describeSeriesDeletion(result.geloescht, result.behalten, scope === "all");
+        if (scope === "single") {
+          await deleteFahrt(rideId, version);
+          setCalendarRides((current) => current.filter((ride) => ride.id !== rideId));
+        } else {
+          const result = await deleteFahrtSerie(rideId, version, scope === "all");
+          notice = describeSeriesDeletion(result.geloescht, result.behalten, scope === "all");
+        }
+        isDone = true;
       });
+    } catch (error) {
+      const isGone = error instanceof NotFoundError;
+      // The question was about a ride that is gone or has changed. Asked again, it is about the current one.
+      if (isDone || isGone || error instanceof RideChangedError) {
+        setRidePendingDelete(null);
+      }
+      throw isGone ? new Error(RIDE_DELETED_MESSAGE, { cause: error }) : error;
     }
 
     if (rideInEditId === rideId) {
@@ -246,12 +293,84 @@ export function useDashboardRideActions({
 
   // The ride may have been changed by somebody else. Opening it again has to show that.
   const reportRefusedChange = useCallback(
-    async (error: unknown) => {
-      setRideSaveError(normalizeErrorMessage(error));
+    async (error: unknown, status: RideStatus | undefined, isStillOpen: () => boolean) => {
+      if (rideInEdit && error instanceof RideChangedError) {
+        setRideChangeNotice({ kind: "conflict", ride: rideInEdit, message: error.message, changes: [], isDraft: status === "saved" });
+        // The notice does not wait for what was changed, and does without it when it cannot be loaded.
+        void getFahrtVerlauf(rideInEdit.id, rideInEdit.version).then(
+          (changes) => setRideChangeNotice((notice) =>
+            notice?.kind === "conflict" && notice.ride === rideInEdit ? { ...notice, changes } : notice),
+          () => undefined,
+        );
+        void reloadFahrten().catch(() => undefined);
+        return;
+      }
+
+      // Other than the ride, a vehicle or a passenger that is gone can be replaced in the form.
+      const isDeleted = rideInEdit && error instanceof NotFoundError && await isRideDeleted(rideInEdit.id);
+      if (isStillOpen()) {
+        if (isDeleted) {
+          setRideChangeNotice({ kind: "deleted", ride: rideInEdit });
+        } else {
+          setRideSaveError(normalizeErrorMessage(error));
+        }
+      }
       await reloadFahrten().catch(() => undefined);
     },
-    [reloadFahrten, setRideSaveError],
+    [reloadFahrten, rideInEdit, setRideChangeNotice, setRideSaveError],
   );
+
+  // After a refusal: the form gets the current state of the ride and keeps the own entries. It is only saved with
+  // the normal button, once the planner has seen both together.
+  const loadCurrentState = async () => {
+    if (!rideInEdit) {
+      return;
+    }
+
+    const opening = getFormOpening();
+    let current: CalendarRide;
+    try {
+      current = mapBackendRideToCalendarRide(await getFahrt(rideInEdit.id), fahrerListe);
+    } catch (error) {
+      if (opening !== getFormOpening()) {
+        return;
+      }
+
+      if (error instanceof NotFoundError) {
+        setRideChangeNotice({ kind: "deleted", ride: rideInEdit });
+        await reloadFahrten().catch(() => undefined);
+      } else {
+        setRideChangeNotice((notice) =>
+          notice?.kind === "conflict" ? { ...notice, error: normalizeErrorMessage(error) } : notice);
+      }
+      return;
+    }
+
+    if (opening !== getFormOpening()) {
+      return;
+    }
+
+    setCalendarRides((rides) => rides.map((item) => (item.id === current.id ? current : item)));
+    const merge = mergeCurrentRide(current);
+    if (!merge) {
+      return;
+    }
+
+    setRideSaveError(null);
+    // It was about the ride as it was before.
+    setRideOverlapWarning(null);
+    // With the ride as it was, the refusal was about another date of the series. Only its message says which one.
+    const isUnchanged = JSON.stringify({ ...current, version: "" }) === JSON.stringify({ ...rideInEdit, version: "" });
+    setRideChangeNotice((notice) => ({
+      ...merge,
+      kind: "reloaded",
+      ride: current,
+      message: isUnchanged && notice?.kind === "conflict" ? notice.message : null,
+      // Publishing a draft is a change too, also without another one in the form.
+      hasOwnChanges: merge.hasOwnChanges
+        || (notice?.kind === "conflict" && notice.isDraft !== (current.status === "saved")),
+    }));
+  };
 
   // Overlaps are not an error: the dialog shows them and saves again with the confirmation.
   const showOverlaps = useCallback(
@@ -269,25 +388,34 @@ export function useDashboardRideActions({
 
   // A series changes several rides at once, so the calendar loads them again. Dates that were left out are no
   // error, but the planner has to know about them, or it looks as if all of them had changed.
-  const finishSeries = useCallback(async (result?: BackendFahrtSerieDto) => {
+  const finishSeries = useCallback(async (isStillOpen: () => boolean, result?: BackendFahrtSerieDto) => {
     await reloadFahrten().catch(() => undefined);
     setRideNotice?.(result ? describeSeriesResult(result.unveraendert ?? 0, result.fahrerBehalten ?? 0) : null);
+    if (!isStillOpen()) {
+      return;
+    }
+
     setRideInEditId(null);
     setIsRideDialogOpen(false);
   }, [reloadFahrten, setIsRideDialogOpen, setRideInEditId, setRideNotice]);
 
   // The form starts from the ride as it is now: a driver may have entered themselves since the calendar was
   // loaded, and saving an older state would take them out again. Without an answer it opens with what the
-  // calendar shows; the server checks the rest when it is saved.
+  // calendar shows; the server checks the rest when it is saved. The question whether to delete starts the same way.
   const loadCurrentRide = useCallback(async (ride: CalendarRide) => {
     try {
       const current = mapBackendRideToCalendarRide(await getFahrt(ride.id), fahrerListe);
       setCalendarRides((rides) => rides.map((item) => (item.id === ride.id ? current : item)));
       return current;
-    } catch {
-      return ride;
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) {
+        return ride;
+      }
+
+      await reloadFahrten().catch(() => undefined);
+      throw new Error(RIDE_DELETED_MESSAGE, { cause: error });
     }
-  }, [fahrerListe, setCalendarRides]);
+  }, [fahrerListe, reloadFahrten, setCalendarRides]);
 
   const saveRide = useCallback(
     async (statusOverride?: RideStatus, options?: WriteOptions) => {
@@ -297,6 +425,22 @@ export function useDashboardRideActions({
 
       setRideSaveError(null);
       setRideOverlapWarning(null);
+      setRideChangeNotice(null);
+      const version = rideInEdit?.version ?? "";
+      // The form can be closed before the answer arrives, and another one opened. That one is left alone.
+      const opening = getFormOpening();
+      const isStillOpen = () => opening === getFormOpening();
+      const reportError = async (error: unknown) => {
+        if (!isStillOpen() || showOverlaps(error, statusOverride)) {
+          return;
+        }
+
+        if (rideInEditId !== null) {
+          await reportRefusedChange(error, statusOverride, isStillOpen);
+        } else {
+          setRideSaveError(normalizeErrorMessage(error));
+        }
+      };
 
       if (rideType === "rental") {
         if (!rentalDateFrom || !rentalDateTo) {
@@ -343,11 +487,9 @@ export function useDashboardRideActions({
           let response;
 
           try {
-            response = await updateFahrt(rideInEditId, payload, options);
+            response = await updateFahrt(rideInEditId, version, payload, options);
           } catch (error) {
-            if (!showOverlaps(error, statusOverride)) {
-              await reportRefusedChange(error);
-            }
+            await reportError(error);
             return;
           }
 
@@ -358,6 +500,9 @@ export function useDashboardRideActions({
               ride.id === rideInEditId ? backendRide : ride,
             ),
           );
+          if (!isStillOpen()) {
+            return;
+          }
 
           setExpandedRideIds((current) =>
             current.filter((id) => id !== rideInEditId),
@@ -409,9 +554,7 @@ export function useDashboardRideActions({
         try {
           createdRide = await createFahrt(payload, options);
         } catch (error) {
-          if (!showOverlaps(error, statusOverride)) {
-            setRideSaveError(normalizeErrorMessage(error));
-          }
+          await reportError(error);
           return;
         }
 
@@ -422,6 +565,9 @@ export function useDashboardRideActions({
 
         setCalendarRides((current) => [...current, backendRide]);
         setNextRideId((current) => current + 1);
+        if (!isStillOpen()) {
+          return;
+        }
 
         setSelectedDate(startDate);
         setCurrentMonth(
@@ -526,29 +672,25 @@ export function useDashboardRideActions({
         if (loadedRide?.series && activeRideForm.seriesScope === "following") {
           let changed;
           try {
-            changed = await updateFahrtSerie(rideInEditId, {
+            changed = await updateFahrtSerie(rideInEditId, version, {
               ...payload,
               einzelnGeaenderteEinbeziehen: activeRideForm.includeChangedDates,
             }, options);
           } catch (error) {
-            if (!showOverlaps(error, statusOverride)) {
-              await reportRefusedChange(error);
-            }
+            await reportError(error);
             return;
           }
 
-          await finishSeries(changed);
+          await finishSeries(isStillOpen, changed);
           return;
         }
 
         let response;
 
         try {
-          response = await updateFahrt(rideInEditId, payload, options);
+          response = await updateFahrt(rideInEditId, version, payload, options);
         } catch (error) {
-          if (!showOverlaps(error, statusOverride)) {
-            await reportRefusedChange(error);
-          }
+          await reportError(error);
           return;
         }
 
@@ -559,6 +701,9 @@ export function useDashboardRideActions({
             ride.id === rideInEditId ? backendRide : ride,
           ),
         );
+        if (!isStillOpen()) {
+          return;
+        }
 
         setRideInEditId(null);
         setIsRideDialogOpen(false);
@@ -612,13 +757,11 @@ export function useDashboardRideActions({
         try {
           await createFahrtSerie({ ...payload, regel: seriesRule }, options);
         } catch (error) {
-          if (!showOverlaps(error, statusOverride)) {
-            setRideSaveError(normalizeErrorMessage(error));
-          }
+          await reportError(error);
           return;
         }
 
-        await finishSeries();
+        await finishSeries(isStillOpen);
         return;
       }
 
@@ -627,9 +770,7 @@ export function useDashboardRideActions({
       try {
         createdRide = await createFahrt(payload, options);
       } catch (error) {
-        if (!showOverlaps(error, statusOverride)) {
-          setRideSaveError(normalizeErrorMessage(error));
-        }
+        await reportError(error);
         return;
       }
 
@@ -639,6 +780,9 @@ export function useDashboardRideActions({
       );
 
       setCalendarRides((current) => [...current, backendRide]);
+      if (!isStillOpen()) {
+        return;
+      }
 
       setRideInEditId(null);
       setIsRideDialogOpen(false);
@@ -647,6 +791,9 @@ export function useDashboardRideActions({
       isRideCrudRestricted,
       setRideSaveError,
       setRideOverlapWarning,
+      setRideChangeNotice,
+      rideInEdit,
+      getFormOpening,
       reportRefusedChange,
       showOverlaps,
       finishSeries,
@@ -679,6 +826,7 @@ export function useDashboardRideActions({
   return {
     saveRide,
     loadCurrentRide,
+    loadCurrentState,
     confirmDeleteRide,
     toggleDriverSelfAssignment,
     canToggleDriverAssignment,

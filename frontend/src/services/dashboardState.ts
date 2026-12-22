@@ -23,6 +23,9 @@ type DashboardStateSnapshot = {
 
 export type BackendFahrtDto = {
   id: number
+  version: string
+  geaendertAm: string | null
+  geaendertVon: string | null
   titel: string
   datum: string
   datumBis: string | null
@@ -285,6 +288,9 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
 
   return {  
     id: dto.id,
+    version: dto.version,
+    changedAt: dto.geaendertAm,
+    changedByName: dto.geaendertVon,
     date: parseLocalDate(dto.datum),
     dateBis: dto.datumBis ? parseLocalDate(dto.datumBis) : null,
     type,

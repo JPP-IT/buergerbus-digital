@@ -296,7 +296,8 @@ public static class FahrgastEndpoints
         app.MapDelete("/api/v1/passengers/{id:int}", async (
             int id,
             HttpContext httpContext,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             var principal = httpContext.User;
@@ -314,17 +315,8 @@ public static class FahrgastEndpoints
 
             // Somebody may be entering the passenger in a ride at this moment. That request locks the ride first
             // and then the passenger, so the order is the same here.
-            var rideIds = await db.FahrtTeilnehmer.AcrossInitiatives()
-                .Where(passenger => passenger.FahrgastId == id)
-                .Select(passenger => passenger.FahrtId)
-                .Distinct().Order().ToListAsync();
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            foreach (var rideId in rideIds)
-            {
-                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrten WHERE Id = {rideId} FOR UPDATE");
-            }
-
-            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {id} FOR UPDATE");
+            await FahrtenEndpoints.LockRidesAsync(db, ride => ride.Teilnehmer.Any(passenger => passenger.FahrgastId == id),
+                () => db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {id} FOR UPDATE"));
 
             var fahrgast = await db.Fahrgaeste
                 .FirstOrDefaultAsync(f => f.Id == id);
@@ -340,7 +332,10 @@ public static class FahrgastEndpoints
             }
 
             await SoftDeleteFahrgastAsync(id, fahrgast, db);
-            await transaction.CommitAsync();
+            // An older form still has the data that is deleted now.
+            await FahrtenEndpoints.ChangeRidesAsync(db, audit, "PassengerDataDeleted", AuthUtils.GetUserId(principal),
+                ride => ride.Teilnehmer.Any(passenger => passenger.FahrgastId == id), new FahrtenEndpoints.RideChange("Fahrgastdaten gelöscht"));
+            await db.Database.CommitTransactionAsync();
 
             return Results.Ok("Fahrgast wurde deaktiviert und anonymisiert.");
         })

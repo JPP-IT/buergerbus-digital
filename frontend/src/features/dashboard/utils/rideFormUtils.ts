@@ -1,5 +1,6 @@
-import type { PassengerForm, PassengerTimeField, RideType } from '../../../types/DashboardRide'
-import type { FollowingDayTarget, RideFormState, RideFormType } from '../types/rideFormTypes'
+import type { CalendarRide, PassengerForm, PassengerTimeField, RideType } from '../../../types/DashboardRide'
+import type { FollowingDayTarget, RentalFormState, RideFormState, RideFormType } from '../types/rideFormTypes'
+import { toDateInputValue } from './dateUtils.ts'
 import {
   getPlannedRideEnd,
   isDateValue,
@@ -10,6 +11,7 @@ import {
   type RideTimestamp,
 } from './rideTimes.ts'
 import { createEmptySeriesForm } from './rideSeries.ts'
+import { getRentalEndTime, getRentalStartTime } from './timeUtils.ts'
 
 export function createEmptyPassenger(id: number): PassengerForm {
   return {
@@ -192,5 +194,50 @@ export function createInitialRideForms(): Record<RideFormType, RideFormState> {
   return {
     standard: createRideFormState(),
     theme: createRideFormState(),
+  }
+}
+
+/** The form of a standard or theme ride as it opens for a saved ride. */
+export function toRideForm(ride: CalendarRide): RideFormState {
+  const isTheme = ride.type === 'theme'
+  const themeDestination = isTheme
+    ? ride.stored?.destination || (ride.passengers[0]?.destinationAddress ?? '')
+    : ''
+  const departureTime = ride.time.trim()
+
+  return {
+    ...createRideFormState(),
+    date: toDateInputValue(ride.date),
+    // A departure at the first pickup stays empty, so that it moves along when the pickups change.
+    departureTime: departureTime === getEarliestPickupTime(ride.passengers) ? '' : departureTime,
+    // Somebody who has been deactivated is not in the list, but stays in the ride until the field is emptied.
+    driverName: ride.driverName || (ride.fahrerId ? 'Fahrer nicht in der Liste' : ''),
+    fahrerId: ride.fahrerId,
+    fahrzeugId: ride.fahrzeugId,
+    endTime: (ride.endTime ?? '').trim(),
+    // Kept as saved, so that a ride ending on the following day, also after 24 hours, keeps its end.
+    endOnFollowingDay: ride.endOnFollowingDay ?? null,
+    themeTitle: isTheme ? ride.title : '',
+    themeDestination,
+    remarks: ride.remarks,
+    tour: ride.tour ?? '',
+    passengers: ride.passengers.length > 0
+      ? ride.passengers
+      : applyThemeDestinationToPassengers([createEmptyPassenger(1)], themeDestination),
+    // A series is created with its first ride; a ride of a series changes this date unless chosen otherwise.
+    loadedRide: ride,
+  }
+}
+
+/** The form of a rental as it opens for a saved one. */
+export function toRentalForm(ride: CalendarRide): RentalFormState {
+  return {
+    name: ride.title,
+    dateFrom: toDateInputValue(ride.date),
+    dateTo: toDateInputValue(ride.dateBis ?? ride.date),
+    timeFrom: getRentalStartTime(ride.time),
+    timeTo: (ride.endTime ?? '').trim() || getRentalEndTime(ride.time),
+    vehicleId: ride.fahrzeugId,
+    remarks: ride.remarks,
   }
 }

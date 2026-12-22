@@ -30,6 +30,17 @@ export type RideFormState = {
   loadedRide: CalendarRide | null
 }
 
+// A rental has fields of its own.
+export type RentalFormState = {
+  name: string
+  dateFrom: string
+  dateTo: string
+  timeFrom: string
+  timeTo: string
+  vehicleId: number | null
+  remarks: string
+}
+
 export type SeriesScope = 'single' | 'following'
 
 // The text fields of the form. The series has its own setter.
