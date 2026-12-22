@@ -41,6 +41,40 @@ public sealed class PassengerApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.Equal(api.Data.InitiativeA, stored.InitiativeId);
     }
 
+    // The entry says who was deleted by whom, but not the name, which is deleted at that moment.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task DeletedPassengerWithoutARideIsInTheLogWithoutName()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var created = await CreatePassengerAsync(dispatcher, $"Delete-{Guid.NewGuid():N}");
+
+        using var response = await dispatcher.DeleteAsync($"/api/v1/passengers/{created.Id}");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var entry = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking().SingleAsync(item => item.EntityType == "Passenger" && item.EntityId == created.Id.ToString()));
+        var userId = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == TestAccounts.DisponentA.Email).Select(user => user.Id).SingleAsync());
+        Assert.Equal(("Deleted", "Success", (int?)userId, (int?)api.Data.InitiativeA), (entry.Action, entry.Result, entry.UserId, entry.InitiativeId));
+        Assert.Null(entry.MetadataJson);
+    }
+
+    // Without the entry nothing is deleted.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task PassengerIsNotDeletedWithoutALogEntry()
+    {
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var created = await CreatePassengerAsync(dispatcher, $"Keep-{Guid.NewGuid():N}");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => api.WithoutLogEntryAsync("Deleted", async () =>
+        {
+            using var response = await dispatcher.DeleteAsync($"/api/v1/passengers/{created.Id}");
+            return response.EnsureSuccessStatusCode();
+        }));
+
+        Assert.Equal(created.Nachname, await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == created.Id).Select(item => item.Nachname).SingleAsync()));
+    }
+
     [MariaDbFact]
     public async Task UpdatePassengerChangesPhoneAndNotesAndCanDeactivate()
     {

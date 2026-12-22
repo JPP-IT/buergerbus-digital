@@ -56,20 +56,331 @@ test.describe('F15 Login', () => {
     await expect(page.getByText(loginRejected)).toBeVisible()
     await expectMobileLayout(page)
   })
+
+  // As it was stored: setting a password keeps blanks at the ends as well.
+  test('the password reaches the server exactly as typed', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page)
+    await page.goto('/')
+    await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(' lila Kaktus ')
+
+    const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/login'))
+    await page.getByRole('button', { name: 'Login', exact: true }).click()
+
+    expect((await sent).postDataJSON()).toEqual({ email: driver.email, password: ' lila Kaktus ' })
+  })
+})
+
+test.describe('F01 several tabs and outages', () => {
+  const calendar = (tab: Page) => tab.getByRole('button', { name: 'Tag', exact: true })
+  const loginButton = (tab: Page) => tab.getByRole('button', { name: 'Login', exact: true })
+
+  // All tabs of a browser share one login.
+  async function openTwoTabs(page: Page) {
+    api = await mockApi(page, { signedIn: true })
+    const other = await page.context().newPage()
+    await mockApi(other, { signedIn: true })
+    for (const tab of [page, other]) {
+      await tab.goto('/dashboard')
+      await expect(calendar(tab)).toBeVisible()
+    }
+    return other
+  }
+
+  test('working in one tab keeps the unused one signed in, until nobody works anymore', { tag: '@F01' }, async ({ page }) => {
+    await page.clock.install()
+    const unused = await openTwoTabs(page)
+
+    await page.clock.fastForward('20:00')
+    await page.keyboard.press('Shift')
+    await page.clock.fastForward('15:00')
+    await expect(calendar(unused)).toBeVisible()
+    await page.keyboard.press('Shift')
+    await expect(calendar(page)).toBeVisible()
+
+    await page.clock.fastForward('31:00')
+    await expect(loginButton(unused)).toBeVisible()
+    await expect(loginButton(page)).toBeVisible()
+  })
+
+  test('signing out ends the other tabs at once', { tag: '@F01' }, async ({ page }) => {
+    const other = await openTwoTabs(page)
+
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+
+    await expect(loginButton(other)).toBeVisible()
+    await expect(other.getByText('Die Anmeldung wurde in einem anderen Tab beendet.')).toBeVisible()
+  })
+
+  // An access token with only what the browser reads.
+  const tokenOf = (id: number) => `x.${Buffer.from(JSON.stringify({
+    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier': String(id), name: 'Jörg Test',
+  })).toString('base64url')}.x`
+
+  // Somebody else signed in to the same browser. What this tab shows still belongs to the person before.
+  test('a tab does not save in the name of somebody else', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    let current = tokenOf(driver.id)
+    let saves = 0
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ json: { token: current } }))
+    await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => {
+      if (route.request().headers().authorization !== `Bearer ${current}`) return route.fulfill({ status: 401 })
+      saves += 1
+      return route.fulfill({ json: driver })
+    })
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect.poll(() => saves).toBe(1)
+    current = tokenOf(driver.id + 1)
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+
+    await expect(loginButton(page)).toBeVisible()
+    expect(saves).toBe(1)
+  })
+
+  test('a short outage signs nobody out', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    let outage = false
+    let saves = 0
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route =>
+      outage ? route.fulfill({ status: 500 }) : route.fulfill({ json: { token: 'test-token' } }))
+    await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => {
+      if (outage) return route.fulfill({ status: 401 })
+      saves += 1
+      return route.fulfill({ json: driver })
+    })
+    await page.goto('/profil')
+    const phone = page.getByLabel('Telefonnummer')
+    await phone.fill('+49 000 123')
+
+    outage = true
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(page.getByText('Bitte versuche es in ein paar Minuten noch einmal.')).toBeVisible()
+    await expect(phone).toHaveValue('+49 000 123')
+
+    outage = false
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect.poll(() => saves).toBe(1)
+  })
+
+  // Without signing out: the first tab is loaded again during an outage and asks for a new login.
+  test('somebody else signing in ends the tabs of the person before', { tag: '@F01' }, async ({ page }) => {
+    const other = await openTwoTabs(page)
+    const next = { ...driver, id: driver.id + 1, email: 'naechste@example.test' }
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ status: 503 }))
+    await page.route(url => url.pathname === '/api/v1/auth/login', route =>
+      route.fulfill({ json: { success: true, message: '', user: next, token: 'next-token' } }))
+    await page.reload()
+    await page.getByLabel('E-Mail-Adresse').fill(next.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(password)
+    await loginButton(page).click()
+    await expect(calendar(page)).toBeVisible()
+
+    await expect(loginButton(other)).toBeVisible()
+  })
+
+  // The settings are loaded once more before they are saved, and saved also when that fails.
+  test('settings are not saved in the name of somebody else', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const settings = {
+      temporaryParticipantRetentionDays: 30, inactivePassengerRetentionDays: 365, enableDriverAssignmentEmails: true,
+      enableSelfRegistrationEmails: true, defaultRideDurationMinutes: 60, showDashboardNotifications: true,
+      maxEmailAttempts: 5, emailHistoryRetentionDays: 90, maxEmailsPerMinute: 30, enableEmailHistoryCleanup: true,
+      auditLogRetentionDays: 365, notificationRetentionDays: 90, updatedAtUtc: '2026-12-01T00:00:00Z',
+    }
+    let current = tokenOf(driver.id)
+    let saves = 0
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ json: { token: current } }))
+    await page.route(url => url.pathname === '/api/v1/users/me', route =>
+      route.fulfill({ json: { ...driver, roles: ['admin'], activeRole: 'admin' } }))
+    await page.route(url => url.pathname === '/api/v1/admin/settings', route => {
+      if (route.request().headers().authorization !== `Bearer ${current}`) return route.fulfill({ status: 401 })
+      if (route.request().method() === 'PUT') saves += 1
+      return route.fulfill({ json: settings })
+    })
+    await page.goto('/admin/einstellungen')
+    await page.getByLabel('Standardfahrtdauer (Minuten)').fill('90')
+
+    current = tokenOf(driver.id + 1)
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+
+    await expect(loginButton(page)).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(saves).toBe(0)
+  })
+
+  test('signing out ends a tab that is still loading its profile', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const other = await page.context().newPage()
+    await mockApi(other, { signedIn: true })
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    let answer!: () => void
+    const allowed = new Promise<void>(resolve => { answer = resolve })
+    await other.route(url => url.pathname === '/api/v1/users/me', async route => { await allowed; return route.fulfill({ status: 500 }) })
+    const asked = other.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/users/me')
+    await other.goto('/dashboard')
+    await asked
+
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await expect(loginButton(other)).toBeVisible()
+
+    const late = other.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/users/me')
+    answer()
+    await settled(other, late)
+    await expect(other.getByText('Die Anmeldung wurde in einem anderen Tab beendet.')).toBeVisible()
+  })
+
+  test('signing out without the server also ends a tab that is still renewing its login', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const other = await page.context().newPage()
+    await mockApi(other, { signedIn: true })
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    let answer!: () => void
+    const allowed = new Promise<void>(resolve => { answer = resolve })
+    await other.route(url => url.pathname === '/api/v1/auth/refresh', async route => { await allowed; return route.fallback() })
+    const asked = other.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/auth/refresh')
+    await other.goto('/dashboard')
+    await asked
+
+    await page.route(url => url.pathname === '/api/v1/auth/logout', route => route.fulfill({ status: 500 }))
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+    answer()
+
+    await expect(loginButton(other)).toBeVisible()
+  })
+
+  test('a failed reload of the profile signs nobody out and leaves no message behind', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const go = (path: string) => page.evaluate(target => {
+      history.pushState({}, '', target)
+      dispatchEvent(new PopStateEvent('popstate'))
+    }, path)
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ status: 500 }), { times: 1 })
+
+    const reload = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/users/me')
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await settled(page, reload)
+    await expect(page.getByText('Profil wurde gespeichert.')).toBeVisible()
+
+    await go('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    await go('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    await expect(page.getByText('Profil konnte nicht geladen werden.')).toBeHidden()
+  })
+
+  for (const days of [2, 40]) {
+    test(`a clock that was ${days} days ahead does not keep anybody signed in`, { tag: '@F01' }, async ({ page }) => {
+      await page.clock.install()
+      api = await mockApi(page, { signedIn: true })
+      await page.addInitScript(ahead => localStorage.setItem('bb:last-activity', String(Date.now() + ahead)), days * 24 * 60 * 60 * 1000)
+      await page.goto('/dashboard')
+      await expect(calendar(page)).toBeVisible()
+
+      await page.keyboard.press('Shift')
+      await page.clock.fastForward('31:00')
+
+      await expect(loginButton(page)).toBeVisible()
+    })
+  }
+
+  test('the first input after a long sleep of the computer asks for a new login', { tag: '@F01' }, async ({ page }) => {
+    await page.clock.install()
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    await page.keyboard.press('Shift')
+
+    // Only the clock moves on, no timer runs.
+    await page.clock.setSystemTime(new Date(Date.now() + 14 * 60 * 60 * 1000))
+    await page.keyboard.press('Shift')
+
+    await expect(loginButton(page)).toBeVisible()
+  })
+
+  test('coming back the next day does not count as a long break', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.addInitScript(() => localStorage.setItem('bb:last-activity', String(Date.now() - 14 * 60 * 60 * 1000)))
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+
+    await page.keyboard.press('Shift')
+
+    await page.waitForTimeout(300)
+    await expect(calendar(page)).toBeVisible()
+  })
 })
 
 test.describe('F15 password pages', () => {
   // The same page opens for every invitation: eye buttons and the way back are large enough to tap.
   test('setting a new password fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)
-    await page.goto('/reset-password?token=test-token')
+    await page.goto('/reset-password#token=test-token')
 
     const password = page.getByLabel('Neues Passwort', { exact: true })
-    await password.fill('Test-Passwort-2')
+    await password.fill('lila Kaktus Dachboden')
     await page.getByRole('button', { name: 'Passwort anzeigen' }).click()
     await expect(password).toHaveAttribute('type', 'text')
     await expect(page.getByRole('link', { name: 'Zurück zum Login' })).toBeVisible()
     await expectMobileLayout(page)
+  })
+
+  // Mails sent before the token moved behind "#" are still in the mailbox.
+  for (const link of ['/konto-aktivieren#token=a_b-c', '/konto-aktivieren?token=a_b-c']) {
+    test(`the token of ${link} reaches the server only when the password is set`, async ({ page }) => {
+      api = await mockApi(page)
+      const requests: string[] = []
+      page.on('request', request => requests.push(request.url()))
+      await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
+        route.fulfill({ json: { message: 'ok' } }))
+      await page.goto(link)
+      await page.getByLabel('Neues Passwort', { exact: true }).fill('lila Kaktus Dachboden')
+      await page.getByLabel('Passwort wiederholen', { exact: true }).fill('lila Kaktus Dachboden')
+
+      const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/reset-password'))
+      await page.getByRole('button', { name: 'Konto aktivieren' }).click()
+
+      expect((await sent).postDataJSON()).toEqual({ token: 'a_b-c', newPassword: 'lila Kaktus Dachboden' })
+      if (link.includes('#')) expect(requests.filter(url => url.split('#')[0].includes('a_b-c'))).toEqual([])
+    })
+  }
+
+  test('a new password needs eight characters and counts exactly as typed', async ({ page }) => {
+    api = await mockApi(page)
+    await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
+      route.fulfill({ json: { message: 'ok' } }))
+    await page.goto('/reset-password#token=test-token')
+    const typePassword = async (value: string) => {
+      await page.getByLabel('Neues Passwort', { exact: true }).fill(value)
+      await page.getByLabel('Passwort wiederholen', { exact: true }).fill(value)
+    }
+    await expect(page.getByText('mindestens 8 Zeichen')).toBeVisible()
+
+    await typePassword('kq7#Tz4')
+    await page.getByRole('button', { name: 'Passwort speichern' }).click()
+    await expect(page.getByText('Das Passwort muss mindestens 8 Zeichen lang sein.')).toBeVisible()
+
+    // The server names the reason, and the page keeps the link for the next try.
+    const tooEasy = 'Dieses Passwort ist leicht zu erraten.'
+    await page.route(url => url.pathname === '/api/v1/auth/reset-password', route => route.fulfill({ status: 400, json: tooEasy }), { times: 1 })
+    await typePassword('Passwort1!')
+    await page.getByRole('button', { name: 'Passwort speichern' }).click()
+    await expect(page.getByText(tooEasy)).toBeVisible()
+
+    await typePassword(' lila Kaktus ')
+    const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/reset-password'))
+    await page.getByRole('button', { name: 'Passwort speichern' }).click()
+    expect((await sent).postDataJSON()).toEqual({ token: 'test-token', newPassword: ' lila Kaktus ' })
   })
 
   test('asking for a new password fits the screen', { tag: '@F15' }, async ({ page }) => {
@@ -940,6 +1251,107 @@ test.describe('F15 slow network and details', () => {
     reloads[1]()
   })
 
+  test('an initiative with accounts cannot be deleted', { tag: '@F14' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const reason = 'Dieser Initiative sind noch 2 Konten ohne Admin-Rolle zugeordnet.'
+    const affected = { users: 2, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0 }
+    await page.route(url => url.pathname === '/api/v1/users/me', route =>
+      route.fulfill({ json: { ...driver, activeRole: 'admin', roles: ['admin'] } }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives', route =>
+      route.fulfill({ json: [{ id: 2, name: 'Zweite Initiative', beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }] }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives/2/delete-preview', route =>
+      route.fulfill({ json: { initiativeId: 2, initiativeName: 'Zweite Initiative', canDelete: false, isDefault: false, reason, affected } }))
+    await page.goto('/initiativen')
+
+    await page.getByRole('button', { name: 'Löschen', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Initiative löschen' })
+    await expect(dialog.getByText(reason)).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Löschen', exact: true })).toBeDisabled()
+  })
+
+  // The button to save is always in sight, the field of the initiative is far away from the beginning or the end.
+  for (const [kind, path] of [['vehicles', '/fahrzeuginfos'], ['passengers', '/fahrgastinfos']] as const) {
+    test(`the reason why ${kind} cannot move to another initiative is in sight`, { tag: '@F14' }, async ({ page }) => {
+      const reason = 'Das ist noch für 1 Fahrt der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrt, dann ist der Wechsel der Initiative möglich.'
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      await page.route(url => ['/api/v1/admin/initiatives', '/api/v1/initiatives/options'].includes(url.pathname), route =>
+        route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Zweite Initiative' }] }))
+      await page.route(url => /^\/api\/v1\/vehicles\/1\/\w+$/.test(url.pathname), route => route.fulfill({ json: [] }))
+      await page.route(url => url.pathname === '/api/v1/passengers', route =>
+        route.fulfill({ json: [{ id: 1, vorname: 'Anna', nachname: 'Musterfrau', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative' }] }))
+      await page.route(url => new RegExp(`^/api/v1/${kind}/\\d+$`).test(url.pathname), route =>
+        route.request().method() === 'PUT' ? route.fulfill({ status: 409, json: reason }) : route.fallback())
+      await page.goto(path)
+
+      await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
+      await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
+      const dialog = page.getByRole('dialog', { name: /bearbeiten/i })
+      await dialog.getByRole('combobox').filter({ hasText: 'Zweite Initiative' }).selectOption({ label: 'Zweite Initiative' })
+      await dialog.getByRole('button', { name: /speichern/i }).click()
+
+      await expect(dialog.getByRole('alert')).toHaveText(reason)
+      await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    })
+  }
+
+  // Of two quick changes the second one starts before the first one is answered.
+  for (const accepted of [null, 2, 3]) {
+    test(`the list shows the initiative that was saved, of two quick changes ${accepted === null ? 'none' : accepted === 2 ? 'the first' : 'the second'}`, { tag: '@F14' }, async ({ page }) => {
+      const reason = 'Diese Person ist noch für 1 Fahrt der bisherigen Initiative eingeplant.'
+      const initiatives = [1, 2, 3].map(id => ({ id, name: `Initiative ${id}` }))
+      const user = { ...driver, initiative: initiatives[0], accountStatus: 'active' }
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: initiatives }))
+      await page.route(url => url.pathname === '/api/v1/roles', route => route.fulfill({ json: [{ id: 1, name: 'Fahrer' }] }))
+      await page.route(url => url.pathname === '/api/v1/users', route =>
+        route.fulfill({ json: { items: [user], page: 1, pageSize: 10, totalItems: 1, totalPages: 1 } }))
+      const asked: number[] = []
+      let goOn = () => {}
+      const allowed = new Promise<void>(resolve => { goOn = resolve })
+      await page.route(url => url.pathname === `/api/v1/users/${user.id}/initiative`, async route => {
+        const { initiativeId } = route.request().postDataJSON() as { initiativeId: number }
+        asked.push(initiativeId)
+        await allowed
+        // The answer to the first change takes longer.
+        if (initiativeId === 2) await new Promise(resolve => setTimeout(resolve, 200))
+        await route.fulfill(initiativeId === accepted ? { json: initiatives[initiativeId - 1] } : { status: 409, json: reason })
+      })
+      await page.goto('/rollenverteilung')
+
+      const initiative = page.getByRole('combobox').filter({ hasText: 'Initiative 3', visible: true })
+      await initiative.selectOption('2')
+      await initiative.selectOption('3')
+      const last = page.waitForResponse(response => response.url().endsWith('/initiative') && response.request().postDataJSON().initiativeId === 3)
+      goOn()
+      await settled(page, last)
+
+      await expect(page.getByText(reason)).toBeInViewport({ ratio: 1 })
+      await expect(initiative).toHaveValue(String(accepted ?? 1))
+      expect(asked).toEqual([2, 3])
+    })
+  }
+
+  test('tapping twice adds a passenger only once', { tag: '@F02' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let added = 0
+    await page.route(url => url.pathname === '/api/v1/passengers', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      added++
+      await new Promise(resolve => setTimeout(resolve, 300))
+      return route.fulfill({ json: { ...route.request().postDataJSON(), id: added, initiativeId: 1, initiativeName: 'Testinitiative' } })
+    })
+    await page.goto('/fahrgastinfos')
+    await page.getByRole('button', { name: /hinzufügen/i }).click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
+    await dialog.getByRole('textbox').nth(0).fill('Anna')
+    await dialog.getByRole('textbox').nth(1).fill('Musterfrau')
+    await dialog.getByRole('button', { name: 'Gast anlegen' }).dblclick()
+    await dialog.getByRole('textbox').nth(1).press('Enter')
+
+    await expect(dialog).toBeHidden()
+    expect(added).toBe(1)
+  })
+
   // The server sends the two dates as midnight without a time zone. Saving something else must not move them.
   for (const own of [true, false]) {
     test(`saving ${own ? 'the own profile' : 'the profile of a user'} keeps the dates of the G25`, { tag: '@F15' }, async ({ page }) => {
@@ -961,6 +1373,93 @@ test.describe('F15 slow network and details', () => {
       await expect.poll(() => [sent.letzteG25, sent.naechsteG25]).toEqual(['2026-11-05', '2029-11-05'])
     })
   }
+
+  // The server names the kind of a link in words.
+  test('a saved link of the footer can be changed', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const link = {
+      id: 'a1', label: 'Impressum', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'impressum', externalUrl: null,
+      sortOrder: 1, isActive: true, openInNewTab: false, createdAt: '2026-11-05T00:00:00', updatedAt: '2026-11-05T00:00:00', updatedByUserId: null,
+    }
+    let sent: Record<string, unknown> = {}
+    await page.route(url => url.pathname === '/api/v1/users/me', route =>
+      route.fulfill({ json: { ...driver, activeRole: 'admin', roles: ['admin'] } }))
+    await page.route(url => url.pathname === '/api/v1/admin/pages', route =>
+      route.fulfill({ json: { pages: [{ id: 'p1', slug: 'impressum', title: 'Impressum', content: 'Test', isPublished: true }] } }))
+    await page.route(url => url.pathname === '/api/v1/admin/footer-links', route => route.fulfill({ json: { links: [link] } }))
+    await page.route(url => url.pathname === `/api/v1/admin/footer-links/${link.id}`, route => {
+      sent = route.request().postDataJSON()
+      return route.fulfill({ json: { ...link, ...sent } })
+    })
+    await page.goto('/admin/footer-links')
+
+    await expect(page.getByText('/pages/impressum')).toBeVisible()
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect(page.getByLabel('Interne Seite', { exact: true })).toHaveValue('p1')
+    await page.getByRole('textbox', { name: 'Label' }).fill('Impressum und Kontakt')
+    await page.getByRole('button', { name: /speichern/i }).click()
+
+    await expect(page.getByText('Footer-Link wurde aktualisiert.')).toBeVisible()
+    expect(sent).toMatchObject({ label: 'Impressum und Kontakt', linkType: 'InternalPage', sitePageId: 'p1', externalUrl: null })
+  })
+
+  // Without an answer the cookie still counts, so the next visit must not sign the person in again.
+  for (const failure of ['offline', 'server error'] as const) {
+    test(`signing out stays signed out and is made up for later: ${failure}`, { tag: '@F01' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      let attempts = 0
+      await page.route(url => url.pathname === '/api/v1/auth/logout', route => {
+        attempts += 1
+        if (attempts > 2) return route.fallback()
+        return failure === 'offline' ? route.abort('internetdisconnected') : route.fulfill({ status: 500 })
+      })
+      await page.goto('/dashboard')
+      await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+      await page.getByRole('button', { name: 'Abmelden' }).click()
+      await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+
+      await page.goto('/dashboard')
+      await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible()
+      await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+      expect(attempts).toBe(2)
+
+      await page.goto('/dashboard')
+      await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible()
+      await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeHidden()
+      expect(attempts).toBe(3)
+
+      await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+      await page.getByLabel('Passwort', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Login', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+      await page.reload()
+      await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+      expect(attempts).toBe(3)
+    })
+  }
+
+  test('the next person to sign in makes up for the logout first', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const calls: string[] = []
+    page.on('request', request => {
+      const name = new URL(request.url()).pathname.split('/api/v1/auth/')[1]
+      if (name === 'logout' || name === 'login') calls.push(name)
+    })
+    await page.route(url => url.pathname === '/api/v1/auth/logout', route => route.abort('internetdisconnected'), { times: 1 })
+    await page.goto('/dashboard')
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+
+    await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Login', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+    await page.reload()
+
+    await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+    expect(calls).toEqual(['logout', 'logout', 'login'])
+  })
 
   // Signed out while the profile is still loading: the late answer does not replace who signed in since.
   test('a late answer of an earlier session does not change who is signed in', { tag: '@F15' }, async ({ page }) => {

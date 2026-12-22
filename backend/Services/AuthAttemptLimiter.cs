@@ -6,15 +6,17 @@ namespace BuergerbusAPI.Services;
 public enum AuthAttempt
 {
     Login,
+    LoginAccountFromAddress,
     LoginAccount,
     ResetRequest,
     ResetRequestAccount,
-    Link
+    Link,
+    PasswordChange
 }
 
 /// <summary>
-/// Begrenzt Anmeldungen, Reset-Anfragen und Link-Einlösungen je Konto und je Link.
-/// Die großzügigeren Grenzen je Client-Adresse stehen in Program.cs.
+/// Begrenzt Anmeldungen und Reset-Anfragen je Konto und Client-Adresse, Link-Einlösungen je Link und
+/// Passwortänderungen je Konto. Die großzügigeren Grenzen je Client-Adresse stehen in Program.cs.
 /// </summary>
 public sealed class AuthAttemptLimiter : IDisposable
 {
@@ -28,10 +30,16 @@ public sealed class AuthAttemptLimiter : IDisposable
                 AuthAttempt.Login => Options(5, LoginWindow),
                 AuthAttempt.ResetRequest => Options(3, LinkWindow),
                 AuthAttempt.Link => Options(5, LinkWindow),
+                AuthAttempt.PasswordChange => Options(5, LinkWindow),
                 // The database matches an address in many spellings ("é" equals "e"), so the account is
                 // counted as well. Twice the limit, because the two windows do not start together and
                 // nobody who always types the same address should run into this one.
-                AuthAttempt.LoginAccount => Options(10, LoginWindow),
+                AuthAttempt.LoginAccountFromAddress => Options(10, LoginWindow),
+                // All client addresses together. Far above what one of them may do, otherwise anybody
+                // could lock somebody else out by typing wrong passwords.
+                AuthAttempt.LoginAccount => Options(60, LoginWindow),
+                // Here one address is enough to reach the limit. The mails go to the right person anyway,
+                // and each link in them works.
                 AuthAttempt.ResetRequestAccount => Options(6, LinkWindow),
                 _ => throw new ArgumentOutOfRangeException(nameof(attempt))
             }));
@@ -44,8 +52,7 @@ public sealed class AuthAttemptLimiter : IDisposable
         return lease.IsAcquired ? null : TooManyAttemptsResult.From(lease);
     }
 
-    public bool IsAllowed(AuthAttempt kind, int userId)
-        => Reject(kind, userId.ToString(CultureInfo.InvariantCulture)) is null;
+    public bool IsAllowed(AuthAttempt kind, string key) => Reject(kind, key) is null;
 
     public void Dispose() => limiter.Dispose();
 

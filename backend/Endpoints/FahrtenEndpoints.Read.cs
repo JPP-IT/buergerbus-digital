@@ -64,8 +64,6 @@ public static partial class FahrtenEndpoints
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Teilstrecken)
                         .ThenInclude(t => t.Fahrgast)
-                .Include(f => f.Teilstrecken)
-                    .ThenInclude(t => t.Fahrgast)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(f => f.Id == id);
 
@@ -161,6 +159,8 @@ public static partial class FahrtenEndpoints
     {
         var initiativeId = AuthUtils.GetInitiativeId(principal);
 
+        // The route segments only by way of their passengers. Next to them, every passenger would be read once for
+        // every segment of the ride. In several queries, a change in between could leave rides without passengers.
         var query = db.Fahrten
             .Include(f => f.Fahrzeug)
             .Include(f => f.Serie)
@@ -169,8 +169,6 @@ public static partial class FahrtenEndpoints
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Teilstrecken)
                     .ThenInclude(t => t.Fahrgast)
-            .Include(f => f.Teilstrecken)
-                .ThenInclude(t => t.Fahrgast)
             .AsNoTracking();
 
         if (AuthUtils.IsAdmin(principal))

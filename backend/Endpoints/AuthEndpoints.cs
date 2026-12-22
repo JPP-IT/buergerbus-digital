@@ -15,13 +15,14 @@ namespace BuergerbusAPI.Endpoints;
 
 public static class AuthEndpoints
 {
-    private const int MinPasswordLength = 6;
-
     // Anybody can call these endpoints, and the body is read before any limit per account applies.
     private static readonly RequestSizeLimitAttribute SmallRequest = new(16 * 1024);
 
     // The same answer for unknown, deactivated and not yet activated accounts.
     private const string LoginRejectedMessage = "Anmeldung nicht möglich. Bitte prüfe E-Mail-Adresse und Passwort.";
+
+    // Belongs to no account. Only there so that checking a password takes equally long without one.
+    private static string? substituteHash;
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -43,8 +44,9 @@ public static class AuthEndpoints
 
             var identifier = request.Email.Trim();
             var normalizedIdentifier = identifier.ToLowerInvariant();
+            var connection = ClientConnection.Of(httpContext);
 
-            if (attempts.Reject(AuthAttempt.Login, normalizedIdentifier) is { } tooManyAttempts)
+            if (attempts.Reject(AuthAttempt.Login, $"{connection} {normalizedIdentifier}") is { } tooManyAttempts)
             {
                 return tooManyAttempts;
             }
@@ -58,39 +60,21 @@ public static class AuthEndpoints
                     u.Email.ToLower() == normalizedIdentifier
                     || u.Nutzername.ToLower() == normalizedIdentifier);
 
-            if (user is null)
-            {
-                await audit.WriteAsync("login", "Benutzer", "failed", metadata: new { reason = "invalid_credentials" });
-                return Results.Text(
-                    LoginRejectedMessage,
-                    statusCode: StatusCodes.Status401Unauthorized
-                );
-            }
+            substituteHash ??= passwordHasher.HashPassword(null!, Guid.NewGuid().ToString());
+            // Without a password yet: the invitation was not used so far.
+            var canLogIn = user is { Aktiv: true, PasswortHash.Length: > 0 };
+            var tooManyAttemptsForAccount = canLogIn
+                && (!attempts.IsAllowed(AuthAttempt.LoginAccountFromAddress, $"{connection} {user!.Id}")
+                    || !attempts.IsAllowed(AuthAttempt.LoginAccount, $"{user!.Id}"));
 
-            if (!user.Aktiv)
-            {
-                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
-                return Results.Text(
-                    LoginRejectedMessage,
-                    statusCode: StatusCodes.Status401Unauthorized
-                );
-            }
+            // Same answer and same work for every reason, otherwise the text or the response time would
+            // reveal that the account exists.
+            var passwordResult = passwordHasher.VerifyHashedPassword(user!,
+                canLogIn ? user!.PasswortHash : substituteHash, request.Password);
 
-            // Same answer as for a wrong password, otherwise it would reveal that the account exists.
-            if (!attempts.IsAllowed(AuthAttempt.LoginAccount, user.Id))
+            if (user is null || !canLogIn || tooManyAttemptsForAccount || passwordResult == PasswordVerificationResult.Failed)
             {
-                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "too_many_attempts" });
-                return Results.Text(
-                    LoginRejectedMessage,
-                    statusCode: StatusCodes.Status401Unauthorized
-                );
-            }
-
-            var passwordResult = passwordHasher.VerifyHashedPassword(user, user.PasswortHash, request.Password);
-
-            if (passwordResult == PasswordVerificationResult.Failed)
-            {
-                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
+                await audit.WriteAsync("login", "Benutzer", "failed", user?.Id, user?.Id.ToString(), user?.InitiativeId, new { reason = tooManyAttemptsForAccount ? "too_many_attempts" : "invalid_credentials" });
                 return Results.Text(
                     LoginRejectedMessage,
                     statusCode: StatusCodes.Status401Unauthorized
@@ -99,12 +83,18 @@ public static class AuthEndpoints
 
             if (passwordResult == PasswordVerificationResult.SuccessRehashNeeded)
             {
-                user.PasswortHash = passwordHasher.HashPassword(user, request.Password);
-                await db.SaveChangesAsync();
+                // Unless a new password was saved after this one was checked.
+                var checkedHash = user.PasswortHash;
+                var renewedHash = passwordHasher.HashPassword(user, request.Password);
+                await db.Benutzer.Where(u => u.Id == user.Id && u.PasswortHash == checkedHash)
+                    .ExecuteUpdateAsync(set => set.SetProperty(u => u.PasswortHash, renewedHash));
             }
 
-            var token = await jwtService.CreateTokenAsync(user.Id);
-            var refresh = await refreshSessions.CreateAsync(user, httpContext);
+            // The browser has only one cookie. A logout would not reach the former login anymore.
+            await refreshSessions.RevokeAsync(RefreshSessionService.ReadCookie(httpContext.Request), "login");
+
+            var refresh = await refreshSessions.CreateAsync(user);
+            var token = await jwtService.CreateTokenAsync(refresh.Session);
             refreshSessions.WriteCookie(httpContext.Response, refresh.Token, refresh.Session.ExpiresAtUtc);
             await audit.WriteAsync("RefreshSessionCreated", "RefreshSession", "success", user.Id, refresh.Session.Id.ToString(), user.InitiativeId);
             await audit.WriteAsync("login", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
@@ -118,28 +108,26 @@ public static class AuthEndpoints
 
         app.MapPost("/api/v1/auth/refresh", async (HttpContext context, JwtService jwtService, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
-            var rotated = await refreshSessions.RotateAsync(RefreshSessionService.ReadCookie(context.Request), context, ct);
+            var rotated = await refreshSessions.RotateAsync(RefreshSessionService.ReadCookie(context.Request), ct);
             if (rotated is null) { refreshSessions.DeleteCookie(context.Response); return Results.Unauthorized(); }
             refreshSessions.WriteCookie(context.Response, rotated.Value.Token, rotated.Value.New.ExpiresAtUtc);
             await audit.WriteAsync("RefreshSessionRotated", "RefreshSession", "success", rotated.Value.User.Id, rotated.Value.New.Id.ToString(), rotated.Value.User.InitiativeId, new { sessionId = rotated.Value.New.Id });
-            return Results.Ok(new RefreshTokenResponseDto(await jwtService.CreateTokenAsync(rotated.Value.User.Id, ct)));
+            return Results.Ok(new RefreshTokenResponseDto(await jwtService.CreateTokenAsync(rotated.Value.New, ct)));
         }).AllowAnonymous().WorksAcrossInitiatives();
         app.MapPost("/api/v1/auth/logout", async (HttpContext context, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
-            var token=RefreshSessionService.ReadCookie(context.Request); await refreshSessions.RevokeAsync(token,"logout",ct); refreshSessions.DeleteCookie(context.Response); var userId=AuthUtils.GetUserId(context.User); if(userId.HasValue) await audit.WriteAsync("Logout","RefreshSession","success",userId.Value); return Results.NoContent();
+            var ended = await refreshSessions.RevokeAsync(RefreshSessionService.ReadCookie(context.Request), "logout", ct);
+            refreshSessions.DeleteCookie(context.Response);
+            if (ended is not null) await audit.WriteAsync("Logout", "RefreshSession", "success", ended.UserId, ended.Id.ToString());
+            return Results.NoContent();
         }).AllowAnonymous().WorksAcrossInitiatives();
 
         app.MapPost("/api/v1/auth/forgot-password", async (
             ForgotPasswordRequest request,
-            AppDbContext db,
-            EmailSettings emailSettings,
-            EmailOutboxService outbox,
-            EmailTemplateService templates,
-            ILoggerFactory loggerFactory,
+            HttpContext httpContext,
             AuthAttemptLimiter attempts,
-            AuditService audit) =>
+            BackgroundWork background) =>
         {
-            var logger = loggerFactory.CreateLogger("AuthEndpoints");
             const string neutralResponse = "Falls ein Konto mit dieser E-Mail existiert, wurde eine E-Mail zum Zurücksetzen versendet.";
 
             var email = request.Email?.Trim();
@@ -159,54 +147,14 @@ public static class AuthEndpoints
 
             var normalizedEmail = email.ToLowerInvariant();
 
-            if (attempts.Reject(AuthAttempt.ResetRequest, normalizedEmail) is { } tooManyAttempts)
+            if (attempts.Reject(AuthAttempt.ResetRequest, $"{ClientConnection.Of(httpContext)} {normalizedEmail}") is { } tooManyAttempts)
             {
                 return tooManyAttempts;
             }
 
-            try
-            {
-                var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
-
-                if (user is { Aktiv: true } && attempts.IsAllowed(AuthAttempt.ResetRequestAccount, user.Id))
-                {
-                    var token = PasswordResetTokenHelper.GenerateToken();
-                    var tokenHash = PasswordResetTokenHelper.HashToken(token);
-
-                    // An open invitation stays valid; only earlier reset links are replaced. Expired ones
-                    // already say so and are left to the daily cleanup.
-                    var now = DateTime.UtcNow;
-                    var existingTokens = await db.PasswordResetTokens
-                        .Where(t => t.UserId == user.Id && t.UsedAt == null
-                            && t.Purpose == PasswordResetTokenPurpose.PasswordReset && t.ExpiresAt > now)
-                        .ToListAsync();
-
-                    if (existingTokens.Count > 0)
-                    {
-                        db.PasswordResetTokens.RemoveRange(existingTokens);
-                    }
-
-                    db.PasswordResetTokens.Add(new PasswordResetToken
-                    {
-                        UserId = user.Id,
-                        TokenHash = tokenHash,
-                        Purpose = PasswordResetTokenPurpose.PasswordReset,
-                        ExpiresAt = DateTime.UtcNow.AddMinutes(PasswordResetTokenHelper.ResetLifetimeMinutes),
-                        CreatedAt = DateTime.UtcNow,
-                    });
-
-                    await db.SaveChangesAsync();
-
-                    var resetLink = PasswordResetTokenHelper.BuildResetLink(emailSettings.FrontendUrl, token);
-                    var rendered = await templates.RenderAsync("PasswordReset", new PasswordResetTemplateContext(user.Nutzername, resetLink, PasswordResetTokenHelper.ResetLifetimeMinutes.ToString(), user.Initiative?.Name ?? "Bürgerbus", "Bürgerbus-Team"));
-                    await outbox.EnqueueAsync("PasswordReset", user.Email, user.Nutzername, rendered.Subject, rendered.Html, initiativeId: user.InitiativeId);
-                    await audit.WriteAsync("password_reset_requested", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Fehler beim Anlegen oder Senden des Passwort-Reset-Tokens.");
-            }
+            // Looking for the account and preparing the mail takes time. Before the answer that would reveal
+            // whether the account exists.
+            _ = background.Start(services => SendResetLinkAsync(services, normalizedEmail));
 
             return Results.Ok(new { message = neutralResponse });
         }).RequireRateLimiting("auth-forgot-password").WithMetadata(SmallRequest).AllowAnonymous().WorksAcrossInitiatives();
@@ -229,10 +177,10 @@ public static class AuthEndpoints
                 return Results.BadRequest("Neues Passwort ist erforderlich.");
             }
 
-            var newPassword = request.NewPassword.Trim();
-            if (newPassword.Length < MinPasswordLength)
+            var newPassword = request.NewPassword;
+            if (PasswordRules.Reject(newPassword) is { } tooWeak)
             {
-                return Results.BadRequest("Passwort muss mindestens 6 Zeichen lang sein.");
+                return Results.BadRequest(tooWeak);
             }
 
             var tokenHash = PasswordResetTokenHelper.HashToken(request.Token.Trim());
@@ -241,6 +189,11 @@ public static class AuthEndpoints
             {
                 return tooManyAttempts;
             }
+
+            var userId = await db.PasswordResetTokens.Where(t => t.TokenHash == tokenHash).Select(t => t.UserId).FirstOrDefaultAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            // Requests for the same account wait for each other here. Only the first one finds its link still open.
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {userId} FOR UPDATE");
 
             var resetToken = await db.PasswordResetTokens
                 .Include(t => t.Benutzer)
@@ -256,6 +209,8 @@ public static class AuthEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Inkonsistenter Passwort-Reset-Datensatz");
             if (!user.Aktiv)
                 return Results.BadRequest(PasswordResetTokenHelper.InvalidLinkMessage);
+            if (PasswordRules.Reject(newPassword, user) is { } tooPersonal)
+                return Results.BadRequest(tooPersonal);
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
             user.AktiviertAm ??= DateTime.UtcNow;
             user.AuthVersion++;
@@ -264,6 +219,7 @@ public static class AuthEndpoints
 
             await db.SaveChangesAsync();
             await audit.WriteAsync("password_reset", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
+            await transaction.CommitAsync();
 
             return Results.Ok(new { message = "Passwort wurde erfolgreich zurückgesetzt." });
         }).RequireRateLimiting("auth-reset-password").WithMetadata(SmallRequest).AllowAnonymous().WorksAcrossInitiatives();
@@ -274,6 +230,7 @@ public static class AuthEndpoints
             AppDbContext db,
             IPasswordHasher<Benutzer> passwordHasher,
             RefreshSessionService refreshSessions,
+            AuthAttemptLimiter attempts,
             AuditService audit) =>
         {
             var principal = httpContext.User;
@@ -294,13 +251,8 @@ public static class AuthEndpoints
                 return Results.BadRequest("Neues Passwort ist erforderlich.");
             }
 
-            var currentPassword = request.CurrentPassword.Trim();
-            var newPassword = request.NewPassword.Trim();
-
-            if (newPassword.Length < MinPasswordLength)
-            {
-                return Results.BadRequest("Passwort muss mindestens 6 Zeichen lang sein.");
-            }
+            var currentPassword = request.CurrentPassword;
+            var newPassword = request.NewPassword;
 
             if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
             {
@@ -313,9 +265,20 @@ public static class AuthEndpoints
                 return Results.Unauthorized();
             }
 
+            if (PasswordRules.Reject(newPassword, user) is { } tooWeak)
+            {
+                return Results.BadRequest(tooWeak);
+            }
+
+            if (attempts.Reject(AuthAttempt.PasswordChange, $"{user.Id}") is { } tooManyAttempts)
+            {
+                return tooManyAttempts;
+            }
+
             var verificationResult = passwordHasher.VerifyHashedPassword(user, user.PasswortHash, currentPassword);
             if (verificationResult == PasswordVerificationResult.Failed)
             {
+                await audit.WriteAsync("password_changed", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "wrong_password" });
                 return Results.BadRequest("Aktuelles Passwort ist falsch.");
             }
 
@@ -351,6 +314,36 @@ public static class AuthEndpoints
         }
 
         return app;
+    }
+
+    private static async Task SendResetLinkAsync(IServiceProvider services, string normalizedEmail)
+    {
+        var db = services.GetRequiredService<AppDbContext>();
+        var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+        if (user is not { Aktiv: true }
+            || !services.GetRequiredService<AuthAttemptLimiter>().IsAllowed(AuthAttempt.ResetRequestAccount, $"{user.Id}"))
+        {
+            return;
+        }
+
+        // Earlier links stay valid. Otherwise anybody could make the link useless that somebody else is
+        // about to open, just by asking for another one.
+        var token = PasswordResetTokenHelper.GenerateToken();
+        db.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            UserId = user.Id,
+            TokenHash = PasswordResetTokenHelper.HashToken(token),
+            Purpose = PasswordResetTokenPurpose.PasswordReset,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(PasswordResetTokenHelper.ResetLifetimeMinutes),
+            CreatedAt = DateTime.UtcNow,
+        });
+
+        await db.SaveChangesAsync();
+
+        var resetLink = PasswordResetTokenHelper.BuildResetLink(services.GetRequiredService<EmailSettings>().FrontendUrl, token);
+        var rendered = await services.GetRequiredService<EmailTemplateService>().RenderAsync("PasswordReset", new PasswordResetTemplateContext(user.Nutzername, resetLink, PasswordResetTokenHelper.ResetLifetimeMinutes.ToString(), user.Initiative?.Name ?? "Bürgerbus", "Bürgerbus-Team"));
+        await services.GetRequiredService<EmailOutboxService>().EnqueueAsync("PasswordReset", user.Email, user.Nutzername, rendered.Subject, rendered.Html, initiativeId: user.InitiativeId);
+        await services.GetRequiredService<AuditService>().WriteAsync("password_reset_requested", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
     }
 
     // Once the account has its own password, no earlier invitation or reset link may set another one.

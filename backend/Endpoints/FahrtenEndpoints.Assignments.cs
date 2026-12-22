@@ -33,6 +33,7 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest("In einem Entwurf wird der Fahrer beim Bearbeiten der Fahrt eingetragen.");
             }
 
+            await RideOccupancyService.LockDriverAsync(db, fahrerId);
             var fahrer = await db.Fahrer
                 .Include(f => f.Benutzer)
                     .ThenInclude(u => u!.BenutzerRollen)
@@ -68,9 +69,9 @@ public static partial class FahrtenEndpoints
             {
                 await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // swallow errors to keep behavior consistent
+                LogFailedMail(httpContext, exception, fahrt.Id);
             }
 
             return Results.Ok("Fahrer wurde zugewiesen.");
@@ -114,6 +115,11 @@ public static partial class FahrtenEndpoints
             if (IsDraft(fahrt.Status))
             {
                 return Results.Forbid();
+            }
+
+            if (await ResolveFahrerIdAsync(db, userId) is int ownDriverId)
+            {
+                await RideOccupancyService.LockDriverAsync(db, ownDriverId);
             }
 
             var fahrer = await db.Fahrer
@@ -187,9 +193,9 @@ public static partial class FahrtenEndpoints
             {
                 await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // do not fail operation on email errors
+                LogFailedMail(httpContext, exception, fahrt.Id);
             }
 
             return Results.Ok(new

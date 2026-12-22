@@ -111,4 +111,11 @@ public static class RideOccupancyService
     {
         await db.Database.SqlQuery<int>($"SELECT Id FROM Fahrten WHERE Id = {rideId} FOR UPDATE").ToListAsync();
     }
+
+    // Whoever plans a driver holds this lock, so the account does not move to another initiative meanwhile. Several
+    // rides can be planned with the same driver at the same time.
+    public static async Task LockDriverAsync(AppDbContext db, int driverId)
+    {
+        await db.Database.SqlQuery<int>($"SELECT Id FROM Benutzer WHERE Id = (SELECT BenutzerId FROM Fahrer WHERE Id = {driverId}) LOCK IN SHARE MODE").ToListAsync();
+    }
 }

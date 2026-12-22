@@ -28,10 +28,11 @@ public static class EmailTemplateEndpoints
             EmailTemplateDefinition definition;
             try { definition = EmailTemplateService.GetDefinition(type); }
             catch (InvalidOperationException) { return Results.BadRequest("Unbekannter Template-Typ."); }
+            var item = await db.EmailTemplates.SingleOrDefaultAsync(x => x.TemplateType == type, ct) ?? new EmailTemplate { TemplateType = type };
+            if (RejectLength(request, item) is { } tooLong) return Results.BadRequest(tooLong);
             if (!Valid(request, definition, out var error)) return Results.BadRequest(error);
             if (!int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Results.Forbid();
 
-            var item = await db.EmailTemplates.SingleOrDefaultAsync(x => x.TemplateType == type, ct) ?? new EmailTemplate { TemplateType = type };
             if (item.Id == 0) db.EmailTemplates.Add(item);
             Apply(item, request); item.UpdatedAtUtc = DateTime.UtcNow; item.UpdatedByUserId = userId;
             await db.SaveChangesAsync(ct);
@@ -56,9 +57,10 @@ public static class EmailTemplateEndpoints
             catch (InvalidOperationException) { return Results.NotFound(); }
         }).RequireAuthorization("AdminOnly");
 
-        app.MapPost("/api/v1/admin/email/templates/{type}/test-send", async (string type, string email, HttpContext context, EmailTemplateService templates, EmailOutboxService outbox, AuditService audit, CancellationToken ct) =>
+        app.MapPost("/api/v1/admin/email/templates/{type}/test-send", async (string type, TestMailRequest request, HttpContext context, EmailTemplateService templates, EmailOutboxService outbox, AuditService audit, CancellationToken ct) =>
         {
-            if (!System.Net.Mail.MailAddress.TryCreate(email, out _)) return Results.BadRequest("Ungültige Testadresse oder Vorlage.");
+            var email = request.Email?.Trim() ?? "";
+            if (InputRules.RejectEmail(email) is { } refusal) return Results.BadRequest(refusal);
             try
             {
                 var rendered = await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct);
@@ -73,6 +75,15 @@ public static class EmailTemplateEndpoints
         return app;
     }
 
+    private static string? RejectLength(EmailTemplateDto item, EmailTemplate stored)
+        => InputRules.RejectLength("Betreff", item.Subject, InputRules.SubjectLength, stored.Subject)
+            ?? InputRules.RejectLength("Überschrift", item.Heading, InputRules.MessageLength, stored.Heading)
+            ?? InputRules.RejectLength("Einleitung", item.Intro, InputRules.MessageLength, stored.Intro)
+            ?? InputRules.RejectLength("Haupttext", item.Body, InputRules.MessageLength, stored.Body)
+            ?? InputRules.RejectLength("Abschluss", item.Closing, InputRules.MessageLength, stored.Closing)
+            ?? InputRules.RejectLength("Signatur", item.Signature, InputRules.MessageLength, stored.Signature)
+            ?? InputRules.RejectLength("Fußzeile", item.Footer, InputRules.MessageLength, stored.Footer);
+
     private static bool Valid(EmailTemplateDto item, EmailTemplateDefinition definition, out string error)
     {
         error = string.Empty;
@@ -83,7 +94,7 @@ public static class EmailTemplateEndpoints
         return true;
     }
 
-    private static void Apply(EmailTemplate target, EmailTemplateDto source) { target.Subject = source.Subject.Trim(); target.Heading = source.Heading.Trim(); target.Intro = source.Intro.Trim(); target.Body = source.Body.Trim(); target.Closing = source.Closing.Trim(); target.Signature = source.Signature.Trim(); target.Footer = source.Footer.Trim(); }
+    private static void Apply(EmailTemplate target, EmailTemplateDto source) { target.Subject = source.Subject.Trim(); target.Heading = source.Heading.Trim(); target.Intro = source.Intro.Trim(); target.Body = source.Body.Trim(); target.Closing = source.Closing?.Trim() ?? ""; target.Signature = source.Signature.Trim(); target.Footer = source.Footer.Trim(); }
     private static EmailTemplateDto ToDto(EmailTemplate item) => new(item.Id, item.TemplateType, item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer, item.UpdatedAtUtc);
     private static EmailTemplateAdminDto ToAdminDto(EmailTemplateDto item, EmailTemplateDefinition definition) => new(item.Id, item.TemplateType, definition.DisplayName, definition.Description, definition.AllowedPlaceholders, definition.RequiredPlaceholders, item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer, item.UpdatedAtUtc);
 }

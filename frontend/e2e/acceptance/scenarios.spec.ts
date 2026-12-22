@@ -50,7 +50,7 @@ test.describe('Scenario 1: account from the invitation to the first login', () =
       await waitForMail(invited.email)
       await guest.goto(mailPageUrl(invited.email))
       const href = await guest.getByRole('link').first().getAttribute('href')
-      expect(href).toContain(`${frontendUrl}/konto-aktivieren?token=`)
+      expect(href).toContain(`${frontendUrl}/konto-aktivieren#token=`)
       return href!
     })
 

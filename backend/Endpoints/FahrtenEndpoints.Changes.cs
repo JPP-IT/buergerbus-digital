@@ -195,16 +195,12 @@ public static partial class FahrtenEndpoints
     }
 
     /// <summary>Changes, counts and logs the rides that <see cref="LockRidesAsync"/> has locked.</summary>
-    internal static async Task ChangeRidesAsync(
+    // A vehicle or a passenger can have moved to another initiative. Its rides there change too, with an entry there.
+    internal static Task ChangeRidesAsync(
         AppDbContext db, AuditService audit, string action, int? userId, Expression<Func<Fahrten, bool>> concerned, RideChange description, Action<Fahrten>? change = null)
+        => db.AcrossInitiativesAsync(async () =>
     {
-        // A vehicle or a passenger can have moved to another initiative. Its rides there get no entry in the log.
         var rides = await db.Fahrten.Include(ride => ride.Teilnehmer).Where(concerned).ToListAsync();
-        var own = rides.Select(ride => ride.Id).ToList();
-        await db.Fahrten.AcrossInitiatives().Where(concerned).Where(ride => !own.Contains(ride.Id))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(ride => ride.Version, ride => ride.Version + 1)
-                .SetProperty(ride => ride.GeaendertAm, DateTime.UtcNow).SetProperty(ride => ride.GeaendertVonUserId, userId));
-
         if (change is not null)
         {
             foreach (var ride in rides)
@@ -221,6 +217,37 @@ public static partial class FahrtenEndpoints
             AddRideEntry(audit, action, userId, ride, null, [description]);
 
         await db.SaveChangesAsync();
+    });
+
+    /// <summary>
+    /// Before an initiative is deleted: vehicles and passengers that have moved there can still be entered in rides of
+    /// their former initiative. These rides, locked by <see cref="LockRidesAsync"/>, keep the names, but not the link.
+    /// </summary>
+    internal static async Task ReleaseFromInitiativeAsync(AppDbContext db, AuditService audit, int? userId, int initiativeId)
+    {
+        var vehicles = await db.Fahrzeuge.Where(vehicle => vehicle.InitiativeId == initiativeId).Select(vehicle => (int?)vehicle.Id).ToListAsync();
+        var regulars = await db.Fahrgaeste.Where(regular => regular.InitiativeId == initiativeId).Select(regular => (int?)regular.Id).ToListAsync();
+        var rides = await db.Fahrten.Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
+            .Where(ride => ride.InitiativeId != initiativeId && (ride.Fahrzeug!.InitiativeId == initiativeId || ride.Teilnehmer.Any(passenger => passenger.Fahrgast!.InitiativeId == initiativeId)))
+            .ToListAsync();
+        var changed = rides.Select(ride => (ride, StateOf(ride))).ToList();
+        foreach (var ride in rides)
+        {
+            if (vehicles.Contains(ride.FahrzeugId))
+                ride.FahrzeugId = null;
+
+            foreach (var passenger in ride.Teilnehmer.Where(passenger => passenger.FahrgastId.HasValue && regulars.Contains(passenger.FahrgastId)))
+            {
+                passenger.FahrgastId = null;
+                // Like everybody who is not in the list, so the data is deleted some time after the ride.
+                passenger.IstTemporaer = true;
+                passenger.AlsStammgastGespeichert = false;
+                foreach (var leg in passenger.Teilstrecken)
+                    leg.FahrgastId = null;
+            }
+        }
+
+        await RecordChangesAsync(db, audit, "InitiativeDeleted", userId, changed);
     }
 
     private static void AddRideEntry(AuditService audit, string action, int? userId, Fahrten ride, object? details, List<RideChange>? changes = null)

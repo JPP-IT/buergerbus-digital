@@ -1,5 +1,6 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
@@ -11,7 +12,7 @@ public static class AdminAuditLogEndpoints
     {
         app.MapGet("/api/v1/admin/audit-logs", async ([AsParameters] AuditLogQueryDto query, AppDbContext db, CancellationToken ct) =>
         {
-            var page = Math.Max(1, query.Page); var pageSize = Math.Clamp(query.PageSize, 1, 100);
+            var page = InputRules.PageNumber(query.Page); var pageSize = Math.Clamp(query.PageSize, 1, 100);
             var logs = db.AuditLogs.AsNoTracking();
             if (query.FromUtc.HasValue) logs = logs.Where(x => x.TimestampUtc >= query.FromUtc);
             if (query.ToUtc.HasValue) logs = logs.Where(x => x.TimestampUtc <= query.ToUtc);

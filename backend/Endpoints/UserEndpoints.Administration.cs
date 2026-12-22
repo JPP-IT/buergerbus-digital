@@ -4,7 +4,6 @@ using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
-using System.Net.Mail;
 using System.Text;
 
 namespace BuergerbusAPI.Endpoints;
@@ -56,17 +55,16 @@ public static partial class UserEndpoints
             var name = request.Name.Trim();
             var email = request.Email.Trim();
 
-            try
+            if ((InputRules.RejectLength("Name", name, InputRules.UsernameLength) ?? InputRules.RejectEmail(email)) is { } refusal)
             {
-                _ = new MailAddress(email);
-            }
-            catch
-            {
-                return Results.BadRequest("E-Mail ist ungültig.");
+                return Results.BadRequest(refusal);
             }
 
             var normalizedEmail = email.ToLowerInvariant();
             var normalizedUsername = name.ToLowerInvariant();
+
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LockAccountRulesAsync(db);
 
             var emailExists = await IsLoginNameInUseAsync(db, normalizedEmail);
             if (emailExists)
@@ -122,8 +120,6 @@ public static partial class UserEndpoints
                     return Results.Forbid();
                 }
             }
-
-            await using var transaction = await db.Database.BeginTransactionAsync();
 
             var user = new Benutzer
             {
@@ -191,6 +187,17 @@ public static partial class UserEndpoints
         .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
     }
+
+    // Names and admins are counted before saving. Whoever does that takes this lock first and keeps it until the commit.
+    private static Task LockAccountRulesAsync(AppDbContext db)
+        => db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
+
+    private const string LastAdminMessage = "Es muss immer einen aktiven Admin geben. Eingeladene zählen erst, wenn sie ihr Passwort gesetzt haben.";
+
+    // Without an admin nobody could give the role to anyone again. Whoever is only invited cannot log in yet (see UserMapper.IsInvited).
+    private static Task<bool> HasOtherAdminAsync(AppDbContext db, int userId)
+        => db.Benutzer.AcrossInitiatives().AnyAsync(other => other.Id != userId && other.Aktiv && (other.AktiviertAm != null || other.PasswortHash != "")
+            && other.BenutzerRollen.Any(br => br.Rolle!.Rollenname == AuthUtils.AdminRole));
 
     // The login accepts e-mail or name, so neither may occur in another account of any initiative.
     private static Task<bool> IsLoginNameInUseAsync(AppDbContext db, string normalizedName, int? exceptUserId = null)
@@ -356,17 +363,51 @@ public static partial class UserEndpoints
 
             var username = request.Username.Trim();
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
+
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
             {
+                if (InputRules.RejectLength("Benutzername", username, InputRules.UsernameLength) is { } nameTooLong)
+                {
+                    return Results.BadRequest(nameTooLong);
+                }
+
                 if (IsEmailOfAnotherPerson(username, user.Email))
                 {
                     return Results.BadRequest(NameIsOtherEmailMessage);
                 }
 
+                await LockAccountRulesAsync(db);
                 if (await IsLoginNameInUseAsync(db, username.ToLowerInvariant(), exceptUserId: id))
                 {
                     return Results.BadRequest("Benutzername ist bereits vergeben.");
+                }
+            }
+
+            // The page has one input for both remarks, so either of the stored ones counts as unchanged.
+            string?[] storedRemarks = [user.Bemerkung, user.Fahrer?.Bemerkung];
+            var tooLong = InputRules.RejectLength("Vorname", request.Vorname, InputRules.TextLength, user.Vorname)
+                ?? InputRules.RejectLength("Nachname", request.Nachname, InputRules.TextLength, user.Nachname)
+                ?? InputRules.RejectLength("Straße", request.Strasse, InputRules.TextLength, user.Strasse)
+                ?? InputRules.RejectLength("Postleitzahl", request.Postleitzahl, InputRules.ShortTextLength, user.Postleitzahl)
+                ?? InputRules.RejectLength("Ort", request.Ort, InputRules.TextLength, user.Ort)
+                ?? InputRules.RejectLength("Führerscheinklasse", request.Fuehrerscheinklasse, InputRules.ShortTextLength, user.Fuehrerscheinklasse)
+                ?? InputRules.RejectLength("Telefonnummer", request.Telefonnummer, InputRules.ShortTextLength, user.Telefonnummer)
+                ?? InputRules.RejectLength("Bemerkung", request.Bemerkung, InputRules.RemarkLength, storedRemarks)
+                ?? InputRules.RejectLength("Bemerkung zum Fahrerprofil", request.Fahrer?.Bemerkung, InputRules.RemarkLength, storedRemarks);
+            if (tooLong is not null)
+            {
+                return Results.BadRequest(tooLong);
+            }
+
+            if (user.Aktiv && request.Aktiv == false
+                && user.BenutzerRollen.Any(br => string.Equals(br.Rolle?.Rollenname, AuthUtils.AdminRole, StringComparison.OrdinalIgnoreCase)))
+            {
+                await LockAccountRulesAsync(db);
+                if (!await HasOtherAdminAsync(db, id))
+                {
+                    return Results.BadRequest(LastAdminMessage);
                 }
             }
 
@@ -431,6 +472,7 @@ public static partial class UserEndpoints
 
             // Änderungen dauerhaft in der Datenbank speichern
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             if (previousActive != user.Aktiv)
             {
@@ -451,6 +493,7 @@ public static partial class UserEndpoints
         })
         .Accepts<UpdateUserProfileRequest>("application/json")
         .Produces<UserProfileDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound)
         .RequireAuthorization();
 
@@ -503,6 +546,7 @@ public static partial class UserEndpoints
                 ride => ride.AngelegtVonUserId == id || ride.GeaendertVonUserId == id || (driverId != null && ride.FahrerId == driverId),
                 async () =>
                 {
+                    await LockAccountRulesAsync(db);
                     await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
                     // Waits for an assignment of this driver that is not finished yet.
                     await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrer WHERE BenutzerId = {id} FOR UPDATE");
@@ -510,6 +554,12 @@ public static partial class UserEndpoints
             if (!await db.Benutzer.AnyAsync(u => u.Id == id))
             {
                 return Results.NotFound("Benutzer wurde nicht gefunden.");
+            }
+
+            // Also if this admin has just been deleted by the other one.
+            if (!await HasOtherAdminAsync(db, id))
+            {
+                return Results.BadRequest(LastAdminMessage);
             }
 
             // Before any ride is loaded: one that still belongs to the account would be deleted with it.

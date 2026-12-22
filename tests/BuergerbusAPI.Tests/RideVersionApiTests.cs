@@ -516,29 +516,6 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
         }
     }
 
-    // Sends the requests while something else has begun but is not finished, and goes on with that as soon as they wait.
-    private async Task<List<HttpStatusCode>> DuringAsync(Func<AppDbContext, Task> begin, Func<HttpClient, Task<HttpResponseMessage>[]> send, Func<AppDbContext, Task>? goOn = null)
-    {
-        var admin = await api.ClientAsync(TestAccounts.AdminA);
-        return await api.WithDbAsync(async db =>
-        {
-            await using var other = await db.Database.BeginTransactionAsync();
-            await begin(db);
-            var answers = TogetherAsync(send(admin));
-            await Task.WhenAny(answers, Task.Delay(500));
-            if (goOn is not null)
-                await goOn(db);
-            await other.CommitAsync();
-            return await answers;
-        });
-    }
-
-    private async Task<(int User, int Driver)> AddDriverAsync()
-    {
-        var (user, _) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
-        return (user, await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == user).Select(item => item.Id).SingleAsync()));
-    }
-
     private Task<List<string?>> RemarksAsync(List<FahrtenDto> rides) => api.WithDbAsync(async db =>
     {
         var ids = rides.Select(ride => ride.Id).ToList();

@@ -232,7 +232,19 @@ secret_missing() {
 }
 
 placeholder() {
-  [[ "$1" == CHANGE_ME* || "$1" == HIER* || "$1" == *'<'*'>'* ]]
+  [[ "$1" == CHANGE_ME* || "$1" == HIER* || "$1" == '<'*'>' || "$1" == *'<DOMAIN>'* ]]
+}
+
+# Frühere Vorlagen enthielten einen JWT_SECRET und ein SEED_ADMIN_PASSWORD ohne Platzhaltertext. Der
+# Vergleich über die Prüfsumme verhindert, dass jemand die Werte von hier noch einmal übernimmt.
+former_example() {
+  local checksum
+  checksum="$(printf '%s' "$1" | sha256sum)" || fail "Die Konfiguration konnte nicht geprüft werden."
+  case "${checksum%% *}" in
+    014be22e248152f41fd05944a79c01f8f6ea1a0d8f2498973dc247cadf054005 | \
+      3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155d45aa121) return 0 ;;
+  esac
+  return 1
 }
 
 find_db_volume() {
@@ -441,8 +453,16 @@ validate_config() {
   for key in "${db_keys[@]}" JWT_SECRET SEED_ADMIN_PASSWORD SEED_ADMIN_EMAIL SEED_INITIATIVE_NAME EMAIL_SMTP_HOST EMAIL_FROM_ADDRESS; do
     if placeholder "${settings[$key]}"; then fail "$key enthält noch einen Platzhalter."; fi
   done
+  for key in JWT_SECRET SEED_ADMIN_PASSWORD; do
+    if former_example "${settings[$key]}"; then
+      if [[ "$key" == SEED_ADMIN_PASSWORD ]]; then
+        info "Gibt es schon ein Konto mit diesem Passwort, ändere es danach auch in der Anwendung. Der neue Wert in .env gilt nur für ein neues Konto."
+      fi
+      fail "$key steht in einer früheren Vorlage und ist damit öffentlich bekannt. Trage einen eigenen Wert ein."
+    fi
+  done
   [[ "${#settings[JWT_SECRET]}" -ge 32 ]] || fail "JWT_SECRET muss mindestens 32 Zeichen haben."
-  [[ "${#settings[SEED_ADMIN_PASSWORD]}" -ge 6 ]] || fail "SEED_ADMIN_PASSWORD muss mindestens 6 Zeichen haben."
+  [[ "${#settings[SEED_ADMIN_PASSWORD]}" -ge 8 ]] || fail "SEED_ADMIN_PASSWORD muss mindestens 8 Zeichen haben."
   [[ "${settings[JWT_EXPIRES_MINUTES]}" =~ ^[1-9][0-9]*$ ]] || fail "JWT_EXPIRES_MINUTES muss eine positive Zahl sein."
   valid_email "${settings[EMAIL_FROM_ADDRESS]}" || fail "EMAIL_FROM_ADDRESS muss eine gültige E-Mail-Adresse sein."
   valid_email "${settings[SEED_ADMIN_EMAIL]}" || fail "SEED_ADMIN_EMAIL muss eine gültige E-Mail-Adresse sein."
@@ -647,6 +667,16 @@ if (( ${#added[@]} )); then
   append_settings
 fi
 if [[ -n "$candidate" ]]; then selected_env="$candidate"; fi
+
+# Compose bemerkt Änderungen an eingebundenen Dateien nicht. Ohne neuen Container liefe der Proxy nach einem
+# Update mit der alten Konfiguration weiter.
+if [[ "$profile" != dev ]]; then
+  PROXY_CONFIG_CHECKSUM="$(cat docker/caddy/Caddyfile docker/nginx/external-proxy.inc.template | sha256sum)" ||
+    fail "Die Proxy-Konfiguration konnte nicht gelesen werden."
+  export PROXY_CONFIG_CHECKSUM="${PROXY_CONFIG_CHECKSUM%% *}"
+  # Die Container lesen diese Dateien ohne Sonderrechte. Nach einem Update mit strenger umask könnten sie es nicht.
+  chmod a+r docker/caddy/Caddyfile docker/nginx/external-proxy.inc.template 2>/dev/null || true
+fi
 
 launch_options=(-p "$project" --env-file "$selected_env" "${compose_files[@]}" "${profiles[@]}")
 compose "${launch_options[@]}" config --quiet >/dev/null 2>&1 ||

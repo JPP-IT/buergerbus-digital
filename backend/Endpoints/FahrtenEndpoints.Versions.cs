@@ -1,4 +1,5 @@
 using BuergerbusAPI.Data;
+using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
@@ -134,5 +135,58 @@ public static partial class FahrtenEndpoints
         }
 
         Task<List<int>> IdsAsync() => db.Fahrten.AcrossInitiatives().Where(concerned).Select(ride => ride.Id).Order().ToListAsync();
+    }
+
+    /// <summary>
+    /// A vehicle, a passenger or a driver, locked by the caller, only moves to another initiative when nothing is planned
+    /// with them anymore. Otherwise the new initiative could change rides of the former one.
+    /// </summary>
+    internal static async Task<IResult?> RefuseMoveAsync(
+        AppDbContext db, SystemSettingsService settings, string who, int formerInitiativeId, Expression<Func<Fahrten, bool>> concerned)
+    {
+        var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+        // Ride times in the database are local clock times from the planning form.
+        var localNow = RideTimes.LocalNow();
+        // A ride without an end can last until the day after its date, see RideTimeValidationService.
+        var earliestOpenDate = localNow.Date.AddDays(-3);
+        var rides = await db.Fahrten.AsNoTracking()
+            .Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
+            .Where(concerned)
+            .Where(ride => ride.InitiativeId == formerInitiativeId
+                && (ride.Endzeit > localNow
+                    || ((ride.Endzeit == null || ride.Endzeit <= ride.Startzeit) && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
+            .ToListAsync();
+        DateTime EndOf(Fahrten ride)
+        {
+            // Older rides can have an end before the start. It counts as missing, as in the occupancy of the vehicles.
+            if (ride.Endzeit <= ride.Startzeit)
+                ride.Endzeit = null;
+            var end = FahrtenMapper.PlannedEnd(ride, defaultDuration);
+            // A draft without a time is stored with the beginning of its day. It counts until the end of the day.
+            var endOfDay = RideTimes.EndOfDay(ride.DatumBis ?? ride.Datum);
+            return end is null || (IsDraft(ride.Status) && ride.Endzeit is null && end < endOfDay) ? endOfDay : end.Value;
+        }
+
+        // Completed rides count as well: as long as they are not over, ticking off can be taken back.
+        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && EndOf(ride) > localNow);
+        return planned switch
+        {
+            0 => null,
+            1 => Results.Conflict($"{who} ist noch für 1 Fahrt der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrt, dann ist der Wechsel der Initiative möglich."),
+            _ => Results.Conflict($"{who} ist noch für {planned} Fahrten der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrten, dann ist der Wechsel der Initiative möglich.")
+        };
+    }
+
+    /// <summary>
+    /// A vehicle, locked by the caller, only moves to another initiative when nobody waits for an answer about it (F16).
+    /// The request stays in the former initiative, which could not accept it for this vehicle anymore. That applies to a
+    /// period that is over as well, because the disposition can choose another one.
+    /// </summary>
+    internal static async Task<IResult?> RefuseMoveWithOpenRequestsAsync(AppDbContext db, int formerInitiativeId, int vehicleId)
+    {
+        var open = await db.Mietanfragen.CountAsync(request => request.FahrzeugId == vehicleId
+            && request.InitiativeId == formerInitiativeId && request.Status == MietanfrageStatus.Offen);
+        return open == 0 ? null : Results.Conflict(
+            $"Für das Fahrzeug gibt es in der bisherigen Initiative noch {(open == 1 ? "1 offene Mietanfrage" : $"{open} offene Mietanfragen")}. Bitte entscheide zuerst darüber, dann ist der Wechsel der Initiative möglich.");
     }
 }

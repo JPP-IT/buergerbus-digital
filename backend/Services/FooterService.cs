@@ -38,13 +38,18 @@ public class FooterService
 
     public async Task<(bool Ok, string? Error, AdminFooterLinkDto? Link)> CreateAsync(CreateFooterLinkRequest request, CancellationToken cancellationToken = default)
     {
-        var normalizedLabel = request.Label.Trim();
+        var normalizedLabel = request.Label?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedLabel))
         {
             return (false, "Label ist erforderlich.", null);
         }
 
-        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.ExternalUrl, cancellationToken);
+        if (InputRules.RejectLength("Label", normalizedLabel, InputRules.TextLength) is { } tooLong)
+        {
+            return (false, tooLong, null);
+        }
+
+        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.ExternalUrl, null, cancellationToken);
         if (error is not null)
         {
             return (false, error, null);
@@ -78,13 +83,18 @@ public class FooterService
             return (false, "Footer-Link nicht gefunden.", null);
         }
 
-        var normalizedLabel = request.Label.Trim();
+        var normalizedLabel = request.Label?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedLabel))
         {
             return (false, "Label ist erforderlich.", null);
         }
 
-        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.ExternalUrl, cancellationToken);
+        if (InputRules.RejectLength("Label", normalizedLabel, InputRules.TextLength, entity.Label) is { } tooLong)
+        {
+            return (false, tooLong, null);
+        }
+
+        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.ExternalUrl, entity.ExternalUrl, cancellationToken);
         if (error is not null)
         {
             return (false, error, null);
@@ -162,6 +172,7 @@ public class FooterService
         FooterLinkType linkType,
         Guid? sitePageId,
         string? externalUrl,
+        string? storedExternalUrl,
         CancellationToken cancellationToken)
     {
         if (linkType == FooterLinkType.InternalPage)
@@ -191,6 +202,11 @@ public class FooterService
             if (string.IsNullOrWhiteSpace(normalizedUrl))
             {
                 return (null, null, "Externe URL ist erforderlich.");
+            }
+
+            if (InputRules.RejectLength("Externe URL", normalizedUrl, InputRules.UrlLength, storedExternalUrl) is { } tooLong)
+            {
+                return (null, null, tooLong);
             }
 
             if (normalizedUrl.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)

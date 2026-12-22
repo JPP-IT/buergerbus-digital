@@ -1011,9 +1011,8 @@ namespace BuergerbusAPI.Migrations
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<string>("IpAddressHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("char(36)");
 
                     b.Property<DateTime?>("LastUsedAtUtc")
                         .HasColumnType("datetime(6)");
@@ -1033,16 +1032,14 @@ namespace BuergerbusAPI.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)");
 
-                    b.Property<string>("UserAgentHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
-
                     b.Property<int>("UserId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
                     b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("FamilyId");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
