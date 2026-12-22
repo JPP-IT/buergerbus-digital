@@ -247,6 +247,8 @@ Caddy bezieht und erneuert die Zertifikate bei Let’s Encrypt und leitet HTTP a
 
 Wähle im Assistenten `Externer Reverse Proxy`. Gib die öffentliche HTTPS-Adresse, die private Bind-Adresse des Anwendungsservers (`EXTERNAL_BIND_IP`), den Zielport (`EXTERNAL_PORT`, Standard `8080`) und die Quell-IP des Proxys (`EXTERNAL_PROXY_IP`) an. Der Anwendungszugang nimmt die Anfragen am Frontend-Nginx entgegen und leitet `/api` und die beiden [Adressen für die Überwachung](#überwachung) intern an ASP.NET weiter.
 
+Zwischen Proxy und Anwendungsserver läuft HTTP ohne Verschlüsselung. Stehen beide nicht auf demselben Rechner, muss die Strecke in einem eigenen Netz oder einem verschlüsselten Tunnel liegen, denn darüber gehen Passwörter und Fahrgastdaten.
+
 Konfiguriere die TLS-Terminierung und HTTP-Weiterleitung am zentralen Proxy. Leite den gesamten Ursprung mit unverändertem Pfad an den privaten Anwendungszugang weiter. Der Proxy setzt `Host`, `X-Forwarded-Proto: https` und `X-Forwarded-For` mit der ermittelten Client-IP aus seiner eigenen Verbindung. Für einen direkt am Internet stehenden Nginx-Proxy kann der TLS-Serverblock zum Beispiel so weiterleiten.
 
 ```nginx

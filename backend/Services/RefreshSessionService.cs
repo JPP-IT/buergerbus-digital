@@ -2,7 +2,7 @@ using BuergerbusAPI.Data; using BuergerbusAPI.Models; using Microsoft.EntityFram
 namespace BuergerbusAPI.Services;
 public sealed class RefreshSessionService(AppDbContext db)
 {
- private const string CookieName="buergerbus_refresh"; private static readonly TimeSpan Lifetime=TimeSpan.FromDays(14);
+ private const string CookieName="__Secure-buergerbus_refresh"; private static readonly TimeSpan Lifetime=TimeSpan.FromDays(14);
     private static readonly TimeSpan ReplacementOverlap = TimeSpan.FromMinutes(1);
 
     // Starts a login, or continues the one that the given session belongs to.

@@ -22,8 +22,7 @@ public static class AuthEndpoints
     private const string LoginRejectedMessage = "Anmeldung nicht möglich. Bitte prüfe E-Mail-Adresse und Passwort.";
 
     // Belongs to no account. Only there so that checking a password takes equally long without one.
-    private static readonly Lazy<string> SubstituteHash = new(
-        () => new PasswordHasher<Benutzer>().HashPassword(null!, Guid.NewGuid().ToString()));
+    private static string? substituteHash;
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -61,6 +60,7 @@ public static class AuthEndpoints
                     u.Email.ToLower() == normalizedIdentifier
                     || u.Nutzername.ToLower() == normalizedIdentifier);
 
+            substituteHash ??= passwordHasher.HashPassword(null!, Guid.NewGuid().ToString());
             // Without a password yet: the invitation was not used so far.
             var canLogIn = user is { Aktiv: true, PasswortHash.Length: > 0 };
             var tooManyAttemptsForAccount = canLogIn
@@ -70,7 +70,7 @@ public static class AuthEndpoints
             // Same answer and same work for every reason, otherwise the text or the response time would
             // reveal that the account exists.
             var passwordResult = passwordHasher.VerifyHashedPassword(user!,
-                canLogIn ? user!.PasswortHash : SubstituteHash.Value, request.Password);
+                canLogIn ? user!.PasswortHash : substituteHash, request.Password);
 
             if (user is null || !canLogIn || tooManyAttemptsForAccount || passwordResult == PasswordVerificationResult.Failed)
             {

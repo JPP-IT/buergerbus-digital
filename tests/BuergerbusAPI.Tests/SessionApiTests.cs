@@ -1,6 +1,8 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Services;
@@ -8,6 +10,7 @@ using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -269,6 +272,23 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         await ApiAssert.StatusAsync(expected, profile);
     }
 
+    [MariaDbTheory]
+    [InlineData(SecurityAlgorithms.HmacSha256, HttpStatusCode.OK)]
+    [InlineData(SecurityAlgorithms.HmacSha384, HttpStatusCode.Unauthorized)]
+    public async Task OnlyTheOwnSignatureMethodCounts(string method, HttpStatusCode expected)
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        using var client = await api.LoginAsync(email, SeededApiFixture.Password);
+        var own = new JwtSecurityTokenHandler().ReadJwtToken(client.DefaultRequestHeaders.Authorization!.Parameter);
+        var key = await api.WithScopeAsync(services => Task.FromResult(new SymmetricSecurityKey(
+            Encoding.UTF8.GetBytes(services.GetRequiredService<IConfiguration>()["JWT_SECRET"]!))));
+        var signedAgain = new JwtSecurityToken(new JwtHeader(new SigningCredentials(key, method)), own.Payload);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(signedAgain));
+
+        await AssertProfileAsync(expected, client);
+    }
+
     [MariaDbFact]
     public async Task SessionCookieIsProtected()
     {
@@ -278,6 +298,8 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, SeededApiFixture.Password));
 
         var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).ToLowerInvariant().Split("; ");
+        // With this prefix the browser takes the cookie only over an encrypted connection.
+        Assert.StartsWith("__secure-buergerbus_refresh=", cookie[0]);
         Assert.Contains("httponly", cookie);
         Assert.Contains("secure", cookie);
         Assert.Contains("samesite=strict", cookie);
@@ -337,7 +359,7 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
     }
 
     private static string ReadCookie(HttpResponseMessage response)
-        => response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("buergerbus_refresh=", StringComparison.Ordinal)).Split(';')[0];
+        => response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Secure-buergerbus_refresh=", StringComparison.Ordinal)).Split(';')[0];
 
     // The application reads the system clock, so the stored time moves instead.
     private Task<int> LetTimePassAsync(int userId, TimeSpan elapsed)

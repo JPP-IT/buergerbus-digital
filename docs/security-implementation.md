@@ -27,6 +27,9 @@ mit angehängten Ziffern oder ersetzten Buchstaben (`P@ssw0rd`). Vorgaben zu Gro
 Sonderzeichen gibt es nicht. Ein Passwort gilt genau so, wie es eingegeben wurde, auch mit Leerzeichen am
 Rand. Bestehende Passwörter gelten weiter, die Regeln greifen beim nächsten Wechsel.
 
+Gespeichert wird nur ein Hash (PBKDF2 mit HMAC-SHA-512, 220.000 Durchläufe wie von OWASP empfohlen).
+Ältere Hashes ersetzt die Anwendung bei der nächsten Anmeldung.
+
 ## Grenzen gegen Durchprobieren
 
 Anmeldung, „Passwort vergessen“, Links und der Passwortwechsel im Profil sind serverseitig begrenzt.

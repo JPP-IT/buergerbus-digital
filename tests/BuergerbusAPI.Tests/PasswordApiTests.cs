@@ -1,9 +1,12 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -64,6 +67,21 @@ public sealed class PasswordApiTests(SeededApiFixture api) : IClassFixture<Seede
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
         (await api.LoginAsync(email, second)).Dispose();
+    }
+
+    [MariaDbFact]
+    public async Task AnOlderHashIsRenewedAtTheNextLogin()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var older = new PasswordHasher<Benutzer>().HashPassword(null!, SeededApiFixture.Password);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.PasswortHash, older)));
+
+        (await api.LoginAsync(email, SeededApiFixture.Password)).Dispose();
+
+        var renewed = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.PasswortHash).SingleAsync());
+        Assert.Equal(220_000u, BinaryPrimitives.ReadUInt32BigEndian(Convert.FromBase64String(renewed).AsSpan(5)));
+        (await api.LoginAsync(email, SeededApiFixture.Password)).Dispose();
     }
 
     // Whoever sits at an open session must not find out the password by trying.

@@ -48,6 +48,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(2));
 
 builder.Services.AddScoped<IPasswordHasher<Benutzer>, PasswordHasher<Benutzer>>();
+// What OWASP recommends for this method. Older hashes are renewed at the next login.
+builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 220_000);
 builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<RefreshSessionService>();
 builder.Services.AddScoped<AuditService>();
@@ -159,6 +161,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             // The application checks its own tokens, so the clocks hardly differ.
             ClockSkew = TimeSpan.FromSeconds(30),
 
