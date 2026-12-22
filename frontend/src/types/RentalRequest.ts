@@ -1,11 +1,12 @@
-export type RentalRequestStatus = 'Offen' | 'Angenommen' | 'Abgelehnt'
+// 'Entfallen': accepted, but the disposition has taken the rental out of the calendar before it was over.
+export type RentalRequestStatus = 'Offen' | 'Angenommen' | 'Abgelehnt' | 'Entfallen'
 
 // A guest asks to rent a vehicle (F16). Times are local times of the initiative without an offset, as for a ride.
 export type RentalRequest = {
   id: number
   initiativeId: number
   initiative: string | null
-  // Vehicle and period are those of the calendar, as long as the accepted rental is planned there.
+  // Once accepted, vehicle and period are those of the rental in the calendar.
   // Missing when the vehicle has been deleted since.
   fahrzeugId: number | null
   fahrzeug: string | null
@@ -25,8 +26,6 @@ export type RentalRequest = {
   // Only for the disposition.
   bearbeitetVon: string | null
   fahrtId: number | null
-  // It was accepted, but the disposition has taken the rental out of the calendar again.
-  vermietungEntfallen: boolean
 }
 
 export type RentalRequestInput = {

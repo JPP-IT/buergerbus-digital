@@ -4,7 +4,7 @@ import type { RentalRequest, RentalRequestStatus } from '../../../types/RentalRe
 import { toTelHref } from '../../dashboard/utils/phoneLink'
 import { formatMoment, formatPeriod } from '../utils'
 
-const statusLook: Record<RentalRequestStatus | 'Entfallen', string> = {
+const statusLook: Record<RentalRequestStatus, string> = {
   Offen: ui.attention,
   Angenommen: ui.success,
   Abgelehnt: ui.danger,
@@ -25,13 +25,12 @@ const linkClass = 'inline-flex min-h-11 items-center font-semibold text-[#0053a0
 export function RentalRequestCard({ request, isPlanning, showInitiative, onDecide }: RentalRequestCardProps) {
   const phoneHref = toTelHref(request.telefon)
   const isOpen = request.status === 'Offen'
-  const status = request.vermietungEntfallen ? 'Entfallen' : request.status
 
   return (
     <article aria-label={`${request.mieter}, ${formatPeriod(request.von, request.bis)}`} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="min-w-0 break-words text-lg font-bold text-slate-800">{formatPeriod(request.von, request.bis)}</h3>
-        <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${statusLook[status]}`}>{status}</span>
+        <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${statusLook[request.status]}`}>{request.status}</span>
       </div>
 
       <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -51,7 +50,7 @@ export function RentalRequestCard({ request, isPlanning, showInitiative, onDecid
         {request.antwort ? <Entry label={isPlanning ? 'Nachricht an den Gast' : 'Nachricht der Disposition'} isWide>{request.antwort}</Entry> : null}
       </dl>
 
-      {request.vermietungEntfallen ? (
+      {request.status === 'Entfallen' ? (
         <p className="mt-3 text-sm text-slate-700">
           {isPlanning
             ? 'Die Vermietung war angenommen, ist im Kalender aber nicht mehr eingeplant. Der Gast bekommt dazu keine E-Mail, bitte gib ihm Bescheid.'

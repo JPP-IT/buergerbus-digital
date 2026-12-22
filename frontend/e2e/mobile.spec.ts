@@ -1652,7 +1652,7 @@ test.describe('F16 rental requests', () => {
     api = await mockApi(page, { signedIn: true, role: 'gast' })
     api.rentalRequests = [
       rentalRequest(2, dayFromToday(9)),
-      rentalRequest(3, dayFromToday(7), { status: 'Angenommen', vermietungEntfallen: true, bearbeitetAm: `${today()}T08:00:00Z` }),
+      rentalRequest(3, dayFromToday(7), { status: 'Entfallen', bearbeitetAm: `${today()}T08:00:00Z` }),
       rentalRequest(1, dayFromToday(5), { status: 'Abgelehnt', antwort: 'An diesem Tag ist die Werkstatt dran.', bearbeitetAm: `${today()}T07:00:00Z` }),
     ]
     await page.goto('/dashboard')

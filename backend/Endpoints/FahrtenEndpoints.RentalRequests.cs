@@ -255,7 +255,7 @@ public static partial class FahrtenEndpoints
         {
             null => (null, Results.NotFound(RentalRequestNotFound)),
             MietanfrageStatus.Offen => (request, null),
-            var status => (null, Results.Conflict($"Diese Mietanfrage wurde inzwischen schon {(status == MietanfrageStatus.Angenommen ? "angenommen" : "abgelehnt")}."))
+            var status => (null, Results.Conflict($"Diese Mietanfrage wurde inzwischen schon {(status == MietanfrageStatus.Abgelehnt ? "abgelehnt" : "angenommen")}."))
         };
     }
 
@@ -265,6 +265,27 @@ public static partial class FahrtenEndpoints
         request.Antwort = RentalRequestRules.Clean(answer);
         request.BearbeitetAm = DateTime.UtcNow;
         request.BearbeitetVonUserId = userId;
+    }
+
+    // An accepted request follows its rental in the calendar, where the disposition may move it or give it another
+    // vehicle. If it is deleted or not planned any more before it is over, the request is cancelled and keeps what was
+    // planned last. A rental that has taken place may be cleared away. Called with the rental locked, before it is stored.
+    private static async Task FollowRentalAsync(AppDbContext db, Fahrten ride, bool isDeleted = false)
+    {
+        var request = await db.Mietanfragen.FirstOrDefaultAsync(item => item.FahrtId == ride.Id);
+        if (request is null)
+            return;
+
+        if (!isDeleted && IsRentalRide(ride.Fahrttyp) && !IsDraft(ride.Status) && !IsCancelledRideStatus(ride.Status))
+        {
+            request.Status = MietanfrageStatus.Angenommen;
+            request.FahrzeugId = ride.FahrzeugId;
+            (request.Von, request.Bis) = (ride.Startzeit, ride.Endzeit ?? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit));
+        }
+        else if (request.Bis > RideTimes.LocalNow())
+        {
+            request.Status = MietanfrageStatus.Entfallen;
+        }
     }
 
     // Without names, purpose and contact, because the log is kept longer.
@@ -305,7 +326,6 @@ public static partial class FahrtenEndpoints
         var requests = await query.AsNoTracking()
             .Include(item => item.Initiative)
             .Include(item => item.Fahrzeug)
-            .Include(item => item.Fahrt!.Fahrzeug)
             .OrderBy(item => item.Status == MietanfrageStatus.Offen ? 0 : 1)
             .ThenByDescending(item => item.BearbeitetAm)
             .ThenBy(item => item.Von)
@@ -319,37 +339,26 @@ public static partial class FahrtenEndpoints
         var plannerIds = forPlanning ? requests.Select(item => item.BearbeitetVonUserId).OfType<int>().Distinct().ToList() : [];
         var planners = await db.Benutzer.AcrossInitiatives().AsNoTracking().Where(user => plannerIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Nutzername);
 
-        return [.. requests.Select(item =>
-        {
-            var rental = PlannedRental(item);
-            var vehicle = rental is null ? item.Fahrzeug : rental.Fahrzeug;
-            return new MietanfrageDto(
-                Id: item.Id,
-                InitiativeId: item.InitiativeId,
-                Initiative: item.Initiative?.Name,
-                FahrzeugId: vehicle?.Id,
-                Fahrzeug: vehicle is null ? null : VehicleName(vehicle),
-                Von: rental?.Startzeit ?? item.Von,
-                Bis: rental is null ? item.Bis : rental.Endzeit ?? (rental.DatumBis ?? rental.Startzeit).Date.AddDays(1),
-                Zweck: item.Zweck,
-                Personenzahl: item.Personenzahl,
-                Mieter: item.Mieter,
-                Ansprechperson: item.Ansprechperson,
-                Telefon: item.Telefon,
-                Email: addresses.GetValueOrDefault(item.GastId),
-                Bemerkung: item.Bemerkung,
-                Status: item.Status,
-                Antwort: item.Antwort,
-                AngelegtAm: DateTime.SpecifyKind(item.AngelegtAm, DateTimeKind.Utc),
-                BearbeitetAm: item.BearbeitetAm is { } decidedAt ? DateTime.SpecifyKind(decidedAt, DateTimeKind.Utc) : null,
-                BearbeitetVon: item.BearbeitetVonUserId is int plannerId ? planners.GetValueOrDefault(plannerId) : null,
-                FahrtId: forPlanning ? item.FahrtId : null,
-                VermietungEntfallen: item.Status == MietanfrageStatus.Angenommen && rental is null);
-        })];
+        return [.. requests.Select(item => new MietanfrageDto(
+            Id: item.Id,
+            InitiativeId: item.InitiativeId,
+            Initiative: item.Initiative?.Name,
+            FahrzeugId: item.FahrzeugId,
+            Fahrzeug: item.Fahrzeug is null ? null : VehicleName(item.Fahrzeug),
+            Von: item.Von,
+            Bis: item.Bis,
+            Zweck: item.Zweck,
+            Personenzahl: item.Personenzahl,
+            Mieter: item.Mieter,
+            Ansprechperson: item.Ansprechperson,
+            Telefon: item.Telefon,
+            Email: addresses.GetValueOrDefault(item.GastId),
+            Bemerkung: item.Bemerkung,
+            Status: item.Status,
+            Antwort: item.Antwort,
+            AngelegtAm: DateTime.SpecifyKind(item.AngelegtAm, DateTimeKind.Utc),
+            BearbeitetAm: item.BearbeitetAm is { } decidedAt ? DateTime.SpecifyKind(decidedAt, DateTimeKind.Utc) : null,
+            BearbeitetVon: item.BearbeitetVonUserId is int plannerId ? planners.GetValueOrDefault(plannerId) : null,
+            FahrtId: forPlanning ? item.FahrtId : null))];
     }
-
-    // The rental of an accepted request as it stands in the calendar now. The disposition may move it there, give it
-    // another vehicle or take it out again: deleted, cancelled, back to a draft or turned into another ride.
-    private static Fahrten? PlannedRental(Mietanfrage request)
-        => request.Fahrt is { } ride && IsRentalRide(ride.Fahrttyp) && !IsDraft(ride.Status) && !IsCancelledRideStatus(ride.Status) ? ride : null;
 }

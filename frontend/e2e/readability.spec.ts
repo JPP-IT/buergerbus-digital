@@ -172,7 +172,7 @@ for (const theme of ['light', 'dark'] as const) {
       api.rentalRequests = [
         rentalRequest(2, dayFromToday(9)),
         rentalRequest(1, dayFromToday(5), { status: 'Angenommen', antwort: 'Schlüssel gibt es im Gemeindehaus.', bearbeitetAm: `${today()}T07:00:00Z` }),
-        rentalRequest(3, dayFromToday(4), { status: 'Angenommen', vermietungEntfallen: true, bearbeitetAm: `${today()}T06:00:00Z` }),
+        rentalRequest(3, dayFromToday(4), { status: 'Entfallen', bearbeitetAm: `${today()}T06:00:00Z` }),
       ]
       await page.goto('/mietanfragen')
       await expect(page.getByRole('heading', { name: 'Entschieden (2)' })).toBeVisible()
