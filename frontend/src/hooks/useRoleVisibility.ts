@@ -59,6 +59,8 @@ export function useRoleVisibility() {
       canViewRides: isStaff || effectiveRole === 'fahrer',
       // Drivers receive only their own entry.
       canViewDrivers: isStaff || effectiveRole === 'fahrer',
+      // Guests ask for a vehicle and see their own requests, the disposition decides (F16).
+      canViewRentalRequests: isStaff || isGuestOnly,
       canViewInitiativeOptions: isStaff,
       canManageInitiatives: isAdmin,
       canManageUsers: isStaff,

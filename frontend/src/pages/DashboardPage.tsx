@@ -4,6 +4,7 @@ import { DashboardToolbar } from "../features/dashboard/components/DashboardTool
 import { DashboardHeader } from "../features/dashboard/components/DashboardHeader";
 import { DayDialog } from "../features/dashboard/components/DayDialog";
 import { RideDialog } from "../features/dashboard/components/RideDialog";
+import { RentalRequestDialog } from "../features/rentals/components/RentalRequestDialog";
 import { useDashboardCalendarModel } from "../features/dashboard/hooks/useDashboardCalendarModel";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -73,6 +74,7 @@ function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [isDayDialogOpen, setIsDayDialogOpen] = useState(false);
+  const [isRentalRequestOpen, setIsRentalRequestOpen] = useState(false);
   const [dayRole, setDayRole] = useState<DayRole>("dispo");
 
   // Tagesdialog: Löschen, Aufklappen und Fahreransicht
@@ -504,6 +506,14 @@ function DashboardPage() {
             shiftPeriod={shiftPeriod}
             isRideCrudRestricted={isRideCrudRestricted}
             openRideDialogForSelection={openRideDialogForSelection}
+            openRentalRequest={
+              isGast
+                ? () => {
+                    setRideNotice(null);
+                    setIsRentalRequestOpen(true);
+                  }
+                : undefined
+            }
           />
           {rideNotice ? (
             <div
@@ -594,6 +604,18 @@ function DashboardPage() {
           canToggleDriverAssignment={canToggleDriverAssignment}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}
+        />
+      ) : null}
+      {isRentalRequestOpen ? (
+        <RentalRequestDialog
+          initialDate={selectedDate}
+          onClose={() => setIsRentalRequestOpen(false)}
+          onSent={() => {
+            setIsRentalRequestOpen(false);
+            setRideNotice(
+              "Deine Mietanfrage ist eingegangen. Du bekommst eine E-Mail, sobald darüber entschieden ist. Den Stand siehst du in der Navigation unter „Meine Mietanfragen“.",
+            );
+          }}
         />
       ) : null}
       <RideDialog
