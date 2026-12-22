@@ -13,7 +13,7 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "P6")]
 public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
-    private const string LastAdminMessage = "Der letzte aktive Admin kann die Admin-Rolle nicht abgeben.";
+    private const string LastAdminMessage = "Es muss immer einen aktiven Admin geben. Eingeladene zählen erst, wenn sie ihr Passwort gesetzt haben.";
 
     // The login accepts both, so two accounts with the same one would lock each other out.
     [MariaDbTheory]
@@ -92,6 +92,48 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
                 Assert.Equal(1, await AdminsAsync(first.Id, second.Id));
             });
         }
+    }
+
+    // Whoever has no password yet cannot log in, and the invitation may never arrive.
+    [MariaDbFact]
+    public async Task AnInvitedAdminDoesNotCount()
+    {
+        var (id, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole);
+        var (invitedId, _) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == invitedId).ExecuteUpdateAsync(set => set
+            .SetProperty(user => user.PasswortHash, "").SetProperty(user => user.AktiviertAm, (DateTime?)null)));
+
+        await OnlyActiveAdminsAsync([id, invitedId], async () =>
+        {
+            using var refused = await SaveRolesAsync(admin, id, AuthUtils.DisponentRole);
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, refused);
+            Assert.Equal(LastAdminMessage, await refused.Content.ReadFromJsonAsync<string>());
+        });
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoAdminsCannotRemoveEachOtherAtOnce(bool delete)
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var first = await LoginWithRolesAsync(AuthUtils.AdminRole);
+            var second = await LoginWithRolesAsync(AuthUtils.AdminRole);
+
+            await OnlyActiveAdminsAsync([first.Id, second.Id], async () =>
+            {
+                var statuses = await AtOnceAsync(2, index => index == 0 ? RemoveAsync(first.Client, second.Id) : RemoveAsync(second.Client, first.Id));
+
+                Assert.Single(statuses, status => status is HttpStatusCode.OK or HttpStatusCode.NoContent);
+                Assert.DoesNotContain(HttpStatusCode.InternalServerError, statuses);
+                Assert.Equal(1, await api.WithDbAsync(db => db.Benutzer.CountAsync(user => user.Aktiv && (user.Id == first.Id || user.Id == second.Id))));
+            });
+        }
+
+        Task<HttpResponseMessage> RemoveAsync(HttpClient client, int id)
+            => delete ? client.DeleteAsync($"/api/v1/users/{id}") : client.PutAsJsonAsync(
+                $"/api/v1/users/{id}", new Dictionary<string, object?> { ["username"] = $"Test {id}", ["aktiv"] = false });
     }
 
     private static async Task<List<HttpStatusCode>> AtOnceAsync(int count, Func<int, Task<HttpResponseMessage>> send)

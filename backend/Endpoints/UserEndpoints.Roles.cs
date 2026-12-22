@@ -150,10 +150,9 @@ public static partial class UserEndpoints
             }
 
             var losesAdminRole = previousRoles.Contains("admin") && !normalizedRoles.Contains("admin");
-            if (losesAdminRole && !await db.Benutzer.AcrossInitiatives().AnyAsync(other => other.Id != id && other.Aktiv
-                && other.BenutzerRollen.Any(br => br.Rolle!.Rollenname == AuthUtils.AdminRole)))
+            if (losesAdminRole && !await HasOtherAdminAsync(db, id))
             {
-                return Results.BadRequest("Der letzte aktive Admin kann die Admin-Rolle nicht abgeben.");
+                return Results.BadRequest(LastAdminMessage);
             }
 
             // Rollen entfernen, die nicht mehr in der neuen Rollenliste enthalten sind
@@ -230,7 +229,7 @@ public static partial class UserEndpoints
 
             string? refreshedToken = null;
             var principalUserId = AuthUtils.GetUserId(httpContext.User);
-            if (principalUserId.HasValue && principalUserId.Value == user.Id)
+            if (rolesChanged && principalUserId.HasValue && principalUserId.Value == user.Id)
             {
                 // The former sessions have just ended, this one goes on with the new roles.
                 var renewed = await refreshSessions.CreateAsync(user);

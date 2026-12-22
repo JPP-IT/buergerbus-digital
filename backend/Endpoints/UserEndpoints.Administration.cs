@@ -192,6 +192,13 @@ public static partial class UserEndpoints
     private static Task LockAccountRulesAsync(AppDbContext db)
         => db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
 
+    private const string LastAdminMessage = "Es muss immer einen aktiven Admin geben. Eingeladene zählen erst, wenn sie ihr Passwort gesetzt haben.";
+
+    // Without an admin nobody could give the role to anyone again. Whoever is only invited cannot log in yet (see UserMapper.IsInvited).
+    private static Task<bool> HasOtherAdminAsync(AppDbContext db, int userId)
+        => db.Benutzer.AcrossInitiatives().AnyAsync(other => other.Id != userId && other.Aktiv && (other.AktiviertAm != null || other.PasswortHash != "")
+            && other.BenutzerRollen.Any(br => br.Rolle!.Rollenname == AuthUtils.AdminRole));
+
     // The login accepts e-mail or name, so neither may occur in another account of any initiative.
     private static Task<bool> IsLoginNameInUseAsync(AppDbContext db, string normalizedName, int? exceptUserId = null)
         => db.Benutzer.AcrossInitiatives().AnyAsync(u => u.Id != exceptUserId
@@ -394,6 +401,16 @@ public static partial class UserEndpoints
                 return Results.BadRequest(tooLong);
             }
 
+            if (user.Aktiv && request.Aktiv == false
+                && user.BenutzerRollen.Any(br => string.Equals(br.Rolle?.Rollenname, AuthUtils.AdminRole, StringComparison.OrdinalIgnoreCase)))
+            {
+                await LockAccountRulesAsync(db);
+                if (!await HasOtherAdminAsync(db, id))
+                {
+                    return Results.BadRequest(LastAdminMessage);
+                }
+            }
+
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
             user.Vorname = request.Vorname;
             user.Nachname = request.Nachname;
@@ -529,6 +546,7 @@ public static partial class UserEndpoints
                 ride => ride.AngelegtVonUserId == id || ride.GeaendertVonUserId == id || (driverId != null && ride.FahrerId == driverId),
                 async () =>
                 {
+                    await LockAccountRulesAsync(db);
                     await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
                     // Waits for an assignment of this driver that is not finished yet.
                     await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrer WHERE BenutzerId = {id} FOR UPDATE");
@@ -536,6 +554,12 @@ public static partial class UserEndpoints
             if (!await db.Benutzer.AnyAsync(u => u.Id == id))
             {
                 return Results.NotFound("Benutzer wurde nicht gefunden.");
+            }
+
+            // Also if this admin has just been deleted by the other one.
+            if (!await HasOtherAdminAsync(db, id))
+            {
+                return Results.BadRequest(LastAdminMessage);
             }
 
             // Before any ride is loaded: one that still belongs to the account would be deleted with it.
