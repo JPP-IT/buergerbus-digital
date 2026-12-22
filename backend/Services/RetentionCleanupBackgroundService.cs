@@ -1,6 +1,6 @@
 namespace BuergerbusAPI.Services;
 
-/// <summary>Runs the retention cleanup when the application starts and then once a day.</summary>
+/// <summary>Runs the retention cleanup when the application starts and then once a day, after a failed run sooner.</summary>
 public sealed class RetentionCleanupBackgroundService(IServiceScopeFactory scopeFactory, ILogger<RetentionCleanupBackgroundService> logger) : BackgroundService
 {
     /// <summary>Wait after the first failed run, see <see cref="DailyRun"/>.</summary>

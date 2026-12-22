@@ -159,6 +159,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+            // The application checks its own tokens, so the clocks hardly differ.
+            ClockSkew = TimeSpan.FromSeconds(30),
 
             ValidIssuer = builder.Configuration["JWT_ISSUER"],
             ValidAudience = builder.Configuration["JWT_AUDIENCE"],
@@ -172,7 +174,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             {
                 var userIdValue = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                 var versionValue = context.Principal?.FindFirst("authVersion")?.Value;
-                if (!int.TryParse(userIdValue, out var userId) || !int.TryParse(versionValue, out var version))
+                var sessionValue = context.Principal?.FindFirst(JwtService.SessionClaim)?.Value;
+                if (!int.TryParse(userIdValue, out var userId) || !int.TryParse(versionValue, out var version)
+                    || !Guid.TryParse(sessionValue, out var session))
                 {
                     context.Fail("Ungültiges Zugriffstoken.");
                     return;
@@ -180,7 +184,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                 // Nobody is logged in yet at this point, so the filter for the initiative would hide the account.
-                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
+                // The token also ends with the login it belongs to, for example when the person logs out.
+                var now = DateTime.UtcNow;
+                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId
+                    && db.RefreshSessions.Any(login => login.FamilyId == session && login.RevokedAtUtc == null && login.ExpiresAtUtc > now));
                 if (user is null || !user.Aktiv || user.AuthVersion != version)
                 {
                     context.Fail("Sitzung ist nicht mehr gültig.");

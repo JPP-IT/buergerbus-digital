@@ -222,7 +222,10 @@ public static partial class UserEndpoints
             var principalUserId = AuthUtils.GetUserId(httpContext.User);
             if (principalUserId.HasValue && principalUserId.Value == user.Id)
             {
-                refreshedToken = jwtService.CreateToken(user);
+                // The former sessions have just ended, this one goes on with the new roles.
+                var renewed = await refreshSessions.CreateAsync(user);
+                refreshSessions.WriteCookie(httpContext.Response, renewed.Token, renewed.Session.ExpiresAtUtc);
+                refreshedToken = jwtService.CreateToken(user, renewed.Session);
             }
 
             return Results.Ok(new UserRolesDto(

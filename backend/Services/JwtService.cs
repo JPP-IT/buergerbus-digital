@@ -10,6 +10,8 @@ namespace BuergerbusAPI.Services;
 
 public class JwtService
 {
+    public const string SessionClaim = "session";
+
     private readonly IConfiguration _config;
     private readonly AppDbContext _db;
 
@@ -19,18 +21,18 @@ public class JwtService
         _db = db;
     }
 
-    public async Task<string> CreateTokenAsync(int userId, CancellationToken cancellationToken = default)
+    public async Task<string> CreateTokenAsync(RefreshSession session, CancellationToken cancellationToken = default)
     {
         var user = await _db.Benutzer
             .AsNoTracking()
             .Include(item => item.BenutzerRollen)
                 .ThenInclude(item => item.Rolle)
-            .SingleAsync(item => item.Id == userId, cancellationToken);
+            .SingleAsync(item => item.Id == session.UserId, cancellationToken);
 
-        return CreateToken(user);
+        return CreateToken(user, session);
     }
 
-    public string CreateToken(Benutzer user)
+    public string CreateToken(Benutzer user, RefreshSession session)
     {
         var key = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(_config["JWT_SECRET"]!)
@@ -50,7 +52,8 @@ public class JwtService
             new Claim(ClaimTypes.Name, user.Email),
             new Claim(ClaimTypes.Email, user.Email),
             new Claim("initiativeId", user.InitiativeId.ToString()),
-            new Claim("authVersion", user.AuthVersion.ToString())
+            new Claim("authVersion", user.AuthVersion.ToString()),
+            new Claim(SessionClaim, session.FamilyId.ToString())
         };
 
         if (!string.IsNullOrWhiteSpace(activeRole))

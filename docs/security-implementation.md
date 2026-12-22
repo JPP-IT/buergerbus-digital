@@ -10,10 +10,11 @@ falls eine Antwort verloren geht oder zwei Tabs gleichzeitig laden. Danach beend
 Verwendung alle Sitzungen des Kontos, solange die alte Sitzung gespeichert ist: bis 30 Tage nach ihrem
 Ablauf, danach löscht sie der tägliche Lauf (siehe [data-retention.md](data-retention.md)).
 
-Abmelden verwirft das Token in diesem Tab und sperrt das Refresh-Cookie in diesem Browser. Ein
-neues Passwort beendet alle Sitzungen des Kontos: Eine serverseitig geprüfte `AuthVersion`
-macht bereits ausgegebene Tokens ungültig. Auch deaktivierte Konten haben sofort keinen
-Zugriff mehr.
+Jedes Token gehört zu einer Anmeldung (`RefreshSession.FamilyId`), die der Server bei jedem Aufruf prüft.
+Abmelden beendet diese Anmeldung samt allen ihren Tokens, auch in anderen Tabs. Andere Geräte bleiben
+angemeldet. Zu einer Sitzung speichert der Server weder IP-Adresse noch Browser. Ein neues Passwort
+beendet alle Sitzungen des Kontos, und eine serverseitig geprüfte `AuthVersion` macht bereits
+ausgegebene Tokens ungültig. Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
 
 ## Passwörter
 

@@ -189,10 +189,8 @@ namespace BuergerbusAPI.Data
             modelBuilder.Entity<RefreshSession>(entity =>
             {
                 entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
-                entity.Property(x => x.UserAgentHash).HasMaxLength(64);
-                entity.Property(x => x.IpAddressHash).HasMaxLength(64);
                 entity.Property(x => x.RevokedReason).HasMaxLength(100);
-                entity.HasIndex(x => x.TokenHash).IsUnique(); entity.HasIndex(x => x.UserId); entity.HasIndex(x => x.ExpiresAtUtc);
+                entity.HasIndex(x => x.TokenHash).IsUnique(); entity.HasIndex(x => x.UserId); entity.HasIndex(x => x.ExpiresAtUtc); entity.HasIndex(x => x.FamilyId);
                 entity.HasOne(x => x.Benutzer).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
 

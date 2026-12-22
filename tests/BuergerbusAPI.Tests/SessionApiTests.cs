@@ -122,6 +122,60 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.NotNull(await RenewAsync(phone));
     }
 
+    // The access token is still in another tab or was copied. It must not outlive the logout.
+    [MariaDbFact]
+    public async Task LogoutAlsoEndsTheAccessTokensOfThisDevice()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        using var phone = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var laptopSecondTab = api.CreateAnonymousClient();
+        using (var renewed = await laptop.PostAsync("/api/v1/auth/refresh", null))
+            laptopSecondTab.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+                (await renewed.Content.ReadFromJsonAsync<RefreshTokenResponseDto>())!.Token);
+        await AssertProfileAsync(HttpStatusCode.OK, laptop, laptopSecondTab, phone);
+
+        laptop.DefaultRequestHeaders.Authorization = null;
+        using (var loggedOut = await laptop.PostAsync("/api/v1/auth/logout", null))
+            await ApiAssert.StatusAsync(HttpStatusCode.NoContent, loggedOut);
+
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, laptopSecondTab);
+        await AssertProfileAsync(HttpStatusCode.OK, phone);
+        Assert.Equal(1, await api.WithDbAsync(db => db.AuditLogs.CountAsync(item => item.Action == "Logout" && item.UserId == id)));
+    }
+
+    [MariaDbFact]
+    public async Task ACopiedCookieAlsoEndsTheAccessTokens()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        using var phone = await api.LoginAsync(email, SeededApiFixture.Password);
+        var copied = await LoginAsync(email);
+        Assert.NotNull(await RenewAsync(copied));
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        Assert.Null(await RenewAsync(copied));
+
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, phone);
+    }
+
+    [MariaDbFact]
+    public async Task ChangingTheOwnRolesKeepsThisDeviceLoggedIn()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var phone = await api.LoginAsync(email, SeededApiFixture.Password);
+
+        using var changed = await laptop.PutAsJsonAsync($"/api/v1/users/{id}/roles", new UpdateRolesRequest([AuthUtils.AdminRole, AuthUtils.DisponentRole], null));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        laptop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            (await changed.Content.ReadFromJsonAsync<UserRolesDto>())!.NewToken);
+        await AssertProfileAsync(HttpStatusCode.OK, laptop);
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, phone);
+        using var renewed = await laptop.PostAsync("/api/v1/auth/refresh", null);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, renewed);
+    }
+
     // A device that was logged out still sends its old cookie when somebody opens it.
     [MariaDbFact]
     public async Task AfterANewPasswordBothDevicesStayLoggedIn()
@@ -194,14 +248,19 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
 
     [MariaDbTheory]
     [InlineData("10", HttpStatusCode.OK)]
-    [InlineData("-10", HttpStatusCode.Unauthorized)]
+    [InlineData("-1", HttpStatusCode.Unauthorized)]
     public async Task AccessTokenEndsAfterItsLifetime(string minutes, HttpStatusCode expected)
     {
-        var (id, _) = await api.CreateExtraAccountAsync();
-        var token = await api.WithScopeAsync(services => new JwtService(
-            new ConfigurationBuilder().AddConfiguration(services.GetRequiredService<IConfiguration>())
-                .AddInMemoryCollection([new("JWT_EXPIRES_MINUTES", minutes)]).Build(),
-            services.GetRequiredService<AppDbContext>()).CreateTokenAsync(id));
+        var (id, email) = await api.CreateExtraAccountAsync();
+        await LoginAsync(email);
+        var token = await api.WithScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            return await new JwtService(
+                new ConfigurationBuilder().AddConfiguration(services.GetRequiredService<IConfiguration>())
+                    .AddInMemoryCollection([new("JWT_EXPIRES_MINUTES", minutes)]).Build(),
+                db).CreateTokenAsync(await db.RefreshSessions.SingleAsync(item => item.UserId == id));
+        });
         using var client = api.CreateAnonymousClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -224,6 +283,13 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.Contains("samesite=strict", cookie);
         Assert.Contains("path=/api/v1/auth", cookie);
         Assert.Contains(cookie, part => part.StartsWith("expires=", StringComparison.Ordinal));
+    }
+
+    private static async Task AssertProfileAsync(HttpStatusCode expected, params HttpClient[] clients)
+    {
+        foreach (var client in clients)
+            using (var profile = await client.GetAsync("/api/v1/users/me"))
+                await ApiAssert.StatusAsync(expected, profile);
     }
 
     private async Task<string> LoginAsync(string email, string password = SeededApiFixture.Password)

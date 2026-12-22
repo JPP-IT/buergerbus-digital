@@ -87,8 +87,8 @@ public static class AuthEndpoints
                 await db.SaveChangesAsync();
             }
 
-            var token = await jwtService.CreateTokenAsync(user.Id);
-            var refresh = await refreshSessions.CreateAsync(user, httpContext);
+            var refresh = await refreshSessions.CreateAsync(user);
+            var token = await jwtService.CreateTokenAsync(refresh.Session);
             refreshSessions.WriteCookie(httpContext.Response, refresh.Token, refresh.Session.ExpiresAtUtc);
             await audit.WriteAsync("RefreshSessionCreated", "RefreshSession", "success", user.Id, refresh.Session.Id.ToString(), user.InitiativeId);
             await audit.WriteAsync("login", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
@@ -102,15 +102,18 @@ public static class AuthEndpoints
 
         app.MapPost("/api/v1/auth/refresh", async (HttpContext context, JwtService jwtService, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
-            var rotated = await refreshSessions.RotateAsync(RefreshSessionService.ReadCookie(context.Request), context, ct);
+            var rotated = await refreshSessions.RotateAsync(RefreshSessionService.ReadCookie(context.Request), ct);
             if (rotated is null) { refreshSessions.DeleteCookie(context.Response); return Results.Unauthorized(); }
             refreshSessions.WriteCookie(context.Response, rotated.Value.Token, rotated.Value.New.ExpiresAtUtc);
             await audit.WriteAsync("RefreshSessionRotated", "RefreshSession", "success", rotated.Value.User.Id, rotated.Value.New.Id.ToString(), rotated.Value.User.InitiativeId, new { sessionId = rotated.Value.New.Id });
-            return Results.Ok(new RefreshTokenResponseDto(await jwtService.CreateTokenAsync(rotated.Value.User.Id, ct)));
+            return Results.Ok(new RefreshTokenResponseDto(await jwtService.CreateTokenAsync(rotated.Value.New, ct)));
         }).AllowAnonymous().WorksAcrossInitiatives();
         app.MapPost("/api/v1/auth/logout", async (HttpContext context, RefreshSessionService refreshSessions, AuditService audit, CancellationToken ct) =>
         {
-            var token=RefreshSessionService.ReadCookie(context.Request); await refreshSessions.RevokeAsync(token,"logout",ct); refreshSessions.DeleteCookie(context.Response); var userId=AuthUtils.GetUserId(context.User); if(userId.HasValue) await audit.WriteAsync("Logout","RefreshSession","success",userId.Value); return Results.NoContent();
+            var ended = await refreshSessions.RevokeAsync(RefreshSessionService.ReadCookie(context.Request), "logout", ct);
+            refreshSessions.DeleteCookie(context.Response);
+            if (ended is not null) await audit.WriteAsync("Logout", "RefreshSession", "success", ended.UserId, ended.Id.ToString());
+            return Results.NoContent();
         }).AllowAnonymous().WorksAcrossInitiatives();
 
         app.MapPost("/api/v1/auth/forgot-password", async (
