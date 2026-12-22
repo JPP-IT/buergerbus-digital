@@ -462,7 +462,7 @@ validate_config() {
     fi
   done
   [[ "${#settings[JWT_SECRET]}" -ge 32 ]] || fail "JWT_SECRET muss mindestens 32 Zeichen haben."
-  [[ "${#settings[SEED_ADMIN_PASSWORD]}" -ge 6 ]] || fail "SEED_ADMIN_PASSWORD muss mindestens 6 Zeichen haben."
+  [[ "${#settings[SEED_ADMIN_PASSWORD]}" -ge 8 ]] || fail "SEED_ADMIN_PASSWORD muss mindestens 8 Zeichen haben."
   [[ "${settings[JWT_EXPIRES_MINUTES]}" =~ ^[1-9][0-9]*$ ]] || fail "JWT_EXPIRES_MINUTES muss eine positive Zahl sein."
   valid_email "${settings[EMAIL_FROM_ADDRESS]}" || fail "EMAIL_FROM_ADDRESS muss eine gültige E-Mail-Adresse sein."
   valid_email "${settings[SEED_ADMIN_EMAIL]}" || fail "SEED_ADMIN_EMAIL muss eine gültige E-Mail-Adresse sein."

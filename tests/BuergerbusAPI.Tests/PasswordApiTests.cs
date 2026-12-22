@@ -1,0 +1,133 @@
+using System.Net;
+using System.Net.Http.Json;
+using BuergerbusAPI.Data;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using System.Data.Common;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+[Trait("Bereich", "Anmeldung")]
+[Trait("Anforderung", "F01")]
+public sealed class PasswordApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
+{
+    private const string LoginPath = "/api/v1/auth/login";
+    private const string ForgotPasswordPath = "/api/v1/auth/forgot-password";
+    private const string ResetPasswordPath = "/api/v1/auth/reset-password";
+    private const string ChangePasswordPath = "/api/v1/auth/change-password";
+
+    [MariaDbFact]
+    public async Task EasyPasswordIsRejectedAndTheLinkStaysValid()
+    {
+        var (_, email, invitation) = await api.InviteAsync();
+        using var client = api.CreateAnonymousClient();
+
+        foreach (var easy in new[] { "Kurz-1!", "Passwort1!", email.Split('@')[0] })
+            using (var rejected = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, easy)))
+                await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
+
+        using var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, "Own new password 1!"));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+    }
+
+    [MariaDbFact]
+    public async Task EasyPasswordIsAlsoRejectedInTheProfile()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        using var client = await api.LoginAsync(email, SeededApiFixture.Password);
+
+        using var rejected = await client.PostAsJsonAsync(ChangePasswordPath, new ChangePasswordRequest(SeededApiFixture.Password, "Passwort1!"));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
+        Assert.Contains("leicht zu erraten", await rejected.Content.ReadFromJsonAsync<string>());
+    }
+
+    [MariaDbFact]
+    public async Task PasswordCountsExactlyAsTyped()
+    {
+        const string first = " first own password ", second = " second own password ";
+        var (_, email, invitation) = await api.InviteAsync();
+        using var client = api.CreateAnonymousClient();
+        using (var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, first)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
+        using (var trimmed = await client.PostAsJsonAsync(LoginPath, new LoginRequest(email, first.Trim())))
+            await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, trimmed);
+        using var loggedIn = await api.LoginAsync(email, first);
+
+        using var changed = await loggedIn.PostAsJsonAsync(ChangePasswordPath, new ChangePasswordRequest(first, second));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        (await api.LoginAsync(email, second)).Dispose();
+    }
+
+    // Whoever sits at an open session must not find out the password by trying.
+    [MariaDbFact]
+    public async Task WrongCurrentPasswordsAreLimitedAndLogged()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        using var client = await api.LoginAsync(email, SeededApiFixture.Password);
+        for (var attempt = 0; attempt < 5; attempt++)
+            using (var wrong = await client.PostAsJsonAsync(ChangePasswordPath, new ChangePasswordRequest($"Wrong password {attempt}!", "Own new password 1!")))
+                await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, wrong);
+
+        using var limited = await client.PostAsJsonAsync(ChangePasswordPath, new ChangePasswordRequest(SeededApiFixture.Password, "Own new password 1!"));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.TooManyRequests, limited);
+        Assert.Equal(5, await api.WithDbAsync(db => db.AuditLogs.CountAsync(item =>
+            item.Action == "password_changed" && item.Result == "failed" && item.UserId == id)));
+    }
+
+    // Preparing the mail takes time. Before the answer it would show which addresses have an account.
+    [MariaDbFact]
+    public async Task ForgotPasswordDoesTheSameWorkBeforeEveryAnswer()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync();
+        var commands = new CommandsBeforeTheAnswer();
+        await using var host = api.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.ConfigureDbContext<AppDbContext>((provider, options) =>
+            {
+                commands.Accessor = provider.GetRequiredService<IHttpContextAccessor>();
+                options.AddInterceptors(commands);
+            });
+        }));
+        using var client = host.CreateClient();
+        client.BaseAddress = new Uri("https://localhost");
+
+        var unknown = await CountAsync("unbekannt@example.invalid");
+        var known = await CountAsync(email);
+
+        Assert.Equal(unknown, known);
+        Assert.True(commands.Total > known, "Ohne gezählte Abfragen sagt der Vergleich nichts.");
+        Assert.False(string.IsNullOrEmpty(await api.ReadLatestLinkTokenAsync(email)));
+
+        async Task<int> CountAsync(string address)
+        {
+            commands.Count = 0;
+            using var response = await client.PostAsJsonAsync(ForgotPasswordPath, new ForgotPasswordRequest(address));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+            return commands.Count;
+        }
+    }
+
+    private sealed class CommandsBeforeTheAnswer : DbCommandInterceptor
+    {
+        public int Count, Total;
+        public IHttpContextAccessor? Accessor;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Total);
+            if (Accessor?.HttpContext is { Response.HasStarted: false })
+                Interlocked.Increment(ref Count);
+            return ValueTask.FromResult(result);
+        }
+    }
+}

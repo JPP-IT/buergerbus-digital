@@ -3,13 +3,13 @@ import { ChevronLeft, LockKeyhole } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { resetPassword } from '../services/passwordReset'
-import { isPasswordLongEnough } from '../utils/password'
+import { isPasswordLongEnough, MIN_PASSWORD_LENGTH, passwordTooShort } from '../utils/password'
 import { Eye, EyeOff } from 'lucide-react'
 
 const texts = {
   reset: {
     title: 'Neues Passwort setzen',
-    intro: 'Gib ein neues, sicheres Passwort für dein Konto ein.',
+    intro: `Gib ein neues Passwort mit mindestens ${MIN_PASSWORD_LENGTH} Zeichen für dein Konto ein.`,
     invalidLink: 'Der Reset-Link ist ungültig oder unvollständig.',
     submit: 'Passwort speichern',
     success: 'Passwort wurde erfolgreich zurückgesetzt. Du wirst zur Anmeldung weitergeleitet.',
@@ -17,7 +17,7 @@ const texts = {
   },
   invitation: {
     title: 'Konto aktivieren',
-    intro: 'Wähle ein eigenes Passwort. Danach ist dein Konto aktiv und du kannst dich anmelden.',
+    intro: `Wähle ein eigenes Passwort mit mindestens ${MIN_PASSWORD_LENGTH} Zeichen. Danach ist dein Konto aktiv und du kannst dich anmelden.`,
     invalidLink: 'Der Einladungslink ist ungültig oder unvollständig.',
     submit: 'Konto aktivieren',
     success: 'Dein Konto ist jetzt aktiv. Du wirst zur Anmeldung weitergeleitet.',
@@ -47,26 +47,23 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const trimmedPassword = password.trim()
-    const trimmedConfirmPassword = confirmPassword.trim()
-
     if (!token) {
       setError(text.invalidLink)
       return
     }
 
-    if (!trimmedPassword || !trimmedConfirmPassword) {
+    if (!password || !confirmPassword) {
       setError('Bitte beide Passwortfelder ausfüllen.')
       return
     }
 
-    if (trimmedPassword !== trimmedConfirmPassword) {
+    if (password !== confirmPassword) {
       setError('Die Passwörter stimmen nicht überein.')
       return
     }
 
-    if (!isPasswordLongEnough(trimmedPassword)) {
-      setError('Das Passwort muss mindestens 6 Zeichen lang sein.')
+    if (!isPasswordLongEnough(password)) {
+      setError(passwordTooShort)
       return
     }
 
@@ -74,7 +71,7 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
     setIsSubmitting(true)
 
     try {
-      await resetPassword({ token, newPassword: trimmedPassword }, text.failure)
+      await resetPassword({ token, newPassword: password }, text.failure)
       // Someone else may still be signed in here. Without this the login page would open their account.
       logout()
       setSuccessMessage(text.success)

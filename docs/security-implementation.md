@@ -15,29 +15,47 @@ neues Passwort beendet alle Sitzungen des Kontos: Eine serverseitig geprüfte `A
 macht bereits ausgegebene Tokens ungültig. Auch deaktivierte Konten haben sofort keinen
 Zugriff mehr.
 
-Login, Passwort-vergessen und Reset sind serverseitig begrenzt, streng je Konto oder Link und
-großzügig je Client-Adresse, weil sich Schulungsräume und Büros eine Adresse teilen:
+## Passwörter
 
-| Vorgang | Je Konto oder Link | Je Client-Adresse |
+Ein neues Passwort braucht mindestens 8 Zeichen. `PasswordRules` lehnt außerdem ab, was sich leicht
+erraten lässt: häufige Wörter, Zahlen- und Tastaturfolgen sowie Name oder E-Mail-Adresse der Person, auch
+mit angehängten Ziffern oder ersetzten Buchstaben (`P@ssw0rd`). Vorgaben zu Großbuchstaben oder
+Sonderzeichen gibt es nicht. Ein Passwort gilt genau so, wie es eingegeben wurde, auch mit Leerzeichen am
+Rand. Bestehende Passwörter gelten weiter, die Regeln greifen beim nächsten Wechsel.
+
+## Grenzen gegen Durchprobieren
+
+Anmeldung, „Passwort vergessen“, Links und der Passwortwechsel im Profil sind serverseitig begrenzt.
+Streng gezählt wird je Konto und Client-Adresse, großzügig je Client-Adresse, weil sich Schulungsräume
+und Büros eine Adresse teilen:
+
+| Vorgang | Strenge Grenze | Je Client-Adresse |
 | --- | --- | --- |
-| Login | 5 je Minute | 60 je Minute |
-| Passwort vergessen | 3 je 15 Minuten | 60 je 15 Minuten |
-| Link aus Einladung oder Reset | 5 je 15 Minuten | 60 je 15 Minuten |
+| Login | 5 je Minute für Konto und Client-Adresse | 60 je Minute |
+| Passwort vergessen | 3 je 15 Minuten für Konto und Client-Adresse | 60 je 15 Minuten |
+| Link aus Einladung oder Reset | 5 je 15 Minuten für den Link | 60 je 15 Minuten |
+| Passwort im Profil ändern | 5 je 15 Minuten für das Konto | – |
 
 Danach antwortet die API mit 429, der Wartezeit im Text und `Retry-After`. Unbekannte Adressen
 zählen genauso wie vorhandene. Die Zähler liegen im Arbeitsspeicher (`AuthAttemptLimiter`,
 `Program.cs`): Sie beginnen nach einem Neustart von vorn und gelten je Instanz des Backends.
 
-Bei Login und Passwort vergessen zählt die eingegebene Adresse oder der Benutzername. Zusätzlich
-gilt je Konto die doppelte Anzahl, weil sich ein Konto über Benutzername, E-Mail und mehrere
-Schreibweisen (é wie e) ansprechen lässt. Darüber kommt absichtlich die übliche Antwort statt 429,
-damit sie nicht zeigt, ob es das Konto gibt. Beim Login steht dann im Audit-Log der Grund
-`too_many_attempts`, bei Passwort vergessen geht keine Mail hinaus.
+Weil auch die Client-Adresse zählt, sperrt niemand ein fremdes Konto aus, indem er falsche Passwörter
+eingibt. Gegen verteilte Versuche gilt je Konto zusätzlich eine Grenze für alle Adressen zusammen:
+60 Anmeldungen je Minute und 6 Reset-Mails je 15 Minuten.
+
+Bei Login und Passwort vergessen zählt die eingegebene Adresse oder der Benutzername. Ein Konto lässt
+sich aber über Benutzername, E-Mail und mehrere Schreibweisen (é wie e) ansprechen. Deshalb gelten beim
+Login für Konto und Client-Adresse höchstens 10 Versuche je Minute, gleich in welcher Schreibweise.
+Bei diesen Grenzen je Konto kommt absichtlich die übliche Antwort statt 429, damit sie nicht zeigt, ob es
+das Konto gibt. Beim Login steht dann im Audit-Log der Grund `too_many_attempts`, bei Passwort vergessen
+geht keine Mail hinaus.
 
 Eine abgelehnte Anmeldung antwortet immer mit demselben Text. Sie prüft auch immer genau ein Passwort,
-ohne nutzbares Konto gegen einen Ersatzwert. So verrät auch die Antwortzeit nicht, ob es das Konto gibt.
+ohne nutzbares Konto gegen einen Ersatzwert. „Passwort vergessen“ antwortet sofort und sucht das Konto
+erst danach im Hintergrund (`BackgroundWork`). So verrät auch die Antwortzeit nicht, ob es das Konto gibt.
 
-Diese drei Endpunkte nehmen Anfragen bis 16 KB an, größere beantwortet die API mit 413.
+Login, Passwort vergessen und Links nehmen Anfragen bis 16 KB an, größere beantwortet die API mit 413.
 
 Als Client-Adresse dient die IP-Adresse der Gegenstelle. Bei IPv6 zählt das /64-Netz zusammen, weil
 ein Anschluss meist ein ganzes solches Netz hat. Hinter einem Reverse Proxy
@@ -73,7 +91,7 @@ niemand vergibt Passwörter für andere.
 | Link | Seite | Gültig | Neuer Link |
 | --- | --- | --- | --- |
 | Einladung | `/konto-aktivieren` | 7 Tage | frühere Einladungen gelten bis zu ihrem Ablauf weiter |
-| Passwort vergessen | `/reset-password` | 60 Minuten | ersetzt frühere Reset-Links, eine offene Einladung bleibt gültig |
+| Passwort vergessen | `/reset-password` | 60 Minuten | frühere Links und offene Einladungen gelten bis zu ihrem Ablauf weiter |
 
 Jeder Link gilt einmal. Sobald ein Passwort gesetzt ist, sind alle offenen Links des Kontos
 verbraucht. Zum Prüfen speichert die Datenbank nur den SHA-256-Hash des Links. Der Link selbst
@@ -86,6 +104,10 @@ keinem Zugriffsprotokoll auf. Links aus älteren Mails mit `?token=` öffnen die
 Mails verlassen den Server nur verschlüsselt: Bietet der Mailserver kein STARTTLS an, bricht der Versand
 ab (`SmtpEmailService.GetEncryption`). Ausgenommen ist nur das Testpostfach Mailpit.
 
+Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passwort gesetzt), „Aktiv“
+oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
+Einladung. Das dürfen Administration und Disposition, die Disposition nur in der eigenen Initiative.
+
 ## Antworten und Protokolle
 
 Alle Antworten der API tragen `Cache-Control: no-store`, damit auf einem gemeinsam genutzten Rechner keine
@@ -95,14 +117,6 @@ Das Zugriffsprotokoll des Frontend-Nginx nennt nur Zeit, Adresse ohne Abfragetei
 Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Client-Adresse. Docker hält je
 Container höchstens fünf Protokolldateien mit je 10 MB vor. Für einen eigenen TLS-Proxy davor gelten
 dessen Einstellungen.
-
-Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passwort gesetzt), „Aktiv“
-oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
-Einladung. Das dürfen Administration und Disposition, die Disposition nur in der eigenen Initiative.
-
-## Bewusst unverändert
-
-* Passwort-Mindestlänge und Passwortvalidierung wurden nicht geändert.
 
 ## Noch erforderliche Ausbaustufen
 

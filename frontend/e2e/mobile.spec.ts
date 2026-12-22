@@ -90,6 +90,27 @@ test.describe('F15 password pages', () => {
     })
   }
 
+  test('a new password needs eight characters and counts exactly as typed', async ({ page }) => {
+    api = await mockApi(page)
+    await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
+      route.fulfill({ json: { message: 'ok' } }))
+    await page.goto('/reset-password#token=test-token')
+    const typePassword = async (value: string) => {
+      await page.getByLabel('Neues Passwort', { exact: true }).fill(value)
+      await page.getByLabel('Passwort wiederholen', { exact: true }).fill(value)
+    }
+    await expect(page.getByText('mindestens 8 Zeichen')).toBeVisible()
+
+    await typePassword('kq7#Tz4')
+    await page.getByRole('button', { name: 'Passwort speichern' }).click()
+    await expect(page.getByText('Das Passwort muss mindestens 8 Zeichen lang sein.')).toBeVisible()
+
+    await typePassword(' lila Kaktus ')
+    const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/reset-password'))
+    await page.getByRole('button', { name: 'Passwort speichern' }).click()
+    expect((await sent).postDataJSON()).toEqual({ token: 'test-token', newPassword: ' lila Kaktus ' })
+  })
+
   test('asking for a new password fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)
     await page.goto('/passwort-vergessen')

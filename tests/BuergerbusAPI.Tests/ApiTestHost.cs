@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.Services;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace BuergerbusAPI.Tests;
 
@@ -78,6 +80,8 @@ internal sealed class ApiTestHost(
                 services.Remove(worker);
 
             services.AddTransient<IStartupFilter, ClientAddressStartupFilter>();
+            services.AddSingleton<BackgroundWork, FinishedBackgroundWork>();
+            services.AddTransient<IStartupFilter, FinishedBackgroundWorkStartupFilter>();
         });
     }
 
@@ -104,6 +108,37 @@ internal sealed class ApiTestHost(
                     context.Connection.RemoteIpAddress = address;
 
                 return nextMiddleware(context);
+            });
+            next(app);
+        };
+    }
+
+    // Clients of this host get an answer once the work in the background is done as well, so a test can
+    // look at the result right away.
+    private sealed class FinishedBackgroundWork(IServiceScopeFactory scopes, ILogger<BackgroundWork> logger)
+        : BackgroundWork(scopes, logger)
+    {
+        private readonly ConcurrentQueue<Task> started = [];
+
+        public override Task Start(Func<IServiceProvider, Task> work)
+        {
+            var task = base.Start(work);
+            started.Enqueue(task);
+            return task;
+        }
+
+        public Task WaitAsync() => Task.WhenAll(started);
+    }
+
+    private sealed class FinishedBackgroundWorkStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            var background = (FinishedBackgroundWork)app.ApplicationServices.GetRequiredService<BackgroundWork>();
+            app.Use(async (context, nextMiddleware) =>
+            {
+                await nextMiddleware(context);
+                await background.WaitAsync();
             });
             next(app);
         };

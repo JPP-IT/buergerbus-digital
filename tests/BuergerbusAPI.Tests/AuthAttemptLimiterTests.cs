@@ -11,15 +11,17 @@ public sealed class AuthAttemptLimiterTests
     // Reaching the limits per account changes no answer, so a wrong number there would go unnoticed.
     [Theory]
     [InlineData(AuthAttempt.Login, 5, 1)]
-    [InlineData(AuthAttempt.LoginAccount, 10, 1)]
+    [InlineData(AuthAttempt.LoginAccountFromAddress, 10, 1)]
+    [InlineData(AuthAttempt.LoginAccount, 60, 1)]
     [InlineData(AuthAttempt.ResetRequest, 3, 15)]
     [InlineData(AuthAttempt.ResetRequestAccount, 6, 15)]
     [InlineData(AuthAttempt.Link, 5, 15)]
+    [InlineData(AuthAttempt.PasswordChange, 5, 15)]
     public async Task EachKindHasItsOwnLimitAndWindow(AuthAttempt kind, int allowed, int minutes)
     {
         using var limiter = new AuthAttemptLimiter();
         foreach (var other in Enum.GetValues<AuthAttempt>().Where(other => other != kind))
-            for (var attempt = 0; attempt < 20; attempt++)
+            for (var attempt = 0; attempt < 100; attempt++)
                 limiter.Reject(other, "1");
 
         for (var attempt = 0; attempt < allowed; attempt++)

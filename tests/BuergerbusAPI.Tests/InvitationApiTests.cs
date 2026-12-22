@@ -124,21 +124,6 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
     }
 
     [MariaDbFact]
-    public async Task NewResetRequestReplacesTheOlderResetLink()
-    {
-        var account = await api.CreateExtraAccountAsync();
-        using var client = api.CreateAnonymousClient();
-        var older = await RequestResetAsync(client, account.Email);
-        var newer = await RequestResetAsync(client, account.Email);
-        Assert.NotEqual(older, newer);
-
-        using (var rejected = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(older, OwnPassword)))
-            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        using var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(newer, OwnPassword));
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
-    }
-
-    [MariaDbFact]
     public async Task PasswordOfOneAccountLeavesLinksOfOtherAccountsOpen()
     {
         var (_, _, invitation) = await api.InviteAsync();

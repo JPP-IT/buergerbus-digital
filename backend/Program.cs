@@ -13,7 +13,6 @@ using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
-using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using System.Text.Json.Serialization;
 
@@ -207,6 +206,7 @@ builder.Services.AddAuthorization(options =>
 // limits per account and per link are in AuthAttemptLimiter. Behind a reverse proxy the
 // address comes from the forwarded headers of the configured proxy.
 builder.Services.AddSingleton<AuthAttemptLimiter>();
+builder.Services.AddSingleton<BackgroundWork>();
 builder.Services.AddRateLimiter(options =>
 {
     options.OnRejected = async (context, _) => await TooManyAttemptsResult.From(context.Lease).ExecuteAsync(context.HttpContext);
@@ -216,17 +216,8 @@ builder.Services.AddRateLimiter(options =>
 
     static RateLimitPartition<string> PerClientAddress(HttpContext context, TimeSpan window)
         => RateLimitPartition.GetFixedWindowLimiter(
-            ClientConnection(context.Connection.RemoteIpAddress),
+            ClientConnection.Of(context),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = window, QueueLimit = 0 });
-
-    // An IPv6 connection usually has a whole /64 network and can change its address at any time.
-    static string ClientConnection(IPAddress? address) => address switch
-    {
-        null => "unknown",
-        { IsIPv4MappedToIPv6: true } => address.MapToIPv4().ToString(),
-        { AddressFamily: AddressFamily.InterNetworkV6 } => Convert.ToHexString(address.GetAddressBytes(), 0, 8),
-        _ => address.ToString()
-    };
 });
 
 builder.Services.AddHostedService<FahrgastCleanupService>();
