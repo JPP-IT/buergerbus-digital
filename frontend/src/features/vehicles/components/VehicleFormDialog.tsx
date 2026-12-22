@@ -9,6 +9,7 @@ import type { Schaden, SchadenFormData } from '../../../types/Schaden'
 import type { InitiativeSummary } from '../../../types/UserProfile'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import type { FahrzeugTab } from '../types'
+import BlockedPeriodSection from './BlockedPeriodSection'
 import DamageSection from './DamageSection'
 import MaintenanceSection from './MaintenanceSection'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
@@ -35,6 +36,8 @@ interface VehicleFormDialogProps {
   schadenSuccessMessage: string
   submitLabel: string
   title: string
+  // Null while the vehicle is new.
+  vehicleId: number | null
   vehicleFormFields: FahrzeugFieldConfig[]
   wartungFormData: WartungFormData
   wartungFormError: string
@@ -75,6 +78,7 @@ function VehicleFormDialog({
   schadenSuccessMessage,
   submitLabel,
   title,
+  vehicleId,
   vehicleFormFields,
   wartungFormData,
   wartungFormError,
@@ -144,6 +148,7 @@ function VehicleFormDialog({
             {renderTabButton('stammdaten', 'Stammdaten')}
             {renderTabButton('wartungen', 'Wartungen')}
             {renderTabButton('schaeden', 'Schäden')}
+            {renderTabButton('sperrzeiten', 'Sperrzeiten')}
           </div>
 
           <div className="mt-4">
@@ -296,6 +301,9 @@ function VehicleFormDialog({
                 )}
               </div>
             ) : null}
+
+            {/* The tab of a new vehicle cannot be opened. */}
+            {activeTab === 'sperrzeiten' && vehicleId !== null ? <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} /> : null}
           </div>
         </div>
 
