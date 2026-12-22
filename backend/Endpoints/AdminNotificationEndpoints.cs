@@ -42,7 +42,9 @@ public static class AdminNotificationEndpoints
         app.MapPost("/api/v1/admin/broadcast-emails", async (
             SendBroadcastNotificationRequest request,
             HttpContext httpContext,
+            AppDbContext db,
             INotificationService notificationService,
+            ILoggerFactory loggerFactory,
             AuditService audit) =>
         {
             var subject = request.Subject?.Trim();
@@ -72,6 +74,9 @@ public static class AdminNotificationEndpoints
 
             try
             {
+                // All mails and the entry in the log are saved together or not at all, so that sending
+                // again after a failure reaches nobody twice.
+                await using var transaction = await db.Database.BeginTransactionAsync();
                 var result = await notificationService.SendBroadcastAsync(
                     request with
                     {
@@ -81,19 +86,26 @@ public static class AdminNotificationEndpoints
                     },
                     currentUserId);
 
-                await audit.WriteAsync(
-                    result.Status == "Sent" ? "BroadcastEmailSent" : "BroadcastEmailPartiallyFailed",
-                    "EmailDelivery",
-                    result.Status == "Sent" ? "success" : "partial_failure",
-                    int.Parse(currentUserId), result.NotificationId.ToString(), null,
-                    new { Type = type, RecipientCount = result.SentCount + result.FailedCount, result.SentCount, result.FailedCount, result.Status });
+                await audit.WriteAsync("BroadcastEmailQueued", "EmailDelivery", "success", int.Parse(currentUserId), result.NotificationId.ToString(),
+                    metadata: new { Type = type, result.RecipientCount });
+                await transaction.CommitAsync();
 
                 return Results.Ok(result);
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex)
             {
+                // What could not be saved is still waiting here and would stop the entry about the failure as well.
+                db.ChangeTracker.Clear();
                 await audit.WriteAsync("BroadcastEmailFailed", "EmailDelivery", "failure", int.TryParse(currentUserId, out var userId) ? userId : null, metadata: new { Type = type });
-                return Results.BadRequest(ex.Message);
+
+                // Without an inner exception it is a refusal by the service and not a failure of the database.
+                if (ex is InvalidOperationException { InnerException: null })
+                {
+                    return Results.BadRequest(ex.Message);
+                }
+
+                loggerFactory.CreateLogger("AdminNotificationEndpoints").LogError(ex, "Rundmail konnte nicht eingereiht werden.");
+                return Results.Problem("Die Rundmail konnte nicht vorbereitet werden. Es wurde keine E-Mail verschickt.");
             }
         })
         .RequireAuthorization("AdminOnly");

@@ -97,7 +97,7 @@ public class NotificationService : INotificationService
         {
             await _outbox.EnqueueAsync(type, recipient.Email, recipient.DisplayName, subject, BuildBroadcastHtml(notification, recipient), notification.Id, recipient.Id);
         }
-        return new NotificationResultDto(notification.Id, 0, 0, notification.Status);
+        return new NotificationResultDto(notification.Id, notification.Recipients.Count, notification.Status);
     }
 
     public async Task SendUserCreatedEmailAsync(Benutzer user, string inviteToken)
