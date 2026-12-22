@@ -34,14 +34,34 @@ Schreibweisen (é wie e) ansprechen lässt. Darüber kommt absichtlich die übli
 damit sie nicht zeigt, ob es das Konto gibt. Beim Login steht dann im Audit-Log der Grund
 `too_many_attempts`, bei Passwort vergessen geht keine Mail hinaus.
 
+Eine abgelehnte Anmeldung antwortet immer mit demselben Text. Sie prüft auch immer genau ein Passwort,
+ohne nutzbares Konto gegen einen Ersatzwert. So verrät auch die Antwortzeit nicht, ob es das Konto gibt.
+
 Diese drei Endpunkte nehmen Anfragen bis 16 KB an, größere beantwortet die API mit 413.
 
-Als Client-Adresse dient die IP-Adresse der Gegenstelle. Hinter einem Reverse Proxy
+Als Client-Adresse dient die IP-Adresse der Gegenstelle. Bei IPv6 zählt das /64-Netz zusammen, weil
+ein Anschluss meist ein ganzes solches Netz hat. Hinter einem Reverse Proxy
 akzeptiert ASP.NET `X-Forwarded-For` und `X-Forwarded-Proto` von genau der in
 `ReverseProxy:KnownProxy` konfigurierten Gegenstelle. Die Middleware verarbeitet die Header vor der HTTPS-Umleitung
 und dem Rate-Limit. Im externen Modus nimmt der Frontend-Nginx Anfragen vom konfigurierten
 zentralen Proxy entgegen. Die [Deployment-Anleitung](../README.md#staging-und-production)
 beschreibt die Kette und den privaten App-Zugang.
+
+## Start nur mit eigenen Werten
+
+Die Konfigurationsvorlagen stehen in einem öffentlichen Repository. Wer den Schlüssel für die Tokens
+kennt, kann sich als jede Person anmelden. Deshalb startet das Backend nicht,
+
+* wenn `JWT_SECRET` ein Wert aus einer Vorlage ist, in jeder Umgebung, auch in Development, und
+* wenn `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` oder `SEED_INITIATIVE_NAME` außerhalb von
+  Development fehlen oder aus einer Vorlage stammen.
+
+`./start.sh` lehnt dieselben Platzhalter schon bei der Eingabe ab und erzeugt zufällige Werte. Die
+Prüfung im Backend greift auch, wenn jemand Compose oder das Programm direkt startet
+(`ExampleValues`, `Program.cs`, `SeedData.cs`).
+
+Fehlt außerhalb von Development `ReverseProxy:KnownProxy`, startet das Backend mit einer Warnung:
+Hinter einem Proxy zählen die Grenzen je Client-Adresse dann für alle zusammen.
 
 ## Einladung und Passwort-Links
 

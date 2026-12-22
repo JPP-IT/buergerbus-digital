@@ -5,14 +5,19 @@ public sealed class RetentionCleanupBackgroundService(IServiceScopeFactory scope
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
 
+    /// <summary>Wait after a failed run, so a short outage does not delay the deletion by a whole day.</summary>
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromHours(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            var succeeded = false;
             try
             {
                 using var scope = scopeFactory.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<RetentionCleanupService>().CleanupAsync(DateTime.UtcNow, stoppingToken);
+                var result = await scope.ServiceProvider.GetRequiredService<RetentionCleanupService>().CleanupAsync(DateTime.UtcNow, stoppingToken);
+                succeeded = result.Failed.Count == 0;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -26,7 +31,7 @@ public sealed class RetentionCleanupBackgroundService(IServiceScopeFactory scope
 
             try
             {
-                await Task.Delay(Interval, stoppingToken);
+                await Task.Delay(succeeded ? Interval : RetryDelay, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

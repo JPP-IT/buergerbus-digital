@@ -9,13 +9,15 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
 {
     private static readonly TimeSpan[] RetryDelays = [TimeSpan.Zero, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(30), TimeSpan.FromHours(2)];
 
+    public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(10);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await ProcessBatchAsync(stoppingToken); }
             catch (Exception ex) { logger.LogError(ex, "Fehler im E-Mail-Outbox-Worker."); }
-            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+            await Task.Delay(Interval, stoppingToken);
         }
     }
 

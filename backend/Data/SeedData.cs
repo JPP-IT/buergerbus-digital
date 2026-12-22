@@ -22,6 +22,19 @@ public static class SeedData
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger("SeedAdminUser");
 
+        var email = Environment.GetEnvironmentVariable("SEED_ADMIN_EMAIL")
+                    ?? "admin@example.com";
+
+        var password = Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD")
+                       ?? "Admin123!";
+
+        var initiativeName = Environment.GetEnvironmentVariable("SEED_INITIATIVE_NAME")
+                             ?? "Default";
+
+        // Before waiting for the database, so a wrong setting shows at once.
+        var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
+        ValidateSeedConfiguration(env, email, password, initiativeName);
+
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<Benutzer>>();
 
@@ -54,18 +67,6 @@ public static class SeedData
                 delayMs = Math.Min(delayMs * 2, 10_000);
             }
         }
-
-        var email = Environment.GetEnvironmentVariable("SEED_ADMIN_EMAIL")
-                    ?? "admin@example.com";
-
-        var password = Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD")
-                       ?? "Admin123!";
-
-        var initiativeName = Environment.GetEnvironmentVariable("SEED_INITIATIVE_NAME")
-                             ?? "Default";
-
-        var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
-        ValidateProductionSeedConfiguration(env, email, password, initiativeName);
 
         var now = DateTime.UtcNow;
 
@@ -268,13 +269,13 @@ public static class SeedData
         await db.SaveChangesAsync();
     }
 
-    private static void ValidateProductionSeedConfiguration(
+    private static void ValidateSeedConfiguration(
         IWebHostEnvironment env,
         string seedAdminEmail,
         string seedAdminPassword,
         string seedInitiativeName)
     {
-        if (!env.IsProduction())
+        if (env.IsDevelopment())
         {
             return;
         }
@@ -282,19 +283,14 @@ public static class SeedData
         if (string.IsNullOrWhiteSpace(seedAdminEmail)
             || string.IsNullOrWhiteSpace(seedAdminPassword)
             || string.Equals(seedAdminPassword, "Admin123!", StringComparison.Ordinal)
-            || ContainsChangeMe(seedAdminEmail)
-            || ContainsChangeMe(seedAdminPassword)
-            || ContainsChangeMe(seedInitiativeName))
+            || ExampleValues.Contains(seedAdminEmail)
+            || ExampleValues.Contains(seedAdminPassword)
+            || ExampleValues.Contains(seedInitiativeName))
         {
             throw new SeedConfigurationException(
-                "Production requires real SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD and SEED_INITIATIVE_NAME values."
+                "Outside Development, SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD and SEED_INITIATIVE_NAME need own values."
             );
         }
-    }
-
-    private static bool ContainsChangeMe(string? value)
-    {
-        return value?.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) == true;
     }
 }
 

@@ -23,6 +23,10 @@ public static class AuthEndpoints
     // The same answer for unknown, deactivated and not yet activated accounts.
     private const string LoginRejectedMessage = "Anmeldung nicht möglich. Bitte prüfe E-Mail-Adresse und Passwort.";
 
+    // Belongs to no account. Only there so that checking a password takes equally long without one.
+    private static readonly Lazy<string> SubstituteHash = new(
+        () => new PasswordHasher<Benutzer>().HashPassword(null!, Guid.NewGuid().ToString()));
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/v1/auth/login", async (
@@ -58,39 +62,18 @@ public static class AuthEndpoints
                     u.Email.ToLower() == normalizedIdentifier
                     || u.Nutzername.ToLower() == normalizedIdentifier);
 
-            if (user is null)
-            {
-                await audit.WriteAsync("login", "Benutzer", "failed", metadata: new { reason = "invalid_credentials" });
-                return Results.Text(
-                    LoginRejectedMessage,
-                    statusCode: StatusCodes.Status401Unauthorized
-                );
-            }
+            // Without a password yet: the invitation was not used so far.
+            var canLogIn = user is { Aktiv: true, PasswortHash.Length: > 0 };
+            var tooManyAttemptsForAccount = canLogIn && !attempts.IsAllowed(AuthAttempt.LoginAccount, user!.Id);
 
-            if (!user.Aktiv)
-            {
-                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
-                return Results.Text(
-                    LoginRejectedMessage,
-                    statusCode: StatusCodes.Status401Unauthorized
-                );
-            }
+            // Same answer and same work for every reason, otherwise the text or the response time would
+            // reveal that the account exists.
+            var passwordResult = passwordHasher.VerifyHashedPassword(user!,
+                canLogIn ? user!.PasswortHash : SubstituteHash.Value, request.Password);
 
-            // Same answer as for a wrong password, otherwise it would reveal that the account exists.
-            if (!attempts.IsAllowed(AuthAttempt.LoginAccount, user.Id))
+            if (user is null || !canLogIn || tooManyAttemptsForAccount || passwordResult == PasswordVerificationResult.Failed)
             {
-                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "too_many_attempts" });
-                return Results.Text(
-                    LoginRejectedMessage,
-                    statusCode: StatusCodes.Status401Unauthorized
-                );
-            }
-
-            var passwordResult = passwordHasher.VerifyHashedPassword(user, user.PasswortHash, request.Password);
-
-            if (passwordResult == PasswordVerificationResult.Failed)
-            {
-                await audit.WriteAsync("login", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "invalid_credentials" });
+                await audit.WriteAsync("login", "Benutzer", "failed", user?.Id, user?.Id.ToString(), user?.InitiativeId, new { reason = tooManyAttemptsForAccount ? "too_many_attempts" : "invalid_credentials" });
                 return Results.Text(
                     LoginRejectedMessage,
                     statusCode: StatusCodes.Status401Unauthorized

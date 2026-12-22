@@ -14,7 +14,8 @@ namespace BuergerbusAPI.Tests;
 internal sealed class ApiTestHost(
     string? environment = null,
     string connectionString = "Server=127.0.0.1;Port=1;Database=${not-configured};User ID=test;Password=test",
-    string? knownProxy = null)
+    string? knownProxy = null,
+    IReadOnlyDictionary<string, string?>? settings = null)
     : WebApplicationFactory<AppDbContext>
 {
     // TestServer sets no client address. Tests that log in several times use one
@@ -51,6 +52,9 @@ internal sealed class ApiTestHost(
                     ["HTTPS_PORT"] = "443"
                 }));
         }
+
+        if (settings is not null)
+            builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(settings));
 
         return base.CreateHost(builder);
     }

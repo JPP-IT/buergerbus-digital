@@ -25,6 +25,19 @@ public sealed class ApiSmokeTests
     }
 
     [Fact]
+    public async Task LivenessOverHttpNeedsNoDatabase()
+    {
+        await using var host = new ApiTestHost(Environments.Production);
+        using var client = host.CreateApiClient();
+        client.BaseAddress = new Uri("http://localhost");
+
+        using var response = await client.GetAsync("/health/live");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task DevelopmentServesOpenApiAndSwaggerUi()
     {
         await using var host = new ApiTestHost();

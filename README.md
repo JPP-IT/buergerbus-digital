@@ -241,11 +241,11 @@ Nutze für Staging und Production getrennte Verzeichnisse mit eigenen `.env`-Dat
 2. Gib TCP 80 und 443 für den Server frei. Bei mehreren Caddy-Installationen auf demselben Host benötigt jede ihre eigene Bind-Adresse (`CADDY_BIND_IP`).
 3. Rufe `./start.sh` auf, wähle `Staging` oder `Production` und anschließend `Caddy`. Gib Domain und Kontaktadresse für ACME an.
 
-Caddy bezieht und erneuert die Zertifikate bei Let’s Encrypt und leitet HTTP auf HTTPS um. `/api` und `/api/*` gehen an das Backend. Die übrigen Anfragen gehen an den Frontend-Nginx. Das Volume `caddy_data` enthält Zertifikate und ACME-Kontodaten. [Caddy-Dokumentation zu automatischem HTTPS](https://caddyserver.com/docs/automatic-https)
+Caddy bezieht und erneuert die Zertifikate bei Let’s Encrypt und leitet HTTP auf HTTPS um. `/api`, `/api/*` und die beiden [Adressen für die Überwachung](#überwachung) gehen an das Backend. Die übrigen Anfragen gehen an den Frontend-Nginx. Das Volume `caddy_data` enthält Zertifikate und ACME-Kontodaten. [Caddy-Dokumentation zu automatischem HTTPS](https://caddyserver.com/docs/automatic-https)
 
 ### Externer Reverse Proxy
 
-Wähle im Assistenten `Externer Reverse Proxy`. Gib die öffentliche HTTPS-Adresse, die private Bind-Adresse des Anwendungsservers (`EXTERNAL_BIND_IP`), den Zielport (`EXTERNAL_PORT`, Standard `8080`) und die Quell-IP des Proxys (`EXTERNAL_PROXY_IP`) an. Der Anwendungszugang nimmt die Anfragen am Frontend-Nginx entgegen und leitet `/api` intern an ASP.NET weiter.
+Wähle im Assistenten `Externer Reverse Proxy`. Gib die öffentliche HTTPS-Adresse, die private Bind-Adresse des Anwendungsservers (`EXTERNAL_BIND_IP`), den Zielport (`EXTERNAL_PORT`, Standard `8080`) und die Quell-IP des Proxys (`EXTERNAL_PROXY_IP`) an. Der Anwendungszugang nimmt die Anfragen am Frontend-Nginx entgegen und leitet `/api` und die beiden [Adressen für die Überwachung](#überwachung) intern an ASP.NET weiter.
 
 Konfiguriere die TLS-Terminierung und HTTP-Weiterleitung am zentralen Proxy. Leite den gesamten Ursprung mit unverändertem Pfad an den privaten Anwendungszugang weiter. Der Proxy setzt `Host`, `X-Forwarded-Proto: https` und `X-Forwarded-For` mit der ermittelten Client-IP aus seiner eigenen Verbindung. Für einen direkt am Internet stehenden Nginx-Proxy kann der TLS-Serverblock zum Beispiel so weiterleiten.
 
@@ -259,6 +259,17 @@ location / {
 ```
 
 Die Zugriffsprüfung am Anwendungs-Nginx verwendet die Quell-IP, die tatsächlich im Container ankommt. Prüfe bei NAT die vom Container gesehene Adresse und beschränke den Zielport per Firewall auf den zentralen Proxy. ASP.NET verarbeitet die Client-IP und das Schema ausschließlich von seinem unmittelbar angeschlossenen, konfigurierten Proxy. [ASP.NET-Core-Dokumentation zu Reverse Proxys](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
+
+### Überwachung
+
+Zwei Adressen unter der öffentlichen Domain sind für einen Überwachungsdienst gedacht. Sie antworten ohne Anmeldung und nur mit dem Status, ohne Einzelheiten.
+
+| Adresse | HTTP 200 | HTTP 503 oder keine Antwort |
+| --- | --- | --- |
+| `/health/live` | Das Backend läuft. | Das Backend oder der Proxy davor steht. |
+| `/health/ready` | Das Backend läuft und erreicht die Datenbank. | Nur diese Adresse betroffen: Die Datenbank ist nicht erreichbar. |
+
+Für eine einzelne Prüfung genügt `/health/ready`, zum Beispiel einmal je Minute. Fällt die Datenbank aus, läuft das Backend weiter und arbeitet ohne Neustart weiter, sobald sie zurück ist. Die Hintergrunddienste holen ausgefallene Läufe nach: der Mailversand nach wenigen Sekunden, die Prüfung der Stammgäste nach höchstens fünf Minuten, die täglichen Löschläufe nach höchstens einer Stunde.
 
 ### Umstieg einer bestehenden Installation
 
@@ -380,6 +391,7 @@ Danach muss ein neuer Passwort-Zurücksetzen-Link erzeugt werden.
 
 - **Caddy startet oder validiert die Domain nicht.** Prüfe, ob DNS auf diesen Server zeigt, TCP 80/443 erreichbar sind und bestehende Dienste diese Ports freigegeben haben. Den Containerstatus und die Logs findest du mit der für deine Umgebung gewählten Compose-Konfiguration und `logs caddy`.
 - **Der externe Proxy erhält HTTP 403.** Prüfe die Quelladresse seiner Verbindung und `EXTERNAL_PROXY_IP`. Bei HTTP 502 prüfe den privaten Zielport sowie den Status von Frontend und Backend.
+- **Das Backend startet nicht und meldet einen Beispielwert.** `JWT_SECRET` oder die `SEED_…`-Werte stammen noch aus einer Vorlage. Erzeuge eigene Werte, zum Beispiel mit `openssl rand -base64 48`, und trage sie mit `./start.sh --configure` ein. Ein neuer `JWT_SECRET` macht nur die gerade ausgegebenen Tokens ungültig, Konten und Passwörter bleiben.
 - **Die Anmeldung scheitert mit einem Netzwerkfehler.** Prüfe in den Browser-Entwicklertools den Aufruf von `/api/v1/auth/login`. Die Vite-Basis-URL in Staging und Production endet am Host. Änderungen an dieser URL gelangen über `./start.sh` in einen neu gebauten Frontend-Container.
 - **Docker Desktop stockt beim parallelen Containeraufbau.** Beende den blockierten Installer und starte ihn in derselben Umgebung mit `COMPOSE_PARALLEL_LIMIT=1 ./start.sh` erneut.
 - **Das vorhandene Datenbank-Volume wird ohne passende `.env` erkannt.** Stelle die bisherige `.env` mit dem ursprünglichen Compose-Projektnamen und den bisherigen Datenbank-Zugangsdaten wieder her.

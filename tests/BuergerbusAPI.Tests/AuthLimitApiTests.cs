@@ -166,6 +166,31 @@ public sealed class AuthLimitApiTests(SeededApiFixture api) : IClassFixture<Seed
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, other);
     }
 
+    // An IPv6 connection usually has a whole /64 network and can change its address at any time.
+    [MariaDbTheory]
+    [InlineData("2001:db8:1:2::{0:x}", "2001:db8:1:3::1")]
+    [InlineData("2001:db8:1:4:{0:x}:1:1:1", "2001:db8:2:4::1")]
+    [InlineData("::ffff:198.51.100.7", "::ffff:198.51.100.8")]
+    public async Task OneConnectionIsLimitedWhateverItsAddress(string addresses, string otherConnection)
+    {
+        for (var attempt = 1; attempt <= 60; attempt++)
+            using (var response = await PostAsync(string.Format(addresses, attempt)))
+                await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, response);
+
+        // The same IPv4 address may arrive in either notation.
+        using (var limited = await PostAsync(string.Format(addresses, 61).Replace("::ffff:", "")))
+            await AssertLimitedAsync(limited, "15 Minuten");
+
+        using var other = await PostAsync(otherConnection);
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, other);
+
+        async Task<HttpResponseMessage> PostAsync(string address)
+        {
+            using var client = api.Host.CreateApiClient(IPAddress.Parse(address));
+            return await client.PostAsJsonAsync(ForgotPasswordPath, new { });
+        }
+    }
+
     private static string Accented(string email, char letter) => $"{letter}{email[1..]}";
 
     private async Task<HttpResponseMessage> PostFromNewAddressAsync<T>(string path, T body)

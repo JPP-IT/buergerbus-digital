@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using Microsoft.IdentityModel.Tokens;
@@ -22,6 +23,7 @@ using System.Text.Json.Serialization;
 /// und führt das initiale Datenbank-Seeding aus.
 /// </summary>
 
+const string livenessPath = "/health/live";
 const string readinessPath = "/health/ready";
 
 if (args is ["--healthcheck"])
@@ -214,8 +216,17 @@ builder.Services.AddRateLimiter(options =>
 
     static RateLimitPartition<string> PerClientAddress(HttpContext context, TimeSpan window)
         => RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            ClientConnection(context.Connection.RemoteIpAddress),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = window, QueueLimit = 0 });
+
+    // An IPv6 connection usually has a whole /64 network and can change its address at any time.
+    static string ClientConnection(IPAddress? address) => address switch
+    {
+        null => "unknown",
+        { IsIPv4MappedToIPv6: true } => address.MapToIPv4().ToString(),
+        { AddressFamily: AddressFamily.InterNetworkV6 } => Convert.ToHexString(address.GetAddressBytes(), 0, 8),
+        _ => address.ToString()
+    };
 });
 
 builder.Services.AddHostedService<FahrgastCleanupService>();
@@ -238,8 +249,15 @@ if (builder.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 } proxyAdd
     forwardedHeaders.KnownProxies.Add(proxyIp);
     app.UseForwardedHeaders(forwardedHeaders);
 }
+else if (!app.Environment.IsDevelopment())
+{
+    app.Logger.LogWarning(
+        "ReverseProxy:KnownProxy ist nicht gesetzt. Hinter einem Reverse Proxy zählen die Anmeldegrenzen je Client-Adresse dann für alle zusammen.");
+}
 
-// The container checks readiness over local HTTP, including in Production.
+// The container checks readiness over local HTTP, including in Production. The reverse proxy passes on
+// both paths for the monitoring: live answers as long as the application runs, ready needs the database too.
+app.UseHealthChecks(livenessPath, new HealthCheckOptions { Predicate = _ => false });
 app.UseHealthChecks(readinessPath);
 
 // Configure the HTTP request pipeline.
@@ -339,6 +357,12 @@ static void ValidateJwtConfiguration(WebApplicationBuilder builder)
     if (string.IsNullOrWhiteSpace(secret) || secret.Trim().Length < 32)
     {
         throw new InvalidOperationException("JWT_SECRET is missing or invalid.");
+    }
+
+    // Whoever knows the key can sign in as anybody.
+    if (ExampleValues.Contains(secret))
+    {
+        throw new InvalidOperationException("JWT_SECRET is an example value from a template. Generate an own one.");
     }
 
     var issuer = builder.Configuration["JWT_ISSUER"];

@@ -235,6 +235,18 @@ placeholder() {
   [[ "$1" == CHANGE_ME* || "$1" == HIER* || "$1" == *'<'*'>'* ]]
 }
 
+# Frühere Vorlagen enthielten einen JWT_SECRET und ein SEED_ADMIN_PASSWORD ohne Platzhaltertext. Der
+# Vergleich über die Prüfsumme verhindert, dass jemand die Werte von hier noch einmal übernimmt.
+former_example() {
+  local checksum
+  checksum="$(printf '%s' "$1" | sha256sum)" || fail "Die Konfiguration konnte nicht geprüft werden."
+  case "${checksum%% *}" in
+    014be22e248152f41fd05944a79c01f8f6ea1a0d8f2498973dc247cadf054005 | \
+      3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155d45aa121) return 0 ;;
+  esac
+  return 1
+}
+
 find_db_volume() {
   local project=$1 volumes
   volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project" \
@@ -440,6 +452,11 @@ validate_config() {
 
   for key in "${db_keys[@]}" JWT_SECRET SEED_ADMIN_PASSWORD SEED_ADMIN_EMAIL SEED_INITIATIVE_NAME EMAIL_SMTP_HOST EMAIL_FROM_ADDRESS; do
     if placeholder "${settings[$key]}"; then fail "$key enthält noch einen Platzhalter."; fi
+  done
+  for key in JWT_SECRET SEED_ADMIN_PASSWORD; do
+    if former_example "${settings[$key]}"; then
+      fail "$key steht in einer früheren Vorlage und ist damit öffentlich bekannt. Trage einen eigenen Wert ein."
+    fi
   done
   [[ "${#settings[JWT_SECRET]}" -ge 32 ]] || fail "JWT_SECRET muss mindestens 32 Zeichen haben."
   [[ "${#settings[SEED_ADMIN_PASSWORD]}" -ge 6 ]] || fail "SEED_ADMIN_PASSWORD muss mindestens 6 Zeichen haben."

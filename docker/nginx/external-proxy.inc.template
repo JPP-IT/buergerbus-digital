@@ -13,7 +13,8 @@ location ~ ^/(?:swagger|openapi)(?:/|$) {
     return 404;
 }
 
-location ~ ^/api(?:/|$) {
+# Die Health-Adressen antworten nur mit dem Status und sind für die Überwachung gedacht.
+location ~ ^/(?:api(?:/|$)|health/(?:live|ready)$) {
     # Docker DNS löst den Dienst auch nach einem Backend-Recreate erneut auf.
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $api_upstream backend-prod:8080;
