@@ -19,5 +19,8 @@ namespace BuergerbusAPI.Models
         //Liste für Fahrten
         public List<Fahrten> Fahrten { get; set; } = new();
 
+        //Liste für Abwesenheiten
+        public List<Abwesenheit> Abwesenheiten { get; set; } = new();
+
     }
 }

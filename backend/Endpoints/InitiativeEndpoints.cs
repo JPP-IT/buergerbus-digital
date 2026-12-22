@@ -238,6 +238,12 @@ public static class InitiativeEndpoints
                 user.AuthVersion++;
             }
 
+            // Absences belong to the driver and move with the account.
+            foreach (var absence in await db.Abwesenheiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
+            {
+                absence.InitiativeId = initiative.Id;
+            }
+
             await db.SaveChangesAsync();
             await audit.WriteAsync("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
 

@@ -22,6 +22,40 @@ namespace BuergerbusAPI.Migrations
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Abwesenheit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Art")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTime>("Bis")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("FahrerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Von")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FahrerId");
+
+                    b.HasIndex("InitiativeId");
+
+                    b.ToTable("Abwesenheiten");
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.AdminNotification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1301,6 +1335,25 @@ namespace BuergerbusAPI.Migrations
                     b.ToTable("Wartungen");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Abwesenheit", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Fahrer", "Fahrer")
+                        .WithMany("Abwesenheiten")
+                        .HasForeignKey("FahrerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Fahrer");
+
+                    b.Navigation("Initiative");
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.AdminNotification", b =>
                 {
                     b.HasOne("BuergerbusAPI.Models.Initiativen", null)
@@ -1615,6 +1668,8 @@ namespace BuergerbusAPI.Migrations
 
             modelBuilder.Entity("BuergerbusAPI.Models.Fahrer", b =>
                 {
+                    b.Navigation("Abwesenheiten");
+
                     b.Navigation("Fahrten");
                 });
 

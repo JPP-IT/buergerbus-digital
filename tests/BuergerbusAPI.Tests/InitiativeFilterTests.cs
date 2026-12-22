@@ -27,6 +27,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Table.Of<Benutzer>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<BenutzerRolle>(item => (item.BenutzerId, item.RolleId), id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Fahrer>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
+        Table.Of<Abwesenheit>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<PasswordResetToken>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<RefreshSession>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Fahrten>(item => item.Id, id => item => item.InitiativeId == id),
@@ -295,6 +296,11 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                     db.Schaeden.Add(new Schaden { FahrzeugId = vehicle, InitiativeId = initiative, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1) });
                     db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Testhinweis", Message = "Für eine Initiative", InitiativeId = initiative });
                     db.FahrtSerien.Add(new FahrtSerie { Regel = SerienRegel.Woechentlich, Wochentage = 1, Beginn = new DateTime(2026, 5, 4), Anzahl = 2, InitiativeId = initiative });
+                    db.Abwesenheiten.Add(new Abwesenheit
+                    {
+                        InitiativeId = initiative, FahrerId = await db.Fahrer.Where(driver => driver.Benutzer!.InitiativeId == initiative).Select(driver => driver.Id).FirstAsync(),
+                        Von = new DateTime(2026, 5, 4), Bis = new DateTime(2026, 5, 9), Art = AbwesenheitsArt.Urlaub
+                    });
                     db.Mietanfragen.Add(new Mietanfrage
                     {
                         InitiativeId = initiative, FahrzeugId = vehicle, GastId = await db.Benutzer.Where(user => user.InitiativeId == initiative).Select(user => user.Id).FirstAsync(),

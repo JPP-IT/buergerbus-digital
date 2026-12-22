@@ -108,6 +108,14 @@ public class InitiativeDeletionService
                     cancellationToken
                 );
 
+            // Absences belong to the driver and move with the account.
+            await db.Abwesenheiten
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(item => item.InitiativeId, defaultInitiativeId),
+                    cancellationToken
+                );
+
             // Without its initiative a notice would be shown to everybody.
             await db.AdminNotifications
                 .Where(item => item.InitiativeId == initiativeId)

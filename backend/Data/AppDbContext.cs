@@ -42,6 +42,7 @@ namespace BuergerbusAPI.Data
 
         // Fahrer
         public DbSet<Fahrer> Fahrer { get; set; }
+        public DbSet<Abwesenheit> Abwesenheiten { get; set; }
 
         // Fahrzeuge
         public DbSet<Fahrzeug> Fahrzeuge { get; set; }
@@ -91,6 +92,15 @@ namespace BuergerbusAPI.Data
                 .WithMany(f => f.Fahrten)
                 .HasForeignKey(f => f.FahrerId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // Fahrer -> Abwesenheiten (1:n). They go with the driver.
+
+            modelBuilder.Entity<Abwesenheit>(entity =>
+            {
+                entity.Property(a => a.Art).HasConversion<string>().HasMaxLength(20);
+                entity.HasOne(a => a.Fahrer).WithMany(f => f.Abwesenheiten).HasForeignKey(a => a.FahrerId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(a => a.Initiative).WithMany().HasForeignKey(a => a.InitiativeId);
+            });
 
             // Fahrzeug -> Fahrten (1:n)
 
