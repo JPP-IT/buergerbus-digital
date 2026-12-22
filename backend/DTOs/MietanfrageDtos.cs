@@ -1,0 +1,46 @@
+using BuergerbusAPI.Models;
+
+namespace BuergerbusAPI.DTOs;
+
+/// <summary>A guest asks for a vehicle. The answer goes to the e-mail address of the account.</summary>
+public record CreateMietanfrageRequest(
+    int FahrzeugId,
+    DateTime Von,
+    DateTime Bis,
+    string? Zweck,
+    int Personenzahl,
+    string? Mieter,
+    string? Ansprechperson,
+    string? Telefon,
+    string? Bemerkung);
+
+/// <summary>Without a vehicle the one the guest asked for is taken.</summary>
+public record AcceptMietanfrageRequest(int? FahrzeugId, string? Antwort);
+
+public record RejectMietanfrageRequest(string? Antwort);
+
+/// <summary>
+/// The guest gets it without BearbeitetVon and FahrtId. Email is the address of the account; it is missing when the
+/// account has moved to another initiative.
+/// </summary>
+public record MietanfrageDto(
+    int Id,
+    int InitiativeId,
+    string? Initiative,
+    int? FahrzeugId,
+    string? Fahrzeug,
+    DateTime Von,
+    DateTime Bis,
+    string Zweck,
+    int Personenzahl,
+    string Mieter,
+    string? Ansprechperson,
+    string Telefon,
+    string? Email,
+    string? Bemerkung,
+    MietanfrageStatus Status,
+    string? Antwort,
+    DateTime AngelegtAm,
+    DateTime? BearbeitetAm,
+    string? BearbeitetVon,
+    int? FahrtId);

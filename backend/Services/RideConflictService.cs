@@ -212,8 +212,8 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     public static string? NormalizeTour(string? tour)
         => string.IsNullOrWhiteSpace(tour) ? null : tour.Trim();
 
-    // "am 05.01.2027 von 09:00 bis 10:30 Uhr"; whole days, as of a rental, without clock times.
-    private static string Period(DateTime start, DateTime end)
+    /// <summary>"am 05.01.2027 von 09:00 bis 10:30 Uhr"; whole days, as of a rental, without clock times.</summary>
+    public static string Period(DateTime start, DateTime end)
     {
         if (start.TimeOfDay == TimeSpan.Zero && end.TimeOfDay == TimeSpan.Zero)
             return end == start.AddDays(1) ? $"am {start:dd.MM.yyyy}" : $"vom {start:dd.MM.yyyy} bis {end.AddDays(-1):dd.MM.yyyy}";
