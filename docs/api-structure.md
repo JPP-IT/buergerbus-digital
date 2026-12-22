@@ -62,9 +62,27 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 `tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
 
-## Höchstlängen
+## Pflichtangaben und Höchstlängen
 
-Fehlt eine Pflichtangabe oder ist ein Text zu lang, antwortet die API mit `400` und nennt den Grund. Die Längen stehen in `InputRules` und für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben, ältere Einträge mit längeren Texten lassen sich also weiter speichern.
+Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `400` und einem Satz ab, den die Oberfläche anzeigt. Die Grenzen stehen in `InputRules`, für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben: Ältere Einträge mit längeren Texten lassen sich weiter speichern.
+
+### Fahrten, Stammgäste und Fahrzeuge
+
+| Angabe | Pflicht | Datum |
+| --- | --- | --- |
+| Fahrt als Entwurf | Titel und Datum | 2020 bis 2100, auch alle Zeiten der Fahrgäste |
+| veröffentlichte Fahrt | zusätzlich Fahrttyp, Abfahrt, Ziel, Fahrzeug und mindestens ein Fahrgast mit Vorname, Nachname, Abhol- und Zieladresse | wie beim Entwurf |
+| Vermietung | Titel, Datum, Beginn und Fahrzeug, keine Fahrgäste | wie beim Entwurf |
+| Serie | wie die Fahrt, dazu die Regel | alle Termine 2020 bis 2100 |
+| Stammgast | Vorname und Nachname, die Adresse darf fehlen | |
+| Fahrzeug | Kennzeichen, Bezeichnung, 1 bis 8 Plätze, Betriebsaufnahme, Initiative | Betriebsaufnahme 1990 bis 2100 |
+| Wartung | letzter Termin und Ort | 2020 bis 2100 |
+| Schaden | Beschreibung, Status und wann er entstanden ist | 2020 bis 2100 |
+
+- Einzeilige Texte wie Namen, Adressen, Telefonnummern, Titel und Ziel haben höchstens 200 Zeichen. Bemerkungen, Hinweise, der Grund einer Wartung und die Beschreibung eines Schadens haben höchstens 1000, das Hilfsmittel 200 und die Tour 60.
+- An einer Fahrt mit älterem Datum lassen sich auch die Zeiten dieses Tages noch ändern.
+
+### Verwaltung
 
 | Bereich | Pflichtangaben | Höchstens Zeichen |
 | --- | --- | --- |

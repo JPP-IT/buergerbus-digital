@@ -306,6 +306,7 @@ function OpenRideDialog({
             <textarea
               id="ride-remarks"
               rows={4}
+              maxLength={1000}
               value={
                 rideType === "rental"
                   ? rentalRemarks

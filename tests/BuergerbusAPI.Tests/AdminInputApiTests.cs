@@ -21,11 +21,11 @@ public sealed class AdminInputApiTests(SeededApiFixture api) : IClassFixture<See
 
     [MariaDbTheory]
     [InlineData("slug", null, "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten.")]
-    [InlineData("slug", 201, "Slug darf höchstens 200 Zeichen lang sein.")]
+    [InlineData("slug", 201, "Das Feld „Slug“ darf höchstens 200 Zeichen lang sein.")]
     [InlineData("title", null, "Titel ist erforderlich.")]
-    [InlineData("title", 201, "Titel darf höchstens 200 Zeichen lang sein.")]
+    [InlineData("title", 201, "Das Feld „Titel“ darf höchstens 200 Zeichen lang sein.")]
     [InlineData("content", null, "Inhalt ist erforderlich.")]
-    [InlineData("content", 100_001, "Inhalt darf höchstens 100000 Zeichen lang sein.")]
+    [InlineData("content", 100_001, "Das Feld „Inhalt“ darf höchstens 100000 Zeichen lang sein.")]
     public async Task APageKeepsToTheLimits(string field, int? length, string message)
     {
         var page = Page(NewSlug());
@@ -37,9 +37,9 @@ public sealed class AdminInputApiTests(SeededApiFixture api) : IClassFixture<See
 
     [MariaDbTheory]
     [InlineData("label", null, "Label ist erforderlich.")]
-    [InlineData("label", 201, "Label darf höchstens 200 Zeichen lang sein.")]
+    [InlineData("label", 201, "Das Feld „Label“ darf höchstens 200 Zeichen lang sein.")]
     [InlineData("externalUrl", null, "Externe URL ist erforderlich.")]
-    [InlineData("externalUrl", 2_001, "Externe URL darf höchstens 2000 Zeichen lang sein.")]
+    [InlineData("externalUrl", 2_001, "Das Feld „Externe URL“ darf höchstens 2000 Zeichen lang sein.")]
     public async Task AFooterLinkKeepsToTheLimits(string field, int? length, string message)
     {
         var link = FooterLink();
@@ -85,11 +85,11 @@ public sealed class AdminInputApiTests(SeededApiFixture api) : IClassFixture<See
 
     [MariaDbTheory]
     [InlineData("subject", null, "Betreff ist erforderlich.")]
-    [InlineData("subject", 151, "Betreff darf höchstens 150 Zeichen lang sein.")]
+    [InlineData("subject", 151, "Das Feld „Betreff“ darf höchstens 150 Zeichen lang sein.")]
     [InlineData("message", null, "Nachricht ist erforderlich.")]
-    [InlineData("message", 4_001, "Nachricht darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("message", 4_001, "Das Feld „Nachricht“ darf höchstens 4000 Zeichen lang sein.")]
     [InlineData("type", null, "Typ ist erforderlich.")]
-    [InlineData("type", 51, "Typ darf höchstens 50 Zeichen lang sein.")]
+    [InlineData("type", 51, "Das Feld „Typ“ darf höchstens 50 Zeichen lang sein.")]
     [InlineData("roles", null, "Rolle ist ungültig.")]
     public async Task ABroadcastKeepsToTheLimits(string field, int? length, string message)
     {
@@ -99,13 +99,13 @@ public sealed class AdminInputApiTests(SeededApiFixture api) : IClassFixture<See
     }
 
     [MariaDbTheory]
-    [InlineData("subject", 251, "Betreff darf höchstens 250 Zeichen lang sein.")]
-    [InlineData("heading", 4_001, "Überschrift darf höchstens 4000 Zeichen lang sein.")]
-    [InlineData("intro", 4_001, "Einleitung darf höchstens 4000 Zeichen lang sein.")]
-    [InlineData("body", 4_001, "Haupttext darf höchstens 4000 Zeichen lang sein.")]
-    [InlineData("closing", 4_001, "Abschluss darf höchstens 4000 Zeichen lang sein.")]
-    [InlineData("signature", 4_001, "Signatur darf höchstens 4000 Zeichen lang sein.")]
-    [InlineData("footer", 4_001, "Fußzeile darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("subject", 251, "Das Feld „Betreff“ darf höchstens 250 Zeichen lang sein.")]
+    [InlineData("heading", 4_001, "Das Feld „Überschrift“ darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("intro", 4_001, "Das Feld „Einleitung“ darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("body", 4_001, "Das Feld „Haupttext“ darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("closing", 4_001, "Das Feld „Abschluss“ darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("signature", 4_001, "Das Feld „Signatur“ darf höchstens 4000 Zeichen lang sein.")]
+    [InlineData("footer", 4_001, "Das Feld „Fußzeile“ darf höchstens 4000 Zeichen lang sein.")]
     [InlineData("body", null, "Pflichtfelder dürfen nicht leer sein.")]
     public async Task AMailTemplateKeepsToTheLimits(string field, int? length, string message)
         => await AssertRefusedAsync(HttpMethod.Put, Template, With(MailTemplate(), field, Text(length)), message);

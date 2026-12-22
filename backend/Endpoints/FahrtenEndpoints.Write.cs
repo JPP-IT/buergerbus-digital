@@ -28,6 +28,11 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            if (RefuseIncomplete(request.Fahrt, request.Teilnehmer) is { } incomplete)
+            {
+                return incomplete;
+            }
+
             if (request.Teilnehmer.Count > MaxPassengers)
             {
                 return Results.BadRequest(TooManyPassengers);
@@ -110,6 +115,11 @@ public static partial class FahrtenEndpoints
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
                 return Results.Forbid();
+            }
+
+            if (RefuseIncomplete(request.Fahrt, request.Teilnehmer) is { } incomplete)
+            {
+                return incomplete;
             }
 
             if (await RefuseTooManyPassengersAsync(db, id, request.Teilnehmer.Count) is { } tooMany)
@@ -276,8 +286,9 @@ public static partial class FahrtenEndpoints
         ride.Titel = meta.Titel;
         ride.Datum = meta.Datum;
         ride.DatumBis = meta.DatumBis;
-        ride.Zielort = meta.Zielort;
-        ride.Fahrttyp = meta.Fahrttyp;
+        // Both can be missing in a draft.
+        ride.Zielort = meta.Zielort ?? string.Empty;
+        ride.Fahrttyp = meta.Fahrttyp ?? string.Empty;
         // Only a draft gets here without a departure, see RideTimeValidationService. It is kept at midnight of
         // its day, which the dashboard reads as a draft without departure.
         ride.Startzeit = meta.Startzeit == default ? meta.Datum.Date : meta.Startzeit;

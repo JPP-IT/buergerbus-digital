@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using BuergerbusAPI.DTOs;
@@ -89,6 +90,148 @@ public sealed class RideInputApiTests(SeededApiFixture fixture) : RideApiTests(f
         Assert.Equal(60, single.Teilnehmer.Count);
         AssertSame(single, list.Single(item => item.Id == ride.Id));
         Assert.InRange(rows.Most, 60, everything + 1);
+    }
+
+    [MariaDbFact]
+    public async Task IncompleteRequestsAreRefused()
+    {
+        var dispatcher = await DispatcherAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var series = (await CreateSeriesAsync(2))[0];
+        var complete = Request(NextStart(), Passenger("Anna"));
+
+        foreach (var body in new object[]
+        {
+            new { }, new { teilnehmer = complete.Teilnehmer }, new { fahrt = complete.Fahrt }, new { fahrt = complete.Fahrt, teilnehmer = new object?[] { null } }
+        })
+        {
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Die Angaben sind unvollständig.", await dispatcher.PostAsJsonAsync("/api/v1/rides", body));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Die Angaben sind unvollständig.", await dispatcher.PutAsJsonAsync($"/api/v1/rides/{ride.Id}", body));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Die Angaben sind unvollständig.", await dispatcher.PostAsJsonAsync("/api/v1/ride-series", body));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Die Angaben sind unvollständig.", await dispatcher.PutAsJsonAsync($"/api/v1/rides/{series.Id}/series", body));
+        }
+
+        // A series without its rule, then a passenger without anything.
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "Die Angaben sind unvollständig.", await dispatcher.PostAsJsonAsync("/api/v1/ride-series", complete));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "Vorname und Nachname", await dispatcher.PostAsJsonAsync($"/api/v1/rides/{ride.Id}/participants", new { }));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "Vorname und Nachname", await dispatcher.PutAsJsonAsync($"/api/v1/participants/{ride.Teilnehmer[0].Id}", new { }));
+        AssertSame(ride, await ReadRideAsync(ride.Id));
+    }
+
+    // What is still missing in a draft may be left out as well as sent empty.
+    [MariaDbFact]
+    public async Task ADraftNeedsOnlyTitleAndDate()
+    {
+        var dispatcher = await DispatcherAsync();
+
+        var draft = await ReadAnswerAsync(await dispatcher.PostAsJsonAsync("/api/v1/rides",
+            new { fahrt = new { titel = "Entwurf", datum = NextStart().Date, status = "Gespeichert" }, teilnehmer = new[] { new { } } }));
+        Assert.Equal(("", "", ""), (draft.Zielort, draft.Teilnehmer.Single().Vorname, draft.Teilnehmer.Single().Teilstrecken.Single().Abholadresse));
+
+        draft = await ReadAnswerAsync(await dispatcher.PostAsJsonAsync($"/api/v1/rides/{draft.Id}/participants", new { }));
+        Assert.Equal(2, draft.Teilnehmer.Count);
+    }
+
+    [MariaDbTheory]
+    [InlineData("2019-12-31")]
+    [InlineData("2101-01-01")]
+    [InlineData("9999-12-31")]
+    public async Task DatesFarAwayAreRefused(string day)
+    {
+        const string reason = "zwischen 2020 und 2100";
+        var dispatcher = await DispatcherAsync();
+        var date = DateTime.Parse(day, CultureInfo.InvariantCulture);
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var request = Request(date.AddHours(9), Passenger("Anna"));
+        request = request with { Fahrt = request.Fahrt with { Endzeit = null } };
+        var usual = Request(NextStart(), Passenger("Anna"));
+        var late = usual.Teilnehmer[0] with { Startzeit = date.AddHours(23) };
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await dispatcher.PostAsJsonAsync("/api/v1/rides", request));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await dispatcher.PostAsJsonAsync("/api/v1/rides",
+            request with { Fahrt = request.Fahrt with { Status = "Gespeichert", Startzeit = default } }));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await dispatcher.PostAsJsonAsync("/api/v1/rides",
+            usual with { Fahrt = usual.Fahrt with { Fahrttyp = "rental", Endzeit = date, DatumBis = date }, Teilnehmer = [] }));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await dispatcher.PostAsJsonAsync("/api/v1/rides",
+            usual with { Fahrt = usual.Fahrt with { Endzeit = null }, Teilnehmer = [late] }));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await PutAsync(new(request.Fahrt, Edit(ride).Teilnehmer), ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await AddAsync(ride.Id, late));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, reason, await dispatcher.PostAsJsonAsync("/api/v1/ride-series",
+            new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2))));
+    }
+
+    [MariaDbFact]
+    public async Task ASeriesEndsWithTheYear2100()
+    {
+        var request = Request(NextStart(), Passenger("Anna"));
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "zwischen 2020 und 2100", await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/ride-series",
+            new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Monatlich, Intervall: 99, Ende: new DateTime(2101, 1, 1)))));
+    }
+
+    [MariaDbFact]
+    public async Task TextsAreLimited()
+    {
+        var dispatcher = await DispatcherAsync();
+        var request = Request(NextStart(), Passenger("Anna"));
+        var (ride, passenger) = (request.Fahrt, request.Teilnehmer[0]);
+        var (line, text) = (new string('x', 201), new string('x', 1001));
+        var stored = await CreateRideAsync(Passenger("Berta"));
+
+        foreach (var (field, tooLong) in new[]
+        {
+            ("Titel", ride with { Titel = line }), ("Ziel", ride with { Zielort = line }), ("Fahrttyp", ride with { Fahrttyp = line }), ("Bemerkungen", ride with { Bemerkung = text })
+        })
+        {
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, $"„{field}“ darf höchstens", await dispatcher.PostAsJsonAsync("/api/v1/rides", request with { Fahrt = tooLong }));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, $"„{field}“ darf höchstens", await dispatcher.PostAsJsonAsync("/api/v1/ride-series",
+                new CreateFahrtSerieRequest(tooLong, request.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2))));
+        }
+
+        foreach (var (field, tooLong) in new[]
+        {
+            ("Vorname", passenger with { Vorname = line }), ("Nachname", passenger with { Nachname = line }), ("Adresse", passenger with { Adresse = line }),
+            ("Telefonnummer", passenger with { Telefonnummer = line }), ("Festnetznummer", passenger with { Festnetznummer = line }), ("Handynummer", passenger with { Handynummer = line }),
+            ("Abholadresse", passenger with { Abholadresse = line }), ("Zieladresse", passenger with { Zieladresse = line }), ("Status", passenger with { Status = line }),
+            ("Abholadresse der Rückfahrt", passenger with { Rueckfahrt = new(line, "Testziel", null, null) }),
+            ("Zieladresse der Rückfahrt", passenger with { Rueckfahrt = new("Abholstelle", line, null, null) })
+        })
+        {
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, $"„{field}“ darf höchstens", await dispatcher.PostAsJsonAsync("/api/v1/rides",
+                request with { Fahrt = ride with { Status = "Gespeichert" }, Teilnehmer = [tooLong] }));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, $"„{field}“ darf höchstens", await AddAsync(stored.Id, tooLong with { Startzeit = stored.Startzeit, Rueckfahrt = tooLong.Rueckfahrt is { } back ? back with { Startzeit = stored.Startzeit.AddHours(1) } : null }));
+        }
+
+        var longest = await ReadAnswerAsync(await dispatcher.PostAsJsonAsync("/api/v1/rides", request with { Fahrt = ride with { Titel = line[1..], Bemerkung = text[1..] } }));
+        Assert.Equal((200, 1000), (longest.Titel.Length, longest.Bemerkung?.Length));
+    }
+
+    // Dates and texts from before these limits.
+    [MariaDbFact]
+    public async Task WhatAnOlderRideAlreadyHasCanStay()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var (line, start) = (new string('x', 300), new DateTime(2019, 5, 6, 9, 0, 0));
+        await api.WithDbAsync(async db =>
+        {
+            var stored = await db.Fahrten.Include(item => item.Teilnehmer).ThenInclude(item => item.Teilstrecken).SingleAsync(item => item.Id == ride.Id);
+            (stored.Titel, stored.Zielort, stored.Bemerkung) = (line, line, new string('x', 2000));
+            (stored.Datum, stored.Startzeit, stored.Endzeit) = (start.Date, start, null);
+            var passenger = stored.Teilnehmer.Single();
+            (passenger.Vorname, passenger.Telefonnummer) = (line, line);
+            (passenger.Teilstrecken[0].Abholadresse, passenger.Teilstrecken[0].Startzeit) = (line, start);
+            return await db.SaveChangesAsync();
+        });
+        ride = await ReadRideAsync(ride.Id);
+        var edit = Edit(ride);
+
+        var saved = await SaveAsync(edit with { Fahrt = edit.Fahrt with { Endzeit = start.AddHours(3) }, Teilnehmer = [edit.Teilnehmer[0] with { Startzeit = start.AddMinutes(5) }] }, ride.Id);
+        Assert.Equal((start.AddHours(3), start.AddMinutes(5)), (saved.Endzeit, saved.Teilnehmer[0].Teilstrecken[0].Startzeit));
+        saved = await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[0].Id, edit.Teilnehmer[0] with { Handynummer = "+49 000 333" }));
+        Assert.Equal("+49 000 333", saved.Teilnehmer[0].Handynummer);
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "„Titel“ darf höchstens", await PutAsync(edit with { Fahrt = edit.Fahrt with { Titel = line + "x" } }, ride.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "„Vorname“ darf höchstens", await ChangeAsync(ride.Teilnehmer[0].Id, edit.Teilnehmer[0] with { Vorname = line + "x" }));
     }
 
     // Without a vehicle, so the seats do not matter.

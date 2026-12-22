@@ -113,9 +113,9 @@ public static class FahrgastEndpoints
                 return Results.Forbid();
             }
 
-            if (request.Hinweise?.Trim().Length > Fahrgast.MaxHinweiseLength)
+            if (RefuseInput(request) is { } invalid)
             {
-                return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
+                return invalid;
             }
 
             var isAdmin = AuthUtils.IsAdmin(principal);
@@ -159,7 +159,7 @@ public static class FahrgastEndpoints
             {
                 Vorname = request.Vorname,
                 Nachname = request.Nachname,
-                Adresse = request.Adresse,
+                Adresse = request.Adresse ?? string.Empty,
                 Email = request.Email,
                 Telefonnummer = request.Telefonnummer,
                 Bemerkung = request.Bemerkung,
@@ -198,11 +198,6 @@ public static class FahrgastEndpoints
             if (!AuthUtils.CanManagePassengers(principal))
             {
                 return Results.Forbid();
-            }
-
-            if (request.Hinweise?.Trim().Length > Fahrgast.MaxHinweiseLength)
-            {
-                return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
             }
 
             var isAdmin = AuthUtils.IsAdmin(principal);
@@ -257,6 +252,11 @@ public static class FahrgastEndpoints
                 return Results.Conflict("Dieser Fahrgast wurde gelöscht und lässt sich nicht mehr ändern. Bitte lade die Seite neu.");
             }
 
+            if (RefuseInput(request, fahrgast) is { } invalid)
+            {
+                return invalid;
+            }
+
             var initiative = await db.Initiativen
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.Id == targetInitiativeId);
@@ -273,9 +273,9 @@ public static class FahrgastEndpoints
                 return refusal;
             }
 
-            fahrgast.Vorname = request.Vorname;
-            fahrgast.Nachname = request.Nachname;
-            fahrgast.Adresse = request.Adresse;
+            fahrgast.Vorname = request.Vorname ?? string.Empty;
+            fahrgast.Nachname = request.Nachname ?? string.Empty;
+            fahrgast.Adresse = request.Adresse ?? string.Empty;
             fahrgast.Email = request.Email;
             fahrgast.Telefonnummer = request.Telefonnummer;
             fahrgast.Bemerkung = request.Bemerkung;
@@ -350,6 +350,29 @@ public static class FahrgastEndpoints
         .RequireAuthorization();
 
         return app;
+    }
+
+    private static IResult? RefuseInput(CreateFahrgastDto request, Fahrgast? stored = null)
+    {
+        bool IsMissing(string? sent, string? before)
+            => string.IsNullOrWhiteSpace(sent) && (stored is null || !string.IsNullOrWhiteSpace(before));
+
+        if (IsMissing(request.Vorname, stored?.Vorname) || IsMissing(request.Nachname, stored?.Nachname))
+            return Results.BadRequest("Vorname und Nachname sind erforderlich.");
+
+        // With blanks at the end, because the texts are stored as they are sent.
+        if (request.Hinweise?.Length > Fahrgast.MaxHinweiseLength)
+            return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
+
+        var tooLong = InputRules.RejectLength("Vorname", request.Vorname, InputRules.TextLength, stored?.Vorname)
+            ?? InputRules.RejectLength("Nachname", request.Nachname, InputRules.TextLength, stored?.Nachname)
+            ?? InputRules.RejectLength("Adresse", request.Adresse, InputRules.TextLength, stored?.Adresse)
+            ?? InputRules.RejectLength("E-Mail", request.Email, InputRules.TextLength, stored?.Email)
+            ?? InputRules.RejectLength("Telefonnummer", request.Telefonnummer, InputRules.TextLength, stored?.Telefonnummer)
+            ?? InputRules.RejectLength("Festnetznummer", request.Festnetznummer, InputRules.TextLength, stored?.Festnetznummer)
+            ?? InputRules.RejectLength("Handynummer", request.Handynummer, InputRules.TextLength, stored?.Handynummer)
+            ?? InputRules.RejectLength("Bemerkungen", request.Bemerkung, InputRules.RemarkLength, stored?.Bemerkung);
+        return tooLong is null ? null : Results.BadRequest(tooLong);
     }
 
     private const string DeletedFirstName = "Gelöschter";

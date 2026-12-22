@@ -34,7 +34,7 @@ public sealed class AccountInputApiTests(SeededApiFixture api) : IClassFixture<S
 
         using var tooLong = await SaveAsync(client, id, field, Text(limit + 1));
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, tooLong);
-        Assert.Equal($"{label} darf höchstens {limit} Zeichen lang sein.", await tooLong.Content.ReadFromJsonAsync<string>());
+        Assert.Equal($"Das Feld „{label}“ darf höchstens {limit} Zeichen lang sein.", await tooLong.Content.ReadFromJsonAsync<string>());
 
         using var longest = await SaveAsync(client, id, field, Text(limit));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, longest);
@@ -87,8 +87,8 @@ public sealed class AccountInputApiTests(SeededApiFixture api) : IClassFixture<S
     }
 
     [MariaDbTheory]
-    [InlineData(101, null, "Name darf höchstens 100 Zeichen lang sein.")]
-    [InlineData(20, 255, "E-Mail darf höchstens 254 Zeichen lang sein.")]
+    [InlineData(101, null, "Das Feld „Name“ darf höchstens 100 Zeichen lang sein.")]
+    [InlineData(20, 255, "Das Feld „E-Mail“ darf höchstens 254 Zeichen lang sein.")]
     public async Task ANewAccountKeepsToTheLimits(int nameLength, int? emailLength, string message)
     {
         const string domain = "@example.invalid";

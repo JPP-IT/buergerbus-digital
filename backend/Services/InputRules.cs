@@ -3,7 +3,8 @@ using System.Net.Mail;
 namespace BuergerbusAPI.Services;
 
 /// <summary>
-/// Regeln für eingegebene Texte an einer Stelle: wie lang sie sein dürfen und was als E-Mail-Adresse gilt.
+/// Regeln für Eingaben an einer Stelle: wie lang Texte sein dürfen, was als E-Mail-Adresse gilt und welche Jahre
+/// möglich sind.
 /// Die Oberfläche kennt dieselben Längen (frontend/src/config/inputLimits.ts).
 /// </summary>
 public static class InputRules
@@ -13,6 +14,13 @@ public static class InputRules
     public const int RemarkLength = 1000;
     public const int ShortTextLength = 50;
     public const int TextLength = 200;
+
+    private const int FirstYear = 2020;
+    // A vehicle can have been in use for a long time.
+    public const int FirstYearOfVehicle = 1990;
+    private const int LastYear = 2100;
+
+    public const string Incomplete = "Die Angaben sind unvollständig. Bitte lade die Seite neu.";
     public const int TitleLength = 150;
     public const int SubjectLength = 250;
     public const int MessageLength = 4000;
@@ -26,7 +34,7 @@ public static class InputRules
     /// </summary>
     public static string? RejectLength(string field, string? value, int maxLength, params string?[] stored)
         => value?.Length > maxLength && !stored.Any(item => item?.Length >= value.Length && item.Trim() == value.Trim())
-            ? $"{field} darf höchstens {maxLength} Zeichen lang sein."
+            ? $"Das Feld „{field}“ darf höchstens {maxLength} Zeichen lang sein."
             : null;
 
     /// <summary>Liefert den Grund der Ablehnung oder null, wenn die Eingabe genau eine E-Mail-Adresse ist.</summary>
@@ -37,6 +45,18 @@ public static class InputRules
 
     /// <summary>Begrenzt die Nummer der gewünschten Seite einer Liste, damit sich daraus noch rechnen lässt.</summary>
     public static int PageNumber(int page) => Math.Clamp(page, 1, 1_000_000);
+
+    /// <summary>
+    /// Liefert den Grund der Ablehnung oder null, wenn der Tag gelten darf. Fehlt er, entscheidet der Aufruf. Ein
+    /// schon gespeicherter Tag darf bleiben, die Uhrzeit spielt keine Rolle.
+    /// </summary>
+    public static string? RejectDate(string field, DateTime? value, DateTime? stored, int firstYear = FirstYear)
+        => IsFarAway(value, firstYear) && value!.Value.Date != stored?.Date
+            ? $"Das Datum im Feld „{field}“ muss zwischen {firstYear} und {LastYear} liegen."
+            : null;
+
+    public static bool IsFarAway(DateTime? date, int firstYear = FirstYear)
+        => date is { } value && value != default && (value.Year < firstYear || value.Year > LastYear);
 
     /// <summary>Kürzt einen Text auf höchstens die angegebene Länge und zeigt das Kürzen am Ende an.</summary>
     public static string Shorten(string text, int maxLength)
