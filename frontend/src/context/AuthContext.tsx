@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { isLogoutPending, login as loginRequest, LOGOUT_PENDING_KEY, logout as logoutRequest, refreshToken } from '../services/auth'
+import { ACCOUNT_KEY, isLogoutPending, login as loginRequest, LOGOUT_PENDING_KEY, logout as logoutRequest, refreshToken } from '../services/auth'
 import { getCurrentUserProfile } from '../services/profile'
 import { clearStoredAuth, getStoredToken, setStoredToken } from '../services/httpClient'
 import type { LoginCredentials } from '../types/Login'
@@ -32,9 +32,14 @@ function restoreAccessTokenOnce() {
   return restoreAccessTokenInFlight
 }
 
+// A time in the future counts as long ago: the clock was ahead and has been corrected since.
+function idleTime() {
+  return Math.abs(Date.now() - (Number(localStorage.getItem(LAST_ACTIVITY_KEY)) || 0))
+}
+
 // Scrolling counts as well, so not every event is written down.
 function noteActivity() {
-  if (Date.now() - Number(localStorage.getItem(LAST_ACTIVITY_KEY)) >= 1000) localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
+  if (idleTime() >= 1000) localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -73,7 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const endWhenIdle = () => {
-      const remaining = Number(localStorage.getItem(LAST_ACTIVITY_KEY)) + INACTIVITY_TIMEOUT_MS - Date.now()
+      const remaining = INACTIVITY_TIMEOUT_MS - idleTime()
       if (remaining > 0) idleTimeoutRef.current = window.setTimeout(endWhenIdle, remaining)
       else logout(SESSION_IDLE_MESSAGE)
     }
@@ -87,15 +92,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return
     }
 
-    resetIdleTimeout()
-  }, [resetIdleTimeout])
+    // Timers stand still while the computer sleeps.
+    if (idleTime() >= INACTIVITY_TIMEOUT_MS) logout(SESSION_IDLE_MESSAGE)
+    else resetIdleTimeout()
+  }, [logout, resetIdleTimeout])
 
   const refreshProfile = useCallback(async () => {
     const load = ++profileLoads.current
     const token = getStoredToken()
     if (!token) {
       const refreshedToken = await restoreAccessTokenOnce()
-      if (!refreshedToken) {
+      // Somebody may have signed out in another tab in the meantime.
+      if (!refreshedToken || isLogoutPending()) {
         setCurrentUser(null)
         setIsLoading(false)
         if (isLogoutPending()) setError(LOGOUT_PENDING_MESSAGE)
@@ -115,9 +123,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return profile
     } catch (err) {
       if (load !== profileLoads.current) return null
-      setError(err instanceof Error ? err.message : 'Profil konnte nicht geladen werden.')
       // Somebody who is signed in stays so when the server is gone for a moment.
       if (!hasUserRef.current || !getStoredToken()) {
+        setError(err instanceof Error ? err.message : 'Profil konnte nicht geladen werden.')
         setCurrentUser(null)
         clearStoredAuth()
       }
@@ -183,12 +191,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Only the other tabs get this event.
     function handleStorage(event: StorageEvent) {
-      if (event.key === LOGOUT_PENDING_KEY && event.newValue !== null && getStoredToken()) endSession(SIGNED_OUT_ELSEWHERE_MESSAGE)
+      const isLogout = event.key === LOGOUT_PENDING_KEY && event.newValue !== null
+      const isSomebodyElse = event.key === ACCOUNT_KEY && currentUser !== null && event.newValue !== String(currentUser.id)
+      if ((isLogout || isSomebodyElse) && getStoredToken()) endSession(SIGNED_OUT_ELSEWHERE_MESSAGE)
     }
 
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
-  }, [endSession])
+  }, [currentUser, endSession])
 
   // isLoading stays off: it replaces the whole page and would empty the login form.
   const login = useCallback(async (credentials: LoginCredentials) => {

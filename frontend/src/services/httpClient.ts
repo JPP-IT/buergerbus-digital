@@ -49,7 +49,8 @@ export async function apiFetch(
     credentials: 'include',
   }))
 
-  if (response.status === 401 && authEnabled) {
+  // Without a token there is no login to renew. The cookie may already belong to somebody else.
+  if (response.status === 401 && token) {
     refreshInFlight ??= withNetworkErrorMessage(fetch(`${API_BASE_URL}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' }))
       .then(async refreshResponse => {
         if (refreshResponse.ok) return (await refreshResponse.json() as { token?: string }).token ?? null
@@ -60,7 +61,7 @@ export async function apiFetch(
       .finally(() => { refreshInFlight = null })
     const refreshedToken = await refreshInFlight
     // All tabs share the cookie. If somebody else has signed in since, this request must not be sent in their name.
-    if (refreshedToken && (!token || accountOf(token) === accountOf(refreshedToken))) {
+    if (refreshedToken && accountOf(token) === accountOf(refreshedToken)) {
       setStoredToken(refreshedToken)
       headers.set('Authorization', `Bearer ${refreshedToken}`)
       response = await withNetworkErrorMessage(fetch(request, { ...init, headers, credentials: 'include' }))

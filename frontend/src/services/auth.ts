@@ -4,6 +4,8 @@ import { apiFetch } from './httpClient'
 import type { LoginCredentials, LoginResponse, RefreshTokenResponse } from '../types/Login'
 
 export const LOGOUT_PENDING_KEY = 'bb:logout-pending'
+// Whose login this browser has. The other tabs notice when it is somebody else's.
+export const ACCOUNT_KEY = 'bb:account'
 
 // Until the server has confirmed the logout, the cookie would sign this browser in again.
 export function isLogoutPending(): boolean {
@@ -30,7 +32,9 @@ export async function login(
   }
 
   localStorage.removeItem(LOGOUT_PENDING_KEY)
-  return response.json()
+  const result = await response.json() as LoginResponse
+  if (result.success) localStorage.setItem(ACCOUNT_KEY, String(result.user.id))
+  return result
 }
 
 export async function refreshToken(): Promise<RefreshTokenResponse> {

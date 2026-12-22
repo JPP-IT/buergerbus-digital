@@ -111,12 +111,14 @@ test.describe('F01 several tabs and outages', () => {
     await expect(other.getByText('Die Anmeldung wurde in einem anderen Tab beendet.')).toBeVisible()
   })
 
+  // An access token with only what the browser reads.
+  const tokenOf = (id: number) => `x.${Buffer.from(JSON.stringify({
+    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier': String(id), name: 'Jörg Test',
+  })).toString('base64url')}.x`
+
   // Somebody else signed in to the same browser. What this tab shows still belongs to the person before.
   test('a tab does not save in the name of somebody else', { tag: '@F01' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
-    const tokenOf = (id: number) => `x.${Buffer.from(JSON.stringify({
-      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier': String(id), name: 'Jörg Test',
-    })).toString('base64url')}.x`
     let current = tokenOf(driver.id)
     let saves = 0
     await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ json: { token: current } }))
@@ -160,6 +162,160 @@ test.describe('F01 several tabs and outages', () => {
     outage = false
     await page.getByRole('button', { name: 'Speichern', exact: true }).click()
     await expect.poll(() => saves).toBe(1)
+  })
+
+  // Without signing out: the first tab is loaded again during an outage and asks for a new login.
+  test('somebody else signing in ends the tabs of the person before', { tag: '@F01' }, async ({ page }) => {
+    const other = await openTwoTabs(page)
+    const next = { ...driver, id: driver.id + 1, email: 'naechste@example.test' }
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ status: 503 }))
+    await page.route(url => url.pathname === '/api/v1/auth/login', route =>
+      route.fulfill({ json: { success: true, message: '', user: next, token: 'next-token' } }))
+    await page.reload()
+    await page.getByLabel('E-Mail-Adresse').fill(next.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(password)
+    await loginButton(page).click()
+    await expect(calendar(page)).toBeVisible()
+
+    await expect(loginButton(other)).toBeVisible()
+  })
+
+  // The settings are loaded once more before they are saved, and saved also when that fails.
+  test('settings are not saved in the name of somebody else', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const settings = {
+      temporaryParticipantRetentionDays: 30, inactivePassengerRetentionDays: 365, enableDriverAssignmentEmails: true,
+      enableSelfRegistrationEmails: true, defaultRideDurationMinutes: 60, showDashboardNotifications: true,
+      maxEmailAttempts: 5, emailHistoryRetentionDays: 90, maxEmailsPerMinute: 30, enableEmailHistoryCleanup: true,
+      auditLogRetentionDays: 365, notificationRetentionDays: 90, updatedAtUtc: '2026-12-01T00:00:00Z',
+    }
+    let current = tokenOf(driver.id)
+    let saves = 0
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ json: { token: current } }))
+    await page.route(url => url.pathname === '/api/v1/users/me', route =>
+      route.fulfill({ json: { ...driver, roles: ['admin'], activeRole: 'admin' } }))
+    await page.route(url => url.pathname === '/api/v1/admin/settings', route => {
+      if (route.request().headers().authorization !== `Bearer ${current}`) return route.fulfill({ status: 401 })
+      if (route.request().method() === 'PUT') saves += 1
+      return route.fulfill({ json: settings })
+    })
+    await page.goto('/admin/einstellungen')
+    await page.getByLabel('Standardfahrtdauer (Minuten)').fill('90')
+
+    current = tokenOf(driver.id + 1)
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+
+    await expect(loginButton(page)).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(saves).toBe(0)
+  })
+
+  test('signing out ends a tab that is still loading its profile', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const other = await page.context().newPage()
+    await mockApi(other, { signedIn: true })
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    let answer!: () => void
+    const allowed = new Promise<void>(resolve => { answer = resolve })
+    await other.route(url => url.pathname === '/api/v1/users/me', async route => { await allowed; return route.fulfill({ status: 500 }) })
+    const asked = other.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/users/me')
+    await other.goto('/dashboard')
+    await asked
+
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await expect(loginButton(other)).toBeVisible()
+
+    const late = other.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/users/me')
+    answer()
+    await settled(other, late)
+    await expect(other.getByText('Die Anmeldung wurde in einem anderen Tab beendet.')).toBeVisible()
+  })
+
+  test('signing out without the server also ends a tab that is still renewing its login', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const other = await page.context().newPage()
+    await mockApi(other, { signedIn: true })
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    let answer!: () => void
+    const allowed = new Promise<void>(resolve => { answer = resolve })
+    await other.route(url => url.pathname === '/api/v1/auth/refresh', async route => { await allowed; return route.fallback() })
+    const asked = other.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/auth/refresh')
+    await other.goto('/dashboard')
+    await asked
+
+    await page.route(url => url.pathname === '/api/v1/auth/logout', route => route.fulfill({ status: 500 }))
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+    answer()
+
+    await expect(loginButton(other)).toBeVisible()
+  })
+
+  test('a failed reload of the profile signs nobody out and leaves no message behind', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const go = (path: string) => page.evaluate(target => {
+      history.pushState({}, '', target)
+      dispatchEvent(new PopStateEvent('popstate'))
+    }, path)
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ status: 500 }), { times: 1 })
+
+    const reload = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/users/me')
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await settled(page, reload)
+    await expect(page.getByText('Profil wurde gespeichert.')).toBeVisible()
+
+    await go('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    await go('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    await expect(page.getByText('Profil konnte nicht geladen werden.')).toBeHidden()
+  })
+
+  for (const days of [2, 40]) {
+    test(`a clock that was ${days} days ahead does not keep anybody signed in`, { tag: '@F01' }, async ({ page }) => {
+      await page.clock.install()
+      api = await mockApi(page, { signedIn: true })
+      await page.addInitScript(ahead => localStorage.setItem('bb:last-activity', String(Date.now() + ahead)), days * 24 * 60 * 60 * 1000)
+      await page.goto('/dashboard')
+      await expect(calendar(page)).toBeVisible()
+
+      await page.keyboard.press('Shift')
+      await page.clock.fastForward('31:00')
+
+      await expect(loginButton(page)).toBeVisible()
+    })
+  }
+
+  test('the first input after a long sleep of the computer asks for a new login', { tag: '@F01' }, async ({ page }) => {
+    await page.clock.install()
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+    await page.keyboard.press('Shift')
+
+    // Only the clock moves on, no timer runs.
+    await page.clock.setSystemTime(new Date(Date.now() + 14 * 60 * 60 * 1000))
+    await page.keyboard.press('Shift')
+
+    await expect(loginButton(page)).toBeVisible()
+  })
+
+  test('coming back the next day does not count as a long break', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.addInitScript(() => localStorage.setItem('bb:last-activity', String(Date.now() - 14 * 60 * 60 * 1000)))
+    await page.goto('/dashboard')
+    await expect(calendar(page)).toBeVisible()
+
+    await page.keyboard.press('Shift')
+
+    await page.waitForTimeout(300)
+    await expect(calendar(page)).toBeVisible()
   })
 })
 
