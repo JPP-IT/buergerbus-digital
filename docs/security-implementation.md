@@ -68,7 +68,7 @@ Einladung. Das dürfen Administration und Disposition, die Disposition nur in de
 
 ## Noch erforderliche Ausbaustufen
 
-MFA, Concurrency-Tokens und ein externer Address-Provider benötigen migrations- und betriebsspezifische
+MFA und ein externer Address-Provider benötigen migrations- und betriebsspezifische
 Entscheidungen (z. B. Schlüsselverwaltung und Provider-Vertrag). Sie sind nicht ohne diese
 produktionsrelevanten Festlegungen sicher aktivierbar.
 

@@ -130,6 +130,8 @@ namespace BuergerbusAPI.Migrations
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex("EntityType", "EntityId");
+
                     b.HasIndex("TimestampUtc", "Action");
 
                     b.ToTable("AuditLogs", (string)null);
@@ -489,6 +491,9 @@ namespace BuergerbusAPI.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
                     b.Property<int>("Wochentage")
                         .HasColumnType("int");
 
@@ -607,6 +612,15 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int?>("FahrzeugId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("GeaendertAm")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("GeaendertVonUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("HakenStand")
+                        .HasColumnType("int");
+
                     b.Property<int>("InitiativeId")
                         .HasColumnType("int");
 
@@ -614,6 +628,9 @@ namespace BuergerbusAPI.Migrations
                         .HasColumnType("tinyint(1)");
 
                     b.Property<int?>("SerieId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SerieStand")
                         .HasColumnType("int");
 
                     b.Property<DateTime>("Startzeit")
@@ -631,6 +648,9 @@ namespace BuergerbusAPI.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("varchar(60)");
 
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
                     b.Property<string>("Zielort")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -642,6 +662,8 @@ namespace BuergerbusAPI.Migrations
                     b.HasIndex("FahrerId");
 
                     b.HasIndex("FahrzeugId");
+
+                    b.HasIndex("GeaendertVonUserId");
 
                     b.HasIndex("SerieId");
 
@@ -1311,6 +1333,11 @@ namespace BuergerbusAPI.Migrations
                     b.HasOne("BuergerbusAPI.Models.Fahrzeug", "Fahrzeug")
                         .WithMany("Fahrten")
                         .HasForeignKey("FahrzeugId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BuergerbusAPI.Models.Benutzer", null)
+                        .WithMany()
+                        .HasForeignKey("GeaendertVonUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")

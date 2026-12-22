@@ -5,6 +5,7 @@ public static partial class FahrtenEndpoints
     public static IEndpointRouteBuilder MapFahrtenEndpoints(this IEndpointRouteBuilder app)
     {
         MapReadEndpoints(app);
+        MapHistoryEndpoints(app);
         MapOccupancyEndpoints(app);
         MapWriteEndpoints(app);
         MapPassengerEndpoints(app);

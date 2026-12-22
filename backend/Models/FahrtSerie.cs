@@ -28,6 +28,9 @@ public class FahrtSerie
     public DateTime AngelegtAm { get; set; }
     public int AngelegtVonUserId { get; set; }
 
+    // Counts the changes of its rides, see Fahrten.SerieStand.
+    public int Version { get; set; }
+
     // Every table carries its initiative, the boundary of the data.
     public int InitiativeId { get; set; }
     public Initiativen? Initiative { get; set; }

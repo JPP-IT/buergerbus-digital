@@ -142,6 +142,7 @@ public static partial class FahrtenEndpoints
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
             SystemSettingsService settings,
+            string? version,
             bool? confirmOverlaps
         ) =>
         {
@@ -157,10 +158,22 @@ public static partial class FahrtenEndpoints
             }
 
             var anchor = rides.Single(ride => ride.Id == id);
-            var access = ValidateRideAccess(httpContext.User, anchor, request.Fahrt.InitiativeId);
+            var access = ValidateRideAccess(httpContext.User, anchor, request.Fahrt.InitiativeId)
+                ?? RefuseOutdated(httpContext, anchor, version)
+                ?? (CheckMarksOf(anchor).Count > 0 ? RefuseUnseenCheckMarks(anchor, version) : null);
             if (access is not null)
             {
                 return access;
+            }
+
+            // The ride of the form first, so that a new regular passenger is created there and only once.
+            var targets = rides.Where(ride => ride.Id == anchor.Id
+                    || (IsStillPlanned(ride) && (request.EinzelnGeaenderteEinbeziehen || !ride.SerieEinzelnGeaendert)))
+                .OrderBy(ride => ride.Id != anchor.Id).ThenBy(ride => ride.Datum).ThenBy(ride => ride.Startzeit).ToList();
+            var outdated = RefuseOutdatedDates(targets, version);
+            if (outdated is not null)
+            {
+                return outdated;
             }
 
             if (request.Fahrt.Datum.Date != anchor.Datum.Date)
@@ -175,10 +188,12 @@ public static partial class FahrtenEndpoints
 
             var form = request.Fahrt with { InitiativeId = request.Fahrt.InitiativeId ?? anchor.InitiativeId };
             var change = new SeriesChange(anchor, form, request.Teilnehmer, request.EinzelnGeaenderteEinbeziehen);
-            // The ride of the form first, so that a new regular passenger is created there and only once.
-            var targets = rides.Where(ride => ride.Id == anchor.Id
-                    || (IsStillPlanned(ride) && (request.EinzelnGeaenderteEinbeziehen || !ride.SerieEinzelnGeaendert)))
-                .OrderBy(ride => ride.Id != anchor.Id).ThenBy(ride => ride.Datum).ThenBy(ride => ride.Startzeit).ToList();
+
+            // The dates can have different vehicles. In the order of their ids, so that two series do not wait for each other.
+            foreach (var vehicleId in targets.Select(ride => ride.FahrzeugId).Append(form.FahrzeugId).OfType<int>().Distinct().Order())
+            {
+                await RideOccupancyService.LockVehicleAsync(db, vehicleId);
+            }
 
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var overlaps = new List<RideOverlapDto>();
@@ -209,6 +224,7 @@ public static partial class FahrtenEndpoints
             var keptDriver = planned.Count(item => change.KeepsItsDriver(item.Ride));
             var saved = await SaveSeriesAsync(db, httpContext, series, async () =>
             {
+                var before = targets.Select(ride => (Ride: ride, Before: StateOf(ride))).ToList();
                 var regulars = new RegularsOfSeries();
                 foreach (var (ride, meta, passengers, places) in planned)
                 {
@@ -223,6 +239,7 @@ public static partial class FahrtenEndpoints
                 }
 
                 await db.SaveChangesAsync();
+                await RecordChangesAsync(db, audit, "Updated", userId, before, ride => new { seriesId = series.Id, participantCount = ride.Teilnehmer.Count });
                 return [.. planned.Select(item => item.Ride).OrderBy(ride => ride.Datum).ThenBy(ride => ride.Startzeit)];
             }, changed => audit.WriteAsync("Updated", "RideSeries", "Success", userId, series.Id.ToString(), series.InitiativeId, new
             {
@@ -242,7 +259,8 @@ public static partial class FahrtenEndpoints
             bool? all,
             AppDbContext db,
             HttpContext httpContext,
-            AuditService audit
+            AuditService audit,
+            string? version
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -256,7 +274,8 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = ValidateRideAccess(httpContext.User, rides.Single(ride => ride.Id == id));
+            var anchor = rides.Single(ride => ride.Id == id);
+            var access = ValidateRideAccess(httpContext.User, anchor) ?? RefuseOutdated(httpContext, anchor, version);
             if (access is not null)
             {
                 return access;
@@ -266,6 +285,12 @@ public static partial class FahrtenEndpoints
             // keeps its past dates too, also those nobody checked off.
             var now = TimeZoneInfo.ConvertTime(DateTime.UtcNow, RideTimes.Berlin);
             var removed = rides.Where(ride => IsStillPlanned(ride) && (all != true || ride.Startzeit >= now)).ToList();
+            var outdated = RefuseOutdatedDates(removed, version);
+            if (outdated is not null)
+            {
+                return outdated;
+            }
+
             db.Fahrten.RemoveRange(removed);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, series.Id);
@@ -329,8 +354,7 @@ public static partial class FahrtenEndpoints
 
     // Not completed and nobody checked off yet: what a change of the series may still change.
     private static bool IsStillPlanned(Fahrten ride)
-        => !string.Equals(ride.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
-           && !string.Equals(ride.Status, "Completed", StringComparison.OrdinalIgnoreCase)
+        => !IsCompleted(ride.Status)
            && !IsCancelledRideStatus(ride.Status)
            && ride.Teilnehmer.All(passenger => !passenger.IstAbgehakt);
 
@@ -627,7 +651,7 @@ public static partial class FahrtenEndpoints
         // As IsSomebodyElse for a stored passenger: a corrected first or last name is the same person, somebody chosen
         // from the list of regular passengers with another whole name is not. Here more depends on it, so small
         // letters, both names the wrong way round and a name entered later count as the same person, too.
-        private static bool IsSomebodyElse(CreateFahrtTeilnehmerDto earlier, CreateFahrtTeilnehmerDto now)
+        internal static bool IsSomebodyElse(CreateFahrtTeilnehmerDto earlier, CreateFahrtTeilnehmerDto now)
         {
             if (HasNoName(earlier))
                 return false;
@@ -659,7 +683,7 @@ public static partial class FahrtenEndpoints
         private static string Text(string? value) => (value ?? string.Empty).Trim();
 
         // The time after midnight of the ride's date, or nothing. See MetaOf for a draft without departure.
-        private static TimeSpan? ClockOf(DateTime? time, DateTime date)
+        internal static TimeSpan? ClockOf(DateTime? time, DateTime date)
             => time is { } value && value != default ? value - date.Date : null;
     }
 

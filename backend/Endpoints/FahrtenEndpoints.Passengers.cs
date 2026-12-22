@@ -22,6 +22,7 @@ public static partial class FahrtenEndpoints
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
             SystemSettingsService settings,
+            string? version,
             bool? confirmOverlaps
         ) =>
         {
@@ -37,6 +38,7 @@ public static partial class FahrtenEndpoints
             }
 
             var refusal = ValidateRideAccess(httpContext.User, ride)
+                ?? RefuseOutdated(httpContext, ride, version)
                 ?? await ValidateOnePassengerAsync(db, ride, null, request, timeValidation, conflictService, settings, confirmOverlaps == true);
             if (refusal is not null)
             {
@@ -44,7 +46,7 @@ public static partial class FahrtenEndpoints
             }
 
             var passenger = new FahrtTeilnehmer();
-            return await SavePassengerAsync(db, httpContext, audit, ride, passenger, "PassengerAdded",
+            return await SavePassengerAsync(db, httpContext, audit, ride, version, passenger, "PassengerAdded",
                 () => ApplyPassengerAsync(db, ride, passenger, request, []));
         })
         .RequireAuthorization();
@@ -58,6 +60,7 @@ public static partial class FahrtenEndpoints
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
             SystemSettingsService settings,
+            string? version,
             bool? confirmOverlaps
         ) =>
         {
@@ -74,13 +77,14 @@ public static partial class FahrtenEndpoints
 
             var passenger = ride.Teilnehmer.Single(item => item.Id == id);
             var refusal = ValidateRideAccess(httpContext.User, ride)
+                ?? RefuseOutdated(httpContext, ride, version)
                 ?? await ValidateOnePassengerAsync(db, ride, passenger, request, timeValidation, conflictService, settings, confirmOverlaps == true);
             if (refusal is not null)
             {
                 return refusal;
             }
 
-            return await SavePassengerAsync(db, httpContext, audit, ride, passenger, "PassengerUpdated",
+            return await SavePassengerAsync(db, httpContext, audit, ride, version, passenger, "PassengerUpdated",
                 () => ApplyPassengerAsync(db, ride, passenger, request, passenger.Fahrgast is null ? [] : [passenger.Fahrgast]));
         })
         .RequireAuthorization();
@@ -89,7 +93,8 @@ public static partial class FahrtenEndpoints
             int id,
             AppDbContext db,
             HttpContext httpContext,
-            AuditService audit
+            AuditService audit,
+            string? version
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -103,7 +108,7 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrtteilnehmer wurde nicht gefunden.");
             }
 
-            var access = ValidateRideAccess(httpContext.User, ride);
+            var access = ValidateRideAccess(httpContext.User, ride) ?? RefuseOutdated(httpContext, ride, version);
             if (access is not null)
             {
                 return access;
@@ -115,7 +120,7 @@ public static partial class FahrtenEndpoints
             }
 
             var passenger = ride.Teilnehmer.Single(item => item.Id == id);
-            return await SavePassengerAsync(db, httpContext, audit, ride, passenger, "PassengerRemoved", () =>
+            return await SavePassengerAsync(db, httpContext, audit, ride, version, passenger, "PassengerRemoved", () =>
             {
                 ride.Teilnehmer.Remove(passenger);
                 db.FahrtTeilnehmer.Remove(passenger);
@@ -172,40 +177,55 @@ public static partial class FahrtenEndpoints
         HttpContext httpContext,
         AuditService audit,
         Fahrten ride,
+        string? version,
         FahrtTeilnehmer passenger,
         string action,
         Func<Task> change)
     {
-        var saved = await SaveRideAsync(db, httpContext, ride, change, () => audit.WriteAsync(
-            action, "Ride", "Success", AuthUtils.GetUserId(httpContext.User), ride.Id.ToString(), ride.InitiativeId, new
-            {
-                title = ride.Titel,
-                participantId = passenger.Id,
-                participantCount = ride.Teilnehmer.Count
-            }));
+        var (saved, refusal) = await SaveRideAsync(db, httpContext, audit, ride, version, action, change,
+            saved => new { participantId = passenger.Id, participantCount = saved.Teilnehmer.Count });
 
-        return saved is null ? Results.Problem(NotSaved) : Results.Ok(saved);
+        return refusal ?? Results.Ok(saved);
     }
 
     private const string NotSaved = "Fahrt konnte nicht gespeichert werden.";
 
-    // Everything or nothing, including the entry in the log. Returns nothing if nothing was saved.
-    private static async Task<FahrtenDto?> SaveRideAsync(
+    // Everything or nothing, including the entry in the log with the details.
+    private static async Task<(FahrtenDto? Saved, IResult? Refusal)> SaveRideAsync(
         AppDbContext db,
         HttpContext httpContext,
+        AuditService audit,
         Fahrten ride,
+        string? version,
+        string action,
         Func<Task> change,
-        Func<Task> writeLog)
+        Func<Fahrten, object> details)
     {
         await using var transaction = db.Database.CurrentTransaction ?? await db.Database.BeginTransactionAsync();
         try
         {
-            var before = ride.SerieId.HasValue ? SeriesFingerprint(ride) : null;
+            var isNew = ride.Id == 0;
+            var before = StateOf(ride);
+            var beforeInSeries = ride.SerieId.HasValue ? SeriesFingerprint(ride) : null;
             await change();
-            MarkChangedOnItsOwn(ride, before);
+            MarkChangedOnItsOwn(ride, beforeInSeries);
             ApplyStatus(ride);
+            if (LosesCheckMark(ride, before) && RefuseUnseenCheckMarks(ride, version) is { } refusal)
+            {
+                return (null, refusal);
+            }
+
             await db.SaveChangesAsync();
-            await writeLog();
+            var userId = AuthUtils.GetUserId(httpContext.User);
+            if (isNew)
+            {
+                AddRideEntry(audit, action, userId, ride, details(ride));
+                await db.SaveChangesAsync();
+            }
+            else
+            {
+                await RecordChangesAsync(db, audit, action, userId, [(ride, before)], details);
+            }
 
             // The answer shows the free seats. The vehicle can be another one now.
             await db.Fahrzeuge.Where(vehicle => vehicle.Id == ride.FahrzeugId).LoadAsync();
@@ -214,7 +234,7 @@ public static partial class FahrtenEndpoints
 
             // Last, because an error after it would report a ride as lost that is stored.
             await transaction.CommitAsync();
-            return saved;
+            return (saved, null);
         }
         catch (Exception exception)
         {
@@ -222,7 +242,7 @@ public static partial class FahrtenEndpoints
             httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
                 .CreateLogger(nameof(FahrtenEndpoints))
                 .LogError(exception, "Fahrt {RideId} konnte nicht gespeichert werden.", ride.Id);
-            return null;
+            return (null, Results.Problem(NotSaved));
         }
     }
 

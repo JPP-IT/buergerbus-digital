@@ -50,5 +50,15 @@
         // Rides of the same vehicle on the same day with the same tour are planned as one trip of the vehicle.
         // They may overlap without a notice about the vehicle. Visible to everybody, so no names.
         public string? Tour { get; set; }
+
+        // Several people at work (F13), see RideVersion. Version counts the changes of the ride and its passengers,
+        // HakenStand those of the check marks. SerieStand is the version of the series when this date last changed.
+        public int Version { get; set; }
+        public int HakenStand { get; set; }
+        public int SerieStand { get; set; }
+
+        // The last change in UTC. Without a user, the account has been deleted since.
+        public DateTime? GeaendertAm { get; set; }
+        public int? GeaendertVonUserId { get; set; }
     }
 }

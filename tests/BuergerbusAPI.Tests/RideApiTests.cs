@@ -56,23 +56,42 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
         return await ReadRideAsync((await response.Content.ReadFromJsonAsync<FahrtenDto>())!.Id);
     }
 
+    protected async Task<List<FahrtenDto>> CreateSeriesAsync(int count)
+    {
+        var start = NextStart();
+        // Far away from the single rides, which follow each other day by day.
+        start = start.AddYears(20);
+        var request = Request(start, Passenger("Anna"));
+        using var response = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/ride-series?confirmOverlaps=true",
+            new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: count)));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var ids = (await response.Content.ReadFromJsonAsync<FahrtSerieDto>())!.Fahrten.OrderBy(ride => ride.Datum).Select(ride => ride.Id);
+        var rides = new List<FahrtenDto>();
+        foreach (var id in ids)
+            rides.Add(await ReadRideAsync(id));
+        return rides;
+    }
+
     protected async Task<FahrtenDto> ReadRideAsync(int id)
         => (await (await DispatcherAsync()).GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{id}"))!;
 
-    private protected async Task<HttpResponseMessage> PutAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null)
-        => await (await api.ClientAsync(account ?? TestAccounts.DisponentA)).PutAsJsonAsync($"/api/v1/rides/{rideId}", request);
+    // Without a version the client adds the current one, see CurrentRideVersionHandler.
+    private protected async Task<HttpResponseMessage> PutAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null, string? version = null)
+        => await (await api.ClientAsync(account ?? TestAccounts.DisponentA)).PutAsJsonAsync(BasedOn(version, $"/api/v1/rides/{rideId}"), request);
+
+    private static string BasedOn(string? version, string path) => version is null ? path : $"{path}?version={version}";
 
     private protected async Task<FahrtenDto> SaveAsync(UpdateFahrtRequest request, int rideId, TestAccount? account = null)
         => await ReadAnswerAsync(await PutAsync(request, rideId, account));
 
-    protected async Task<HttpResponseMessage> AddAsync(int rideId, CreateFahrtTeilnehmerDto passenger)
-        => await (await DispatcherAsync()).PostAsJsonAsync($"/api/v1/rides/{rideId}/participants", passenger);
+    protected async Task<HttpResponseMessage> AddAsync(int rideId, CreateFahrtTeilnehmerDto passenger, string? version = null)
+        => await (await DispatcherAsync()).PostAsJsonAsync(BasedOn(version, $"/api/v1/rides/{rideId}/participants"), passenger);
 
     protected async Task<HttpResponseMessage> ChangeAsync(int passengerId, CreateFahrtTeilnehmerDto passenger)
         => await (await DispatcherAsync()).PutAsJsonAsync($"/api/v1/participants/{passengerId}", passenger);
 
-    protected async Task<HttpResponseMessage> RemoveAsync(int passengerId)
-        => await (await DispatcherAsync()).DeleteAsync($"/api/v1/participants/{passengerId}");
+    protected async Task<HttpResponseMessage> RemoveAsync(int passengerId, string? version = null)
+        => await (await DispatcherAsync()).DeleteAsync(BasedOn(version, $"/api/v1/participants/{passengerId}"));
 
     protected async Task<HttpResponseMessage> AssignAsync(int rideId, string what)
         => await (await DispatcherAsync()).PatchAsync($"/api/v1/rides/{rideId}/{what}", null);
@@ -151,4 +170,8 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
     // Compares every field, also of the passengers and their route segments.
     protected static void AssertSame<T>(T expected, T actual)
         => Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
+
+    // The ride was changed in between, so it has another version. Everything else is compared.
+    protected static void AssertSameContent(FahrtenDto expected, FahrtenDto actual)
+        => AssertSame(expected with { Version = actual.Version, GeaendertAm = actual.GeaendertAm, GeaendertVon = actual.GeaendertVon }, actual);
 }

@@ -1,5 +1,7 @@
 using BuergerbusAPI.Data;
+using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace BuergerbusAPI.Services;
 
@@ -30,34 +32,41 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
             "Starte Cleanup temporärer Fahrtteilnehmer. Grenze: {Grenze}",
             grenze);
 
-        var teilnehmer = await _context.FahrtTeilnehmer
-            .Include(t => t.Fahrt)
-            .Where(t =>
-                t.IstTemporaer &&
-                t.FahrgastId == null &&
-                t.AnonymisiertAm == null &&
-                t.Fahrt != null &&
-                t.Fahrt.Status == FahrtAbgeschlossenStatus &&
-                (t.Fahrt.AbgeschlossenAm ?? t.Fahrt.Endzeit ?? t.Fahrt.Startzeit) <= grenze)
-            .ToListAsync(cancellationToken);
+        var fahrtIds = await FindExpired(grenze).Select(t => t.FahrtId).Distinct().Order().ToListAsync(cancellationToken);
+        var anonymisiert = 0;
 
-        var anzahlTeilnehmer = teilnehmer.Count;
-
-        _logger.LogInformation(
-            "{Anzahl} temporäre Fahrtteilnehmer zur Anonymisierung gefunden.",
-            anzahlTeilnehmer);
-
-        if (anzahlTeilnehmer == 0)
+        foreach (var fahrtId in fahrtIds)
         {
-            _logger.LogInformation("Cleanup abgeschlossen. 0 Fahrtteilnehmer anonymisiert.");
-            return 0;
+            try
+            {
+                anonymisiert += await AnonymizeAsync(fahrtId, grenze, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The next run tries this ride again.
+                _logger.LogError(ex, "Die Fahrgastdaten der Fahrt {FahrtId} konnten nicht anonymisiert werden.", fahrtId);
+            }
         }
 
-        var teilnehmerIds = teilnehmer.Select(t => t.Id).ToList();
-        var teilstrecken = await _context.Teilstrecken
-            .Where(ts => ts.FahrtTeilnehmerId.HasValue && teilnehmerIds.Contains(ts.FahrtTeilnehmerId.Value))
-            .ToListAsync(cancellationToken);
+        _logger.LogInformation(
+            "Cleanup abgeschlossen. {Anzahl} Fahrtteilnehmer anonymisiert.",
+            anonymisiert);
 
+        return anonymisiert;
+    }
+
+    // Like every other change of a ride: locked first, then looked at. Otherwise the cleanup could overwrite what
+    // somebody saves at this moment. An older form is refused because of AnonymisiertAm, so the version stays.
+    private async Task<int> AnonymizeAsync(int fahrtId, DateTime grenze, CancellationToken cancellationToken)
+    {
+        _context.ChangeTracker.Clear();
+        await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await RideOccupancyService.LockRideAsync(_context, fahrtId);
+
+        var teilnehmer = await FindExpired(grenze)
+            .Include(t => t.Teilstrecken)
+            .Where(t => t.FahrtId == fahrtId)
+            .ToListAsync(cancellationToken);
         var anonymisiertAm = DateTime.UtcNow;
 
         foreach (var teilnehmerEintrag in teilnehmer)
@@ -71,20 +80,26 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
             teilnehmerEintrag.Handynummer = null;
             teilnehmerEintrag.Hinweise = null;
             teilnehmerEintrag.AnonymisiertAm = anonymisiertAm;
-        }
 
-        foreach (var teilstrecke in teilstrecken)
-        {
-            teilstrecke.Abholadresse = "Anonymisiert";
-            teilstrecke.Zieladresse = "Anonymisiert";
+            foreach (var teilstrecke in teilnehmerEintrag.Teilstrecken)
+            {
+                teilstrecke.Abholadresse = "Anonymisiert";
+                teilstrecke.Zieladresse = "Anonymisiert";
+            }
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        _logger.LogInformation(
-            "Cleanup abgeschlossen. {Anzahl} Fahrtteilnehmer anonymisiert.",
-            anzahlTeilnehmer);
-
-        return anzahlTeilnehmer;
+        return teilnehmer.Count;
     }
+
+    private IQueryable<FahrtTeilnehmer> FindExpired(DateTime grenze) => _context.FahrtTeilnehmer
+        .Where(t =>
+            t.IstTemporaer &&
+            t.FahrgastId == null &&
+            t.AnonymisiertAm == null &&
+            t.Fahrt != null &&
+            t.Fahrt.Status == FahrtAbgeschlossenStatus &&
+            (t.Fahrt.AbgeschlossenAm ?? t.Fahrt.Endzeit ?? t.Fahrt.Startzeit) <= grenze);
 }

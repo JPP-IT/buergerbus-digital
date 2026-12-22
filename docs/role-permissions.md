@@ -14,6 +14,7 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | --- | --- | --- | --- |
 | Fahrten | alle, auch Entwürfe | veröffentlichte, vollständig nur die eigenen | nein (403) |
 | Fahrt im Detail | ja | wie in der Liste | nein (403) |
+| Verlauf einer Fahrt, `GET /api/v1/rides/{id}/history` | ja | nein (403) | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
 | Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
 | `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
@@ -38,6 +39,7 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 | Ist ein Fahrer eingetragen? | ja | ja | ja |
 | Titel | ja | ja | nur bei Themenfahrten |
 | Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein |
+| Wer die Fahrt zuletzt geändert hat und wann | ja | nein | nein |
 | Name, Telefon-, Handy- und Festnetznummer, Hinweise, Abholung, Ziel und Haken der Fahrgäste | ja | ja | nein |
 | Stammdaten der Fahrgäste (Wohnadresse, E-Mail, Bemerkung, Nummern und Hinweise der Fahrgastinfos) | ja | nein | nein |
 

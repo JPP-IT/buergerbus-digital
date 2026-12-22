@@ -53,23 +53,15 @@ public static partial class FahrtenEndpoints
                 AngelegtAm = DateTime.UtcNow
             };
 
-            var saved = await SaveRideAsync(db, httpContext, ride, async () =>
+            var (saved, refusal) = await SaveRideAsync(db, httpContext, audit, ride, null, "Created", async () =>
             {
                 db.Fahrten.Add(ride);
                 ApplyRideMetadata(ride, request.Fahrt);
                 await ApplyPassengersAsync(db, ride, request.Teilnehmer);
-            }, () => audit.WriteAsync("Created", "Ride", "Success", userId, ride.Id.ToString(), ride.InitiativeId, new
+            }, FactsOf);
+            if (refusal is not null)
             {
-                title = ride.Titel,
-                date = ride.Datum.ToString("yyyy-MM-dd"),
-                status = ride.Status,
-                driverId = ride.FahrerId,
-                vehicleId = ride.FahrzeugId,
-                participantCount = ride.Teilnehmer.Count
-            }));
-            if (saved is null)
-            {
-                return Results.Problem(NotSaved);
+                return refusal;
             }
 
             // If a driver was assigned during creation, notify them
@@ -106,6 +98,7 @@ public static partial class FahrtenEndpoints
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
             SystemSettingsService settings,
+            string? version,
             bool? confirmOverlaps
         ) =>
         {
@@ -120,7 +113,7 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = ValidateRideAccess(httpContext.User, ride, request.Fahrt.InitiativeId);
+            var access = ValidateRideAccess(httpContext.User, ride, request.Fahrt.InitiativeId) ?? RefuseOutdated(httpContext, ride, version);
             if (access is not null)
             {
                 return access;
@@ -140,35 +133,26 @@ public static partial class FahrtenEndpoints
 
             // Capture old relevant values to decide whether to send change notifications
             var old = new { ride.Fahrttyp, ride.Datum, ride.Startzeit, ride.Endzeit, ride.Zielort, ride.FahrzeugId, ride.Status, ride.FahrerId };
-            var changedFields = new List<string>();
 
-            var saved = await SaveRideAsync(db, httpContext, ride, async () =>
+            var (saved, refusal) = await SaveRideAsync(db, httpContext, audit, ride, version, "Updated", async () =>
             {
                 ApplyRideMetadata(ride, request.Fahrt);
                 await ApplyPassengersAsync(db, ride, request.Teilnehmer);
-            }, () =>
+            }, saved => new { participantCount = saved.Teilnehmer.Count });
+            if (refusal is not null)
             {
-                if (old.Datum != ride.Datum) changedFields.Add($"Datum: {old.Datum:dd.MM.yyyy} → {ride.Datum:dd.MM.yyyy}");
-                // The times have a date too. If only the day changes, they are still the same for the driver.
-                if (old.Startzeit - old.Datum.Date != ride.Startzeit - ride.Datum.Date) changedFields.Add($"Startzeit: {old.Startzeit:HH\\:mm} → {ride.Startzeit:HH\\:mm}");
-                if (old.Endzeit - old.Datum.Date != ride.Endzeit - ride.Datum.Date) changedFields.Add("Endzeit wurde geändert");
-                if (!string.Equals(old.Zielort, ride.Zielort, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Ziel wurde geändert");
-                if (!string.Equals(old.Fahrttyp, ride.Fahrttyp, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Fahrtart wurde geändert");
-                if (old.FahrzeugId != ride.FahrzeugId) changedFields.Add("Fahrzeug wurde geändert");
-                if (!string.Equals(old.Status, ride.Status, StringComparison.OrdinalIgnoreCase)) changedFields.Add($"Status: {old.Status ?? "nicht angegeben"} → {ride.Status ?? "nicht angegeben"}");
-
-                return audit.WriteAsync("Updated", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), ride.Id.ToString(), ride.InitiativeId, new
-                {
-                    title = ride.Titel,
-                    changes = changedFields,
-                    driverChanged = old.FahrerId != ride.FahrerId,
-                    participantCount = ride.Teilnehmer.Count
-                });
-            });
-            if (saved is null)
-            {
-                return Results.Problem(NotSaved);
+                return refusal;
             }
+
+            var changedFields = new List<string>();
+            if (old.Datum != ride.Datum) changedFields.Add($"Datum: {old.Datum:dd.MM.yyyy} → {ride.Datum:dd.MM.yyyy}");
+            // The times have a date too. If only the day changes, they are still the same for the driver.
+            if (old.Startzeit - old.Datum.Date != ride.Startzeit - ride.Datum.Date) changedFields.Add($"Startzeit: {old.Startzeit:HH\\:mm} → {ride.Startzeit:HH\\:mm}");
+            if (old.Endzeit - old.Datum.Date != ride.Endzeit - ride.Datum.Date) changedFields.Add("Endzeit wurde geändert");
+            if (!string.Equals(old.Zielort, ride.Zielort, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Ziel wurde geändert");
+            if (!string.Equals(old.Fahrttyp, ride.Fahrttyp, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Fahrtart wurde geändert");
+            if (old.FahrzeugId != ride.FahrzeugId) changedFields.Add("Fahrzeug wurde geändert");
+            if (!string.Equals(old.Status, ride.Status, StringComparison.OrdinalIgnoreCase)) changedFields.Add($"Status: {old.Status ?? "nicht angegeben"} → {ride.Status ?? "nicht angegeben"}");
 
             try
             {
@@ -202,7 +186,8 @@ public static partial class FahrtenEndpoints
             int id,
             AppDbContext db,
             HttpContext httpContext,
-            AuditService audit
+            AuditService audit,
+            string? version
         ) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -216,23 +201,18 @@ public static partial class FahrtenEndpoints
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
             }
 
-            var access = ValidateRideAccess(httpContext.User, ride);
+            var access = ValidateRideAccess(httpContext.User, ride)
+                ?? RefuseOutdated(httpContext, ride, version)
+                ?? (CheckMarksOf(ride).Count > 0 ? RefuseUnseenCheckMarks(ride, version) : null);
             if (access is not null)
             {
                 return access;
             }
 
+            AddRideEntry(audit, "Deleted", AuthUtils.GetUserId(httpContext.User), ride, FactsOf(ride));
             db.Fahrten.Remove(ride);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, ride.SerieId);
-
-            await audit.WriteAsync("Deleted", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), ride.InitiativeId, new
-            {
-                title = ride.Titel,
-                date = ride.Datum.ToString("yyyy-MM-dd"),
-                status = ride.Status,
-                participantCount = ride.Teilnehmer.Count
-            });
             await db.Database.CommitTransactionAsync();
 
             return Results.Ok("Fahrt wurde gelöscht.");

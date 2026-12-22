@@ -6,9 +6,8 @@ namespace BuergerbusAPI.Mappers;
 
 public static class FahrtenMapper
 {
-    public static FahrtenDto ToDto(Fahrten f, string angelegtVonUserName, int defaultDurationMinutes, FahrtSerie? serie = null)
+    public static FahrtenDto ToDto(Fahrten f, string angelegtVonUserName, int defaultDurationMinutes, FahrtSerie? serie, string? geaendertVonUserName)
     {
-        serie ??= f.Serie;
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
             .Select(ToDto)
             // The pickup time belongs to the first route segment, the way there.  IDs reflect
@@ -47,7 +46,10 @@ public static class FahrtenMapper
             Tour: f.Tour,
             SerieId: f.SerieId,
             SerieEinzelnGeaendert: f.SerieId.HasValue && f.SerieEinzelnGeaendert,
-            Serie: f.SerieId.HasValue && serie is not null ? RideSeries.ToDto(serie) : null
+            Serie: f.SerieId.HasValue && serie is not null ? RideSeries.ToDto(serie) : null,
+            Version: RideVersion.Of(f, serie),
+            GeaendertAm: f.GeaendertAm is { } changedAt ? DateTime.SpecifyKind(changedAt, DateTimeKind.Utc) : null,
+            GeaendertVon: geaendertVonUserName
         );
     }
 

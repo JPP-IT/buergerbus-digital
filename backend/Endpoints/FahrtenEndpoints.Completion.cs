@@ -13,7 +13,9 @@ public static partial class FahrtenEndpoints
             int id,
             FahrtTeilnehmerCheckDto dto,
             AppDbContext db,
-            HttpContext httpContext) =>
+            HttpContext httpContext,
+            AuditService audit,
+            string? version) =>
         {
             var user = httpContext.User;
             var canManage = AuthUtils.CanManageRides(user);
@@ -44,6 +46,13 @@ public static partial class FahrtenEndpoints
                 }
             }
 
+            // Somebody else may be in the place of the passenger by now.
+            var outdated = RefuseOutdated(httpContext, fahrt, version);
+            if (outdated is not null)
+            {
+                return outdated;
+            }
+
             // Checking off changes the status and would publish the draft without the checks of a real ride.
             if (IsDraft(fahrt.Status))
             {
@@ -51,10 +60,22 @@ public static partial class FahrtenEndpoints
             }
 
             var teilnehmer = fahrt.Teilnehmer.Single(tp => tp.Id == id);
-            teilnehmer.IstAbgehakt = dto.IstAbgehakt;
-            teilnehmer.AbgehaktAm = dto.IstAbgehakt ? DateTime.UtcNow : null;
+            // Tapped twice, the first moment counts.
+            if (teilnehmer.IstAbgehakt != dto.IstAbgehakt)
+            {
+                var before = StateOf(fahrt);
+                teilnehmer.IstAbgehakt = dto.IstAbgehakt;
+                teilnehmer.AbgehaktAm = dto.IstAbgehakt ? DateTime.UtcNow : null;
+                fahrt.HakenStand++;
+                ApplyStatus(fahrt);
 
-            ApplyStatus(fahrt);
+                // Not every tap of a driver, but that the ride is completed, open again or a check mark is gone.
+                var changes = ChangesOf(before, StateOf(fahrt), new Dictionary<int, string>());
+                if (changes.Count > 0)
+                {
+                    AddRideEntry(audit, "CheckMarksChanged", AuthUtils.GetUserId(user), fahrt, null, changes);
+                }
+            }
 
             await db.SaveChangesAsync();
             await db.Database.CommitTransactionAsync();

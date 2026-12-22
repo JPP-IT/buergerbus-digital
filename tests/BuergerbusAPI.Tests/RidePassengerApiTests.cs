@@ -31,7 +31,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
         var saved = await SaveAsync(Edit(before) with { Fahrt = Edit(before).Fahrt with { Bemerkung = "Neue Bemerkung", Endzeit = end } }, ride.Id);
 
-        AssertSame(before with { Bemerkung = "Neue Bemerkung", Endzeit = end, GeplantesEnde = end, Belegung = saved.Belegung }, saved);
+        AssertSameContent(before with { Bemerkung = "Neue Bemerkung", Endzeit = end, GeplantesEnde = end, Belegung = saved.Belegung }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
     }
 
@@ -49,7 +49,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         }, ride.Id);
 
         var changed = before.Teilnehmer[1] with { Teilstrecken = [before.Teilnehmer[1].Teilstrecken.Single() with { Abholadresse = "Andere Abholstelle" }] };
-        AssertSame(before with { Teilnehmer = [before.Teilnehmer[0], changed, before.Teilnehmer[2]] }, saved);
+        AssertSameContent(before with { Teilnehmer = [before.Teilnehmer[0], changed, before.Teilnehmer[2]] }, saved);
     }
 
     [MariaDbFact]
@@ -115,7 +115,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         Assert.Equal((true, true), (current.Teilnehmer[1].IstAbgehakt, current.Teilnehmer[1].AbgehaktAm.HasValue));
 
         await CheckOffAsync(ride.Teilnehmer[1].Id, false);
-        AssertSame(ride, await ReadRideAsync(ride.Id));
+        AssertSameContent(ride, await ReadRideAsync(ride.Id));
     }
 
     // Old rides may have no end. The check mark has its own time.
@@ -327,6 +327,52 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         AssertSame(cleaned, await ReadRideAsync(ride.Id));
 
         static FahrtTeilnehmerDto Only(FahrtenDto ride, bool isRegular) => ride.Teilnehmer.Single(item => item.FahrgastId.HasValue == isRegular);
+    }
+
+    // The cleanup waits for the change and then looks at the ride again.
+    [MariaDbFact]
+    [Trait("Anforderung", "F13")]
+    public async Task TheCleanupLeavesARideThatIsOpenedAgainAtThisMoment()
+    {
+        var rides = new[] { await CreateRideAsync(Passenger("Anna")), await CreateRideAsync(Passenger("Bert")) };
+        var ids = rides.Select(ride => ride.Id).ToList();
+        foreach (var ride in rides)
+            await CheckOffAsync(ride.Teilnehmer[0].Id);
+        await api.WithDbAsync(db => db.Fahrten.Where(item => ids.Contains(item.Id)).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-30))));
+
+        await api.WithDbAsync(async db =>
+        {
+            await using var change = await db.Database.BeginTransactionAsync();
+            await db.Fahrten.Where(item => item.Id == ids[0]).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Status, "Offen"));
+            var cleanup = api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+            await Task.WhenAny(cleanup, Task.Delay(500));
+            await change.CommitAsync();
+            return await cleanup;
+        });
+
+        Assert.Equal(["Anna", "Gelöschter"], (await Task.WhenAll(ids.Select(ReadRideAsync))).Select(ride => ride.Teilnehmer[0].Vorname));
+    }
+
+    [MariaDbFact]
+    public async Task ARideThatCannotBeCleanedUpDoesNotStopTheOthers()
+    {
+        var rides = new[] { await CreateRideAsync(Passenger("Anna")), await CreateRideAsync(Passenger("Bert")) };
+        var ids = rides.Select(ride => ride.Id).ToList();
+        foreach (var ride in rides)
+            await CheckOffAsync(ride.Teilnehmer[0].Id);
+        await api.WithDbAsync(db => db.Fahrten.Where(item => ids.Contains(item.Id)).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-30))));
+        var trigger = $"CREATE TRIGGER TestRefusesOneCleanup BEFORE UPDATE ON FahrtTeilnehmer FOR EACH ROW IF OLD.FahrtId = {ids[0]} THEN SIGNAL SQLSTATE '45000'; END IF";
+        await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(trigger));
+        try
+        {
+            Assert.Equal(1, await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync()));
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER TestRefusesOneCleanup"));
+        }
+
+        Assert.Equal(["Anna", "Gelöschter"], (await Task.WhenAll(ids.Select(ReadRideAsync))).Select(ride => ride.Teilnehmer[0].Vorname));
     }
 
     [MariaDbFact]
@@ -543,7 +589,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
         // An empty phone number is stored as none.
         var gone = isDeleted ? before.Teilnehmer[0] with { Telefonnummer = null } : before.Teilnehmer[0];
-        AssertSame(before with { Teilnehmer = [gone, before.Teilnehmer[1] with { Telefonnummer = "+49 000 222" }] }, saved);
+        AssertSameContent(before with { Teilnehmer = [gone, before.Teilnehmer[1] with { Telefonnummer = "+49 000 222" }] }, saved);
 
         var somebodyElse = Passenger("Dora") with { Id = ride.Teilnehmer[0].Id, Abholadresse = "" };
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "Abholadresse", await PutAsync(request with { Teilnehmer = [somebodyElse, request.Teilnehmer[1]] }, ride.Id));
@@ -780,7 +826,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
         Assert.Equal("Cora", saved.Teilnehmer[2].Vorname);
         Assert.Equal(3, saved.Teilnehmer[2].Teilstrecken.Single().Reihenfolge);
-        AssertSame(before with { AnzahlFahrgaeste = 3, Teilnehmer = [.. before.Teilnehmer, saved.Teilnehmer[2]], Belegung = saved.Belegung }, saved);
+        AssertSameContent(before with { AnzahlFahrgaeste = 3, Teilnehmer = [.. before.Teilnehmer, saved.Teilnehmer[2]], Belegung = saved.Belegung }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
     }
 
@@ -795,7 +841,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var saved = await ReadAnswerAsync(await ChangeAsync(bert.Id, Edit(bert) with { Telefonnummer = "+49 000 222", Zieladresse = "Anderes Ziel", Startzeit = ride.Startzeit.AddMinutes(45), Endzeit = ride.Startzeit.AddMinutes(60), Reihenfolge = null }));
 
         var changed = bert with { Telefonnummer = "+49 000 222", Teilstrecken = [bert.Teilstrecken.Single() with { Zieladresse = "Anderes Ziel", Startzeit = ride.Startzeit.AddMinutes(45), Endzeit = ride.Startzeit.AddMinutes(60) }] };
-        AssertSame(before with { Teilnehmer = [before.Teilnehmer[0], changed], Belegung = saved.Belegung }, saved);
+        AssertSameContent(before with { Teilnehmer = [before.Teilnehmer[0], changed], Belegung = saved.Belegung }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
 
         var withoutTimes = (await ReadAnswerAsync(await ChangeAsync(bert.Id, Edit(bert) with { Startzeit = null }))).Teilnehmer[1].Teilstrecken.Single();
@@ -812,7 +858,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         // The first passenger also gave the ride its start, which must stay.
         var saved = await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[0].Id));
 
-        AssertSame(before with { AnzahlFahrgaeste = 2, Teilnehmer = [before.Teilnehmer[1], before.Teilnehmer[2]], Belegung = saved.Belegung }, saved);
+        AssertSameContent(before with { AnzahlFahrgaeste = 2, Teilnehmer = [before.Teilnehmer[1], before.Teilnehmer[2]], Belegung = saved.Belegung }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
     }
 
@@ -823,7 +869,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var (anna, bert) = (ride.Teilnehmer[0], ride.Teilnehmer[1]);
 
         var changed = await ReadAnswerAsync(await ChangeAsync(anna.Id, Edit(anna) with { Id = bert.Id, Telefonnummer = "+49 000 222" }));
-        AssertSame(ride with { Teilnehmer = [anna with { Telefonnummer = "+49 000 222" }, bert] }, changed);
+        AssertSameContent(ride with { Teilnehmer = [anna with { Telefonnummer = "+49 000 222" }, bert] }, changed);
 
         var added = await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Cora") with { Id = bert.Id, Startzeit = ride.Startzeit.AddMinutes(30) }));
         Assert.Equal(["Anna", "Bert", "Cora"], added.Teilnehmer.Select(item => item.Vorname));
@@ -835,7 +881,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
     {
         var ride = await CreateRideAsync(Passenger("Anna"));
         var bert = (await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Bert") with { Startzeit = ride.Startzeit.AddMinutes(5) }))).Teilnehmer[1];
-        await ReadAnswerAsync(await ChangeAsync(bert.Id, Edit(bert)));
+        await ReadAnswerAsync(await ChangeAsync(bert.Id, Edit(bert) with { Telefonnummer = "+49 000 222" }));
         await ReadAnswerAsync(await RemoveAsync(bert.Id));
 
         var log = await api.WithDbAsync(db => db.AuditLogs.Where(item => item.EntityType == "Ride" && item.EntityId == ride.Id.ToString() && item.Action.StartsWith("Passenger"))
@@ -1163,7 +1209,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         AssertSame(other, await ReadRideAsync(other.Id));
     }
 
-    // A double click, or two people at work.
+    // A double click, or two people at work. What is based on the same version is saved only once.
     [MariaDbFact]
     public async Task ChangesAtTheSameTimeAreMadeOneAfterTheOther()
     {
@@ -1177,14 +1223,16 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
             Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK], await TogetherAsync(CheckAsync(anna), CheckAsync(bert)));
             Assert.Equal("Abgeschlossen", (await ReadRideAsync(ride.Id)).Status);
-            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK], await TogetherAsync(PutAsync(request, ride.Id), PutAsync(request, ride.Id)));
+            var version = (await ReadRideAsync(ride.Id)).Version;
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], await TogetherAsync(PutAsync(request, ride.Id, version: version), PutAsync(request, ride.Id, version: version)));
             Assert.Equal(3, (await ReadRideAsync(ride.Id)).AnzahlFahrgaeste);
             Assert.Equal([HttpStatusCode.OK, HttpStatusCode.NotFound], await TogetherAsync(RemoveAsync(anna), RemoveAsync(anna)));
-            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], await TogetherAsync(AddAsync(ride.Id, Passenger("Dora")), AddAsync(ride.Id, Passenger("Emil"))));
+            version = (await ReadRideAsync(ride.Id)).Version;
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], await TogetherAsync(AddAsync(ride.Id, Passenger("Dora"), version), AddAsync(ride.Id, Passenger("Emil"), version)));
             foreach (var passenger in (await ReadRideAsync(ride.Id)).Teilnehmer.Skip(2))
                 await ReadAnswerAsync(await RemoveAsync(passenger.Id));
-            var remaining = (await ReadRideAsync(ride.Id)).Teilnehmer;
-            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], await TogetherAsync(RemoveAsync(remaining[0].Id), RemoveAsync(remaining[1].Id)));
+            var remaining = await ReadRideAsync(ride.Id);
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], await TogetherAsync(remaining.Teilnehmer.Select(passenger => RemoveAsync(passenger.Id, remaining.Version)).ToArray()));
         }
     }
 
@@ -1194,20 +1242,26 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var driver = api.Data.DriverIds[TestAccounts.FahrerA.Key];
         for (var round = 0; round < 10; round++)
         {
+            // The check mark is refused if the ride got its driver first.
             var assigned = await CreateRideAsync(Passenger("Anna"));
-            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK], await TogetherAsync(CheckAsync(assigned.Teilnehmer[0].Id), AssignAsync(assigned.Id, $"driver/{driver}")));
-            Assert.Equal("Abgeschlossen", (await ReadRideAsync(assigned.Id)).Status);
+            var codes = await TogetherAsync(CheckAsync(assigned.Teilnehmer[0].Id), AssignAsync(assigned.Id, $"driver/{driver}"));
+            Assert.Equal(HttpStatusCode.OK, codes[0]);
+            Assert.Equal(codes[1] == HttpStatusCode.OK ? "Abgeschlossen" : "Zugewiesen", (await ReadRideAsync(assigned.Id)).Status);
 
             // The driver is too late if the last passenger is checked off first.
             var registered = await CreateRideAsync(Passenger("Anna"));
             Assert.Equal(HttpStatusCode.OK, (await TogetherAsync(CheckAsync(registered.Teilnehmer[0].Id), RegisterAsync(registered.Id)))[0]);
-            Assert.Equal("Abgeschlossen", (await ReadRideAsync(registered.Id)).Status);
+            var after = await ReadRideAsync(registered.Id);
+            Assert.Equal(after.Teilnehmer[0].IstAbgehakt ? "Abgeschlossen" : "Zugewiesen", after.Status);
 
             var deleted = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
-            var codes = await TogetherAsync(DeleteAsync(deleted.Id), PutAsync(Edit(deleted), deleted.Id), CheckAsync(deleted.Teilnehmer[0].Id),
+            var deletion = DeleteAsync(deleted.Id);
+            codes = await TogetherAsync(PutAsync(Edit(deleted), deleted.Id), CheckAsync(deleted.Teilnehmer[0].Id),
                 AddAsync(deleted.Id, Passenger("Cora")), AssignAsync(deleted.Id, $"driver/{driver}"), AssignAsync(deleted.Id, $"vehicle/{api.Data.VehicleA}"));
-            Assert.All(codes, code => Assert.Contains(code, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound }));
-            Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.Id == deleted.Id)));
+            Assert.All(codes, code => Assert.Contains(code, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound, HttpStatusCode.Conflict }));
+            using var answer = await deletion;
+            Assert.Contains(answer.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
+            Assert.Equal(answer.StatusCode == HttpStatusCode.Conflict, await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.Id == deleted.Id)));
         }
     }
 

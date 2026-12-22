@@ -10,7 +10,7 @@ public static partial class FahrtenEndpoints
 {
     private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService, AuditService audit) =>
+        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService, AuditService audit, string? version) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -21,7 +21,7 @@ public static partial class FahrtenEndpoints
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
-            var access = ValidateRideAccess(httpContext.User, fahrt);
+            var access = ValidateRideAccess(httpContext.User, fahrt) ?? RefuseOutdated(httpContext, fahrt, version);
             if (access is not null)
             {
                 return access;
@@ -55,25 +55,22 @@ public static partial class FahrtenEndpoints
 
             // A date of a series keeps up with it: a change of the series leaves a driver of its own where it is.
             var previous = fahrt.FahrerId;
+            if (previous == fahrerId)
+                return Results.Ok("Fahrer wurde zugewiesen.");
+
+            var before = StateOf(fahrt);
             fahrt.FahrerId = fahrerId;
             ApplyStatus(fahrt);
-
-            await db.SaveChangesAsync();
-
-            await audit.WriteAsync("DriverAssigned", "Ride", "Success", AuthUtils.GetUserId(httpContext.User), fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, previousDriverId = previous, driverId = fahrerId });
+            await RecordChangesAsync(db, audit, "DriverAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)], _ => new { previousDriverId = previous, driverId = fahrerId });
             await db.Database.CommitTransactionAsync();
 
-            // If assignment changed, notify new driver
-            if (previous != fahrerId)
+            try
             {
-                try
-                {
-                    await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
-                }
-                catch (Exception)
-                {
-                    // swallow errors to keep behavior consistent
-                }
+                await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
+            }
+            catch (Exception)
+            {
+                // swallow errors to keep behavior consistent
             }
 
             return Results.Ok("Fahrer wurde zugewiesen.");
@@ -85,7 +82,8 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext,
             TripEmailNotificationService tripEmailService,
-            AuditService audit) =>
+            AuditService audit,
+            string? version) =>
         {
             var user = httpContext.User;
             var userId = AuthUtils.GetUserId(user);
@@ -118,18 +116,6 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            if (!IsDriverSelfAssignableRide(fahrt))
-            {
-                return Results.BadRequest("Fahrtart erlaubt keine Selbstanmeldung.");
-            }
-
-            if (string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fahrt.Status, "Completed", StringComparison.OrdinalIgnoreCase)
-                || IsCancelledRideStatus(fahrt.Status))
-            {
-                return Results.BadRequest("Fahrt ist nicht mehr für Fahrerregistrierungen verfügbar.");
-            }
-
             var fahrer = await db.Fahrer
                 .Include(f => f.Benutzer)
                     .ThenInclude(u => u!.BenutzerRollen)
@@ -152,31 +138,58 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            if (fahrt.FahrerId.HasValue)
+            if (RideVersion.Parse(version) is null)
             {
-                return Results.BadRequest("Fahrt ist bereits einem Fahrer zugewiesen.");
+                return VersionMissing();
             }
 
-            var previousFahrerId = fahrt.FahrerId;
+            // Tapped twice, or the first answer was lost on the way: the driver already has the ride.
+            if (fahrt.FahrerId == fahrer.Id)
+            {
+                return Results.Ok(new
+                {
+                    fahrt.Id,
+                    fahrt.FahrerId,
+                    fahrt.Status
+                });
+            }
 
+            // Of two drivers the second one waits for the first one and ends here.
+            if (fahrt.FahrerId.HasValue)
+            {
+                return ChangedMeanwhile("Diese Fahrt hat schon jemand anderes übernommen.");
+            }
+
+            // Still free, but no longer the ride the driver said yes to.
+            var outdated = RefuseOutdated(httpContext, fahrt, version);
+            if (outdated is not null)
+            {
+                return outdated;
+            }
+
+            if (!IsDriverSelfAssignableRide(fahrt))
+            {
+                return Results.BadRequest("Fahrtart erlaubt keine Selbstanmeldung.");
+            }
+
+            if (IsCompleted(fahrt.Status) || IsCancelledRideStatus(fahrt.Status))
+            {
+                return Results.BadRequest("Fahrt ist nicht mehr für Fahrerregistrierungen verfügbar.");
+            }
+
+            var before = StateOf(fahrt);
             fahrt.FahrerId = fahrer.Id;
             fahrt.Status = "Zugewiesen";
-
-            await db.SaveChangesAsync();
-
-            await audit.WriteAsync("DriverSelfRegistered", "Ride", "Success", userId, fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, driverId = fahrer.Id });
+            await RecordChangesAsync(db, audit, "DriverSelfRegistered", userId, [(fahrt, before)], _ => new { driverId = fahrer.Id });
             await db.Database.CommitTransactionAsync();
 
-            if (previousFahrerId != fahrer.Id)
+            try
             {
-                try
-                {
-                    await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
-                }
-                catch (Exception)
-                {
-                    // do not fail operation on email errors
-                }
+                await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
+            }
+            catch (Exception)
+            {
+                // do not fail operation on email errors
             }
 
             return Results.Ok(new
@@ -192,7 +205,8 @@ public static partial class FahrtenEndpoints
             int fahrtId,
             AppDbContext db,
             HttpContext httpContext,
-            AuditService audit) =>
+            AuditService audit,
+            string? version) =>
         {
             var user = httpContext.User;
             var userId = AuthUtils.GetUserId(user);
@@ -225,6 +239,13 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            // Before the driver is compared: somebody else may have the ride by now.
+            var outdated = RefuseOutdated(httpContext, fahrt, version);
+            if (outdated is not null)
+            {
+                return outdated;
+            }
+
             var fahrerId = await db.Fahrer
                 .AsNoTracking()
                 .Where(f => f.BenutzerId == userId.Value)
@@ -237,21 +258,16 @@ public static partial class FahrtenEndpoints
             }
 
             // Drivers do not take over rentals themselves, so they could not undo leaving one.
-            if (!IsDriverSelfAssignableRide(fahrt)
-                || string.Equals(fahrt.Status, "Abgeschlossen", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fahrt.Status, "Completed", StringComparison.OrdinalIgnoreCase)
-                || IsCancelledRideStatus(fahrt.Status))
+            if (!IsDriverSelfAssignableRide(fahrt) || IsCompleted(fahrt.Status) || IsCancelledRideStatus(fahrt.Status))
             {
                 return Results.BadRequest("Fahrt kann nicht mehr abgemeldet werden.");
             }
 
+            var before = StateOf(fahrt);
             fahrt.FahrerId = null;
 
             fahrt.Status = IsThemeRide(fahrt.Fahrttyp) ? "Themenfahrt" : "Offen";
-
-            await db.SaveChangesAsync();
-
-            await audit.WriteAsync("DriverSelfRegistrationCancelled", "Ride", "Success", userId, fahrt.Id.ToString(), fahrt.InitiativeId, new { title = fahrt.Titel, driverId = fahrerId.Value });
+            await RecordChangesAsync(db, audit, "DriverSelfRegistrationCancelled", userId, [(fahrt, before)], _ => new { driverId = fahrerId.Value });
             await db.Database.CommitTransactionAsync();
 
             return Results.Ok(new
@@ -265,7 +281,7 @@ public static partial class FahrtenEndpoints
 
         app.MapPatch("/api/v1/rides/{id:int}/vehicle/{fahrzeugId:int}", async (
             int id, int fahrzeugId, AppDbContext db, HttpContext httpContext,
-            SystemSettingsService settings, RideConflictService conflictService, bool? confirmOverlaps) =>
+            SystemSettingsService settings, RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -276,7 +292,7 @@ public static partial class FahrtenEndpoints
             if (fahrt is null)
                 return Results.NotFound("Fahrt wurde nicht gefunden.");
 
-            var access = ValidateRideAccess(httpContext.User, fahrt);
+            var access = ValidateRideAccess(httpContext.User, fahrt) ?? RefuseOutdated(httpContext, fahrt, version);
             if (access is not null)
             {
                 return access;
@@ -312,10 +328,10 @@ public static partial class FahrtenEndpoints
                     return refusal;
             }
 
+            var before = StateOf(fahrt);
             fahrt.SerieEinzelnGeaendert |= fahrt.SerieId.HasValue && fahrt.FahrzeugId != fahrzeugId;
             fahrt.FahrzeugId = fahrzeugId;
-
-            await db.SaveChangesAsync();
+            await RecordChangesAsync(db, audit, "VehicleAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)]);
             await db.Database.CommitTransactionAsync();
 
             return Results.Ok("Fahrzeug wurde zugewiesen.");
