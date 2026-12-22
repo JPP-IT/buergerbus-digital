@@ -72,6 +72,14 @@ und dem Rate-Limit. Im externen Modus nimmt der Frontend-Nginx Anfragen vom konf
 zentralen Proxy entgegen. Die [Deployment-Anleitung](../README.md#staging-und-production)
 beschreibt die Kette und den privaten App-Zugang.
 
+## Regeln für den Browser
+
+Der Frontend-Nginx schickt eine `Content-Security-Policy` mit: Der Browser lädt Skripte, Stile, Bilder und
+Schriften nur von der eigenen Adresse, spricht nur mit ihr und zeigt die Anwendung nicht in fremden Seiten.
+Wer einen fremden Dienst einbindet, ergänzt ihn in `frontend/nginx.conf`. Die API muss unter derselben
+Adresse erreichbar sein wie die Oberfläche, so richtet `./start.sh` es ein. Auf dem Entwicklungsserver von
+Vite gilt die Regel nicht.
+
 ## Start nur mit eigenen Werten
 
 Die Konfigurationsvorlagen stehen in einem öffentlichen Repository. Wer den Schlüssel für die Tokens
