@@ -124,6 +124,11 @@ SHOW INDEX FROM NotificationRecipients;
 | Mietanfrage ablehnen | Im Kalender ändert sich nichts, der Gast bekommt eine E-Mail mit der Begründung | ⬜ | F16.3, automatisiert getestet |
 | Mietanfrage auf belegtem Fahrzeug annehmen | Ist das Fahrzeug inzwischen verplant, zeigt der Dialog die andere Fahrt; „Trotzdem annehmen“ trägt die Vermietung ein | ⬜ | F16.3, automatisiert getestet |
 | Mietanfragen je Rolle | Gäste sehen nur die eigenen Anfragen, Disponenten die ihrer Initiative; Fahrer haben den Menüpunkt nicht | ⬜ | F16.3, automatisiert getestet |
+| Zieladressen verwalten | Unter „Zieladressen“ (Menü, unter „Fahrgastinfos“) lassen sich Einträge anlegen, bearbeiten und löschen, durchsuchen und nach Bezeichnung von A-Z und Z-A sortieren | ⬜ | F03.2, automatisiert getestet |
+| Zieladressen je Rolle | Disponenten sehen nur die Einträge ihrer Initiative; Admins sehen alle, filtern nach Initiative und wählen sie beim Speichern; Fahrer und Gäste haben den Menüpunkt nicht | ⬜ | F03.2, automatisiert getestet |
+| Zieladresse im Fahrtformular wählen | In Standard- und Themenfahrt schlägt das Feld „Zieladresse“ (und bei einer Rückfahrt Abholort und Ziel) die Zieladressen der Initiative vor; ein Vorschlag trägt die Adresse ein, jede andere Adresse lässt sich weiter von Hand eintippen | ⬜ | F03.3, automatisiert getestet |
+| Zieladresse später ändern oder löschen | Bestehende Fahrten, auch vergangene, behalten ihre Adresse und ihren Verlauf und lassen sich weiter bearbeiten | ⬜ | F03.5, automatisiert getestet |
+| Keine Adressen aus dem Gerät | In Namens-, Adress- und Telefonfeldern (Fahrt, Fahrgast, Zieladresse, Profil, Mietanfrage, neuer Benutzer) bietet der Browser weder gespeicherte Personen und Adressen noch frühere Eingaben an; auf dem Handy mit eigener gespeicherter Adresse prüfen | ⬜ | F03.4, automatisiert getestet; in Chrome und Edge am PC gemessen; Safari und Firefox offen |
 | Teilnehmer abhaken       | Status wird gespeichert                    | ⬜       |           |
 | Temporäre Teilnehmer     | Werden korrekt gespeichert                 | ⬜       |           |
 

@@ -12,6 +12,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
+| Zieladressen | `/api/v1/target-addresses`, `/api/v1/target-addresses/{id}` | `ZieladresseEndpoints.cs` | Admin/Disponent; die Initiative wählt nur ein Admin |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
 | Rundmails | `/api/v1/admin/broadcast-emails` | `AdminNotificationEndpoints.cs` | AdminOnly |
@@ -82,7 +83,7 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `400` und einem Satz ab, den die Oberfläche anzeigt. Die Grenzen stehen in `InputRules`, für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben: Ältere Einträge mit längeren Texten lassen sich weiter speichern.
 
-### Fahrten, Stammgäste und Fahrzeuge
+### Fahrten, Stammgäste, Zieladressen und Fahrzeuge
 
 | Angabe | Pflicht | Datum |
 | --- | --- | --- |
@@ -91,6 +92,7 @@ Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `40
 | Vermietung | Titel, Datum, Beginn und Fahrzeug, keine Fahrgäste | wie beim Entwurf |
 | Serie | wie die Fahrt, dazu die Regel | alle Termine 2020 bis 2100 |
 | Stammgast | Vorname und Nachname, die Adresse darf fehlen | |
+| Zieladresse | Bezeichnung und Adresse, bei Admins auch die Initiative | |
 | Fahrzeug | Kennzeichen, Bezeichnung, 1 bis 8 Plätze, Betriebsaufnahme, Initiative | Betriebsaufnahme 1990 bis 2100 |
 | Wartung | letzter Termin und Ort | 2020 bis 2100 |
 | Schaden | Beschreibung, Status und wann er entstanden ist | 2020 bis 2100 |

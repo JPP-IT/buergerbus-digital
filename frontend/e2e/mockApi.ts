@@ -257,6 +257,24 @@ export function rentalRequest(id: number, day: string, overrides: Record<string,
 
 type RentalRequest = ReturnType<typeof rentalRequest>
 
+// F03: addresses the disposition uses again and again.
+export const initiatives = [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Nachbarinitiative Oberdorf' }]
+  .map(entry => ({ ...entry, beschreibung: null, angelegtAm: '2026-01-01T00:00:00Z', geaendertAm: null }))
+
+export function targetAddress(id: number, bezeichnung: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    bezeichnung,
+    adresse: 'Bahnhofstraße 45, 12345 Musterstadt',
+    hinweise: null as string | null,
+    initiativeId: 1,
+    initiativeName: 'Testinitiative',
+    ...overrides,
+  }
+}
+
+type TargetAddress = ReturnType<typeof targetAddress>
+
 // A day of the calendar a number of days from today.
 export function dayFromToday(days: number) {
   const [year, month, day] = today().split('-').map(Number)
@@ -264,7 +282,7 @@ export function dayFromToday(days: number) {
 }
 
 // role 'disponent' plans the rides: the day plan shows editing and deleting. role 'gast' only sees the calendar
-// and the own rental requests.
+// and the own rental requests. role 'admin' looks after all initiatives.
 type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' | 'admin' }
 
 type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
@@ -277,6 +295,8 @@ export type MockApi = {
   // F16: when the vehicle is needed, and what guests have asked for, newest first.
   occupancy: { fahrzeugId: number; von: string; bis: string }[]
   rentalRequests: RentalRequest[]
+  // F03: what the server sends, for the disposition only the addresses of its own initiative.
+  targetAddresses: TargetAddress[]
 }
 
 export const colleague = 'Vera Vertretung'
@@ -309,6 +329,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     deleteRide,
     occupancy: [],
     rentalRequests: [],
+    targetAddresses: [],
   }
 
   const json = (route: Route, body: unknown, status = 200) =>
@@ -361,7 +382,8 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/drivers') return json(route, drivers)
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
-    if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
+    const isAdmin = role === 'admin'
+    if (key === 'GET /api/v1/passengers' && (isAdmin || role === 'disponent')) return json(route, [])
     if (key === 'GET /api/v1/vehicles/occupancy') {
       if (!from) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
       return json(route, state.occupancy.filter(entry => (!to || entry.von.slice(0, 10) <= to) && entry.bis > `${from}T00:00:00`))
@@ -398,6 +420,26 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
         fahrtId: isAccepted ? 700 + target.id : null,
       })
       return json(route, target)
+    }
+
+    if (key === 'GET /api/v1/admin/initiatives' && isAdmin) return json(route, initiatives)
+    const addressId = pathname.match(/^\/api\/v1\/target-addresses(?:\/(\d+))?$/)?.[1]
+    if (pathname.startsWith('/api/v1/target-addresses') && (isAdmin || role === 'disponent')) {
+      if (method === 'GET') return json(route, state.targetAddresses)
+      const target = state.targetAddresses.find(entry => entry.id === Number(addressId))
+      if (addressId && !target) return json(route, 'Diese Zieladresse gibt es nicht mehr.', 404)
+      if (method === 'DELETE') {
+        state.targetAddresses = state.targetAddresses.filter(entry => entry !== target)
+        return route.fulfill({ status: 204 })
+      }
+      const sent = request.postDataJSON() as { bezeichnung: string; initiativeId?: number }
+      const initiative = initiatives.find(({ id }) => id === (isAdmin ? sent.initiativeId : 1))
+      if (!initiative) return json(route, 'Bitte wähle eine Initiative aus.', 400)
+      const saved = { ...sent, initiativeId: initiative.id, initiativeName: initiative.name }
+      if (target) return json(route, Object.assign(target, saved))
+      const added = targetAddress(600 + state.targetAddresses.length, sent.bezeichnung, saved)
+      state.targetAddresses.push(added)
+      return json(route, added)
     }
 
     // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.

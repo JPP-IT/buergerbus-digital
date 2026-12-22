@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 import { formatCurrency, formatDisplayDate, getWartungBadgeClass } from '../utils'
 
 interface MaintenanceSectionProps {
@@ -203,6 +204,7 @@ function MaintenanceSection({
           <label className="block text-sm font-medium text-slate-700">Ort</label>
           <input
             type="text"
+            autoComplete={NO_AUTOFILL}
             value={formData.ort}
             onChange={(event) => onFieldChange('ort', event.target.value)}
             className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
