@@ -155,9 +155,16 @@ public static partial class FahrtenEndpoints
             .Where(ride => ride.InitiativeId == formerInitiativeId
                 && (ride.Endzeit > localNow || (ride.Endzeit == null && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
             .ToListAsync();
-        // A draft can be without a time. It counts until the end of its day.
-        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && !IsCompleted(ride.Status)
-            && (FahrtenMapper.PlannedEnd(ride, defaultDuration) ?? ride.Datum.Date.AddDays(1)) > localNow);
+        DateTime EndOf(Fahrten ride)
+        {
+            var end = FahrtenMapper.PlannedEnd(ride, defaultDuration);
+            // A draft without a time is stored with the beginning of its day. It counts until the end of the day.
+            var endOfDay = RideTimes.EndOfDay(ride.DatumBis ?? ride.Datum);
+            return end is null || (IsDraft(ride.Status) && ride.Endzeit is null && end < endOfDay) ? endOfDay : end.Value;
+        }
+
+        // Completed rides count as well: as long as they are not over, ticking off can be taken back.
+        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && EndOf(ride) > localNow);
         return planned switch
         {
             0 => null,

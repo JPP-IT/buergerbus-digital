@@ -61,7 +61,7 @@ public static class FahrtenMapper
 
         if (string.Equals(f.Fahrttyp, "Vermietung", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(f.Fahrttyp, "rental", StringComparison.OrdinalIgnoreCase))
-            return f.Endzeit ?? (f.DatumBis ?? f.Startzeit).Date.AddDays(1);
+            return f.Endzeit ?? RideTimes.EndOfDay(f.DatumBis ?? f.Startzeit);
 
         return RideTimes.PlannedEnd(f, (f.Teilnehmer ?? []).SelectMany(p => p.Teilstrecken ?? []), defaultDurationMinutes);
     }

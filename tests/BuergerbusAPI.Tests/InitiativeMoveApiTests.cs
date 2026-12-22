@@ -20,22 +20,26 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
     {
         var (vehicle, passenger) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"));
         var now = RideTimes.LocalNow();
-        // Rides that are over, cancelled or completed do not need them anymore.
+        // Rides that are over or cancelled do not need them anymore.
         await PlanAsync(now.Date.AddDays(-3).AddHours(9));
         var cancelled = await PlanAsync(NextStart());
         await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == cancelled.Id).ExecuteUpdateAsync(set => set.SetProperty(ride => ride.Status, "Storniert")));
-        await CheckOffAsync((await PlanAsync(NextStart())).Teilnehmer[0].Id);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeB));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeA));
 
         // Without an end the ride is still on its way.
         var running = await PlanAsync(now.AddMinutes(-5), withEnd: false);
         var draft = await PlanAsync(NextStart(), "Gespeichert");
+        // Without a time it is stored with the beginning of the day.
+        var draftForToday = await PlanAsync(now.Date, "Gespeichert", withEnd: false);
+        // Whoever ticked too early can take that back, and then the ride is planned again.
+        var tickedTooEarly = await PlanAsync(NextStart());
+        await CheckOffAsync(tickedTooEarly.Teilnehmer[0].Id);
         await PlanAsync(NextStart());
 
-        await AssertRefusedAsync(HttpStatusCode.Conflict, $"{reason} 3 Fahrten der bisherigen Initiative eingeplant.", await MoveAsync(api.Data.InitiativeB));
-        await DeleteAsync(running.Id);
-        await DeleteAsync(draft.Id);
+        await AssertRefusedAsync(HttpStatusCode.Conflict, $"{reason} 5 Fahrten der bisherigen Initiative eingeplant.", await MoveAsync(api.Data.InitiativeB));
+        foreach (var ride in new[] { running, draft, draftForToday, tickedTooEarly })
+            await DeleteAsync(ride.Id);
         await AssertRefusedAsync(HttpStatusCode.Conflict, $"{reason} 1 Fahrt der bisherigen Initiative eingeplant.", await MoveAsync(api.Data.InitiativeB));
         // Everything else can be changed.
         await ApiAssert.StatusAsync(HttpStatusCode.OK, await MoveAsync(api.Data.InitiativeA));

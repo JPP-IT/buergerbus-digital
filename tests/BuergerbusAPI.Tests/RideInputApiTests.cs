@@ -234,6 +234,22 @@ public sealed class RideInputApiTests(SeededApiFixture fixture) : RideApiTests(f
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "„Vorname“ darf höchstens", await ChangeAsync(ride.Teilnehmer[0].Id, edit.Teilnehmer[0] with { Vorname = line + "x" }));
     }
 
+    // Earlier a draft could have any date, also the last one there is.
+    [MariaDbFact]
+    public async Task AnImpossibleDateOfAnOlderDraftCanBeCorrected()
+    {
+        var start = NextStart();
+        var draft = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", Draft(start, 1)));
+        var last = DateTime.MaxValue.Date;
+        await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == draft.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(ride => ride.Datum, last).SetProperty(ride => ride.Startzeit, last).SetProperty(ride => ride.Endzeit, (DateTime?)null)));
+        var edit = Edit(await ReadRideAsync(draft.Id));
+
+        var saved = await SaveAsync(edit with { Fahrt = edit.Fahrt with { Datum = start.Date, Startzeit = start } }, draft.Id);
+
+        Assert.Equal(start.Date, saved.Datum);
+    }
+
     // Without a vehicle, so the seats do not matter.
     private CreateFahrtRequest Draft(DateTime start, int passengers, string status = "Gespeichert")
     {

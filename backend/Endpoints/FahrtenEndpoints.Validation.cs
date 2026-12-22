@@ -274,7 +274,7 @@ public static partial class FahrtenEndpoints
     {
         // A ride from before these limits keeps its dates, also for a time that is added or changed.
         DateTime?[] known = existing is null ? []
-            : [existing.Datum.Date, existing.Datum.Date.AddDays(1), existing.DatumBis?.Date, existing.Startzeit.Date, existing.Endzeit?.Date];
+            : [existing.Datum.Date, RideTimes.EndOfDay(existing.Datum).Date, existing.DatumBis?.Date, existing.Startzeit.Date, existing.Endzeit?.Date];
         bool IsWrong(DateTime? date) => InputRules.IsFarAway(date) && !known.Contains(date?.Date);
 
         if (new[] { meta.Datum, meta.DatumBis, meta.Startzeit, meta.Endzeit }.Any(IsWrong)

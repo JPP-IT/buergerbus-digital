@@ -31,7 +31,8 @@ Datenbank. Eine kürzere Frist braucht keine Rückfrage.
 - **Einmalige Fahrgäste:** Die Frist zählt ab dem Abschluss der Fahrt oder ab ihrem geplanten Ende, je nachdem, was
   später liegt. Sind alle Fahrgäste schon vor der Fahrt abgehakt, bleiben ihre Daten also trotzdem bis nach der Fahrt.
   Ohne Endzeit gilt das geplante Ende wie im Kalender. Wird eine Initiative gelöscht, zählen ihre Stammgäste in Fahrten
-  anderer Initiativen ab dann als einmalige Fahrgäste.
+  anderer Initiativen ab dann als einmalige Fahrgäste. Ist die Frist einer solchen Fahrt schon vorbei, entfernt der
+  nächste Löschlauf die Namen.
 - **Hinweise im Dashboard:** Mit Enddatum zählt die Frist ab dem Enddatum. Ohne Enddatum bleibt ein Hinweis,
   solange er eingeschaltet ist; ausgeschaltet zählt sie ab der letzten Änderung oder ab seinem Beginn, je
   nachdem, was später liegt. Ein ausgeschaltet vorbereiteter Hinweis für später bleibt also stehen.
