@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import type { CalendarRide } from "../../../types/DashboardRide";
+import type { BlockOfDay } from "../../vehicles/blockedPeriods";
+import { BlockedVehiclesOfDay } from "../../vehicles/components/BlockedVehiclesOfDay";
 import { isSameDay } from "../utils/dateUtils";
 import { formatHourLabel } from "../utils/calendarViewUtils";
 import { buildDayTimelineRideLayout } from "../utils/rideTimelineLayout";
@@ -16,6 +18,7 @@ import {
 type DayTimelineCalendarProps = {
   selectedDate: Date;
   selectedDayRides: CalendarRide[];
+  dayBlocks: BlockOfDay[];
   openDayDialog: (date: Date) => void;
 };
 
@@ -40,6 +43,7 @@ const DAY_TIMELINE_DEFAULT_START_MINUTES = 7 * 60;
 export function DayTimelineCalendar({
   selectedDate,
   selectedDayRides,
+  dayBlocks,
   openDayDialog,
 }: DayTimelineCalendarProps) {
   const dayHeaderLabel = weekdayFormatter.format(selectedDate);
@@ -114,6 +118,7 @@ export function DayTimelineCalendar({
       <div className="mb-3 text-center text-sm font-semibold capitalize text-slate-600 sm:mb-4">
         {dayHeaderLabel}, {dayHeaderDateLabel}
       </div>
+      <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3 sm:mb-4" />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div ref={timelineScrollRef} className="max-h-[70vh] overflow-y-auto">

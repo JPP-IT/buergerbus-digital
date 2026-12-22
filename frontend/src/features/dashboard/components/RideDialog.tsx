@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 
 import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
+import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
@@ -34,6 +35,8 @@ type RideDialogProps = {
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
+  // To mark the vehicles that are not available.
+  blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
   knownGuests: Fahrgast[];
 
@@ -107,6 +110,7 @@ function OpenRideDialog({
   rideChangeNotice,
   closeRideDialog,
   visibleFahrzeuge,
+  blockedPeriods,
   fahrerListe,
   knownGuests,
   rentalName,
@@ -265,6 +269,7 @@ function OpenRideDialog({
               setRentalName={setRentalName}
               rentalVehicleId={rentalVehicleId}
               visibleFahrzeuge={visibleFahrzeuge}
+              blockedPeriods={blockedPeriods}
               autofillFahrzeug={autofillFahrzeug}
               rentalDateFrom={rentalDateFrom}
               setRentalDateFrom={setRentalDateFrom}
@@ -280,6 +285,7 @@ function OpenRideDialog({
               rideType={rideType}
               activeRideForm={activeRideForm}
               visibleFahrzeuge={visibleFahrzeuge}
+              blockedPeriods={blockedPeriods}
               fahrerListe={fahrerListe}
               knownGuests={knownGuests}
               selectedRideVehicle={selectedRideVehicle}
