@@ -455,6 +455,9 @@ validate_config() {
   done
   for key in JWT_SECRET SEED_ADMIN_PASSWORD; do
     if former_example "${settings[$key]}"; then
+      if [[ "$key" == SEED_ADMIN_PASSWORD ]]; then
+        info "Gibt es schon ein Konto mit diesem Passwort, ändere es danach auch in der Anwendung. Der neue Wert in .env gilt nur für ein neues Konto."
+      fi
       fail "$key steht in einer früheren Vorlage und ist damit öffentlich bekannt. Trage einen eigenen Wert ein."
     fi
   done
@@ -664,6 +667,14 @@ if (( ${#added[@]} )); then
   append_settings
 fi
 if [[ -n "$candidate" ]]; then selected_env="$candidate"; fi
+
+# Compose bemerkt Änderungen an eingebundenen Dateien nicht. Ohne neuen Container liefe der Proxy nach einem
+# Update mit der alten Konfiguration weiter.
+if [[ "$profile" != dev ]]; then
+  PROXY_CONFIG_CHECKSUM="$(cat docker/caddy/Caddyfile docker/nginx/external-proxy.inc.template | sha256sum)" ||
+    fail "Die Proxy-Konfiguration konnte nicht gelesen werden."
+  export PROXY_CONFIG_CHECKSUM="${PROXY_CONFIG_CHECKSUM%% *}"
+fi
 
 launch_options=(-p "$project" --env-file "$selected_env" "${compose_files[@]}" "${profiles[@]}")
 compose "${launch_options[@]}" config --quiet >/dev/null 2>&1 ||

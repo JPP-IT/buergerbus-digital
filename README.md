@@ -198,7 +198,7 @@ cd buergerbus-digital
 ./start.sh
 ```
 
-Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`. `SEED_ADMIN_EMAIL` und `SEED_ADMIN_PASSWORD` wirken nur, solange es keinen aktiven Admin gibt ([Erster Admin](docs/role-permissions.md#erster-admin)).
+Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`. `SEED_ADMIN_EMAIL` und `SEED_ADMIN_PASSWORD` wirken nur, solange es keinen aktiven Admin gibt ([Erster Admin](docs/role-permissions.md#erster-admin)). Ändere das Startpasswort nach der ersten Anmeldung in deinem Profil.
 
 ### Bestehende Installation verwalten
 
@@ -264,12 +264,12 @@ Die Zugriffsprüfung am Anwendungs-Nginx verwendet die Quell-IP, die tatsächlic
 
 Zwei Adressen unter der öffentlichen Domain sind für einen Überwachungsdienst gedacht. Sie antworten ohne Anmeldung und nur mit dem Status, ohne Einzelheiten.
 
-| Adresse | HTTP 200 | HTTP 503 oder keine Antwort |
+| Adresse | HTTP 200 | Alles andere oder keine Antwort |
 | --- | --- | --- |
 | `/health/live` | Das Backend läuft. | Das Backend oder der Proxy davor steht. |
-| `/health/ready` | Das Backend läuft und erreicht die Datenbank. | Nur diese Adresse betroffen: Die Datenbank ist nicht erreichbar. |
+| `/health/ready` | Das Backend läuft und erreicht die Datenbank. | HTTP 503: Die Datenbank ist nicht erreichbar. HTTP 502 oder 504: Das Backend steht. |
 
-Für eine einzelne Prüfung genügt `/health/ready`, zum Beispiel einmal je Minute. Fällt die Datenbank aus, läuft das Backend weiter und arbeitet ohne Neustart weiter, sobald sie zurück ist. Die Hintergrunddienste holen ausgefallene Läufe nach: der Mailversand nach wenigen Sekunden, die Prüfung der Stammgäste nach höchstens fünf Minuten, die täglichen Löschläufe nach höchstens einer Stunde.
+Für eine einzelne Prüfung genügt `/health/ready`, zum Beispiel einmal je Minute. HTTP 404 heißt, dass ein Proxy die Adresse nicht ans Backend weiterleitet, zum Beispiel nach einem Update ohne `./start.sh`. Fällt die Datenbank aus, läuft das Backend weiter und arbeitet ohne Neustart weiter, sobald sie zurück ist. Die Hintergrunddienste holen ausgefallene Läufe nach: der Mailversand nach wenigen Sekunden, die Prüfung der Stammgäste nach höchstens fünf Minuten, die täglichen Löschläufe nach einer Stunde, bei weiteren Fehlern nach jeweils der doppelten Zeit bis höchstens einen Tag.
 
 ### Umstieg einer bestehenden Installation
 
@@ -391,7 +391,7 @@ Danach muss ein neuer Passwort-Zurücksetzen-Link erzeugt werden.
 
 - **Caddy startet oder validiert die Domain nicht.** Prüfe, ob DNS auf diesen Server zeigt, TCP 80/443 erreichbar sind und bestehende Dienste diese Ports freigegeben haben. Den Containerstatus und die Logs findest du mit der für deine Umgebung gewählten Compose-Konfiguration und `logs caddy`.
 - **Der externe Proxy erhält HTTP 403.** Prüfe die Quelladresse seiner Verbindung und `EXTERNAL_PROXY_IP`. Bei HTTP 502 prüfe den privaten Zielport sowie den Status von Frontend und Backend.
-- **Das Backend startet nicht und meldet einen Beispielwert.** `JWT_SECRET` oder die `SEED_…`-Werte stammen noch aus einer Vorlage. Erzeuge eigene Werte, zum Beispiel mit `openssl rand -base64 48`, und trage sie mit `./start.sh --configure` ein. Ein neuer `JWT_SECRET` macht nur die gerade ausgegebenen Tokens ungültig, Konten und Passwörter bleiben.
+- **Das Backend startet nicht und meldet einen Beispielwert.** `JWT_SECRET` oder die `SEED_…`-Werte stammen noch aus einer Vorlage. Erzeuge eigene Werte, zum Beispiel mit `openssl rand -base64 48`, und trage sie mit `./start.sh --configure` ein. Ein neuer `JWT_SECRET` macht nur die gerade ausgegebenen Tokens ungültig, Konten und Passwörter bleiben. Ein neues `SEED_ADMIN_PASSWORD` gilt nur für ein neues Konto: Gibt es schon eines mit dem Beispielpasswort, ändere es danach auch in der Anwendung.
 - **Die Anmeldung scheitert mit einem Netzwerkfehler.** Prüfe in den Browser-Entwicklertools den Aufruf von `/api/v1/auth/login`. Die Vite-Basis-URL in Staging und Production endet am Host. Änderungen an dieser URL gelangen über `./start.sh` in einen neu gebauten Frontend-Container.
 - **Docker Desktop stockt beim parallelen Containeraufbau.** Beende den blockierten Installer und starte ihn in derselben Umgebung mit `COMPOSE_PARALLEL_LIMIT=1 ./start.sh` erneut.
 - **Das vorhandene Datenbank-Volume wird ohne passende `.env` erkannt.** Stelle die bisherige `.env` mit dem ursprünglichen Compose-Projektnamen und den bisherigen Datenbank-Zugangsdaten wieder her.

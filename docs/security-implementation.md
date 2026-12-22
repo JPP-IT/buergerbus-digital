@@ -52,9 +52,11 @@ beschreibt die Kette und den privaten App-Zugang.
 Die Konfigurationsvorlagen stehen in einem öffentlichen Repository. Wer den Schlüssel für die Tokens
 kennt, kann sich als jede Person anmelden. Deshalb startet das Backend nicht,
 
-* wenn `JWT_SECRET` ein Wert aus einer Vorlage ist, in jeder Umgebung, auch in Development, und
+* wenn `JWT_SECRET` ein Wert aus einer Vorlage ist, in jeder Umgebung, auch in Development,
 * wenn `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` oder `SEED_INITIATIVE_NAME` außerhalb von
-  Development fehlen oder aus einer Vorlage stammen.
+  Development einen Platzhalter oder das frühere Beispielpasswort enthalten, und
+* wenn einer dieser Werte beim ersten Start außerhalb von Development fehlt. Gibt es schon eine
+  Initiative und einen aktiven Admin, werden sie nicht mehr gebraucht.
 
 `./start.sh` lehnt dieselben Platzhalter schon bei der Eingabe ab und erzeugt zufällige Werte. Die
 Prüfung im Backend greift auch, wenn jemand Compose oder das Programm direkt startet

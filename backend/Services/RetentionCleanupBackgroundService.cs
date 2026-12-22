@@ -3,21 +3,19 @@ namespace BuergerbusAPI.Services;
 /// <summary>Runs the retention cleanup when the application starts and then once a day.</summary>
 public sealed class RetentionCleanupBackgroundService(IServiceScopeFactory scopeFactory, ILogger<RetentionCleanupBackgroundService> logger) : BackgroundService
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
-
-    /// <summary>Wait after a failed run, so a short outage does not delay the deletion by a whole day.</summary>
+    /// <summary>Wait after the first failed run, see <see cref="DailyRun"/>.</summary>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var failuresInARow = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var succeeded = false;
             try
             {
                 using var scope = scopeFactory.CreateScope();
                 var result = await scope.ServiceProvider.GetRequiredService<RetentionCleanupService>().CleanupAsync(DateTime.UtcNow, stoppingToken);
-                succeeded = result.Failed.Count == 0;
+                failuresInARow = result.Failed.Count == 0 ? 0 : failuresInARow + 1;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -26,12 +24,13 @@ public sealed class RetentionCleanupBackgroundService(IServiceScopeFactory scope
             catch (Exception ex)
             {
                 // A short database outage must not stop the application; the next run tries again.
+                failuresInARow++;
                 logger.LogError(ex, "Fehler beim Löschen nach Löschfristen.");
             }
 
             try
             {
-                await Task.Delay(succeeded ? Interval : RetryDelay, stoppingToken);
+                await Task.Delay(DailyRun.DelayAfter(failuresInARow, RetryDelay), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

@@ -29,15 +29,46 @@ public sealed class StartConfigurationTests
         Assert.Contains("JWT_SECRET", error.Message);
     }
 
-    // SEED_ADMIN_PASSWORD is not set here, so the start would fall back to the password for Development.
     [Theory]
-    [InlineData("Staging")]
-    [InlineData("Production")]
-    public async Task OutsideDevelopmentTheFirstAdminNeedsAnOwnPassword(string environment)
+    [InlineData("Staging", "SEED_ADMIN_PASSWORD", ".env.example")]
+    [InlineData("Production", "SEED_ADMIN_PASSWORD", ".env.production.example")]
+    [InlineData("Production", "SEED_ADMIN_EMAIL", ".env.production.example")]
+    public async Task OutsideDevelopmentAnExampleForTheFirstAdminStopsTheStart(string environment, string key, string template)
     {
-        await using var host = new ApiTestHost(environment, NoDatabase);
+        await using var host = new ApiTestHost(environment, NoDatabase, settings: OwnSeed(key, ReadTemplate(template, key)));
 
-        Assert.Throws<SeedConfigurationException>(() => _ = host.Server);
+        var error = Assert.Throws<SeedConfigurationException>(() => _ = host.Server);
+
+        Assert.Contains(key, error.Message);
+    }
+
+    // Compose hands over an empty text for a value that is missing in the .env file.
+    [MariaDbFact]
+    public async Task OutsideDevelopmentTheFirstStartNeedsAllValuesAndLaterOnesNone()
+    {
+        var database = TestDatabase.CreateIsolatedConnectionString();
+        try
+        {
+            foreach (var key in SeedKeys)
+            {
+                foreach (var missing in new[] { null, "" })
+                {
+                    await using var incomplete = new ApiTestHost("Production", database, settings: OwnSeed(key, missing));
+                    var error = Assert.Throws<SeedConfigurationException>(() => _ = incomplete.Server);
+                    Assert.Contains(key, error.Message);
+                }
+            }
+
+            await using (var complete = new ApiTestHost("Production", database, settings: OwnSeed()))
+                _ = complete.Server;
+
+            await using var later = new ApiTestHost("Production", database, settings: SeedKeys.ToDictionary(key => key, _ => (string?)""));
+            _ = later.Server;
+        }
+        finally
+        {
+            await TestDatabase.DropQuietlyAsync(database);
+        }
     }
 
     [Theory]
@@ -54,6 +85,21 @@ public sealed class StartConfigurationTests
         _ = logged.Server;
 
         Assert.Equal(expected, log.Messages.Any(message => message.Contains("ReverseProxy:KnownProxy")));
+    }
+
+    private static readonly string[] SeedKeys = ["SEED_INITIATIVE_NAME", "SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD"];
+
+    private static Dictionary<string, string?> OwnSeed(string? changedKey = null, string? value = null)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["SEED_INITIATIVE_NAME"] = "Default",
+            ["SEED_ADMIN_EMAIL"] = "first-admin@example.invalid",
+            ["SEED_ADMIN_PASSWORD"] = "Synthetic start value for tests"
+        };
+        if (changedKey is not null)
+            settings[changedKey] = value;
+        return settings;
     }
 
     private static string ReadTemplate(string file, string key)

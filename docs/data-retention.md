@@ -55,7 +55,8 @@ nach einer Übernahme) keine Tabelle lange.
 
 Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
 Änderungsprotokoll. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
-`failure` und nennt sie unter `failed`, der nächste Lauf versucht es erneut. Wird die Anwendung mitten im Lauf
+`failure` und nennt sie unter `failed`. Nach einem Fehler folgt der nächste Lauf nach einer Stunde, dann nach
+jeweils der doppelten Zeit bis höchstens einen Tag (`DailyRun`). Wird die Anwendung mitten im Lauf
 beendet, lautet das Ergebnis `cancelled`. Gezählt wird immer, was schon endgültig gelöscht ist.
 
 Bestehende Datenbanken bekommen bei der Migration die Startwerte (nicht 0). Fehlt ein Wert trotzdem, gilt der

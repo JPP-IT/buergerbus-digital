@@ -22,18 +22,10 @@ public static class SeedData
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger("SeedAdminUser");
 
-        var email = Environment.GetEnvironmentVariable("SEED_ADMIN_EMAIL")
-                    ?? "admin@example.com";
-
-        var password = Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD")
-                       ?? "Admin123!";
-
-        var initiativeName = Environment.GetEnvironmentVariable("SEED_INITIATIVE_NAME")
-                             ?? "Default";
-
-        // Before waiting for the database, so a wrong setting shows at once.
-        var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
-        ValidateSeedConfiguration(env, email, password, initiativeName);
+        // Before waiting for the database, so an example value shows at once.
+        var seedEmail = ReadSeedValue(scope.ServiceProvider, "SEED_ADMIN_EMAIL", "admin@example.com");
+        var seedPassword = ReadSeedValue(scope.ServiceProvider, "SEED_ADMIN_PASSWORD", "Admin123!");
+        var seedInitiativeName = ReadSeedValue(scope.ServiceProvider, "SEED_INITIATIVE_NAME", "Default");
 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<Benutzer>>();
@@ -111,7 +103,7 @@ public static class SeedData
         {
             initiative = new Initiativen
             {
-                Name = initiativeName,
+                Name = Require(seedInitiativeName, "SEED_INITIATIVE_NAME"),
                 AngelegtAm = DateTime.UtcNow,
             };
 
@@ -130,6 +122,8 @@ public static class SeedData
             return;
         }
 
+        var email = Require(seedEmail, "SEED_ADMIN_EMAIL");
+        var password = Require(seedPassword, "SEED_ADMIN_PASSWORD");
         var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
         var user = await db.Benutzer
             .Include(u => u.BenutzerRollen)
@@ -269,29 +263,22 @@ public static class SeedData
         await db.SaveChangesAsync();
     }
 
-    private static void ValidateSeedConfiguration(
-        IWebHostEnvironment env,
-        string seedAdminEmail,
-        string seedAdminPassword,
-        string seedInitiativeName)
+    // The seed values count only until there is an initiative and an admin. Development has values of its own;
+    // everywhere else a missing value stops the start as soon as it is needed.
+    private static string? ReadSeedValue(IServiceProvider services, string key, string developmentValue)
     {
-        if (env.IsDevelopment())
-        {
-            return;
-        }
+        var value = services.GetRequiredService<IConfiguration>()[key];
+        if (services.GetRequiredService<IWebHostEnvironment>().IsDevelopment())
+            return value ?? developmentValue;
 
-        if (string.IsNullOrWhiteSpace(seedAdminEmail)
-            || string.IsNullOrWhiteSpace(seedAdminPassword)
-            || string.Equals(seedAdminPassword, "Admin123!", StringComparison.Ordinal)
-            || ExampleValues.Contains(seedAdminEmail)
-            || ExampleValues.Contains(seedAdminPassword)
-            || ExampleValues.Contains(seedInitiativeName))
-        {
-            throw new SeedConfigurationException(
-                "Outside Development, SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD and SEED_INITIATIVE_NAME need own values."
-            );
-        }
+        if (ExampleValues.Contains(value))
+            throw new SeedConfigurationException($"{key} is an example value from a template. Outside Development it needs an own value.");
+
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
+
+    private static string Require(string? value, string key)
+        => value ?? throw new SeedConfigurationException($"{key} is missing. The first start needs it to create the initiative and the admin.");
 }
 
 public sealed class SeedConfigurationException : InvalidOperationException

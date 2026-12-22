@@ -7,6 +7,9 @@ services:
       - ingress
 
   frontend-prod:
+    labels:
+      # Prüfsumme der eingebundenen Konfiguration aus start.sh: Ändert sie sich, legt Compose den Container neu an.
+      buergerbus.proxy-config: ${PROXY_CONFIG_CHECKSUM:-}
     environment:
       EXTERNAL_PROXY_IP: ${EXTERNAL_PROXY_IP:?EXTERNAL_PROXY_IP fehlt}
       NGINX_ENVSUBST_FILTER: ^EXTERNAL_PROXY_IP$

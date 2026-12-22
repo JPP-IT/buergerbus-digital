@@ -4,9 +4,7 @@ namespace BuergerbusAPI.Services;
 
 public class TemporaryParticipantCleanupBackgroundService : BackgroundService
 {
-    private static readonly TimeSpan Intervall = TimeSpan.FromDays(1);
-
-    /// <summary>Wait after a failed run, so a short outage does not delay the deletion by a whole day.</summary>
+    /// <summary>Wait after the first failed run, see <see cref="DailyRun"/>.</summary>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromHours(1);
 
     private readonly IServiceScopeFactory _serviceScopeFactory;
@@ -24,17 +22,18 @@ public class TemporaryParticipantCleanupBackgroundService : BackgroundService
     {
         _logger.LogInformation("TemporaryParticipantCleanupBackgroundService gestartet.");
 
+        var failuresInARow = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
             _logger.LogInformation("Starte Cleanup temporärer Fahrtteilnehmer.");
 
-            var succeeded = await RunCleanupAsync(stoppingToken);
+            failuresInARow = await RunCleanupAsync(stoppingToken) ? 0 : failuresInARow + 1;
 
             _logger.LogInformation("Cleanup temporärer Fahrtteilnehmer beendet.");
 
             try
             {
-                await Task.Delay(succeeded ? Intervall : RetryDelay, stoppingToken);
+                await Task.Delay(DailyRun.DelayAfter(failuresInARow, RetryDelay), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
