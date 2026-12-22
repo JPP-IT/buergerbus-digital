@@ -54,9 +54,6 @@ public static class RentalRequestRules
 
     public static string? ValidateAnswer(string? answer) => Text(answer, Mietanfrage.MaxAntwortLength, "Die Nachricht");
 
-    /// <summary>A rental that ends at midnight does not touch the day after.</summary>
-    public static DateTime LastDay(DateTime to) => to.AddTicks(-1).Date;
-
     // Names only the times, as the calendar of the guests does, and nothing about the rides behind them.
     public static string TakenError(IEnumerable<(DateTime Von, DateTime Bis)> occupancy)
     {

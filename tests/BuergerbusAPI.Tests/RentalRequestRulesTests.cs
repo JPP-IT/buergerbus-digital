@@ -59,14 +59,6 @@ public sealed class RentalRequestRulesTests
     }
 
     [Fact]
-    public void ARentalUntilMidnightDoesNotTouchTheNextDay()
-    {
-        Assert.Equal(At(12), RentalRequestRules.LastDay(At(12, 17)));
-        Assert.Equal(At(12), RentalRequestRules.LastDay(At(13)));
-        Assert.Equal(At(13), RentalRequestRules.LastDay(At(13, 1)));
-    }
-
-    [Fact]
     public void TheTimesTheVehicleIsTakenAreNamed()
     {
         Assert.Equal("Das Fahrzeug ist in dieser Zeit schon belegt: am 12.01.2027 von 08:00 bis 09:00 Uhr. Bitte wähle eine andere Zeit oder ein anderes Fahrzeug.",

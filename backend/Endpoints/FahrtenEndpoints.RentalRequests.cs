@@ -235,7 +235,7 @@ public static partial class FahrtenEndpoints
     private static FahrtMetaDto RentalOf(string renter, DateTime from, DateTime to, string? remark, int? vehicleId, int initiativeId) => new(
         Titel: renter,
         Datum: from.Date,
-        DatumBis: RentalRequestRules.LastDay(to),
+        DatumBis: to.Date,
         Zielort: string.Empty,
         Fahrttyp: "Vermietung",
         Startzeit: from,

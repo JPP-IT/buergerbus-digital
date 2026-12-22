@@ -219,13 +219,37 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
 
         Assert.Equal((Day.AddHours(11), Day.AddDays(1)), (accepted.Von, accepted.Bis));
         var rental = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(ride => ride.Id == accepted.FahrtId));
-        Assert.Equal((Day, Day, Day.AddHours(11), Day.AddDays(1)), (rental.Datum, rental.DatumBis, rental.Startzeit, rental.Endzeit));
+        Assert.Equal((Day, Day.AddDays(1), Day.AddHours(11), Day.AddDays(1)), (rental.Datum, rental.DatumBis, rental.Startzeit, rental.Endzeit));
         var own = Assert.Single(await MineAsync(guest));
         Assert.Equal((Day.AddHours(11), Day.AddDays(1)), (own.Von, own.Bis));
         // The guest is told that it is not what was asked for.
         var answer = WebUtility.HtmlDecode(await api.ReadLatestMailAsync(email));
         Assert.Contains($"Zeitraum: am {Day:dd.MM.yyyy} von 11:00 bis 00:00 Uhr", answer);
         Assert.Contains($"Angefragt hattest du das Fahrzeug am {Day:dd.MM.yyyy} von 09:00 bis 17:00 Uhr. Nachricht der Disposition: Vorher ist die Werkstatt dran.", answer);
+    }
+
+    // The ride form puts the end together from the last day and the clock time, see dashboardState.ts.
+    [MariaDbTheory]
+    [InlineData(18, 3)]
+    [InlineData(9, 1)]
+    [InlineData(0, 1)]
+    public async Task ARentalUntilMidnightKeepsItsEndWhenItIsSavedAgain(int fromHour, int days)
+    {
+        var vehicle = await AddVehicleAsync();
+        var (guest, _) = await GuestAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var asked = await AskAsync(guest, RequestFor(vehicle) with { Von = Day.AddHours(fromHour), Bis = Day.AddDays(days) });
+        var accepted = await DecideAsync(disposition, asked.Id, "accept", new { });
+        var ride = (await disposition.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{accepted.FahrtId}"))!;
+        var form = new UpdateFahrtRequest(new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, "", "rental", ride.Startzeit,
+            ride.DatumBis!.Value.Date + ride.Endzeit!.Value.TimeOfDay, "Kaution bezahlt", "Vermietung", null, ride.FahrzeugId, ride.InitiativeId), []);
+
+        using var saved = await disposition.PutAsJsonAsync($"/api/v1/rides/{ride.Id}?version={ride.Version}", form);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        Assert.Equal(Day.AddDays(days), (await saved.Content.ReadFromJsonAsync<FahrtenDto>())!.Endzeit);
+        // The day after is still free.
+        await AskAsync(guest, RequestFor(vehicle) with { Von = Day.AddDays(days), Bis = Day.AddDays(days).AddHours(8) });
     }
 
     [MariaDbFact]
