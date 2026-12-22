@@ -342,6 +342,9 @@ Mails gehen nur verschlüsselt hinaus. Bietet der Mailserver bei `EMAIL_USE_SSL=
 der Versand ab, und die Mail steht im Mailausgang als gescheitert. Nur das Testpostfach ist davon ausgenommen
 (`mailpit`, `localhost` oder `127.0.0.1`).
 
+Je Minute gehen höchstens 100 Mails hinaus (Einstellung `maxEmailsPerMinute`, die E-Mail-Verwaltung zeigt den
+Wert). Was darüber liegt, wartet im Mailausgang.
+
 Bei Port `465` wird meistens direktes SSL/TLS verwendet. Dann wäre typischerweise nötig:
 
 ```env

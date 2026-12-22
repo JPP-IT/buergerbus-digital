@@ -55,6 +55,68 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         Assert.Contains("reset-password", mail.TemplateDataJson);
     }
 
+    // The worker looks for new mails several times a minute, the limit of the mail server counts per minute.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task TheLimitCountsForTheWholePeriodAndNotForEachRun()
+    {
+        await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());
+        await QueueAsync(7);
+        await SetMailsPerMinuteAsync(3);
+        try
+        {
+            var period = TimeSpan.FromSeconds(1.5);
+            using var worker = new EmailBackgroundWorker(
+                api.Host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EmailBackgroundWorker>.Instance)
+            {
+                Interval = TimeSpan.FromMilliseconds(20), LimitPeriod = period
+            };
+
+            var watch = Stopwatch.StartNew();
+            await worker.StartAsync(CancellationToken.None);
+            await UntilAttemptedAsync(3, watch);
+            await UntilAttemptedAsync(4, watch);
+            var fourth = watch.Elapsed;
+            await UntilAttemptedAsync(7, watch);
+            var seventh = watch.Elapsed;
+            await worker.StopAsync(CancellationToken.None);
+
+            Assert.True(fourth >= period, $"Die vierte Mail kam schon nach {fourth}.");
+            Assert.True(seventh >= 2 * period, $"Die siebte Mail kam schon nach {seventh}.");
+        }
+        finally
+        {
+            await SetMailsPerMinuteAsync(100);
+        }
+    }
+
+    private Task<int> QueueAsync(int count) => api.WithDbAsync(db =>
+    {
+        db.EmailOutbox.AddRange(Enumerable.Range(0, count).Select(_ => new EmailOutbox
+        {
+            Id = Guid.NewGuid(), Recipient = "test@example.invalid", Subject = "Test", EmailType = "Test", Status = "Pending",
+            TemplateDataJson = """{"htmlBody":"Test"}""", CreatedAtUtc = DateTime.UtcNow, NextAttemptUtc = DateTime.UtcNow
+        }));
+        return db.SaveChangesAsync();
+    });
+
+    private Task<bool> SetMailsPerMinuteAsync(int count) => api.WithScopeAsync(async services =>
+    {
+        var settings = services.GetRequiredService<SystemSettingsService>();
+        await settings.UpdateAsync(SystemSettingsService.ToDto(await settings.ReadAsync()) with { MaxEmailsPerMinute = count }, 0, CancellationToken.None);
+        return true;
+    });
+
+    // There is no mail server in the tests, so the attempt itself is what counts.
+    private async Task UntilAttemptedAsync(int count, Stopwatch watch)
+    {
+        while (await api.WithDbAsync(db => db.EmailOutbox.CountAsync(item => item.Attempts > 0)) < count)
+        {
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"Es fehlt der Versuch für Mail {count}.");
+            await Task.Delay(20);
+        }
+    }
+
     private async Task<EmailOutbox> FailAttemptAsync(string recipient, int attempt)
     {
         var id = await api.WithDbAsync(async db =>

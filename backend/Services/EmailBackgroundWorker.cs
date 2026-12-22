@@ -11,6 +11,11 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
 
     public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(10);
 
+    // MaxEmailsPerMinute counts for this period and not for each run, whether a mail was accepted or not.
+    public TimeSpan LimitPeriod { get; init; } = TimeSpan.FromMinutes(1);
+
+    private readonly Queue<DateTime> recentAttempts = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -27,12 +32,16 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().GetAsync(ct);
         var now = DateTime.UtcNow;
+        while (recentAttempts.TryPeek(out var oldest) && oldest <= now - LimitPeriod) recentAttempts.Dequeue();
+        var remaining = Math.Clamp(settings.MaxEmailsPerMinute, 1, 500) - recentAttempts.Count;
+        if (remaining <= 0) return;
         var due = await db.EmailOutbox.Where(item => (item.Status == "Pending" && item.NextAttemptUtc <= now) || (item.Status == "Processing" && item.ProcessingStartedAtUtc < now.AddMinutes(-5)))
-            .OrderBy(item => item.CreatedAtUtc).Take(Math.Clamp(settings.MaxEmailsPerMinute, 1, 500)).ToListAsync(ct);
+            .OrderBy(item => item.CreatedAtUtc).Take(remaining).ToListAsync(ct);
         foreach (var item in due)
         {
             item.Status = "Processing"; item.ProcessingStartedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
+            recentAttempts.Enqueue(DateTime.UtcNow);
             await SendAsync(scope, item.Id, settings.MaxEmailAttempts, ct);
         }
         // The mail history is deleted by the daily retention cleanup.
