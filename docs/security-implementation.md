@@ -19,8 +19,10 @@ gleichzeitig ladender Tab die Sitzung nicht fortsetzt.
 
 Alle Tabs eines Browsers teilen sich das Cookie und damit eine Anmeldung:
 
-* Eine neue Anmeldung beendet die vorige in diesem Browser.
-* Nach 30 Minuten ohne Eingabe in irgendeinem Tab meldet die Oberfläche ab. Beim Abmelden zeigen auch die
+* Eine neue Anmeldung beendet die vorige in diesem Browser. Gehört sie einer anderen Person, zeigen die
+  übrigen Tabs sofort die Anmeldeseite.
+* Nach 30 Minuten ohne Eingabe in irgendeinem Tab meldet die Oberfläche ab, nach dem Ruhezustand des Rechners
+  bei der ersten Eingabe. Beim Abmelden zeigen auch die
   übrigen Tabs sofort die Anmeldeseite.
 * Hat sich inzwischen eine andere Person angemeldet, sendet ein übrig gebliebener Tab nichts in deren
   Namen, sondern verlangt eine neue Anmeldung (`httpClient.ts`).
@@ -60,9 +62,10 @@ Danach antwortet die API mit 429, der Wartezeit im Text und `Retry-After`. Unbek
 zählen genauso wie vorhandene. Die Zähler liegen im Arbeitsspeicher (`AuthAttemptLimiter`,
 `Program.cs`): Sie beginnen nach einem Neustart von vorn und gelten je Instanz des Backends.
 
-Weil auch die Client-Adresse zählt, sperrt niemand ein fremdes Konto aus, indem er falsche Passwörter
-eingibt. Gegen verteilte Versuche gilt je Konto zusätzlich eine Grenze für alle Adressen zusammen:
-60 Anmeldungen je Minute und 6 Reset-Mails je 15 Minuten.
+Weil auch die Client-Adresse zählt, sperren falsche Passwörter von einer einzelnen anderen Adresse ein Konto
+nicht aus. Hinter derselben Adresse ist das Konto höchstens eine Minute gesperrt. Gegen verteilte Versuche
+gilt je Konto zusätzlich eine Grenze für alle Adressen zusammen: 60 Anmeldungen je Minute und 6 Reset-Mails je
+15 Minuten. Ist sie erreicht, lehnt der Server bis zum Ablauf auch das richtige Passwort ab.
 
 Bei Login und Passwort vergessen zählt die eingegebene Adresse oder der Benutzername. Ein Konto lässt
 sich aber über Benutzername, E-Mail und mehrere Schreibweisen (é wie e) ansprechen. Deshalb gelten beim
@@ -171,7 +174,7 @@ Fehlers und der Statuscode des Mailservers. Dessen Antwort steht dort nicht, den
 (`EmailBackgroundWorker`). Auch das erste Admin-Konto steht nur mit seiner Nummer im Log.
 
 Das Änderungsprotokoll in der Datenbank übernimmt von jedem Text höchstens 500 Zeichen (`AuditService`). Wie
-lang Angaben zu Konten sein dürfen, steht in [api-structure.md](api-structure.md#höchstlängen).
+lang Angaben zu Konten sein dürfen, steht in [api-structure.md](api-structure.md#pflichtangaben-und-höchstlängen).
 
 ## Noch erforderliche Ausbaustufen
 
