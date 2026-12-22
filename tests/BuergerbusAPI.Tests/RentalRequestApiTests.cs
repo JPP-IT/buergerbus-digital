@@ -228,6 +228,28 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Contains($"Angefragt hattest du das Fahrzeug am {Day:dd.MM.yyyy} von 09:00 bis 17:00 Uhr. Nachricht der Disposition: Vorher ist die Werkstatt dran.", answer);
     }
 
+    // Everything the guest wrote goes into the remark of the rental.
+    [MariaDbFact]
+    public async Task ARequestWithTheLongestTextsCanBeAccepted()
+    {
+        var vehicle = await AddVehicleAsync();
+        var (guest, _) = await GuestAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var asked = await AskAsync(guest, RequestFor(vehicle) with
+        {
+            Zweck = new string('Z', Mietanfrage.MaxZweckLength),
+            Personenzahl = RentalRequestRules.MaxPersons,
+            Mieter = new string('M', Mietanfrage.MaxMieterLength),
+            Ansprechperson = new string('A', Mietanfrage.MaxAnsprechpersonLength),
+            Telefon = new string('1', Mietanfrage.MaxTelefonLength),
+            Bemerkung = new string('B', RentalRequestRules.MaxRemarkLength)
+        });
+
+        var accepted = await DecideAsync(disposition, asked.Id, "accept", new { });
+
+        Assert.Equal(MietanfrageStatus.Angenommen, accepted.Status);
+    }
+
     // The ride form puts the end together from the last day and the clock time, see dashboardState.ts.
     [MariaDbTheory]
     [InlineData(18, 3)]

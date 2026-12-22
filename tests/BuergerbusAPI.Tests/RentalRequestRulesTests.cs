@@ -42,7 +42,7 @@ public sealed class RentalRequestRulesTests
         { "Telefonnummer für Rückfragen", Valid with { Telefon = "" } },
         { "gültige Telefonnummer", Valid with { Telefon = "unbekannt" } },
         { "Die Telefonnummer darf höchstens 50", Valid with { Telefon = new string('1', 51) } },
-        { "Die Bemerkung darf höchstens 1000", Valid with { Bemerkung = new string('x', 1001) } }
+        { "Die Bemerkung darf höchstens 600", Valid with { Bemerkung = new string('x', 601) } }
     };
 
     [Theory]

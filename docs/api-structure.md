@@ -143,7 +143,7 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 | `POST /api/v1/rental-requests/{id}/accept` | annehmen, legt die Vermietung im Kalender an |
 | `POST /api/v1/rental-requests/{id}/reject` | ablehnen |
 
-- Pflicht sind `fahrzeugId`, `von`, `bis`, `zweck`, `personenzahl` (1 bis 100), `mieter` und `telefon`. `ansprechperson` und `bemerkung` sind freiwillig. Die Antwort geht an die E-Mail-Adresse des Kontos.
+- Pflicht sind `fahrzeugId`, `von`, `bis`, `zweck`, `personenzahl` (1 bis 100), `mieter` und `telefon`. `ansprechperson` und `bemerkung` sind freiwillig. Die Bemerkung hat höchstens 600 Zeichen, weil sie mit Zweck, Personenzahl und Kontakt zur Bemerkung der Vermietung wird. Die Antwort geht an die E-Mail-Adresse des Kontos.
 - **Freie Zeiten:** Der Gast gibt den genauen Zeitraum mit Uhrzeit an. Ist das Fahrzeug darin eingeplant, antwortet der Server mit `409` und nennt die belegten Zeiten. Der Rest des Tages bleibt frei. Grundlage ist dieselbe Belegung wie im Kalender. Zeiträume sind halboffen: Eine Miete darf beginnen, wenn die vorige Fahrt endet.
 - Gesperrt ist das Fahrzeug erst mit dem Annehmen, genau für den angenommenen Zeitraum. Offene Anfragen belegen es nicht, sonst könnte jeder Gast ohne Freigabe Zeiten sperren. Mehrere Gäste können dieselbe Zeit anfragen, die Disposition wählt aus.
 - Der Beginn liegt in der Zukunft und höchstens zwei Jahre voraus. Je Konto sind höchstens zehn Anfragen offen, dieselbe nur einmal.
