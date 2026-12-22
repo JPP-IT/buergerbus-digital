@@ -3,7 +3,7 @@ import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { LoginCredentials, LoginResponse, RefreshTokenResponse } from '../types/Login'
 
-const LOGOUT_PENDING_KEY = 'bb:logout-pending'
+export const LOGOUT_PENDING_KEY = 'bb:logout-pending'
 
 // Until the server has confirmed the logout, the cookie would sign this browser in again.
 export function isLogoutPending(): boolean {
@@ -13,6 +13,9 @@ export function isLogoutPending(): boolean {
 export async function login(
   credentials: LoginCredentials,
 ): Promise<LoginResponse> {
+  // Whoever was signed in before is signed out on the server first: afterwards the cookie belongs to somebody else.
+  if (isLogoutPending()) await logout().catch(() => undefined)
+
   const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/login`, {
     method: 'POST',
     auth: false,

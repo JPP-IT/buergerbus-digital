@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '../config/apiConfig'
-import { withNetworkErrorMessage } from './errorMessage'
+import { readErrorMessage, withNetworkErrorMessage } from './errorMessage'
 
 let accessToken: string | null = null
 let refreshInFlight: Promise<string | null> | null = null
@@ -14,6 +14,16 @@ export function setStoredToken(token: string) {
 
 export function clearStoredAuth() {
   accessToken = null
+}
+
+// The account an access token belongs to, under the name that the server uses for it.
+function accountOf(token: string): string | null {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, string>
+    return payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'] ?? null
+  } catch {
+    return null
+  }
 }
 
 export async function apiFetch(
@@ -41,10 +51,16 @@ export async function apiFetch(
 
   if (response.status === 401 && authEnabled) {
     refreshInFlight ??= withNetworkErrorMessage(fetch(`${API_BASE_URL}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' }))
-      .then(async refreshResponse => refreshResponse.ok ? (await refreshResponse.json() as { token?: string }).token ?? null : null)
+      .then(async refreshResponse => {
+        if (refreshResponse.ok) return (await refreshResponse.json() as { token?: string }).token ?? null
+        // Only this answer ends the login. During a short outage the cookie still counts.
+        if (refreshResponse.status === 401) return null
+        throw new Error(await readErrorMessage(refreshResponse, 'Die Anmeldung konnte nicht verlängert werden.'))
+      })
       .finally(() => { refreshInFlight = null })
     const refreshedToken = await refreshInFlight
-    if (refreshedToken) {
+    // All tabs share the cookie. If somebody else has signed in since, this request must not be sent in their name.
+    if (refreshedToken && (!token || accountOf(token) === accountOf(refreshedToken))) {
       setStoredToken(refreshedToken)
       headers.set('Authorization', `Bearer ${refreshedToken}`)
       response = await withNetworkErrorMessage(fetch(request, { ...init, headers, credentials: 'include' }))

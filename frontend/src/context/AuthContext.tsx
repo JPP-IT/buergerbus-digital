@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { isLogoutPending, login as loginRequest, logout as logoutRequest, refreshToken } from '../services/auth'
+import { isLogoutPending, login as loginRequest, LOGOUT_PENDING_KEY, logout as logoutRequest, refreshToken } from '../services/auth'
 import { getCurrentUserProfile } from '../services/profile'
 import { clearStoredAuth, getStoredToken, setStoredToken } from '../services/httpClient'
 import type { LoginCredentials } from '../types/Login'
@@ -19,7 +19,10 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 const SESSION_EXPIRED_MESSAGE = 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'
 const SESSION_IDLE_MESSAGE = 'Deine Sitzung wurde wegen Inaktivität beendet. Bitte melde dich erneut an.'
 const LOGOUT_PENDING_MESSAGE = 'Das Abmelden ist noch nicht abgeschlossen. Bitte lade die Seite neu, sobald du wieder eine Verbindung hast.'
+const SIGNED_OUT_ELSEWHERE_MESSAGE = 'Die Anmeldung wurde in einem anderen Tab beendet.'
 const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000
+// Shared by all tabs, because they share the login as well.
+const LAST_ACTIVITY_KEY = 'bb:last-activity'
 let restoreAccessTokenInFlight: Promise<string | null> | null = null
 
 function restoreAccessTokenOnce() {
@@ -28,6 +31,12 @@ function restoreAccessTokenOnce() {
     .finally(() => { restoreAccessTokenInFlight = null })
   return restoreAccessTokenInFlight
 }
+
+// Scrolling counts as well, so not every event is written down.
+function noteActivity() {
+  if (Date.now() - Number(localStorage.getItem(LAST_ACTIVITY_KEY)) >= 1000) localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -40,23 +49,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     hasUserRef.current = currentUser !== null
   }, [currentUser])
 
-  const logout = useCallback((message?: string) => {
+  // Only the newest reload counts: an older answer that arrives late would bring back what was saved before.
+  const profileLoads = useRef(0)
+
+  const endSession = useCallback((message: string | null) => {
+    profileLoads.current += 1
     clearStoredAuth()
     setCurrentUser(null)
-    setError(message ?? null)
+    setIsLoading(false)
+    setError(message)
+  }, [])
+
+  const logout = useCallback((message?: string) => {
+    endSession(message ?? null)
     logoutRequest().catch(() => {
       if (isLogoutPending()) setError(LOGOUT_PENDING_MESSAGE)
     })
-  }, [])
+  }, [endSession])
 
   const resetIdleTimeout = useCallback(() => {
     if (idleTimeoutRef.current !== null) {
       window.clearTimeout(idleTimeoutRef.current)
     }
 
-    idleTimeoutRef.current = window.setTimeout(() => {
-      logout(SESSION_IDLE_MESSAGE)
-    }, INACTIVITY_TIMEOUT_MS)
+    const endWhenIdle = () => {
+      const remaining = Number(localStorage.getItem(LAST_ACTIVITY_KEY)) + INACTIVITY_TIMEOUT_MS - Date.now()
+      if (remaining > 0) idleTimeoutRef.current = window.setTimeout(endWhenIdle, remaining)
+      else logout(SESSION_IDLE_MESSAGE)
+    }
+
+    idleTimeoutRef.current = window.setTimeout(endWhenIdle, INACTIVITY_TIMEOUT_MS)
+    noteActivity()
   }, [logout])
 
   const handleUserActivity = useCallback(() => {
@@ -67,14 +90,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     resetIdleTimeout()
   }, [resetIdleTimeout])
 
-  // Only the newest reload counts: an older answer that arrives late would bring back what was saved before.
-  const profileLoads = useRef(0)
   const refreshProfile = useCallback(async () => {
     const load = ++profileLoads.current
     const token = getStoredToken()
     if (!token) {
       const refreshedToken = await restoreAccessTokenOnce()
-      if (!refreshedToken) { setCurrentUser(null); setIsLoading(false); return null }
+      if (!refreshedToken) {
+        setCurrentUser(null)
+        setIsLoading(false)
+        if (isLogoutPending()) setError(LOGOUT_PENDING_MESSAGE)
+        return null
+      }
       setStoredToken(refreshedToken)
     }
 
@@ -89,9 +115,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return profile
     } catch (err) {
       if (load !== profileLoads.current) return null
-      setCurrentUser(null)
       setError(err instanceof Error ? err.message : 'Profil konnte nicht geladen werden.')
-      clearStoredAuth()
+      // Somebody who is signed in stays so when the server is gone for a moment.
+      if (!hasUserRef.current || !getStoredToken()) {
+        setCurrentUser(null)
+        clearStoredAuth()
+      }
       return null
     } finally {
       if (load === profileLoads.current) setIsLoading(false)
@@ -150,6 +179,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('bb:auth:unauthorized', handleUnauthorized)
     return () => window.removeEventListener('bb:auth:unauthorized', handleUnauthorized)
   }, [])
+
+  useEffect(() => {
+    // Only the other tabs get this event.
+    function handleStorage(event: StorageEvent) {
+      if (event.key === LOGOUT_PENDING_KEY && event.newValue !== null && getStoredToken()) endSession(SIGNED_OUT_ELSEWHERE_MESSAGE)
+    }
+
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [endSession])
 
   // isLoading stays off: it replaces the whole page and would empty the login form.
   const login = useCallback(async (credentials: LoginCredentials) => {

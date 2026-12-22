@@ -54,6 +54,113 @@ test.describe('F15 Login', () => {
     await expect(page.getByText(loginRejected)).toBeVisible()
     await expectMobileLayout(page)
   })
+
+  // As it was stored: setting a password keeps blanks at the ends as well.
+  test('the password reaches the server exactly as typed', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page)
+    await page.goto('/')
+    await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(' lila Kaktus ')
+
+    const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/login'))
+    await page.getByRole('button', { name: 'Login', exact: true }).click()
+
+    expect((await sent).postDataJSON()).toEqual({ email: driver.email, password: ' lila Kaktus ' })
+  })
+})
+
+test.describe('F01 several tabs and outages', () => {
+  const calendar = (tab: Page) => tab.getByRole('button', { name: 'Tag', exact: true })
+  const loginButton = (tab: Page) => tab.getByRole('button', { name: 'Login', exact: true })
+
+  // All tabs of a browser share one login.
+  async function openTwoTabs(page: Page) {
+    api = await mockApi(page, { signedIn: true })
+    const other = await page.context().newPage()
+    await mockApi(other, { signedIn: true })
+    for (const tab of [page, other]) {
+      await tab.goto('/dashboard')
+      await expect(calendar(tab)).toBeVisible()
+    }
+    return other
+  }
+
+  test('working in one tab keeps the unused one signed in, until nobody works anymore', { tag: '@F01' }, async ({ page }) => {
+    await page.clock.install()
+    const unused = await openTwoTabs(page)
+
+    await page.clock.fastForward('20:00')
+    await page.keyboard.press('Shift')
+    await page.clock.fastForward('15:00')
+    await expect(calendar(unused)).toBeVisible()
+    await page.keyboard.press('Shift')
+    await expect(calendar(page)).toBeVisible()
+
+    await page.clock.fastForward('31:00')
+    await expect(loginButton(unused)).toBeVisible()
+    await expect(loginButton(page)).toBeVisible()
+  })
+
+  test('signing out ends the other tabs at once', { tag: '@F01' }, async ({ page }) => {
+    const other = await openTwoTabs(page)
+
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+
+    await expect(loginButton(other)).toBeVisible()
+    await expect(other.getByText('Die Anmeldung wurde in einem anderen Tab beendet.')).toBeVisible()
+  })
+
+  // Somebody else signed in to the same browser. What this tab shows still belongs to the person before.
+  test('a tab does not save in the name of somebody else', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const tokenOf = (id: number) => `x.${Buffer.from(JSON.stringify({
+      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier': String(id), name: 'Jörg Test',
+    })).toString('base64url')}.x`
+    let current = tokenOf(driver.id)
+    let saves = 0
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ json: { token: current } }))
+    await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => {
+      if (route.request().headers().authorization !== `Bearer ${current}`) return route.fulfill({ status: 401 })
+      saves += 1
+      return route.fulfill({ json: driver })
+    })
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect.poll(() => saves).toBe(1)
+    current = tokenOf(driver.id + 1)
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+
+    await expect(loginButton(page)).toBeVisible()
+    expect(saves).toBe(1)
+  })
+
+  test('a short outage signs nobody out', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    let outage = false
+    let saves = 0
+    await page.route(url => url.pathname === '/api/v1/auth/refresh', route =>
+      outage ? route.fulfill({ status: 500 }) : route.fulfill({ json: { token: 'test-token' } }))
+    await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => {
+      if (outage) return route.fulfill({ status: 401 })
+      saves += 1
+      return route.fulfill({ json: driver })
+    })
+    await page.goto('/profil')
+    const phone = page.getByLabel('Telefonnummer')
+    await phone.fill('+49 000 123')
+
+    outage = true
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(page.getByText('Bitte versuche es in ein paar Minuten noch einmal.')).toBeVisible()
+    await expect(phone).toHaveValue('+49 000 123')
+
+    outage = false
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect.poll(() => saves).toBe(1)
+  })
 })
 
 test.describe('F15 password pages', () => {
@@ -63,7 +170,7 @@ test.describe('F15 password pages', () => {
     await page.goto('/reset-password#token=test-token')
 
     const password = page.getByLabel('Neues Passwort', { exact: true })
-    await password.fill('Test-Passwort-2')
+    await password.fill('lila Kaktus Dachboden')
     await page.getByRole('button', { name: 'Passwort anzeigen' }).click()
     await expect(password).toHaveAttribute('type', 'text')
     await expect(page.getByRole('link', { name: 'Zurück zum Login' })).toBeVisible()
@@ -79,13 +186,13 @@ test.describe('F15 password pages', () => {
       await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
         route.fulfill({ json: { message: 'ok' } }))
       await page.goto(link)
-      await page.getByLabel('Neues Passwort', { exact: true }).fill('Test-Passwort-2')
-      await page.getByLabel('Passwort wiederholen', { exact: true }).fill('Test-Passwort-2')
+      await page.getByLabel('Neues Passwort', { exact: true }).fill('lila Kaktus Dachboden')
+      await page.getByLabel('Passwort wiederholen', { exact: true }).fill('lila Kaktus Dachboden')
 
       const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/reset-password'))
       await page.getByRole('button', { name: 'Konto aktivieren' }).click()
 
-      expect((await sent).postDataJSON()).toEqual({ token: 'a_b-c', newPassword: 'Test-Passwort-2' })
+      expect((await sent).postDataJSON()).toEqual({ token: 'a_b-c', newPassword: 'lila Kaktus Dachboden' })
       if (link.includes('#')) expect(requests.filter(url => url.split('#')[0].includes('a_b-c'))).toEqual([])
     })
   }
@@ -104,6 +211,13 @@ test.describe('F15 password pages', () => {
     await typePassword('kq7#Tz4')
     await page.getByRole('button', { name: 'Passwort speichern' }).click()
     await expect(page.getByText('Das Passwort muss mindestens 8 Zeichen lang sein.')).toBeVisible()
+
+    // The server names the reason, and the page keeps the link for the next try.
+    const tooEasy = 'Dieses Passwort ist leicht zu erraten.'
+    await page.route(url => url.pathname === '/api/v1/auth/reset-password', route => route.fulfill({ status: 400, json: tooEasy }), { times: 1 })
+    await typePassword('Passwort1!')
+    await page.getByRole('button', { name: 'Passwort speichern' }).click()
+    await expect(page.getByText(tooEasy)).toBeVisible()
 
     await typePassword(' lila Kaktus ')
     const sent = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/reset-password'))
@@ -1055,7 +1169,7 @@ test.describe('F15 slow network and details', () => {
       let attempts = 0
       await page.route(url => url.pathname === '/api/v1/auth/logout', route => {
         attempts += 1
-        if (attempts > 1) return route.fallback()
+        if (attempts > 2) return route.fallback()
         return failure === 'offline' ? route.abort('internetdisconnected') : route.fulfill({ status: 500 })
       })
       await page.goto('/dashboard')
@@ -1064,10 +1178,14 @@ test.describe('F15 slow network and details', () => {
       await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
 
       await page.goto('/dashboard')
+      await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible()
+      await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+      expect(attempts).toBe(2)
 
+      await page.goto('/dashboard')
       await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible()
       await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeHidden()
-      expect(attempts).toBe(2)
+      expect(attempts).toBe(3)
 
       await page.getByLabel('E-Mail-Adresse').fill(driver.email)
       await page.getByLabel('Passwort', { exact: true }).fill(password)
@@ -1075,9 +1193,32 @@ test.describe('F15 slow network and details', () => {
       await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
       await page.reload()
       await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
-      expect(attempts).toBe(2)
+      expect(attempts).toBe(3)
     })
   }
+
+  test('the next person to sign in makes up for the logout first', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const calls: string[] = []
+    page.on('request', request => {
+      const name = new URL(request.url()).pathname.split('/api/v1/auth/')[1]
+      if (name === 'logout' || name === 'login') calls.push(name)
+    })
+    await page.route(url => url.pathname === '/api/v1/auth/logout', route => route.abort('internetdisconnected'), { times: 1 })
+    await page.goto('/dashboard')
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Abmelden' }).click()
+    await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+
+    await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+    await page.getByLabel('Passwort', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Login', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+    await page.reload()
+
+    await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+    expect(calls).toEqual(['logout', 'logout', 'login'])
+  })
 
   // Signed out while the profile is still loading: the late answer does not replace who signed in since.
   test('a late answer of an earlier session does not change who is signed in', { tag: '@F15' }, async ({ page }) => {

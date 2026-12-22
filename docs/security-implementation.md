@@ -13,7 +13,20 @@ Ablauf, danach löscht sie der tägliche Lauf (siehe [data-retention.md](data-re
 Jedes Token gehört zu einer Anmeldung (`RefreshSession.FamilyId`), die der Server bei jedem Aufruf prüft.
 Abmelden beendet diese Anmeldung samt allen ihren Tokens, auch in anderen Tabs. Andere Geräte bleiben
 angemeldet. Erreicht das Abmelden den Server nicht, steht das auf der Anmeldeseite. Der Browser meldet
-sich dann nicht über das Cookie wieder an und holt das Abmelden beim nächsten Laden nach.
+sich dann nicht über das Cookie wieder an und holt das Abmelden beim nächsten Laden oder vor der nächsten
+Anmeldung nach. Erneuern und Abmelden warten am Konto aufeinander (`RefreshSessionService`), damit ein
+gleichzeitig ladender Tab die Sitzung nicht fortsetzt.
+
+Alle Tabs eines Browsers teilen sich das Cookie und damit eine Anmeldung:
+
+* Eine neue Anmeldung beendet die vorige in diesem Browser.
+* Nach 30 Minuten ohne Eingabe in irgendeinem Tab meldet die Oberfläche ab. Beim Abmelden zeigen auch die
+  übrigen Tabs sofort die Anmeldeseite.
+* Hat sich inzwischen eine andere Person angemeldet, sendet ein übrig gebliebener Tab nichts in deren
+  Namen, sondern verlangt eine neue Anmeldung (`httpClient.ts`).
+
+Kann der Server ein abgelaufenes Token wegen einer kurzen Störung nicht erneuern, bleibt die Person
+angemeldet und sieht eine Fehlermeldung.
 
 Zu einer Sitzung speichert der Server weder IP-Adresse noch Browser. Ein neues Passwort beendet alle
 Sitzungen des Kontos, und eine serverseitig geprüfte `AuthVersion` macht bereits ausgegebene Tokens
@@ -21,7 +34,7 @@ ungültig. Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
 
 ## Passwörter
 
-Ein neues Passwort braucht mindestens 8 Zeichen. `PasswordRules` lehnt außerdem ab, was sich leicht
+Ein neues Passwort hat 8 bis 200 Zeichen. `PasswordRules` lehnt außerdem ab, was sich leicht
 erraten lässt: häufige Wörter, Zahlen- und Tastaturfolgen sowie Name oder E-Mail-Adresse der Person, auch
 mit angehängten Ziffern oder ersetzten Buchstaben (`P@ssw0rd`). Vorgaben zu Großbuchstaben oder
 Sonderzeichen gibt es nicht. Ein Passwort gilt genau so, wie es eingegeben wurde, auch mit Leerzeichen am
@@ -61,6 +74,7 @@ geht keine Mail hinaus.
 Eine abgelehnte Anmeldung antwortet immer mit demselben Text. Sie prüft auch immer genau ein Passwort,
 ohne nutzbares Konto gegen einen Ersatzwert. „Passwort vergessen“ antwortet sofort und sucht das Konto
 erst danach im Hintergrund (`BackgroundWork`). So verrät auch die Antwortzeit nicht, ob es das Konto gibt.
+Nur ein Konto mit älterem Hash antwortet bis zu seiner nächsten Anmeldung etwas schneller.
 
 Login, Passwort vergessen und Links nehmen Anfragen bis 16 KB an, alle übrigen Endpunkte bis 1 MB
 (`Program.cs`). Größere beantwortet die API mit 413.
@@ -98,7 +112,8 @@ kennt, kann sich als jede Person anmelden. Deshalb startet das Backend nicht,
 * wenn einer dieser Werte beim ersten Start außerhalb von Development fehlt. Gibt es schon eine
   Initiative und einen aktiven Admin, werden sie nicht mehr gebraucht.
 
-`./start.sh` lehnt dieselben Platzhalter schon bei der Eingabe ab und erzeugt zufällige Werte. Die
+`./start.sh` erzeugt zufällige Werte und lehnt die Platzhalter der Vorlagen und das frühere
+Beispielpasswort schon bei der Eingabe ab, in jeder Umgebung. Die
 Prüfung im Backend greift auch, wenn jemand Compose oder das Programm direkt startet
 (`ExampleValues`, `Program.cs`, `SeedData.cs`).
 
@@ -131,9 +146,10 @@ Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passw
 oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
 Einladung. Das dürfen Administration und Disposition, die Disposition nur in der eigenen Initiative.
 
-Name und E-Mail-Adresse gibt es über alle Initiativen hinweg nur einmal, und der letzte aktive Admin kann
-die Admin-Rolle nicht abgeben. Damit das auch bei gleichzeitigen Anfragen gilt, holen Anlegen, Umbenennen
-und Rollenänderung vor der Prüfung dieselbe Sperre (`LockAccountRulesAsync`).
+Name und E-Mail-Adresse gibt es über alle Initiativen hinweg nur einmal, und es bleibt immer ein aktiver
+Admin. Eingeladene zählen dabei erst, wenn sie ihr Passwort gesetzt haben. Damit das auch bei gleichzeitigen
+Anfragen gilt, holen Anlegen, Umbenennen, Rollenänderung, Deaktivieren und Löschen vor der Prüfung dieselbe
+Sperre (`LockAccountRulesAsync`).
 
 ## Antworten und Protokolle
 
@@ -145,7 +161,8 @@ Einzelheiten. Die Ursache steht nur im Log. Die Oberfläche sagt dann, was nicht
 später noch einmal zu versuchen.
 
 Das Zugriffsprotokoll des Frontend-Nginx nennt nur Zeit, Adresse ohne Abfrageteil, Status und Größe. Das
-Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Client-Adresse. Docker hält je
+Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Abfrageteil, als Client-Adresse
+aber nur die des Proxys davor. Der eingebaute Caddy protokolliert dann auch die Client-Adresse. Docker hält je
 Container höchstens fünf Protokolldateien mit je 10 MB vor. Für einen eigenen TLS-Proxy davor gelten
 dessen Einstellungen.
 
