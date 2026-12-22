@@ -17,6 +17,7 @@ import {
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
 import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
@@ -34,20 +35,7 @@ function getRideTimesText(ride: CalendarRide) {
   return formatTimeLabels(getRideTimeLabels(ride)) || getRideTimeSummary(ride);
 }
 
-type PassengerPhoneFields = { phone: string; handynummer?: string; festnetznummer?: string };
-
-// Every number of the passenger that is filled in, so the driver can try the next one.
-function getPassengerPhones(passenger: PassengerPhoneFields) {
-  return [
-    { label: "Telefon", number: passenger.phone },
-    { label: "Handy", number: passenger.handynummer ?? "" },
-    { label: "Festnetz", number: passenger.festnetznummer ?? "" },
-  ]
-    .map((entry) => ({ ...entry, number: entry.number.trim() }))
-    .filter((entry) => entry.number);
-}
-
-function PassengerPhoneList({ passenger }: { passenger: PassengerPhoneFields }) {
+function PassengerPhoneList({ passenger }: { passenger: CalendarRide["passengers"][number] }) {
   const phones = getPassengerPhones(passenger);
   if (phones.length === 0) {
     return <div className="mt-1 text-lg font-medium text-slate-800">-</div>;

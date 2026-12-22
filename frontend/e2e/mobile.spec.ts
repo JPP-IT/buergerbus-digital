@@ -423,7 +423,8 @@ test.describe('F15 calendar and day plan', () => {
     await expectMobileLayout(page)
 
     await page.getByRole('button', { name: 'Tag', exact: true }).click()
-    await expect(page.getByRole('button', { name: new RegExp(OWN_RIDE) })).toBeVisible()
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
+    await expect(timeline.getByRole('button', { name: new RegExp(OWN_RIDE) })).toBeVisible()
     // The day opens shortly before the first ride (08:45), not at midnight.
     await expect(page.getByText('08:00', { exact: true })).toBeInViewport()
     await expect(page.getByText('01:00', { exact: true })).not.toBeInViewport()
@@ -1525,7 +1526,7 @@ test.describe('F15 slow network and details', () => {
     await page.keyboard.press('Escape')
 
     await page.getByRole('button', { name: 'Tag', exact: true }).click()
-    const timeline = page.locator('[class~="max-h-[70vh]"]')
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
     await expect(timeline.getByText(early).first()).toBeVisible()
     // 48 px an hour, half an hour before seven.
     await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBe(6.5 * 48)
@@ -1547,7 +1548,7 @@ test.describe('F15 slow network and details', () => {
     await page.goto('/dashboard')
 
     await page.getByRole('button', { name: 'Tag', exact: true }).click()
-    const timeline = page.locator('[class~="max-h-[70vh]"]')
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
     await expect(timeline.getByText(rental).first()).toBeVisible()
     await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBe(0)
   })

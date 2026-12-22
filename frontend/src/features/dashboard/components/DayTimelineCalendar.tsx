@@ -17,6 +17,9 @@ type DayTimelineCalendarProps = {
   selectedDate: Date;
   selectedDayRides: CalendarRide[];
   openDayDialog: (date: Date) => void;
+  // The plan of the day follows: beside the timeline on a wide screen, otherwise below it, where a lower timeline
+  // lets the plan begin sooner.
+  isBesidePlan?: boolean;
 };
 
 const weekdayFormatter = new Intl.DateTimeFormat("de-DE", {
@@ -31,6 +34,8 @@ const dayHeaderDateFormatter = new Intl.DateTimeFormat("de-DE", {
 
 const DAY_TIMELINE_HOUR_HEIGHT = 48;
 const DAY_TIMELINE_VERTICAL_PADDING = 18;
+// Room for time and title, and for a finger.
+const DAY_TIMELINE_MIN_RIDE_HEIGHT = 44;
 const DAY_TIMELINE_TOTAL_HEIGHT =
   DAY_TIMELINE_HOUR_HEIGHT * 24 + DAY_TIMELINE_VERTICAL_PADDING * 2;
 const dayTimelineHourMarkers = Array.from({ length: 25 }, (_, index) => index);
@@ -41,6 +46,7 @@ export function DayTimelineCalendar({
   selectedDate,
   selectedDayRides,
   openDayDialog,
+  isBesidePlan = false,
 }: DayTimelineCalendarProps) {
   const dayHeaderLabel = weekdayFormatter.format(selectedDate);
   const dayHeaderDateLabel = dayHeaderDateFormatter.format(selectedDate);
@@ -75,7 +81,7 @@ export function DayTimelineCalendar({
           left.ride.title.localeCompare(right.ride.title, "de-DE"),
       );
 
-    return buildDayTimelineRideLayout(scheduledRides);
+    return buildDayTimelineRideLayout(scheduledRides, (DAY_TIMELINE_MIN_RIDE_HEIGHT / DAY_TIMELINE_HOUR_HEIGHT) * 60);
   }, [selectedDate, selectedDayRides]);
 
   // The day opens shortly before its first ride instead of at midnight, which on a phone shows only the night.
@@ -110,13 +116,18 @@ export function DayTimelineCalendar({
   }, [selectedDate, selectedDayRides]);
 
   return (
-    <div className="mt-4 sm:mt-5">
+    <div className="@container mt-4 min-w-0 sm:mt-5">
       <div className="mb-3 text-center text-sm font-semibold capitalize text-slate-600 sm:mb-4">
         {dayHeaderLabel}, {dayHeaderDateLabel}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div ref={timelineScrollRef} className="max-h-[70vh] overflow-y-auto">
+        <div
+          ref={timelineScrollRef}
+          role="region"
+          aria-label="Zeitleiste"
+          className={`overflow-y-auto ${isBesidePlan ? "max-h-[45vh] xl:max-h-[70vh]" : "max-h-[70vh]"}`}
+        >
           <div className="grid grid-cols-[3.5rem_1fr] sm:grid-cols-[4.5rem_1fr]">
             <div
               className="relative bg-white"
@@ -160,13 +171,9 @@ export function DayTimelineCalendar({
                   const top =
                     (startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT +
                     DAY_TIMELINE_VERTICAL_PADDING;
-                  const durationMinutes = Math.max(
-                    endMinutes - startMinutes,
-                    45,
-                  );
                   const height = Math.max(
-                    (durationMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT,
-                    44,
+                    ((endMinutes - startMinutes) / 60) * DAY_TIMELINE_HOUR_HEIGHT,
+                    DAY_TIMELINE_MIN_RIDE_HEIGHT,
                   );
                   const columnGapPercent = columnCount > 1 ? 1.5 : 0;
                   const widthPercent =
@@ -191,7 +198,7 @@ export function DayTimelineCalendar({
                       key={ride.id}
                       type="button"
                       onClick={() => openDayDialog(ride.date)}
-                      className={`absolute overflow-hidden rounded-xl border border-black/5 px-2 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${getRideColor(ride)}`}
+                      className={`absolute overflow-hidden rounded-xl border border-black/5 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${columnCount > 3 ? "px-0.5" : "px-2"} ${getRideColor(ride)}`}
                       style={{
                         top: `${top}px`,
                         left: `calc(${leftPercent}% + 0.5rem)`,
@@ -214,8 +221,8 @@ export function DayTimelineCalendar({
                         >
                           {columnCount > 2 && !showFullRentalPeriod ? (
                             <>
-                              <span className="lg:hidden">{(displayTime || "---").slice(0, 5)}</span>
-                              <span className="hidden lg:inline">{displayTime || "---"}</span>
+                              <span className="@4xl:hidden">{(displayTime || "---").slice(0, 5)}</span>
+                              <span className="hidden @4xl:inline">{displayTime || "---"}</span>
                             </>
                           ) : (
                             <>

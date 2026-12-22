@@ -3,6 +3,8 @@ import { MonthWeekCalendar } from "../features/dashboard/components/MonthWeekCal
 import { DashboardToolbar } from "../features/dashboard/components/DashboardToolbar";
 import { DashboardHeader } from "../features/dashboard/components/DashboardHeader";
 import { DayDialog } from "../features/dashboard/components/DayDialog";
+import { DayPlan } from "../features/dashboard/components/DayPlan";
+import { DayPlanPrintDialog } from "../features/dashboard/components/DayPlanPrintDialog";
 import { RideDialog } from "../features/dashboard/components/RideDialog";
 import { RentalRequestDialog } from "../features/rentals/components/RentalRequestDialog";
 import { useDashboardCalendarModel } from "../features/dashboard/hooks/useDashboardCalendarModel";
@@ -24,6 +26,7 @@ import {
   toDateInputValue,
 } from "../features/dashboard/utils/dateUtils";
 import { getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
+import { buildDayPlan, getRidesOfDay } from "../features/dashboard/utils/dayPlan";
 import { CalendarLoadingNotice } from "../features/dashboard/components/CalendarLoadingNotice";
 import { StatusLegend } from "../features/dashboard/components/StatusLegend";
 import { VehicleLegend } from "../features/dashboard/components/VehicleLegend";
@@ -75,6 +78,7 @@ function DashboardPage() {
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [isDayDialogOpen, setIsDayDialogOpen] = useState(false);
   const [isRentalRequestOpen, setIsRentalRequestOpen] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [dayRole, setDayRole] = useState<DayRole>("dispo");
 
   // Tagesdialog: Löschen, Aufklappen und Fahreransicht
@@ -115,6 +119,7 @@ function DashboardPage() {
     initiativeListe,
     knownGuests,
     isLoadingRides,
+    ridesLoadedAt,
     ridesError,
     reloadFahrten,
   } = useDashboardData({
@@ -296,6 +301,13 @@ function DashboardPage() {
     setIsDayDialogOpen(true);
   }
 
+  // Aus dem Tagesplan: der Tag öffnet sich mit dieser Fahrt aufgeklappt
+  function openRideInDayDialog(rideId: number) {
+    setExpandedRideIds([rideId]);
+    setCollapsedDriverRideIds([rideId]);
+    openDayDialog(selectedDate);
+  }
+
   function closeDayDialog() {
     rideFormOpenings.current += 1;
     setRidePendingDelete(null);
@@ -442,6 +454,18 @@ function DashboardPage() {
 
   const isLoadingCalendar = isLoadingRides || isLoadingOccupancy;
 
+  // Tagesplan: alle Angaben zu den Fahrten des Tages, ohne sie zu öffnen. Gäste sehen nur die Belegung.
+  const hasDayPlan = selectedView === "Tag" && canViewRides && ridesError === null;
+  const dayPlan = useMemo(
+    () => (hasDayPlan ? buildDayPlan(selectedDayRides, fahrzeugListe, selectedDate) : []),
+    [fahrzeugListe, hasDayPlan, selectedDate, selectedDayRides],
+  );
+  const dayPlanEmptyText = isLoadingRides
+    ? "Die Fahrten werden geladen …"
+    : selectedFilter === "Alle Fahrten"
+      ? "An diesem Tag ist keine Fahrt geplant."
+      : `Unter „${selectedFilter}“ gibt es an diesem Tag keine Fahrt.`;
+
   // Aktuelles Fahrzeug für den Fahrt-Dialog
   const selectedRideVehicle = useMemo(
     () =>
@@ -549,11 +573,22 @@ function DashboardPage() {
           <div className="relative" aria-busy={isLoadingCalendar}>
             <CalendarLoadingNotice isLoading={isLoadingCalendar} />
             {selectedView === "Tag" ? (
-              <DayTimelineCalendar
-                selectedDate={selectedDate}
-                selectedDayRides={selectedDayRides}
-                openDayDialog={openDayDialog}
-              />
+              <div className={hasDayPlan ? "xl:grid xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] xl:items-start xl:gap-6" : undefined}>
+                <DayTimelineCalendar
+                  selectedDate={selectedDate}
+                  selectedDayRides={selectedDayRides}
+                  openDayDialog={openDayDialog}
+                  isBesidePlan={hasDayPlan}
+                />
+                {hasDayPlan ? (
+                  <DayPlan
+                    plan={dayPlan}
+                    emptyText={dayPlanEmptyText}
+                    openRide={openRideInDayDialog}
+                    openPrint={() => setIsPrintOpen(true)}
+                  />
+                ) : null}
+              </div>
             ) : (
               <MonthWeekCalendar
                 activeCalendarDays={activeCalendarDays}
@@ -604,6 +639,22 @@ function DashboardPage() {
           canToggleDriverAssignment={canToggleDriverAssignment}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}
+        />
+      ) : null}
+      {hasDayPlan && isPrintOpen ? (
+        <DayPlanPrintDialog
+          day={selectedDate}
+          dayRides={getRidesOfDay(calendarRides, selectedDate)}
+          vehicles={fahrzeugListe}
+          isPlanner={canManageDataCrud}
+          initiativeName={
+            (canManageInitiatives
+              ? initiativeListe.find((initiative) => initiative.id === selectedInitiativeId)?.name
+              : currentUser?.initiative?.name) ?? ""
+          }
+          loadedAt={ridesLoadedAt}
+          reloadRides={reloadFahrten}
+          onClose={() => setIsPrintOpen(false)}
         />
       ) : null}
       {isRentalRequestOpen ? (
