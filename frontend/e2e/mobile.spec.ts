@@ -414,6 +414,45 @@ test.describe('F09 ride form and series', () => {
   })
 
   // Sideways on a phone the list of overlaps must not push the button out of the dialog.
+  // Who opens the form right after signing in is faster than the vehicles.
+  test('a new ride gets the only vehicle even when it arrives after the form opened', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const vehicles = await slowDown(page, /^\/api\/v1\/vehicles$/, 'GET')
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    await expect(form.getByText('Kein Fahrzeug verfügbar.')).toBeVisible()
+    await form.getByRole('textbox', { name: 'Bemerkungen' }).fill('Schon getippt')
+
+    vehicles.release()
+    await expect(form.getByText('Ein Fahrzeug wurde automatisch vorausgewählt.')).toBeVisible()
+    await expect(form.getByLabel('Fahrzeug', { exact: true })).toHaveValue('1')
+    await expect(form.getByRole('button', { name: '+ Fahrgast hinzufügen' })).toBeEnabled()
+    await expect(form.getByRole('textbox', { name: 'Bemerkungen' })).toHaveValue('Schon getippt')
+  })
+
+  test('a ride that was saved without a vehicle stays without one', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const vehicles = await slowDown(page, /^\/api\/v1\/vehicles$/, 'GET')
+    await page.route(url => url.pathname === '/api/v1/rides/1', route =>
+      route.fulfill({ json: { ...buildRides()[0], fahrzeugId: null } }))
+    await page.goto('/dashboard')
+
+    const day = await openToday(page)
+    await day.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) })
+      .getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+    await expect(form).toBeVisible()
+
+    const answer = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/vehicles')
+    vehicles.release()
+    await settled(page, answer)
+    await expect(form.getByLabel('Fahrzeug', { exact: true }).getByRole('option')).toHaveCount(2)
+    await expect(form.getByLabel('Fahrzeug', { exact: true })).toHaveValue('')
+  })
+
   test('"Trotzdem speichern" stays in reach with many overlaps', { tag: '@F09' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     const date = today()

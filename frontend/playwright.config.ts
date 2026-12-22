@@ -7,6 +7,8 @@ const baseURL = `http://127.0.0.1:${port}`
 
 export default defineConfig({
   testDir: './e2e',
+  // These run against the real backend, see playwright.acceptance.config.ts.
+  testIgnore: 'acceptance/**',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

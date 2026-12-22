@@ -21,6 +21,7 @@
 | Frontend Build            | `npm run build`                               | ⬜       |           |
 | Frontend mobil            | `npm run test:mobile`                         | ⬜       | F15, Smartphone 360 px und Tablet 768 px |
 | Frontend Lesbarkeit       | `npm run test:readability`                    | ⬜       | F20, hell und dunkel, 360 px und 1280 px |
+| Abnahmeszenarien          | `npm run test:acceptance`                     | ✅       | Szenarien 1, 4, 5, 6 und 9 (F01, F05 bis F08), 1280 px und 360 px, lokal am 22.12.2026 |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
 | Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
