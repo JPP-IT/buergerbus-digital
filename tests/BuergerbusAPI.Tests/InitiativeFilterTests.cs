@@ -37,6 +37,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Table.Of<Fahrzeug>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<Wartungen>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<Schaden>(item => item.Id, id => item => item.InitiativeId == id),
+        Table.Of<Sperrzeit>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<Fahrgast>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<AuditLog>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<EmailOutbox>(item => item.Id, id => item => item.InitiativeId == id),
@@ -293,6 +294,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                 {
                     db.Wartungen.Add(new Wartungen { FahrzeugId = vehicle, InitiativeId = initiative, Ort = "Testwerkstatt", LetzterTermin = new DateTime(2026, 5, 1) });
                     db.Schaeden.Add(new Schaden { FahrzeugId = vehicle, InitiativeId = initiative, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1) });
+                    db.Sperrzeiten.Add(new Sperrzeit { FahrzeugId = vehicle, InitiativeId = initiative, Grund = "Testwerkstatt", Von = new DateTime(2026, 5, 1), Bis = new DateTime(2026, 5, 2) });
                     db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Testhinweis", Message = "Für eine Initiative", InitiativeId = initiative });
                     db.FahrtSerien.Add(new FahrtSerie { Regel = SerienRegel.Woechentlich, Wochentage = 1, Beginn = new DateTime(2026, 5, 4), Anzahl = 2, InitiativeId = initiative });
                     db.Mietanfragen.Add(new Mietanfrage

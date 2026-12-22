@@ -26,6 +26,9 @@ Für **Mietanfragen** (`Mietanfragen`, F16) gibt es noch keine Frist. Sie enthal
 und werden mit dem Konto des Gasts oder mit der Initiative gelöscht. Eine angenommene Anfrage steht außerdem als
 Vermietung im Kalender, die bleibt.
 
+Auch für **Sperrzeiten** (`Sperrzeiten`, F19) gibt es keine Frist. Sie nennen Fahrzeug, Zeitraum und Grund und sollen
+keine Namen enthalten, darauf weist das Formular hin. Gelöscht werden sie von Hand, mit dem Fahrzeug oder mit der Initiative.
+
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
 setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;

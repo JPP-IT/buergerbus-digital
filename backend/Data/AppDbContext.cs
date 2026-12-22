@@ -47,6 +47,7 @@ namespace BuergerbusAPI.Data
         public DbSet<Fahrzeug> Fahrzeuge { get; set; }
         public DbSet<Wartungen> Wartungen { get; set; }
         public DbSet<Schaden> Schaeden { get; set; }
+        public DbSet<Sperrzeit> Sperrzeiten { get; set; }
 
         // Fahrgäste
         public DbSet<Fahrgast> Fahrgaeste { get; set; }
@@ -128,6 +129,17 @@ namespace BuergerbusAPI.Data
                 .HasOne(s => s.Fahrzeug)
                 .WithMany(f => f.Schaeden)
                 .HasForeignKey(s => s.FahrzeugId);
+
+            // Fahrzeug -> Sperrzeiten (1:n), F19. They go with the vehicle.
+
+            modelBuilder.Entity<Sperrzeit>(entity =>
+            {
+                entity.ToTable("Sperrzeiten");
+                entity.Property(item => item.Grund).HasMaxLength(Sperrzeit.MaxGrundLength);
+                entity.HasIndex(item => new { item.FahrzeugId, item.Von });
+                entity.HasOne(item => item.Fahrzeug).WithMany().HasForeignKey(item => item.FahrzeugId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(item => item.Initiative).WithMany().HasForeignKey(item => item.InitiativeId);
+            });
 
             // Fahrt -> Teilstrecke (1:n)
 

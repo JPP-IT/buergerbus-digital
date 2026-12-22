@@ -271,11 +271,13 @@ public static class FahrzeugServiceEndpoints
 
             if (previous.InitiativeId != fahrzeug.InitiativeId)
             {
-                // Maintenance and damages belong to the vehicle and move with it.
+                // Maintenance, damages and the times it is blocked belong to the vehicle and move with it.
                 foreach (var wartung in await db.Wartungen.Where(w => w.FahrzeugId == id).ToListAsync())
                     wartung.InitiativeId = fahrzeug.InitiativeId;
                 foreach (var schaden in await db.Schaeden.Where(s => s.FahrzeugId == id).ToListAsync())
                     schaden.InitiativeId = fahrzeug.InitiativeId;
+                foreach (var sperrzeit in await db.Sperrzeiten.Where(s => s.FahrzeugId == id).ToListAsync())
+                    sperrzeit.InitiativeId = fahrzeug.InitiativeId;
             }
 
             await db.SaveChangesAsync();

@@ -308,9 +308,9 @@ public static partial class FahrtenEndpoints
 
     // Overlaps are allowed (F09). Without the confirmation of the planner nothing is saved and the answer lists
     // them, so the form can ask before saving.
-    private static IResult? OverlapRefusal(IReadOnlyCollection<RideOverlapDto> overlaps, bool confirmed)
+    private static IResult? OverlapRefusal(IReadOnlyCollection<RideOverlapDto> overlaps, bool confirmed, string? summary = null)
         => overlaps.Count == 0 || confirmed ? null : Results.Problem(
-            detail: RideConflictService.Summary(overlaps),
+            detail: summary ?? RideConflictService.Summary(overlaps),
             statusCode: StatusCodes.Status409Conflict,
             title: "Mögliche Überschneidung",
             extensions: new Dictionary<string, object?> { [OverlapsKey] = overlaps });

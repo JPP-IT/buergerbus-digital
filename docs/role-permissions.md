@@ -20,6 +20,7 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
 | `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
 | Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
+| Sperrzeiten der Fahrzeuge (F19), `GET /api/v1/blocked-periods` | ja, eintragen, ändern und löschen | nur lesen, ohne Grund | nein (403), als belegte Zeit im Kalender |
 | Mietanfragen (F16) | alle der Initiative, ändern, annehmen und ablehnen | nur die eigenen, in der Oberfläche nicht angeboten | stellen, nur die eigenen sehen |
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
@@ -57,12 +58,13 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die Fahrt dahinter. `GET /api/v1/vehicles/occupancy` liefert je Eintrag nur Fahrzeug, Beginn und Ende. Wer dort ein Feld ergänzt, zeigt es allen Gästen.
 
 - Entwürfe, stornierte Fahrten und Fahrten ohne Fahrzeug stehen nicht darin.
+- Eine Sperrzeit (F19) steht darin wie eine Fahrt. Ein Gast sieht also nur, dass das Fahrzeug belegt ist, nicht warum.
 - Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt nur bei älteren Fahrten. Haken ändern die geplanten Zeiten nicht mehr.
 - Die Oberfläche zeigt je Fahrzeug eine Farbe. Ein Klick auf einen Tag öffnet die Tagesansicht.
 
 ## Mietanfragen
 
-Gäste fragen ein Fahrzeug für einen genauen Zeitraum an, in dem es frei ist (F16). Die Disposition kann ihn ändern und muss ihn freigeben, erst dann ist das Fahrzeug gesperrt. Den Ablauf und die Regeln beschreibt [api-structure.md](api-structure.md#mietanfragen).
+Gäste fragen ein Fahrzeug für einen genauen Zeitraum an, in dem es frei ist (F16). Die Disposition kann ihn ändern und muss ihn freigeben, erst dann ist das Fahrzeug belegt. Den Ablauf und die Regeln beschreibt [api-structure.md](api-structure.md#mietanfragen).
 
 - Ein Gast sieht nur die eigenen Anfragen, ihren Stand und die Nachricht der Disposition, aber nicht, wer entschieden hat.
 - Ist das Fahrzeug belegt, nennt die Antwort nur die belegten Zeiten. Mehr als im Kalender erfährt ein Gast nicht.

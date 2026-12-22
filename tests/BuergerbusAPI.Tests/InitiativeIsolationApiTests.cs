@@ -293,7 +293,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     }
 
     [MariaDbFact]
-    public async Task VehicleMovedToAnotherInitiativeKeepsItsMaintenanceAndDamages()
+    public async Task VehicleMovedToAnotherInitiativeKeepsItsMaintenanceDamagesAndBlockedPeriods()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
@@ -309,6 +309,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             {
                 db.Wartungen.Add(new Wartungen { Fahrzeug = item, InitiativeId = api.Data.InitiativeA, Ort = "Testwerkstatt", LetzterTermin = new DateTime(2026, 5, 1) });
                 db.Schaeden.Add(new Schaden { Fahrzeug = item, InitiativeId = api.Data.InitiativeA, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1) });
+                db.Sperrzeiten.Add(new Sperrzeit { Fahrzeug = item, InitiativeId = api.Data.InitiativeA, Grund = "Testwerkstatt", Von = new DateTime(2026, 5, 1), Bis = new DateTime(2026, 5, 2) });
             }
 
             await db.SaveChangesAsync();
@@ -321,10 +322,13 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         await ApiAssert.StatusAsync(HttpStatusCode.OK, moved);
         Assert.Single((await dispatcher.GetFromJsonAsync<WartungDto[]>($"/api/v1/vehicles/{vehicleId}/maintenance"))!);
         Assert.Single((await dispatcher.GetFromJsonAsync<SchadenDto[]>($"/api/v1/vehicles/{vehicleId}/damages"))!);
+        Assert.Single((await dispatcher.GetFromJsonAsync<SperrzeitDto[]>("/api/v1/blocked-periods"))!, item => item.FahrzeugId == vehicleId);
         // The records of the other vehicles stay where they are.
         Assert.Equal([api.Data.InitiativeA], await api.WithDbAsync(db => db.Wartungen
             .Where(item => item.FahrzeugId == api.Data.VehicleA).Select(item => item.InitiativeId).Distinct().ToListAsync()));
         Assert.Equal([api.Data.InitiativeA], await api.WithDbAsync(db => db.Schaeden
+            .Where(item => item.FahrzeugId == api.Data.VehicleA).Select(item => item.InitiativeId).Distinct().ToListAsync()));
+        Assert.Equal([api.Data.InitiativeA], await api.WithDbAsync(db => db.Sperrzeiten
             .Where(item => item.FahrzeugId == api.Data.VehicleA).Select(item => item.InitiativeId).Distinct().ToListAsync()));
     }
 
