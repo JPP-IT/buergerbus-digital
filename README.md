@@ -284,6 +284,8 @@ Sichere die bestehende Datenbank und `.env`, und halte den bisherigen Compose-Pr
 
 Übernimm `FRONTEND_URL`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` und `CORS_ALLOWED_ORIGINS` passend zur öffentlichen Domain. Für neue Installationen erzeugt der Assistent diese zusammengehörigen Werte. Konfigurationsbeispiele liegen in `.env.example` und `.env.production.example`.
 
+`SEED_ADMIN_PASSWORD` braucht mindestens 8 Zeichen, auch wenn das Admin-Konto längst besteht. Mit einem kürzeren Wert in `.env` bricht `./start.sh` ab, bevor etwas geändert wird. Trage dann einen längeren Wert ein. Das Passwort des bestehenden Kontos bleibt, wie es ist.
+
 ---
 
 
