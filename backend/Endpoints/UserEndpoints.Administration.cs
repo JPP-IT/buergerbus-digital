@@ -4,7 +4,6 @@ using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
-using System.Net.Mail;
 using System.Text;
 
 namespace BuergerbusAPI.Endpoints;
@@ -56,13 +55,9 @@ public static partial class UserEndpoints
             var name = request.Name.Trim();
             var email = request.Email.Trim();
 
-            try
+            if ((InputRules.RejectLength("Name", name, InputRules.UsernameLength) ?? InputRules.RejectEmail(email)) is { } refusal)
             {
-                _ = new MailAddress(email);
-            }
-            catch
-            {
-                return Results.BadRequest("E-Mail ist ungültig.");
+                return Results.BadRequest(refusal);
             }
 
             var normalizedEmail = email.ToLowerInvariant();
@@ -359,6 +354,11 @@ public static partial class UserEndpoints
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
             {
+                if (InputRules.RejectLength("Benutzername", username, InputRules.UsernameLength) is { } nameTooLong)
+                {
+                    return Results.BadRequest(nameTooLong);
+                }
+
                 if (IsEmailOfAnotherPerson(username, user.Email))
                 {
                     return Results.BadRequest(NameIsOtherEmailMessage);
@@ -368,6 +368,22 @@ public static partial class UserEndpoints
                 {
                     return Results.BadRequest("Benutzername ist bereits vergeben.");
                 }
+            }
+
+            // The page has one input for both remarks, so either of the stored ones counts as unchanged.
+            string?[] storedRemarks = [user.Bemerkung, user.Fahrer?.Bemerkung];
+            var tooLong = InputRules.RejectLength("Vorname", request.Vorname, InputRules.TextLength, user.Vorname)
+                ?? InputRules.RejectLength("Nachname", request.Nachname, InputRules.TextLength, user.Nachname)
+                ?? InputRules.RejectLength("Straße", request.Strasse, InputRules.TextLength, user.Strasse)
+                ?? InputRules.RejectLength("Postleitzahl", request.Postleitzahl, InputRules.ShortTextLength, user.Postleitzahl)
+                ?? InputRules.RejectLength("Ort", request.Ort, InputRules.TextLength, user.Ort)
+                ?? InputRules.RejectLength("Führerscheinklasse", request.Fuehrerscheinklasse, InputRules.ShortTextLength, user.Fuehrerscheinklasse)
+                ?? InputRules.RejectLength("Telefonnummer", request.Telefonnummer, InputRules.ShortTextLength, user.Telefonnummer)
+                ?? InputRules.RejectLength("Bemerkung", request.Bemerkung, InputRules.RemarkLength, storedRemarks)
+                ?? InputRules.RejectLength("Bemerkung zum Fahrerprofil", request.Fahrer?.Bemerkung, InputRules.RemarkLength, storedRemarks);
+            if (tooLong is not null)
+            {
+                return Results.BadRequest(tooLong);
             }
 
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
@@ -451,6 +467,7 @@ public static partial class UserEndpoints
         })
         .Accepts<UpdateUserProfileRequest>("application/json")
         .Produces<UserProfileDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound)
         .RequireAuthorization();
 

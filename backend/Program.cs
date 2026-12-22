@@ -34,6 +34,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 ValidateJwtConfiguration(builder);
 
+// Everything the application accepts is text, so no request needs more. The default would be 30 MB.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
+
 var rawConnectionString = builder.Configuration.GetConnectionString("Default");
 var connectionString = ExpandEnvPlaceholders(rawConnectionString);
 var serverVersion = ResolveMySqlServerVersion();

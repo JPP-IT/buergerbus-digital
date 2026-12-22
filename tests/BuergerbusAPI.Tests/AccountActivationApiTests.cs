@@ -230,17 +230,14 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         Assert.False(await HasMailAsync(account.Email));
     }
 
-    // A name longer than the recipient column makes the mail fail while everything else could be saved.
-    private static string NameThatBreaksTheMail() => $"{Guid.NewGuid():N}{new string('x', 169)}";
-
     [MariaDbFact]
     public async Task NoAccountIsCreatedWithoutItsInvitation()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         const string email = "ohne-einladung@example.invalid";
 
-        using var response = await admin.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
-            NameThatBreaksTheMail(), email, api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA));
+        using var response = await api.WithoutMailToAsync(email, () => admin.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
+            "Test Ohne Einladung", email, api.Data.RoleIds[AuthUtils.FahrerRole], api.Data.InitiativeA)));
 
         await ApiAssert.StatusAsync(HttpStatusCode.InternalServerError, response);
         Assert.Contains("nicht angelegt", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
@@ -250,13 +247,10 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
     [MariaDbFact]
     public async Task FailedInvitationLeavesNothingBehind()
     {
-        var (id, _, _) = await api.InviteAsync();
-        var name = NameThatBreaksTheMail();
-        await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Nutzername, name)));
+        var (id, email, _) = await api.InviteAsync();
         var admin = await api.ClientAsync(TestAccounts.AdminA);
 
-        using var response = await admin.PostAsync(InvitationPath(id), null);
+        using var response = await api.WithoutMailToAsync(email, () => admin.PostAsync(InvitationPath(id), null));
 
         await ApiAssert.StatusAsync(HttpStatusCode.InternalServerError, response);
         Assert.Contains("nicht erzeugt", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());

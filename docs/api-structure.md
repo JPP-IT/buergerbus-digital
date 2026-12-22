@@ -61,6 +61,17 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 `tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
 
+## Höchstlängen
+
+Fehlt eine Pflichtangabe oder ist ein Text zu lang, antwortet die API mit `400` und nennt das Feld. Die Längen stehen in `InputRules` und für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben, ältere Einträge mit längeren Texten lassen sich also weiter speichern.
+
+| Bereich | Pflichtangaben | Höchstens Zeichen |
+| --- | --- | --- |
+| Konto anlegen | Name, E-Mail, Rolle, Initiative | Name 100, E-Mail 254 |
+| Profil ändern | Benutzername | Benutzername 100; Bemerkung 1000; Postleitzahl, Telefonnummer und Führerscheinklasse 50; Vorname, Nachname, Straße und Ort 200 |
+
+Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammern.
+
 ## Bereinigungen
 
 - Entfernt: die fünf unversionierten `/api/initiatives`-Aliasse. Die Verwaltungsoperationen liegen ausschließlich unter `/api/v1/admin/initiatives`.

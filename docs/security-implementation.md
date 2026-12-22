@@ -62,7 +62,8 @@ Eine abgelehnte Anmeldung antwortet immer mit demselben Text. Sie prüft auch im
 ohne nutzbares Konto gegen einen Ersatzwert. „Passwort vergessen“ antwortet sofort und sucht das Konto
 erst danach im Hintergrund (`BackgroundWork`). So verrät auch die Antwortzeit nicht, ob es das Konto gibt.
 
-Login, Passwort vergessen und Links nehmen Anfragen bis 16 KB an, größere beantwortet die API mit 413.
+Login, Passwort vergessen und Links nehmen Anfragen bis 16 KB an, alle übrigen Endpunkte bis 1 MB
+(`Program.cs`). Größere beantwortet die API mit 413.
 
 Als Client-Adresse dient die IP-Adresse der Gegenstelle. Bei IPv6 zählt das /64-Netz zusammen, weil
 ein Anschluss meist ein ganzes solches Netz hat. Hinter einem Reverse Proxy
@@ -139,6 +140,9 @@ Das Zugriffsprotokoll des Frontend-Nginx nennt nur Zeit, Adresse ohne Abfragetei
 Fehlerprotokoll von Nginx enthält bei einer Störung die ganze Anfrage samt Client-Adresse. Docker hält je
 Container höchstens fünf Protokolldateien mit je 10 MB vor. Für einen eigenen TLS-Proxy davor gelten
 dessen Einstellungen.
+
+Das Änderungsprotokoll in der Datenbank übernimmt von jedem Text höchstens 500 Zeichen (`AuditService`). Wie
+lang Angaben zu Konten sein dürfen, steht in [api-structure.md](api-structure.md#höchstlängen).
 
 ## Noch erforderliche Ausbaustufen
 
