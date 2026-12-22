@@ -80,6 +80,12 @@ Wer einen fremden Dienst einbindet, ergänzt ihn in `frontend/nginx.conf`. Die A
 Adresse erreichbar sein wie die Oberfläche, so richtet `./start.sh` es ein. Auf dem Entwicklungsserver von
 Vite gilt die Regel nicht.
 
+## Rechte der Container
+
+Backend und Frontend laufen in Staging und Production ohne root und ohne Sonderrechte des Betriebssystems.
+Sie und die Datenbank können sich auch keine weiteren Rechte holen (`no-new-privileges`). Der Port 80 im
+Frontend-Container braucht deshalb Docker ab Version 20.10. Die Datenbank ist nur im Docker-Netz erreichbar.
+
 ## Start nur mit eigenen Werten
 
 Die Konfigurationsvorlagen stehen in einem öffentlichen Repository. Wer den Schlüssel für die Tokens
