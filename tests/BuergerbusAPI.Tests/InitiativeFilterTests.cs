@@ -31,6 +31,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Table.Of<RefreshSession>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Fahrten>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<FahrtSerie>(item => item.Id, id => item => item.InitiativeId == id),
+        Table.Of<Mietanfrage>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<FahrtTeilnehmer>(item => item.Id, id => item => item.Fahrt!.InitiativeId == id),
         Table.Of<Teilstrecke>(item => item.Id, id => item => item.Fahrt!.InitiativeId == id),
         Table.Of<Fahrzeug>(item => item.Id, id => item => item.InitiativeId == id),
@@ -286,7 +287,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
 
             await Api.InviteAsync(TestAccounts.InitiativeA);
             await Api.InviteAsync(TestAccounts.InitiativeB);
-            await Api.WithDbAsync(db =>
+            await Api.WithDbAsync(async db =>
             {
                 foreach (var (initiative, vehicle) in new[] { (Api.Data.InitiativeA, Api.Data.VehicleA), (Api.Data.InitiativeB, Api.Data.VehicleB) })
                 {
@@ -294,10 +295,15 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                     db.Schaeden.Add(new Schaden { FahrzeugId = vehicle, InitiativeId = initiative, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1) });
                     db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Testhinweis", Message = "Für eine Initiative", InitiativeId = initiative });
                     db.FahrtSerien.Add(new FahrtSerie { Regel = SerienRegel.Woechentlich, Wochentage = 1, Beginn = new DateTime(2026, 5, 4), Anzahl = 2, InitiativeId = initiative });
+                    db.Mietanfragen.Add(new Mietanfrage
+                    {
+                        InitiativeId = initiative, FahrzeugId = vehicle, GastId = await db.Benutzer.Where(user => user.InitiativeId == initiative).Select(user => user.Id).FirstAsync(),
+                        Von = new DateTime(2026, 5, 4, 9, 0, 0), Bis = new DateTime(2026, 5, 4, 17, 0, 0), Zweck = "Testzweck", Personenzahl = 5, Mieter = "Testmieter", Telefon = "0000 000000"
+                    });
                 }
 
                 db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Testhinweis", Message = "Für alle Initiativen" });
-                return db.SaveChangesAsync();
+                return await db.SaveChangesAsync();
             });
         }
 
