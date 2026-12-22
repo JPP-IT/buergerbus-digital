@@ -63,6 +63,9 @@ public static partial class UserEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LockAccountRulesAsync(db);
+
             // Benutzer inklusive aktueller Rollen und optionalem Fahrer-Datensatz laden
             var user = await db.Benutzer
                 .Include(u => u.BenutzerRollen)
@@ -145,6 +148,14 @@ public static partial class UserEndpoints
                     return Results.BadRequest("Rolle ist ungültig.");
                 }
             }
+
+            var losesAdminRole = previousRoles.Contains("admin") && !normalizedRoles.Contains("admin");
+            if (losesAdminRole && !await db.Benutzer.AcrossInitiatives().AnyAsync(other => other.Id != id && other.Aktiv
+                && other.BenutzerRollen.Any(br => br.Rolle!.Rollenname == AuthUtils.AdminRole)))
+            {
+                return Results.BadRequest("Der letzte aktive Admin kann die Admin-Rolle nicht abgeben.");
+            }
+
             // Rollen entfernen, die nicht mehr in der neuen Rollenliste enthalten sind
             user.BenutzerRollen.RemoveAll(br =>
                 br.Rolle is null || !normalizedRoles.Contains(br.Rolle.Rollenname.ToLowerInvariant()));
@@ -203,7 +214,6 @@ public static partial class UserEndpoints
             user.AktiveRolle = RolePriorityResolver.ResolveHighestRole(
                 user.BenutzerRollen.Select(br => br.Rolle?.Rollenname));
             // Rollenänderungen und Fahrerstatus dauerhaft speichern, nur zusammen mit dem Protokolleintrag
-            await using var transaction = await db.Database.BeginTransactionAsync();
             await db.SaveChangesAsync();
 
             if (rolesChanged)

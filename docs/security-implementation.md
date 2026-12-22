@@ -131,6 +131,10 @@ Nutzerliste und Profil zeigen den Kontostatus: „Eingeladen“ (noch kein Passw
 oder „Inaktiv“ (deaktiviert). Eingeladenen schickt `POST /api/v1/users/{id}/invitation` eine neue
 Einladung. Das dürfen Administration und Disposition, die Disposition nur in der eigenen Initiative.
 
+Name und E-Mail-Adresse gibt es über alle Initiativen hinweg nur einmal, und der letzte aktive Admin kann
+die Admin-Rolle nicht abgeben. Damit das auch bei gleichzeitigen Anfragen gilt, holen Anlegen, Umbenennen
+und Rollenänderung vor der Prüfung dieselbe Sperre (`LockAccountRulesAsync`).
+
 ## Antworten und Protokolle
 
 Alle Antworten der API tragen `Cache-Control: no-store`, damit auf einem gemeinsam genutzten Rechner keine

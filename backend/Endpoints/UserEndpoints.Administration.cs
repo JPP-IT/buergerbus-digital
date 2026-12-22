@@ -63,6 +63,9 @@ public static partial class UserEndpoints
             var normalizedEmail = email.ToLowerInvariant();
             var normalizedUsername = name.ToLowerInvariant();
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LockAccountRulesAsync(db);
+
             var emailExists = await IsLoginNameInUseAsync(db, normalizedEmail);
             if (emailExists)
             {
@@ -117,8 +120,6 @@ public static partial class UserEndpoints
                     return Results.Forbid();
                 }
             }
-
-            await using var transaction = await db.Database.BeginTransactionAsync();
 
             var user = new Benutzer
             {
@@ -186,6 +187,10 @@ public static partial class UserEndpoints
         .ProducesProblem(StatusCodes.Status500InternalServerError)
         .RequireAuthorization();
     }
+
+    // Names and admins are counted before saving. Whoever does that takes this lock first and keeps it until the commit.
+    private static Task LockAccountRulesAsync(AppDbContext db)
+        => db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
 
     // The login accepts e-mail or name, so neither may occur in another account of any initiative.
     private static Task<bool> IsLoginNameInUseAsync(AppDbContext db, string normalizedName, int? exceptUserId = null)
@@ -351,6 +356,8 @@ public static partial class UserEndpoints
 
             var username = request.Username.Trim();
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
+
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
             {
@@ -364,6 +371,7 @@ public static partial class UserEndpoints
                     return Results.BadRequest(NameIsOtherEmailMessage);
                 }
 
+                await LockAccountRulesAsync(db);
                 if (await IsLoginNameInUseAsync(db, username.ToLowerInvariant(), exceptUserId: id))
                 {
                     return Results.BadRequest("Benutzername ist bereits vergeben.");
@@ -447,6 +455,7 @@ public static partial class UserEndpoints
 
             // Änderungen dauerhaft in der Datenbank speichern
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             if (previousActive != user.Aktiv)
             {
