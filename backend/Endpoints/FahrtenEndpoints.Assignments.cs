@@ -68,9 +68,9 @@ public static partial class FahrtenEndpoints
             {
                 await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // swallow errors to keep behavior consistent
+                LogFailedMail(httpContext, exception, fahrt.Id);
             }
 
             return Results.Ok("Fahrer wurde zugewiesen.");
@@ -187,9 +187,9 @@ public static partial class FahrtenEndpoints
             {
                 await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // do not fail operation on email errors
+                LogFailedMail(httpContext, exception, fahrt.Id);
             }
 
             return Results.Ok(new

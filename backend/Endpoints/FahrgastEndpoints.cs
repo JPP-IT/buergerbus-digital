@@ -343,6 +343,8 @@ public static class FahrgastEndpoints
             // An older form still has the data that is deleted now.
             await FahrtenEndpoints.ChangeRidesAsync(db, audit, "PassengerDataDeleted", AuthUtils.GetUserId(principal),
                 ride => ride.Teilnehmer.Any(passenger => passenger.FahrgastId == id), new FahrtenEndpoints.RideChange("Fahrgastdaten gelöscht"));
+            // Without the name, which must not stay in the log longer than here.
+            await audit.WriteAsync("Deleted", "Passenger", "Success", AuthUtils.GetUserId(principal), id.ToString(), fahrgast.InitiativeId);
             await db.Database.CommitTransactionAsync();
 
             return Results.Ok("Fahrgast wurde deaktiviert und anonymisiert.");

@@ -116,6 +116,7 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Bei einer Serie zählt zusätzlich der Stand aller Termine, die geändert oder gelöscht werden. Der Hinweis nennt diese Termine.
 - Zwei Fahrer übernehmen dieselbe Fahrt: Der erste bekommt sie, der zweite einen Hinweis. Wer die Fahrt schon hat, bekommt noch einmal dieselbe Antwort.
 - Wird ein Fahrzeug, ein Fahrerkonto oder ein Stammgast gelöscht, zählt das als Änderung jeder betroffenen Fahrt. Verliert eine Fahrt dabei ihren Fahrer, ist sie wieder offen. Das gilt auch für Fahrten einer anderen Initiative, aus der das Fahrzeug oder der Stammgast stammt. Ihr Eintrag im Protokoll gehört zur Initiative der Fahrt.
+- Das Löschen eines Stammgasts steht immer auch selbst im Änderungsprotokoll (`Deleted`, `Passenger`), mit seiner Nummer und ohne Namen, auch wenn er in keiner Fahrt war.
 - Ohne neuen Stand bleibt die nächtliche Anonymisierung. Ältere Formulare lehnt der Server hier am Fahrgast ab.
 - Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
 

@@ -88,9 +88,9 @@ public static partial class FahrtenEndpoints
                         await tripEmailService.SendTripDriverAssignedEmailAsync(ride, assignedDriver, httpContext.User);
                     }
                 }
-                catch (Exception)
+                catch (Exception exception)
                 {
-                    // Swallow to avoid breaking the primary operation
+                    LogFailedMail(httpContext, exception, ride.Id);
                 }
             }
 
@@ -193,9 +193,9 @@ public static partial class FahrtenEndpoints
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // Do not fail the request if email notification fails
+                LogFailedMail(httpContext, exception, ride.Id);
             }
 
             return Results.Ok(saved);
@@ -280,6 +280,12 @@ public static partial class FahrtenEndpoints
 
         return IsThemeRide(ride.Fahrttyp) ? "Themenfahrt" : "Offen";
     }
+
+    // The ride is stored, so a mail that fails does not fail the request. Only the id of the ride, no names or addresses.
+    private static void LogFailedMail(HttpContext httpContext, Exception exception, int rideId)
+        => httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger(nameof(FahrtenEndpoints))
+            .LogError(exception, "Fahrt {RideId}: Die Mail an den Fahrer konnte nicht vorbereitet werden.", rideId);
 
     private static void ApplyRideMetadata(Fahrten ride, FahrtMetaDto meta)
     {
