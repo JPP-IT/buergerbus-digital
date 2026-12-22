@@ -224,6 +224,10 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Admin-Rechte            | Admin hat Zugriff auf Adminbereiche    | ⬜       |           |
 | Disponent-Rechte        | Disponent sieht nur zulässige Bereiche | ⬜       |           |
 | Fahrer-Rechte           | Fahrer hat keine Verwaltungsrechte     | ⬜       |           |
+| Abwesenheit im eigenen Profil | Ein Fahrer trägt unter „Profil“ Art und Zeitraum ein, ändert und löscht sie; die Uhrzeiten sind freiwillig, ohne sie gilt der ganze Tag; die Disposition sieht sie unter „Fahrerinfos“ | ⬜ | F04.2, automatisiert getestet |
+| Abwesenheit durch die Disposition | Unter „Fahrerinfos“ trägt die Disposition eine Abwesenheit für einen Fahrer ein, er sieht sie in seinem Profil und kann sie ändern | ⬜ | F04.2, automatisiert getestet |
+| Abwesenheiten je Rolle | Fahrer sehen nur die eigenen, Disponenten die ihrer Initiative, Gäste keine; das Änderungsprotokoll nennt die Art nicht | ⬜ | F04.2, automatisiert getestet |
+| Doppelte Abwesenheit | Überschneidet sich ein Zeitraum mit einer eingetragenen Abwesenheit, wird er abgelehnt, die Meldung nennt den eingetragenen und die Eingaben bleiben stehen | ⬜ | F04.2, automatisiert getestet |
 | Fremdes Profil anzeigen | Admin kann Profile öffnen              | ⬜       |           |
 | Fremdes Profil löschen  | Admin kann fremdes Profil löschen      | ⬜       |           |
 | Eigenes Profil löschen  | Wird verhindert oder nicht angeboten   | ⬜       |           |

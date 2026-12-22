@@ -11,6 +11,7 @@
 - `GET /api/v1/drivers?initiativeId={id}` filters `Fahrer` through `Fahrer.Benutzer.InitiativeId` in the database.
 - The dashboard requests drivers and known passengers with its active initiative ID. It clears these lists on a switch and closes any open ride dialog.
 - Ride writes in `ValidateRideWriteAsync` already verify that the assigned driver and referenced regular passengers belong to the ride initiative. A driver from another initiative is rejected even if an API request is manipulated.
+- `GET /api/v1/absences?initiativeId={id}` returns the absences of the drivers of one initiative. A new absence takes the initiative of the driver's account.
 
 ## Authorization
 

@@ -257,6 +257,9 @@ export function rentalRequest(id: number, day: string, overrides: Record<string,
 
 type RentalRequest = ReturnType<typeof rentalRequest>
 
+// F04: when the driver cannot drive. A whole day ends at midnight of the next one.
+export type Absence = { id: number; fahrerId: number; von: string; bis: string; art: string }
+
 // A day of the calendar a number of days from today.
 export function dayFromToday(days: number) {
   const [year, month, day] = today().split('-').map(Number)
@@ -277,6 +280,8 @@ export type MockApi = {
   // F16: when the vehicle is needed, and what guests have asked for, newest first.
   occupancy: { fahrzeugId: number; von: string; bis: string }[]
   rentalRequests: RentalRequest[]
+  // F04: the absences of the only driver, in order.
+  absences: Absence[]
 }
 
 export const colleague = 'Vera Vertretung'
@@ -309,6 +314,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     deleteRide,
     occupancy: [],
     rentalRequests: [],
+    absences: [],
   }
 
   const json = (route: Route, body: unknown, status = 200) =>
@@ -389,6 +395,27 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
         fahrtId: isAccepted ? 700 + target.id : null,
       })
       return json(route, target)
+    }
+
+    if (role !== 'gast') {
+      const inOrder = () => state.absences.sort((a, b) => a.von.localeCompare(b.von))
+      const single = pathname.match(/^\/api\/v1\/absences\/(\d+)$/)
+      if (key === 'GET /api/v1/absences') return json(route, inOrder())
+      if (single && !state.absences.some(({ id }) => id === Number(single[1]))) return json(route, 'Diese Abwesenheit gibt es nicht mehr.', 404)
+      if (single && method === 'DELETE') {
+        state.absences = state.absences.filter(({ id }) => id !== Number(single[1]))
+        return route.fulfill({ status: 204 })
+      }
+      if (single && method === 'PUT' || key === 'POST /api/v1/drivers/7/absences') {
+        const sent = request.postDataJSON() as Omit<Absence, 'id' | 'fahrerId'>
+        const id = single ? Number(single[1]) : 900 + state.absences.length
+        if (state.absences.some(entry => entry.id !== id && entry.von < sent.bis && entry.bis > sent.von)) {
+          return json(route, 'In dieser Zeit ist schon eine Abwesenheit eingetragen.', 409)
+        }
+        const saved = { id, fahrerId: 7, ...sent }
+        state.absences = [...state.absences.filter(entry => entry.id !== id), saved]
+        return json(route, saved)
+      }
     }
 
     // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.

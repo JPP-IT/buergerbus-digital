@@ -129,6 +129,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrer anlegen
 * Fahrer verwalten
 * Fahrer Fahrten zuordnen
+* Abwesenheiten der Fahrer eintragen
 
 ### Fahrzeugverwaltung
 

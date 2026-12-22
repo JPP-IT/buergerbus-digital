@@ -23,6 +23,10 @@ Für **Mietanfragen** (`Mietanfragen`, F16) gibt es noch keine Frist. Sie enthal
 und werden mit dem Konto des Gasts oder mit der Initiative gelöscht. Eine angenommene Anfrage steht außerdem als
 Vermietung im Kalender, die bleibt.
 
+Auch für **Abwesenheiten der Fahrer** (`Abwesenheiten`, F04) gibt es noch keine Frist. Vergangene zeigt die Oberfläche
+nicht mehr, sie bleiben aber gespeichert, auch mit der Art „Krank“. Gelöscht werden sie mit dem Konto des Fahrers oder
+mit der Initiative.
+
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
 setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;

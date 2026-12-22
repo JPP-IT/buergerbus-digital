@@ -66,6 +66,12 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
         new("GET /api/v1/drivers", PlannersAndDrivers) { Query = of => $"initiativeId={of.InitiativeId}" },
 
+        // Drivers reach only the absences of their own, see DriverAbsenceApiTests.
+        new("GET /api/v1/absences", PlannersAndDrivers) { Query = of => $"initiativeId={of.InitiativeId}" },
+        new("POST /api/v1/drivers/{driverId:int}/absences", PlannersAndDrivers) { Path = [of => Task.FromResult($"{of.DriverId}")], Body = of => of.NewAbsence() },
+        new("PUT /api/v1/absences/{id:int}", PlannersAndDrivers) { Path = [of => of.AbsenceAsync()], Body = of => of.NewAbsence() },
+        new("DELETE /api/v1/absences/{id:int}", PlannersAndDrivers) { Path = [of => of.AbsenceAsync()] },
+
         new("GET /api/v1/vehicles", Everybody),
         new("GET /api/v1/vehicles/occupancy", Everybody),
         new("POST /api/v1/vehicles", Planners) { Body = Vehicle },
@@ -345,6 +351,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
     private sealed class Sample(SeededApiFixture api, TestAccount caller, string callerEmail, string initiativeKey)
     {
         private static int lastDay;
+        private static int lastAbsence;
 
         public int InitiativeId => api.Data.InitiativeId(initiativeKey);
 
@@ -391,6 +398,22 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             Vorname = "Testgast", Nachname = "Rechte", Adresse = "Teststraße 1, 00000 Testort", Aktiv = true,
             AngelegtAm = DateTime.UtcNow, InitiativeId = InitiativeId
         }, passenger => passenger.Id);
+
+        // Every absence gets its own hours, because those of a driver must not overlap.
+        public SaveAbwesenheitRequest NewAbsence()
+        {
+            var from = RideTimes.LocalNow().Date.AddDays(1 + Interlocked.Increment(ref lastAbsence)).AddHours(9);
+            return new SaveAbwesenheitRequest(from, from.AddHours(8), AbwesenheitsArt.Urlaub);
+        }
+
+        public Task<string> AbsenceAsync()
+        {
+            var absence = NewAbsence();
+            return AddAsync(new Abwesenheit
+            {
+                FahrerId = DriverId, InitiativeId = InitiativeId, Von = absence.Von, Bis = absence.Bis, Art = AbwesenheitsArt.Urlaub
+            }, item => item.Id);
+        }
 
         // Every ride gets its own day, so drivers and vehicles never overlap.
         public CreateFahrtRequest NewRide(int? driverId = null)

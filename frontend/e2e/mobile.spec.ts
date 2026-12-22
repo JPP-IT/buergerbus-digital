@@ -1070,6 +1070,118 @@ test.describe('F15 slow network and details', () => {
   })
 })
 
+test.describe('F04 absences', () => {
+  // As the page writes a day, "Di., 12.01.2027".
+  const shown = (isoDate: string) => {
+    const [year, month, day] = isoDate.split('-').map(Number)
+    return new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(year, month - 1, day))
+  }
+
+  test('a driver enters, changes and deletes an absence in the own profile', { tag: '@F04' }, async ({ page }) => {
+    const [first, last, later] = [dayFromToday(3), dayFromToday(5), dayFromToday(8)]
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    const section = page.getByRole('region', { name: 'Abwesenheiten' })
+    await expect(section).toContainText('Es ist keine Abwesenheit eingetragen.')
+
+    const add = section.getByRole('button', { name: 'Abwesenheit eintragen' })
+    await add.click()
+    await expect(section.getByLabel('Art')).toBeFocused()
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(section.getByRole('alert')).toHaveText('Bitte wähle eine Art aus.')
+    await section.getByLabel('Art').selectOption('Urlaub')
+    await section.getByLabel('Datum von').fill(first)
+    // The last day follows the first one.
+    await expect(section.getByLabel('Datum bis')).toHaveValue(first)
+    await section.getByLabel('Datum bis').fill(last)
+    await expectMobileLayout(page)
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+
+    await expect(section.getByRole('status')).toHaveText('Die Abwesenheit wurde eingetragen.')
+    await expect(add).toBeFocused()
+    expect(api.absences).toEqual([{ id: 900, fahrerId: 7, von: `${first}T00:00:00`, bis: `${dayFromToday(6)}T00:00:00`, art: 'Urlaub' }])
+    const entry = section.getByRole('listitem')
+    await expect(entry).toContainText(`${shown(first)} bis ${shown(last)}`)
+    await expectMobileLayout(page)
+
+    await entry.getByRole('button', { name: /^Bearbeiten/ }).click()
+    await expect(section.getByLabel('Datum bis')).toHaveValue(last)
+    await section.getByLabel('Datum bis').fill(later)
+    await section.getByLabel('Uhrzeit bis (optional): Stunde').selectOption('12')
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(entry).toContainText(`${shown(first)} bis ${shown(later)}, 12:00 Uhr`)
+
+    // A time can be added and taken away again, each on its own.
+    await entry.getByRole('button', { name: /^Bearbeiten/ }).click()
+    await expect(section.getByLabel('Uhrzeit bis (optional): Stunde')).toHaveValue('12')
+    await section.getByLabel('Uhrzeit bis (optional): Stunde').selectOption('')
+    await section.getByLabel('Uhrzeit von (optional): Stunde').selectOption('09')
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(entry).toContainText(`${shown(first)}, 09:00 Uhr bis ${shown(later)}`)
+
+    await entry.getByRole('button', { name: /^Löschen/ }).click()
+    await page.getByRole('dialog', { name: 'Abwesenheit löschen?' }).getByRole('button', { name: 'Löschen' }).click()
+    await expect(section.getByRole('status')).toHaveText('Die Abwesenheit wurde gelöscht.')
+    await expect(section).toContainText('Es ist keine Abwesenheit eingetragen.')
+    await expect(add).toBeFocused()
+    expect(api.absences).toEqual([])
+  })
+
+  test('a refused absence keeps the entries and shows what is in the way', { tag: '@F04' }, async ({ page }) => {
+    const day = dayFromToday(3)
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    const section = page.getByRole('region', { name: 'Abwesenheiten' })
+    await expect(section).toContainText('Es ist keine Abwesenheit eingetragen.')
+    // The disposition enters the same day meanwhile.
+    api.absences = [{ id: 1, fahrerId: 7, von: `${day}T00:00:00`, bis: `${dayFromToday(4)}T00:00:00`, art: 'Fortbildung' }]
+
+    await section.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+    await section.getByLabel('Art').selectOption('Krank')
+    await section.getByLabel('Datum von').fill(day)
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+
+    await expect(section.getByRole('alert')).toHaveText('In dieser Zeit ist schon eine Abwesenheit eingetragen.')
+    await expect(section.getByLabel('Art')).toHaveValue('Krank')
+    await expect(section.getByRole('listitem')).toContainText('Fortbildung')
+  })
+
+  test('the disposition enters an absence of a driver', { tag: '@F04' }, async ({ page }) => {
+    const [first, last] = [dayFromToday(-1), dayFromToday(2)]
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    const open = page.getByRole('button', { name: 'Abwesenheiten von Erika Beispiel' })
+    await expect(page.getByText('Keine eingetragen').filter({ visible: true })).toBeVisible()
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
+    await dialog.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+    await dialog.getByLabel('Art').selectOption('Krank')
+    // It has started already.
+    await dialog.getByLabel('Datum von').fill(first)
+    await dialog.getByLabel('Datum bis').fill(last)
+    await expectMobileLayout(page)
+    // A key pressed by mistake does not throw away the entries.
+    await page.keyboard.press('Escape')
+    await dialog.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(dialog.getByRole('listitem')).toContainText('Zurzeit')
+    await expectMobileLayout(page)
+
+    await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(open).toBeFocused()
+    const summary = page.getByText(`${shown(first)} bis ${shown(last)}`).filter({ visible: true })
+    await expect(summary).toBeVisible()
+    await expectMobileLayout(page)
+  })
+
+  test('without the role of a driver the own profile has no absences', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    await expect(page.getByRole('heading', { name: 'Abwesenheiten' })).toHaveCount(0)
+  })
+})
+
 test.describe('F16 rental requests', () => {
   async function fillPeriod(form: Locator, day: string) {
     await form.getByLabel('Datum von').fill(day)

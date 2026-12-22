@@ -1,8 +1,14 @@
-﻿import { type ReactNode, useEffect, useState } from 'react'
+﻿import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { CircleUserRound, Menu, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { FahrerListItem } from '../types/FahrerListItem'
+import type { Absence } from '../types/Absence'
+import { getAbsences } from '../services/absenceApi'
 import { getAllFahrer } from '../services/fahrerList'
+import { AbsenceSection } from '../features/absences/components/AbsenceSection'
+import { AbsenceSummary } from '../features/absences/components/AbsenceSummary'
+import { DialogFrame } from '../components/dialogs/DialogFrame'
+import { ui } from '../design/ui'
 import UserMenuButton from '../components/UserMenuButton'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { useInitiative } from '../context/InitiativeContext'
@@ -17,6 +23,10 @@ function FahrerinfosPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  // Missing until they are loaded: "nothing entered" would be wrong then.
+  const [absences, setAbsences] = useState<Absence[] | null>(null)
+  const [absenceError, setAbsenceError] = useState<string | null>(null)
+  const [selectedDriver, setSelectedDriver] = useState<FahrerListItem | null>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -49,6 +59,25 @@ function FahrerinfosPage() {
     }
   }, [activeInitiativeId, canManageInitiatives])
 
+  const lastLoad = useRef(0)
+  const loadAbsences = useCallback(async () => {
+    // The answer for the initiative before must not come after the one for this.
+    const load = ++lastLoad.current
+    if (canManageInitiatives && activeInitiativeId == null) return
+    try {
+      const loaded = await getAbsences({ initiativeId: activeInitiativeId })
+      if (load !== lastLoad.current) return
+      setAbsences(loaded)
+      setAbsenceError(null)
+    } catch (caught) {
+      if (load !== lastLoad.current) return
+      setAbsences(null)
+      setAbsenceError(caught instanceof Error ? caught.message : 'Die Abwesenheiten konnten nicht geladen werden.')
+    }
+  }, [activeInitiativeId, canManageInitiatives])
+
+  useEffect(() => { void loadAbsences() }, [loadAbsences])
+
   function closeSideMenu() {
     setIsSideMenuOpen(false)
   }
@@ -60,7 +89,7 @@ function FahrerinfosPage() {
     }
 
     return (
-      <a className="break-words font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
+      <a className="inline-flex min-h-11 items-center break-words font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
         {phoneNumber}
       </a>
     )
@@ -72,9 +101,22 @@ function FahrerinfosPage() {
     }
 
     return (
-      <a className="break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
+      <a className="inline-flex min-h-11 items-center break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
         {email}
       </a>
+    )
+  }
+
+  function renderAbsences(driver: FahrerListItem) {
+    const [next, ...further] = (absences ?? []).filter((absence) => absence.fahrerId === driver.fahrerId)
+    return (
+      <div className="flex flex-col items-start gap-2">
+        {next ? <AbsenceSummary absence={next} /> : absences ? <p>Keine eingetragen</p> : null}
+        {further.length ? <p className="text-slate-600">und {further.length} weitere</p> : null}
+        <button type="button" onClick={() => setSelectedDriver(driver)} aria-label={`Abwesenheiten von ${driver.name}`} className={ui.secondaryButton}>
+          Abwesenheiten
+        </button>
+      </div>
     )
   }
 
@@ -118,7 +160,7 @@ function FahrerinfosPage() {
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder="Suche nach Name, Telefonnummer, Status ..."
-                  className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                 />
               </div>
             </div>
@@ -141,6 +183,7 @@ function FahrerinfosPage() {
               </div>
             ) : (
               <>
+                {absenceError ? <p role="alert" className={`mb-4 rounded-2xl border p-4 text-sm ${ui.danger}`}>{absenceError}</p> : null}
                 <div className="space-y-3 md:hidden">
                   {filteredDrivers.map((driver) => (
                     <article
@@ -187,6 +230,11 @@ function FahrerinfosPage() {
                           <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkung</dt>
                           <dd className="mt-1 break-words text-slate-800">{driver.bemerkung || '-'}</dd>
                         </div>
+
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Abwesenheit</dt>
+                          <dd className="mt-1 text-slate-800">{renderAbsences(driver)}</dd>
+                        </div>
                       </dl>
                     </article>
                   ))}
@@ -201,6 +249,7 @@ function FahrerinfosPage() {
                         <th className="px-4 py-3 text-left font-semibold text-slate-700">Telefonnummer</th>
                         <th className="px-4 py-3 text-left font-semibold text-slate-700">Status</th>
                         <th className="px-4 py-3 text-left font-semibold text-slate-700">Bemerkung</th>
+                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Abwesenheit</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -211,6 +260,7 @@ function FahrerinfosPage() {
                           <td className="px-4 py-3">{renderPhoneLink(driver.telefonnummer)}</td>
                           <td className="px-4 py-3">{driver.status}</td>
                           <td className="px-4 py-3">{driver.bemerkung || '-'}</td>
+                          <td className="px-4 py-3">{renderAbsences(driver)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -221,6 +271,18 @@ function FahrerinfosPage() {
           </div>
         </section>
       </div>
+
+      {selectedDriver ? (
+        <DialogFrame title={`Abwesenheiten von ${selectedDriver.name}`} onClose={() => setSelectedDriver(null)}>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
+            <AbsenceSection
+              driverId={selectedDriver.fahrerId}
+              hint={`${selectedDriver.name} sieht diese Einträge im eigenen Profil und kann sie ändern.`}
+              onChanged={() => void loadAbsences()}
+            />
+          </div>
+        </DialogFrame>
+      ) : null}
 
       <ProtectedSideMenu isOpen={isSideMenuOpen} onClose={closeSideMenu} />
     </main>

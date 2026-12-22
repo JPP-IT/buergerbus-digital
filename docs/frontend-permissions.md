@@ -30,6 +30,7 @@ Die Werte werden erst nach abgeschlossener Authentifizierungsinitialisierung aus
 - Gäste laden auf dem Dashboard weder Fahrten noch die Fahrerliste, sondern die Belegung der Fahrzeuge.
 - Gäste erreichen neben dem Kalender nur „Meine Mietanfragen“, Fahrer diese Seite nicht.
 - Die Seite „Fahrerinfos“ ist nur für Admins und Disponenten erreichbar, auch per Direkt-URL.
+- Abwesenheiten (F04) lädt das eigene Profil nur mit der Rolle Fahrer. Die der anderen Fahrer stehen nur unter „Fahrerinfos“.
 - Fahrer können Fahrgast- und Rollenverwaltungsseiten nicht mehr per Direkt-URL mounten; daher erfolgen weder Fahrgast-, Benutzer-, Rollen- noch Initiativenabrufe.
 - Admin-/Disponenten-Requests bleiben über bestehende geschützte Routen begrenzt; es gibt keine Retry- oder pauschale 403-Unterdrückung.
 

@@ -211,6 +211,38 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    test('absences in the own profile', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' }]
+      await page.goto('/profil')
+      const section = page.getByRole('region', { name: 'Abwesenheiten' })
+      await expect(section.getByRole('listitem')).toContainText('Zurzeit')
+      await expectReadable(page)
+
+      await section.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+      await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+      await expect(section.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('absences of a driver for the disposition', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.absences = [
+        { id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' },
+        { id: 2, fahrerId: 7, von: `${dayFromToday(9)}T09:00:00`, bis: `${dayFromToday(9)}T12:00:00`, art: 'Fortbildung' },
+      ]
+      await page.goto('/fahrerinfos')
+      await expect(page.getByText('und 1 weitere').filter({ visible: true })).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Abwesenheiten von Erika Beispiel' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
+      await dialog.getByRole('button', { name: /^Löschen: Fortbildung/ }).click()
+      await page.getByRole('dialog', { name: 'Abwesenheit löschen?' }).getByRole('button', { name: 'Löschen' }).click()
+      await expect(dialog.getByRole('status')).toHaveText('Die Abwesenheit wurde gelöscht.')
+      await expectReadable(page)
+    })
+
     test('own profile', { tag: '@F20' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/profil')
