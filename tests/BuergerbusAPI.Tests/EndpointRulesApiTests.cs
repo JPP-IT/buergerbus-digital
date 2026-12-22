@@ -104,6 +104,12 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("DELETE /api/v1/participants/{id:int}", Planners) { Path = [of => of.ParticipantAsync()] },
         new("PATCH /api/v1/participants/{id:int}/completion", PlannersAndDrivers) { Path = [of => of.ParticipantAsync()], Body = _ => new FahrtTeilnehmerCheckDto(true) },
 
+        new("GET /api/v1/rental-requests", Planners),
+        new("GET /api/v1/rental-requests/mine", Everybody),
+        new("POST /api/v1/rental-requests", Everybody) { Body = of => of.NewRentalRequest() },
+        new("POST /api/v1/rental-requests/{id:int}/accept", Planners) { Path = [of => of.RentalRequestAsync()], Body = _ => new AcceptMietanfrageRequest(null, null) },
+        new("POST /api/v1/rental-requests/{id:int}/reject", Planners) { Path = [of => of.RentalRequestAsync()], Body = _ => new RejectMietanfrageRequest(null) },
+
         new("GET /api/v1/admin/initiatives", Admins),
         new("POST /api/v1/admin/initiatives", Admins) { Body = _ => new CreateInitiativeRequest($"Test {Guid.NewGuid():N}", null) },
         new("GET /api/v1/admin/initiatives/{id:int}/delete-preview", Admins) { Path = [of => of.InitiativeAsync()] },
@@ -418,7 +424,9 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
         private CreateFahrtRequest RideAt(DateTime departure, int? driverId)
             => TestData.RideRequest("Testfahrt Rechte", departure,
-                "Offen", driverId, initiativeKey == TestAccounts.InitiativeA ? api.Data.VehicleA : api.Data.VehicleB, InitiativeId);
+                "Offen", driverId, VehicleId, InitiativeId);
+
+        private int VehicleId => initiativeKey == TestAccounts.InitiativeA ? api.Data.VehicleA : api.Data.VehicleB;
 
         public async Task<string> RideWithoutDriverAsync() => $"{(await AddRideAsync(NewRide())).Id}";
 
@@ -427,6 +435,32 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         {
             var ride = NewRide(DriverId);
             return $"{(await AddRideAsync(ride with { Teilnehmer = [.. ride.Teilnehmer, .. ride.Teilnehmer] })).Teilnehmer[0].Id}";
+        }
+
+        // Only possible for the next two years. No ride of the test data is before 2030.
+        public CreateMietanfrageRequest NewRentalRequest()
+        {
+            var day = RideTimes.LocalNow().Date.AddDays(1 + Interlocked.Increment(ref lastDay) % 700);
+            return new CreateMietanfrageRequest(VehicleId, day.AddHours(9), day.AddHours(17), "Testzweck", 5, "Testmieter", null, "0000 000000", null);
+        }
+
+        public Task<string> RentalRequestAsync()
+        {
+            var request = NewRentalRequest();
+            // None of the accounts that call the endpoints, because the number of open requests of an account is limited.
+            var guest = initiativeKey == TestAccounts.InitiativeA ? TestAccounts.InaktivA : TestAccounts.GastB;
+            return api.WithDbAsync(async db =>
+            {
+                var item = new Mietanfrage
+                {
+                    InitiativeId = InitiativeId, GastId = await db.Benutzer.Where(user => user.Email == guest.Email).Select(user => user.Id).SingleAsync(),
+                    FahrzeugId = VehicleId, Von = request.Von, Bis = request.Bis, Zweck = request.Zweck!, Personenzahl = request.Personenzahl,
+                    Mieter = request.Mieter!, Telefon = request.Telefon!, AngelegtAm = DateTime.UtcNow
+                };
+                db.Mietanfragen.Add(item);
+                await db.SaveChangesAsync();
+                return $"{item.Id}";
+            });
         }
 
         public async Task<string> InitiativeAsync() => $"{await api.AddDeletableInitiativeAsync()}";
