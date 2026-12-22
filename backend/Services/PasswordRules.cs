@@ -11,8 +11,12 @@ public static partial class PasswordRules
 {
     public const int MinLength = 8;
 
+    // The checks below take much longer with every further character.
+    public const int MaxLength = 200;
+
     private const string TooEasy =
-        "Dieses Passwort ist leicht zu erraten. Nimm zum Beispiel mehrere Wörter, die nichts miteinander zu tun haben.";
+        "Dieses Passwort ist leicht zu erraten. Es besteht fast nur aus häufigen Wörtern, deinem Namen oder einfachen Folgen wie 1234. "
+        + "Nimm ein Wort dazu, auf das andere nicht so leicht kommen.";
 
     // Without everything known, this much has to be left.
     private const int RequiredRest = 4;
@@ -44,6 +48,8 @@ public static partial class PasswordRules
     {
         if (password.Length < MinLength)
             return $"Das Passwort muss mindestens {MinLength} Zeichen lang sein.";
+        if (password.Length > MaxLength)
+            return $"Das Passwort darf höchstens {MaxLength} Zeichen lang sein.";
 
         string?[] person = [user?.Nutzername, user?.Email, user?.Email.Split('@')[0], user?.Vorname, user?.Nachname];
         var known = person.SelectMany(item => NoLetters().Split(item ?? "").Append(item ?? ""))

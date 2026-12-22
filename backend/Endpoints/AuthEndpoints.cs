@@ -83,9 +83,15 @@ public static class AuthEndpoints
 
             if (passwordResult == PasswordVerificationResult.SuccessRehashNeeded)
             {
-                user.PasswortHash = passwordHasher.HashPassword(user, request.Password);
-                await db.SaveChangesAsync();
+                // Unless a new password was saved after this one was checked.
+                var checkedHash = user.PasswortHash;
+                var renewedHash = passwordHasher.HashPassword(user, request.Password);
+                await db.Benutzer.Where(u => u.Id == user.Id && u.PasswortHash == checkedHash)
+                    .ExecuteUpdateAsync(set => set.SetProperty(u => u.PasswortHash, renewedHash));
             }
+
+            // The browser has only one cookie. A logout would not reach the former login anymore.
+            await refreshSessions.RevokeAsync(RefreshSessionService.ReadCookie(httpContext.Request), "login");
 
             var refresh = await refreshSessions.CreateAsync(user);
             var token = await jwtService.CreateTokenAsync(refresh.Session);

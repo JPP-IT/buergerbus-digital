@@ -19,6 +19,18 @@ public sealed class PasswordRulesTests
     public void ShortPasswordsNameTheMinimum(string password)
         => Assert.Contains("mindestens 8 Zeichen", PasswordRules.Reject(password, Person));
 
+    // Every character is looked at several times, so an unlimited length would keep the server busy.
+    [Fact]
+    public void LongPasswordsNameTheMaximum()
+    {
+        const string sentence = "Der lila Kaktus steht neben 7 Gießkannen auf dem Dachboden. ";
+        var longest = string.Concat(Enumerable.Repeat(sentence, 4))[..200];
+
+        Assert.Null(PasswordRules.Reject(longest, Person));
+        Assert.Contains("höchstens 200 Zeichen", PasswordRules.Reject(longest + "x", Person));
+        Assert.Contains("höchstens 200 Zeichen", PasswordRules.Reject($"a{new string('1', 1_000_000)}a", Person));
+    }
+
     [Theory]
     [InlineData("12345678")]
     [InlineData("24121985")]

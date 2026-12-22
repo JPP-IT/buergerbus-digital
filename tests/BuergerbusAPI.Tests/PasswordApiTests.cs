@@ -84,6 +84,42 @@ public sealed class PasswordApiTests(SeededApiFixture api) : IClassFixture<Seede
         (await api.LoginAsync(email, SeededApiFixture.Password)).Dispose();
     }
 
+    // Somebody logs in with the former password while the new one is being saved.
+    [MariaDbFact]
+    public async Task RenewingAnOlderHashDoesNotReplaceANewPassword()
+    {
+        const string newPassword = "Own new password 1!";
+        var (id, email) = await api.CreateExtraAccountAsync();
+        await StorePasswordAsync(new PasswordHasher<Benutzer>().HashPassword(null!, SeededApiFixture.Password));
+        await using var host = api.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IPasswordHasher<Benutzer>>(new HasherWithADelay(() => StorePasswordAsync(new PasswordHasher<Benutzer>().HashPassword(null!, newPassword))))));
+        using var client = host.CreateClient();
+        client.BaseAddress = new Uri("https://localhost");
+
+        using var login = await client.PostAsJsonAsync(LoginPath, new LoginRequest(email, SeededApiFixture.Password));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, login);
+        (await api.LoginAsync(email, newPassword)).Dispose();
+
+        Task<int> StorePasswordAsync(string hash) => api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.PasswortHash, hash)));
+    }
+
+    // The account changes after its password was checked.
+    private sealed class HasherWithADelay(Func<Task> meanwhile) : IPasswordHasher<Benutzer>
+    {
+        private readonly PasswordHasher<Benutzer> hasher = new();
+
+        public string HashPassword(Benutzer user, string password) => hasher.HashPassword(user, password);
+
+        public PasswordVerificationResult VerifyHashedPassword(Benutzer user, string hashedPassword, string providedPassword)
+        {
+            var result = hasher.VerifyHashedPassword(user, hashedPassword, providedPassword);
+            meanwhile().GetAwaiter().GetResult();
+            return result == PasswordVerificationResult.Failed ? result : PasswordVerificationResult.SuccessRehashNeeded;
+        }
+    }
+
     // Whoever sits at an open session must not find out the password by trying.
     [MariaDbFact]
     public async Task WrongCurrentPasswordsAreLimitedAndLogged()

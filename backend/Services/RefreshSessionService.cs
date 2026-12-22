@@ -1,4 +1,4 @@
-using BuergerbusAPI.Data; using BuergerbusAPI.Models; using Microsoft.EntityFrameworkCore; using System.Security.Cryptography; using System.Text;
+using BuergerbusAPI.Data; using BuergerbusAPI.Models; using Microsoft.EntityFrameworkCore; using Microsoft.EntityFrameworkCore.Storage; using System.Security.Cryptography; using System.Text;
 namespace BuergerbusAPI.Services;
 public sealed class RefreshSessionService(AppDbContext db)
 {
@@ -27,8 +27,31 @@ public sealed class RefreshSessionService(AppDbContext db)
 
     public async Task<(Benutzer User, RefreshSession Old, string Token, RefreshSession New)?> RotateAsync(string? token, CancellationToken ct = default)
     {
+        await using var transaction = await LockAccountOfAsync(token, ct);
+        if (transaction is null) return null;
+
+        var rotated = await RotateLockedAsync(token!, ct);
+        // Also without a new session: a copied cookie has just ended all the others.
+        await transaction.CommitAsync(ct);
+        return rotated;
+    }
+
+    // Renewing and logging out wait for each other here. Otherwise a renewal that has already read the session
+    // would continue it after the logout.
+    private async Task<IDbContextTransaction?> LockAccountOfAsync(string? token, CancellationToken ct)
+    {
         if (string.IsNullOrEmpty(token)) return null;
 
+        var userId = await db.RefreshSessions.Where(x => x.TokenHash == Hash(token)).Select(x => (int?)x.UserId).FirstOrDefaultAsync(ct);
+        if (userId is null) return null;
+
+        var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {userId} FOR UPDATE", ct);
+        return transaction;
+    }
+
+    private async Task<(Benutzer User, RefreshSession Old, string Token, RefreshSession New)?> RotateLockedAsync(string token, CancellationToken ct)
+    {
         var old = await db.RefreshSessions.Include(x => x.Benutzer).FirstOrDefaultAsync(x => x.TokenHash == Hash(token), ct);
         if (old is null) return null;
 
@@ -78,16 +101,18 @@ public sealed class RefreshSessionService(AppDbContext db)
     /// <summary>Beendet die Anmeldung, zu der das Cookie gehört, samt ihren Zugriffstoken.</summary>
     public async Task<RefreshSession?> RevokeAsync(string? token, string reason, CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(token)) return null;
+        await using var transaction = await LockAccountOfAsync(token, ct);
+        if (transaction is null) return null;
 
         var now = DateTime.UtcNow;
-        var session = await db.RefreshSessions.AsNoTracking().FirstOrDefaultAsync(x => x.TokenHash == Hash(token), ct);
+        var session = await db.RefreshSessions.AsNoTracking().FirstOrDefaultAsync(x => x.TokenHash == Hash(token!), ct);
         if (session is null) return null;
 
         // The browser may hold a former cookie, or two tabs may have renewed at the same moment.
         var ended = await db.RefreshSessions
             .Where(x => x.FamilyId == session.FamilyId && x.RevokedAtUtc == null && x.ExpiresAtUtc > now)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAtUtc, now).SetProperty(x => x.RevokedReason, reason), ct);
+        await transaction.CommitAsync(ct);
         return ended > 0 ? session : null;
     }
 

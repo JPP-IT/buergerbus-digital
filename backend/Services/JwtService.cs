@@ -52,7 +52,8 @@ public class JwtService
             new Claim(ClaimTypes.Name, user.Email),
             new Claim(ClaimTypes.Email, user.Email),
             new Claim("initiativeId", user.InitiativeId.ToString()),
-            new Claim("authVersion", user.AuthVersion.ToString()),
+            // Of the session: the account may have got a new password since it was read.
+            new Claim("authVersion", session.AuthVersion.ToString()),
             new Claim(SessionClaim, session.FamilyId.ToString())
         };
 

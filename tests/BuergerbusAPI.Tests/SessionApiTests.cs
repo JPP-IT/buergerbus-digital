@@ -147,6 +147,63 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.Equal(1, await api.WithDbAsync(db => db.AuditLogs.CountAsync(item => item.Action == "Logout" && item.UserId == id)));
     }
 
+    // For example a second tab that is still loading. Whatever comes first, afterwards nobody is logged in.
+    [MariaDbFact]
+    public async Task ALogoutCountsEvenIfTheSessionIsRenewedAtTheSameMoment()
+    {
+        for (var round = 0; round < 25; round++)
+        {
+            var (id, email) = await api.CreateExtraAccountAsync();
+            var laptop = await LoginAsync(email);
+
+            var renewal = RenewAsync(laptop);
+            await Task.WhenAll(renewal, LogoutAsync(laptop));
+
+            Assert.Equal(0, await OpenSessionsAsync(id));
+            if (await renewal is { } renewed)
+                Assert.Null(await RenewAsync(renewed));
+        }
+    }
+
+    // The browser has only one cookie, and logging out ends the login that it belongs to.
+    [MariaDbFact]
+    public async Task LoggingInAgainReplacesTheFormerLoginOfThisBrowser()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        using var phone = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+        using (var secondTab = await laptop.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, SeededApiFixture.Password)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, secondTab);
+
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, laptop);
+        await AssertProfileAsync(HttpStatusCode.OK, phone);
+        Assert.Equal(2, await OpenSessionsAsync(id));
+
+        // A wrong password changes nothing.
+        using (var rejected = await laptop.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, "Wrong password 1!")))
+            await ApiAssert.StatusAsync(HttpStatusCode.Unauthorized, rejected);
+        Assert.Equal(2, await OpenSessionsAsync(id));
+    }
+
+    // While a new password is saved, another device can still have read the account from before.
+    [MariaDbFact]
+    public async Task ATokenIsOnlyAsValidAsItsSession()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        await LoginAsync(email);
+        var token = await api.WithScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var session = await db.RefreshSessions.AsNoTracking().SingleAsync(item => item.UserId == id);
+            await db.Benutzer.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.AuthVersion, user => user.AuthVersion + 1));
+            return await services.GetRequiredService<JwtService>().CreateTokenAsync(session);
+        });
+        using var client = api.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, client);
+    }
+
     [MariaDbFact]
     public async Task ACopiedCookieAlsoEndsTheAccessTokens()
     {
@@ -177,6 +234,20 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         await AssertProfileAsync(HttpStatusCode.Unauthorized, phone);
         using var renewed = await laptop.PostAsync("/api/v1/auth/refresh", null);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, renewed);
+    }
+
+    [MariaDbFact]
+    public async Task SavingTheOwnRolesUnchangedStartsNoSecondLogin()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+
+        using var saved = await laptop.PutAsJsonAsync($"/api/v1/users/{id}/roles", new UpdateRolesRequest([AuthUtils.AdminRole], null));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        Assert.Null((await saved.Content.ReadFromJsonAsync<UserRolesDto>())!.NewToken);
+        await AssertProfileAsync(HttpStatusCode.OK, laptop);
+        Assert.Equal(1, await OpenSessionsAsync(id));
     }
 
     // A device that was logged out still sends its old cookie when somebody opens it.
@@ -306,6 +377,9 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.Contains("path=/api/v1/auth", cookie);
         Assert.Contains(cookie, part => part.StartsWith("expires=", StringComparison.Ordinal));
     }
+
+    private Task<int> OpenSessionsAsync(int userId)
+        => api.WithDbAsync(db => db.RefreshSessions.CountAsync(item => item.UserId == userId && item.RevokedAtUtc == null));
 
     private static async Task AssertProfileAsync(HttpStatusCode expected, params HttpClient[] clients)
     {
