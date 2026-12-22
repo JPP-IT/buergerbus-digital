@@ -238,7 +238,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Initiativenliste lädt      | Initiativen werden angezeigt       | ⬜       |           |
 | Initiative anlegen         | Neue Initiative wird gespeichert   | ⬜       |           |
 | Initiative bearbeiten      | Änderungen werden gespeichert      | ⬜       |           |
-| Initiative löschen         | Löschregeln werden eingehalten     | ⬜       |           |
+| Initiative löschen         | Erst möglich, wenn nur noch Admins zugeordnet sind | ⬜       |           |
 | Default-Initiative löschen | Löschen wird verhindert            | ⬜       |           |
 | Benutzerzuordnung          | Benutzer werden korrekt zugeordnet | ⬜       |           |
 

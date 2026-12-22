@@ -3,6 +3,7 @@ import { ArrowLeft, Menu, Trash2, UserRound } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import UserMenuButton from '../components/UserMenuButton'
+import { INPUT_LIMITS } from '../config/inputLimits'
 import { useAuth } from '../context/AuthContext'
 import { formatDateInput } from '../features/profile/utils'
 import { accountStatusLabels } from '../features/users/utils'
@@ -341,6 +342,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.username}
+                      maxLength={INPUT_LIMITS.username}
                       onChange={(event) => handleInputChange('username', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -360,6 +362,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.firstName}
+                      maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('firstName', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -370,6 +373,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.lastName}
+                      maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('lastName', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -380,6 +384,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.phone}
+                      maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('phone', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -391,6 +396,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.driverLicense}
+                      maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('driverLicense', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -421,6 +427,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.street}
+                      maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('street', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -431,6 +438,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.postCode}
+                      maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('postCode', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -441,6 +449,7 @@ function UserProfilePage() {
                     <input
                       type="text"
                       value={formData.city}
+                      maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('city', event.target.value)}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
@@ -450,6 +459,7 @@ function UserProfilePage() {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkung</label>
                     <textarea
                       value={formData.remarks}
+                      maxLength={INPUT_LIMITS.remark}
                       onChange={(event) => handleInputChange('remarks', event.target.value)}
                       rows={4}
                       className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"

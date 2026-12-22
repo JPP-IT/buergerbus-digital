@@ -30,8 +30,8 @@ public sealed class PasswordLinkTests
     [InlineData("https://example.invalid/")]
     public void InvitationAndResetOpenTheirOwnPage(string frontendUrl)
     {
-        Assert.Equal("https://example.invalid/konto-aktivieren?token=abc", PasswordResetTokenHelper.BuildInvitationLink(frontendUrl, "abc"));
-        Assert.Equal("https://example.invalid/reset-password?token=abc", PasswordResetTokenHelper.BuildResetLink(frontendUrl, "abc"));
+        Assert.Equal("https://example.invalid/konto-aktivieren#token=abc", PasswordResetTokenHelper.BuildInvitationLink(frontendUrl, "abc"));
+        Assert.Equal("https://example.invalid/reset-password#token=abc", PasswordResetTokenHelper.BuildResetLink(frontendUrl, "abc"));
     }
 
     [Theory]

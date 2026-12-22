@@ -3,9 +3,21 @@ import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { LoginCredentials, LoginResponse, RefreshTokenResponse } from '../types/Login'
 
+export const LOGOUT_PENDING_KEY = 'bb:logout-pending'
+// Whose login this browser has. The other tabs notice when it is somebody else's.
+export const ACCOUNT_KEY = 'bb:account'
+
+// Until the server has confirmed the logout, the cookie would sign this browser in again.
+export function isLogoutPending(): boolean {
+  return localStorage.getItem(LOGOUT_PENDING_KEY) !== null
+}
+
 export async function login(
   credentials: LoginCredentials,
 ): Promise<LoginResponse> {
+  // Whoever was signed in before is signed out on the server first: afterwards the cookie belongs to somebody else.
+  if (isLogoutPending()) await logout().catch(() => undefined)
+
   const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/login`, {
     method: 'POST',
     auth: false,
@@ -19,7 +31,10 @@ export async function login(
     throw new Error(await readErrorMessage(response, 'Login fehlgeschlagen.'))
   }
 
-  return response.json()
+  localStorage.removeItem(LOGOUT_PENDING_KEY)
+  const result = await response.json() as LoginResponse
+  if (result.success) localStorage.setItem(ACCOUNT_KEY, String(result.user.id))
+  return result
 }
 
 export async function refreshToken(): Promise<RefreshTokenResponse> {
@@ -43,5 +58,8 @@ export async function refreshToken(): Promise<RefreshTokenResponse> {
 }
 
 export async function logout(): Promise<void> {
-  await apiFetch(`${API_BASE_URL}/api/v1/auth/logout`, { method: 'POST', auth: false, credentials: 'include' })
+  localStorage.setItem(LOGOUT_PENDING_KEY, 'true')
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/logout`, { method: 'POST', auth: false, credentials: 'include' })
+  if (!response.ok) throw new Error('Abmelden fehlgeschlagen.')
+  localStorage.removeItem(LOGOUT_PENDING_KEY)
 }

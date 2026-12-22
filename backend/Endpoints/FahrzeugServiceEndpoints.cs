@@ -114,7 +114,9 @@ public static class FahrzeugServiceEndpoints
                 request.Kapazitaet,
                 request.Kilometerstand,
                 request.Betriebsaufnahme,
-                request.InitiativeId
+                request.InitiativeId,
+                request.Bemerkung,
+                request.Status
             );
 
             if (validationError != null)
@@ -222,7 +224,10 @@ public static class FahrzeugServiceEndpoints
                 request.Kapazitaet,
                 request.Kilometerstand,
                 request.Betriebsaufnahme,
-                request.InitiativeId
+                request.InitiativeId,
+                request.Bemerkung,
+                request.Status,
+                fahrzeug
             );
 
             if (validationError != null)
@@ -234,6 +239,13 @@ public static class FahrzeugServiceEndpoints
             if (!initiativeExists)
             {
                 return Results.BadRequest("Initiative ist ungültig.");
+            }
+
+            if (request.InitiativeId != fahrzeug.InitiativeId
+                && (await FahrtenEndpoints.RefuseMoveAsync(db, settings, "Das Fahrzeug", fahrzeug.InitiativeId, ride => ride.FahrzeugId == id)
+                    ?? await FahrtenEndpoints.RefuseMoveWithOpenRequestsAsync(db, fahrzeug.InitiativeId, id)) is { } refusal)
+            {
+                return refusal;
             }
 
             if (request.Kapazitaet < fahrzeug.Kapazitaet)
@@ -421,14 +433,10 @@ public static class FahrzeugServiceEndpoints
                 return authResult.Error;
             }
 
-            if (request.LetzterTermin == default)
+            var validationError = ValidateWartungRequest(request.LetzterTermin, request.NaechsterTermin, request.Grund, request.Ort);
+            if (validationError != null)
             {
-                return Results.BadRequest("LetzterTermin ist erforderlich.");
-            }
-
-            if (string.IsNullOrWhiteSpace(request.Ort))
-            {
-                return Results.BadRequest("Ort ist erforderlich.");
+                return validationError;
             }
 
             var wartung = new Wartungen
@@ -488,14 +496,10 @@ public static class FahrzeugServiceEndpoints
                 return authResult;
             }
 
-            if (request.LetzterTermin == default)
+            var validationError = ValidateWartungRequest(request.LetzterTermin, request.NaechsterTermin, request.Grund, request.Ort, wartung);
+            if (validationError != null)
             {
-                return Results.BadRequest("LetzterTermin ist erforderlich.");
-            }
-
-            if (string.IsNullOrWhiteSpace(request.Ort))
-            {
-                return Results.BadRequest("Ort ist erforderlich.");
+                return validationError;
             }
 
             wartung.LetzterTermin = request.LetzterTermin;
@@ -611,7 +615,7 @@ public static class FahrzeugServiceEndpoints
                 return authResult.Error;
             }
 
-            var validationError = ValidateSchadenRequest(request.Beschreibung, request.Status, request.EntstandenAm);
+            var validationError = ValidateSchadenRequest(request.Beschreibung, request.Status, request.EntstandenAm, request.BehobenAm);
             if (validationError != null)
             {
                 return validationError;
@@ -672,7 +676,7 @@ public static class FahrzeugServiceEndpoints
                 return authResult;
             }
 
-            var validationError = ValidateSchadenRequest(request.Beschreibung, request.Status, request.EntstandenAm);
+            var validationError = ValidateSchadenRequest(request.Beschreibung, request.Status, request.EntstandenAm, request.BehobenAm, schaden);
             if (validationError != null)
             {
                 return validationError;
@@ -851,7 +855,10 @@ public static class FahrzeugServiceEndpoints
         byte kapazitaet,
         int kilometerstand,
         DateTime betriebsaufnahme,
-        int initiativeId
+        int initiativeId,
+        string? bemerkung,
+        string? status,
+        Fahrzeug? stored = null
     )
     {
         if (string.IsNullOrWhiteSpace(kennzeichen))
@@ -884,8 +891,14 @@ public static class FahrzeugServiceEndpoints
             return Results.BadRequest("Initiative ist erforderlich.");
         }
 
-        return null;
+        return Refuse(InputRules.RejectLength("Kennzeichen", kennzeichen, InputRules.TextLength, stored?.Kennzeichen)
+            ?? InputRules.RejectLength("Bezeichnung", bezeichnung, InputRules.TextLength, stored?.Bezeichnung)
+            ?? InputRules.RejectLength("Status", status, InputRules.TextLength, stored?.Status)
+            ?? InputRules.RejectLength("Bemerkungen", bemerkung, InputRules.RemarkLength, stored?.Bemerkung)
+            ?? InputRules.RejectDate("Betriebsaufnahme", betriebsaufnahme, stored?.Betriebsaufnahme, InputRules.FirstYearOfVehicle));
     }
+
+    private static IResult? Refuse(string? error) => error is null ? null : Results.BadRequest(error);
 
     private static async Task<string?> ValidateCapacityReductionAsync(
         AppDbContext db,
@@ -918,7 +931,25 @@ public static class FahrzeugServiceEndpoints
             : null;
     }
 
-    private static IResult? ValidateSchadenRequest(string beschreibung, string status, DateTime entstandenAm)
+    private static IResult? ValidateWartungRequest(DateTime letzterTermin, DateTime? naechsterTermin, string? grund, string ort, Wartungen? stored = null)
+    {
+        if (letzterTermin == default)
+        {
+            return Results.BadRequest("LetzterTermin ist erforderlich.");
+        }
+
+        if (string.IsNullOrWhiteSpace(ort))
+        {
+            return Results.BadRequest("Ort ist erforderlich.");
+        }
+
+        return Refuse(InputRules.RejectDate("Letzter Termin", letzterTermin, stored?.LetzterTermin)
+            ?? InputRules.RejectDate("Nächster Termin", naechsterTermin, stored?.NaechsterTermin)
+            ?? InputRules.RejectLength("Ort", ort, InputRules.TextLength, stored?.Ort)
+            ?? InputRules.RejectLength("Grund", grund, InputRules.RemarkLength, stored?.Grund));
+    }
+
+    private static IResult? ValidateSchadenRequest(string beschreibung, string status, DateTime entstandenAm, DateTime? behobenAm, Schaden? stored = null)
     {
         if (string.IsNullOrWhiteSpace(beschreibung))
         {
@@ -940,6 +971,8 @@ public static class FahrzeugServiceEndpoints
             return Results.BadRequest("Ungültiger Schadenstatus.");
         }
 
-        return null;
+        return Refuse(InputRules.RejectDate("Entstanden am", entstandenAm, stored?.Enstanden_Am)
+            ?? InputRules.RejectDate("Behoben am", behobenAm, stored?.Behoben_Am)
+            ?? InputRules.RejectLength("Beschreibung", beschreibung, InputRules.RemarkLength, stored?.Beschreibung));
     }
 }

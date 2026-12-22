@@ -68,13 +68,27 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     public async Task NobodyReadsAnotherProfileThroughTheOwnOne(string accountKey)
     {
         var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
-        var (id, email) = await api.CreateExtraAccountAsync();
+        var (id, _) = await api.CreateExtraAccountAsync();
 
         using var byId = await client.GetAsync($"/api/v1/users/me?userId={id}");
-        var byEmail = await client.GetFromJsonAsync<UserProfileDto>($"/api/v1/users/me?email={email}");
 
         Assert.Equal(HttpStatusCode.Forbidden, byId.StatusCode);
-        Assert.NotEqual(id, byEmail!.Id);
+    }
+
+    // What stands in the address of a request ends up in logs, so people are not looked up by their e-mail address there.
+    [MariaDbTheory]
+    [InlineData("admin.a")]
+    [InlineData("fahrer.a")]
+    [InlineData("gast.a")]
+    public async Task TheOwnProfileIsNotFoundByAnEmailAddress(string accountKey)
+    {
+        var account = TestAccounts.ByKey(accountKey);
+        var client = await api.ClientAsync(account);
+        var (_, email) = await api.CreateExtraAccountAsync();
+
+        var profile = await client.GetFromJsonAsync<UserProfileDto>($"/api/v1/users/me?email={email}");
+
+        Assert.Equal(account.Email, profile!.Email);
     }
 
     [MariaDbTheory]

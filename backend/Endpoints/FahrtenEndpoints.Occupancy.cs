@@ -48,7 +48,7 @@ public static partial class FahrtenEndpoints
                     ride.Endzeit > ride.Startzeit
                         ? ride.Endzeit.Value
                         : IsRentalRide(ride.Fahrttyp)
-                            ? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
+                            ? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit)
                             : RideTimes.PlannedEnd(ride.Startzeit, null, ride.Legs.Select(segment =>
                                 new RideLegTimes(segment.Startzeit, segment.Terminzeit, segment.Endzeit)), defaultDuration))));
         })

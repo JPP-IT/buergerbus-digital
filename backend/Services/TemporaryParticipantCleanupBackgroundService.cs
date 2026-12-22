@@ -4,7 +4,8 @@ namespace BuergerbusAPI.Services;
 
 public class TemporaryParticipantCleanupBackgroundService : BackgroundService
 {
-    private static readonly TimeSpan Intervall = TimeSpan.FromDays(1);
+    /// <summary>Wait after the first failed run, see <see cref="DailyRun"/>.</summary>
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromHours(1);
 
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly ILogger<TemporaryParticipantCleanupBackgroundService> _logger;
@@ -21,17 +22,18 @@ public class TemporaryParticipantCleanupBackgroundService : BackgroundService
     {
         _logger.LogInformation("TemporaryParticipantCleanupBackgroundService gestartet.");
 
+        var failuresInARow = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
             _logger.LogInformation("Starte Cleanup temporärer Fahrtteilnehmer.");
 
-            await RunCleanupAsync(stoppingToken);
+            failuresInARow = await RunCleanupAsync(stoppingToken) ? 0 : failuresInARow + 1;
 
             _logger.LogInformation("Cleanup temporärer Fahrtteilnehmer beendet.");
 
             try
             {
-                await Task.Delay(Intervall, stoppingToken);
+                await Task.Delay(DailyRun.DelayAfter(failuresInARow, RetryDelay), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -39,7 +41,7 @@ public class TemporaryParticipantCleanupBackgroundService : BackgroundService
         }
     }
 
-    private async Task RunCleanupAsync(CancellationToken stoppingToken)
+    private async Task<bool> RunCleanupAsync(CancellationToken stoppingToken)
     {
         try
         {
@@ -47,13 +49,16 @@ public class TemporaryParticipantCleanupBackgroundService : BackgroundService
             var cleanupService = scope.ServiceProvider.GetRequiredService<ITemporaryParticipantCleanupService>();
 
             await cleanupService.CleanupAsync(stoppingToken);
+            return true;
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fehler beim Cleanup temporärer Fahrtteilnehmer.");
+            return false;
         }
     }
 }

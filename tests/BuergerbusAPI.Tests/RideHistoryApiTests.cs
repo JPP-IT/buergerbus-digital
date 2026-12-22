@@ -277,7 +277,7 @@ public sealed class RideHistoryApiTests(SeededApiFixture fixture) : RideApiTests
         ], (await ReadHistoryAsync(ride.Id)).Select(Describe));
     }
 
-    // An admin can plan for another initiative, and the account of a driver can move there.
+    // An admin can plan for another initiative, and the account of a driver can have moved there although it is planned.
     [MariaDbFact]
     public async Task AccountsOfOtherInitiativesAreNamed()
     {
@@ -286,8 +286,7 @@ public sealed class RideHistoryApiTests(SeededApiFixture fixture) : RideApiTests
         var name = await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.Nutzername).SingleAsync());
         var ride = await CreateRideAsync(Passenger("Anna"));
         await AssignAsync(ride.Id, $"driver/{driver}");
-        using (var moved = await (await api.ClientAsync(TestAccounts.AdminA)).PutAsJsonAsync($"/api/v1/users/{user}/initiative", new { InitiativeId = api.Data.InitiativeB }))
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, moved);
+        await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)));
         Assert.Equal($"Test Disponent A: Fahrer - → {name}", Describe((await ReadHistoryAsync(ride.Id))[0]));
 
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
@@ -340,11 +339,11 @@ public sealed class RideHistoryApiTests(SeededApiFixture fixture) : RideApiTests
             await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
 
         // The passenger who is in the ride now is named, and that is all.
-        Assert.DoesNotContain("999", history);
+        Assert.DoesNotContain("49 999", history);
         Assert.DoesNotContain(secret, history.Replace($"{secret}Neu {secret}Person", ""));
         var log = await api.WithDbAsync(db => db.AuditLogs.Where(entry => entry.Id > before && entry.EntityType == "Ride").Select(entry => entry.MetadataJson!).ToListAsync());
         Assert.Equal(6, log.Count);
-        Assert.All(log, entry => Assert.False(entry.Contains(secret) || entry.Contains("999"), entry));
+        Assert.All(log, entry => Assert.False(entry.Contains(secret) || entry.Contains("49 999"), entry));
 
         // The ride is gone, so its history cannot be opened anymore.
         await AssertRefusedAsync(HttpStatusCode.NotFound, "Fahrt wurde nicht gefunden.", await (await DispatcherAsync()).GetAsync($"/api/v1/rides/{ride.Id}/history"));

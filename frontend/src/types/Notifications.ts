@@ -15,8 +15,7 @@ export interface SendNotificationRequest {
 
 export interface NotificationSendResult {
   notificationId: string
-  sentCount: number
-  failedCount: number
+  recipientCount: number
   status: string
 }
 

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, today, type MockApi } from './mockApi'
-import { expectReadable } from './readability'
+import { expectReadable, scrollAreas } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
 // desktop screen (see the projects in playwright.config.ts).
@@ -21,6 +21,31 @@ function dayLabel(isoDate: string) {
 async function openToday(page: Page) {
   await page.getByRole('button', { name: new RegExp(dayLabel(today())) }).first().click()
   return page.getByRole('dialog')
+}
+
+async function findOwnRide(page: Page) {
+  const day = await openToday(page)
+  return day.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Arztfahrt und Einkauf mit Rückfahrt' }) })
+}
+
+const changeOfSomebodyElse = [
+  { feld: 'Abfahrt', alt: '08:45', neu: '08:30', fahrgast: null },
+  { feld: 'Telefon', alt: null, neu: null, fahrgast: 'Anna Testperson' },
+]
+
+// Somebody else saves the ride while its form is open.
+async function saveAfterSomebodyElse(page: Page) {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  await page.goto('/dashboard')
+
+  const ride = await findOwnRide(page)
+  await ride.getByRole('button', { name: 'Bearbeiten' }).click()
+  const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+  await form.getByRole('textbox', { name: 'Bemerkungen' }).fill('Bitte zweimal klingeln.')
+  api.changeRide(1, { bemerkung: 'Bitte anrufen.' }, changeOfSomebodyElse)
+  await form.getByRole('button', { name: 'Änderungen übernehmen' }).click()
+  await expect(form.getByRole('alert')).toContainText('Anna Testperson: Telefon geändert')
+  return form
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -101,26 +126,28 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
-    test('changes of somebody else', { tag: '@F13' }, async ({ page }) => {
+    test('history of a ride', { tag: '@F13' }, async ({ page }) => {
       test.slow()
       api = await mockApi(page, { signedIn: true, role: 'disponent' })
-      const change = [{ feld: 'Abfahrt', alt: '08:45', neu: '08:30', fahrgast: null }, { feld: 'Telefon', alt: null, neu: null, fahrgast: 'Anna Testperson' }]
-      api.changeRide(1, {}, change)
+      api.changeRide(1, {}, changeOfSomebodyElse)
       await page.goto('/dashboard')
 
-      const day = await openToday(page)
-      const own = day.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Arztfahrt und Einkauf mit Rückfahrt' }) })
-      await own.getByRole('button', { name: 'Verlauf anzeigen' }).click()
-      await expect(own.getByText('Abfahrt: 08:30 (vorher 08:45)')).toBeVisible()
+      const ride = await findOwnRide(page)
+      await ride.getByRole('button', { name: 'Verlauf anzeigen' }).click()
+      await expect(ride.getByText('Abfahrt: 08:30 (vorher 08:45)')).toBeVisible()
       await expectReadable(page)
+    })
 
-      await own.getByRole('button', { name: 'Bearbeiten' }).click()
-      const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
-      await form.getByRole('textbox', { name: 'Bemerkungen' }).fill('Bitte zweimal klingeln.')
-      api.changeRide(1, { bemerkung: 'Bitte anrufen.' }, change)
-      await form.getByRole('button', { name: 'Änderungen übernehmen' }).click()
-      await expect(form.getByRole('alert')).toContainText('Anna Testperson: Telefon geändert')
-      await expectReadable(page)
+    test('notice about changes of somebody else', { tag: '@F13' }, async ({ page }) => {
+      test.slow()
+      await saveAfterSomebodyElse(page)
+      // On a phone the notice leaves only a narrow strip of the form. The other tests check the form itself.
+      await expectReadable(page, scrollAreas(page).filter({ hasNot: page.getByRole('textbox') }))
+    })
+
+    test('form with the changes of somebody else', { tag: '@F13' }, async ({ page }) => {
+      test.slow()
+      const form = await saveAfterSomebodyElse(page)
       await form.getByRole('button', { name: 'Aktuellen Stand laden' }).click()
       await expect(form.getByRole('alert')).toContainText('Bemerkungen: Bitte anrufen.')
       await expectReadable(page)

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 // Checks of the acceptance of F20: text contrast of at least 4.5:1 and a base text of at least 16 px,
 // plus the rules of WCAG 2.1 level A and AA that a browser can check by itself.
@@ -23,8 +23,20 @@ const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/
 
 const WCAG_21_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
+// A button that fades back in has less contrast until it is done. Animations without an end, such as the
+// spinning circle while something loads, are not waited for.
+function waitForTransitions(page: Page) {
+  return page.evaluate(async () => {
+    const running = document.getAnimations()
+      .filter(animation => animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime))
+    // Also done when an element disappears before its transition ends.
+    await Promise.allSettled(running.map(animation => animation.finished))
+  })
+}
+
 // Every violation as one line with the element and what axe found, so that the test output says what to fix.
 export async function findAccessibilityProblems(page: Page) {
+  await waitForTransitions(page)
   const results = await new AxeBuilder({ page, axeSource }).withTags(WCAG_21_AA).analyze()
   const problems: string[] = []
   for (const violation of results.violations) {
@@ -92,11 +104,15 @@ export function findTextSizeProblems({ root, body, characters }: Awaited<ReturnT
   return problems
 }
 
+export function scrollAreas(page: Page) {
+  return page.locator('[role="dialog"] .overflow-y-auto')
+}
+
 // axe leaves out text that is scrolled out of sight inside a dialog, without listing it as undecided. So
 // every dialog is checked again at each step from its top to its end.
-async function findProblemsWhileScrolling(page: Page) {
+async function findProblemsWhileScrolling(page: Page, areas: Locator) {
   const found = new Set(await findAccessibilityProblems(page))
-  for (const area of await page.locator('[role="dialog"] .overflow-y-auto').all()) {
+  for (const area of await areas.all()) {
     const { height, total } = await area.evaluate(element => ({ height: element.clientHeight, total: element.scrollHeight }))
     for (let top = height * 0.8; top < total - height * 0.2; top += height * 0.8) {
       await area.evaluate((element, y) => { element.scrollTop = y }, top)
@@ -108,7 +124,7 @@ async function findProblemsWhileScrolling(page: Page) {
 }
 
 // Soft, so that one run lists every problem of the view.
-export async function expectReadable(page: Page) {
-  expect.soft(await findProblemsWhileScrolling(page), `contrast at least ${MIN_CONTRAST}:1 and WCAG 2.1 AA`).toEqual([])
+export async function expectReadable(page: Page, areas = scrollAreas(page)) {
+  expect.soft(await findProblemsWhileScrolling(page, areas), `contrast at least ${MIN_CONTRAST}:1 and WCAG 2.1 AA`).toEqual([])
   expect.soft(findTextSizeProblems(await measureText(page)), `base text at least ${BASE_TEXT_PX} px`).toEqual([])
 }

@@ -32,6 +32,16 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            if (RefuseIncomplete(request.Fahrt, request.Teilnehmer) is { } incomplete)
+            {
+                return incomplete;
+            }
+
+            if (request.Regel is null)
+            {
+                return Results.BadRequest(InputRules.Incomplete);
+            }
+
             if (IsRentalRide(request.Fahrt.Fahrttyp))
             {
                 return Results.BadRequest("Eine Vermietung lässt sich nicht als Serie anlegen.");
@@ -41,6 +51,11 @@ public static partial class FahrtenEndpoints
             if (ruleError is not null)
             {
                 return Results.BadRequest(ruleError);
+            }
+
+            if (request.Teilnehmer.Count > MaxPassengers)
+            {
+                return Results.BadRequest(TooManyPassengers);
             }
 
             // Nobody is in the rides yet, so there are no ids to keep.
@@ -149,6 +164,16 @@ public static partial class FahrtenEndpoints
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
                 return Results.Forbid();
+            }
+
+            if (RefuseIncomplete(request.Fahrt, request.Teilnehmer) is { } incomplete)
+            {
+                return incomplete;
+            }
+
+            if (await RefuseTooManyPassengersAsync(db, id, request.Teilnehmer.Count) is { } tooMany)
+            {
+                return tooMany;
             }
 
             var (series, rides) = await LoadSeriesFromAsync(db, id, request.Teilnehmer);

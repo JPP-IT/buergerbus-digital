@@ -14,6 +14,14 @@ services:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: ["caddy"]
     restart: unless-stopped
+    labels:
+      # Prüfsumme der eingebundenen Konfiguration aus start.sh: Ändert sie sich, legt Compose den Container neu an.
+      buergerbus.proxy-config: ${PROXY_CONFIG_CHECKSUM:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     healthcheck:
       test: ["CMD", "busybox", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 15s

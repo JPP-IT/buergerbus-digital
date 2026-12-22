@@ -133,7 +133,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/admin/email/templates/{type}", Admins) { Path = [MailType], Body = _ => EmailTemplateService.Default("TripUpdated") },
         new("POST /api/v1/admin/email/templates/{type}/reset", Admins) { Path = [MailType] },
         new("POST /api/v1/admin/email/templates/{type}/preview", Admins) { Path = [MailType] },
-        new("POST /api/v1/admin/email/templates/{type}/test-send", Admins) { Path = [MailType], Query = _ => "email=test@example.invalid" },
+        new("POST /api/v1/admin/email/templates/{type}/test-send", Admins) { Path = [MailType], Body = _ => new TestMailRequest("test@example.invalid") },
 
         new("POST /api/v1/admin/cleanup/temporary-participants", Admins),
         new("GET /api/v1/admin/settings", Admins),

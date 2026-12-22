@@ -9,12 +9,10 @@ namespace BuergerbusAPI.Services;
 public class SmtpEmailService : IEmailService
 {
     private readonly EmailSettings _settings;
-    private readonly ILogger<SmtpEmailService> _logger;
 
-    public SmtpEmailService(EmailSettings settings, ILogger<SmtpEmailService> logger)
+    public SmtpEmailService(EmailSettings settings)
     {
         _settings = settings;
-        _logger = logger;
     }
 
     public async Task SendEmailAsync(string to, string subject, string htmlBody)
@@ -23,11 +21,8 @@ public class SmtpEmailService : IEmailService
 
         using var client = new SmtpClient();
         client.Timeout = 30_000;
-        var secureSocketOptions = _settings.UseSsl
-            ? SecureSocketOptions.SslOnConnect
-            : SecureSocketOptions.StartTlsWhenAvailable;
 
-        await client.ConnectAsync(_settings.SmtpHost, _settings.SmtpPort, secureSocketOptions);
+        await client.ConnectAsync(_settings.SmtpHost, _settings.SmtpPort, GetEncryption(_settings));
 
         if (!string.IsNullOrWhiteSpace(_settings.Username))
         {
@@ -38,16 +33,20 @@ public class SmtpEmailService : IEmailService
         {
             await client.SendAsync(message);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Fehler beim SMTP-Versand.");
-            throw;
-        }
         finally
         {
             await client.DisconnectAsync(true);
         }
     }
+
+    // Mails contain links that set a password. Only the test mailbox, which offers no encryption, gets them without,
+    // in Docker under its name and otherwise on this computer.
+    public static SecureSocketOptions GetEncryption(EmailSettings settings) => settings switch
+    {
+        { UseSsl: true } => SecureSocketOptions.SslOnConnect,
+        _ when settings.SmtpHost.ToLowerInvariant() is "mailpit" or "localhost" or "127.0.0.1" => SecureSocketOptions.StartTlsWhenAvailable,
+        _ => SecureSocketOptions.StartTls
+    };
 
     public static MimeMessage CreateMessage(EmailSettings settings, string to, string subject, string htmlBody)
     {

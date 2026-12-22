@@ -25,6 +25,32 @@ public sealed class ApiSmokeTests
     }
 
     [Fact]
+    public async Task LivenessOverHttpNeedsNoDatabase()
+    {
+        await using var host = new ApiTestHost(Environments.Production);
+        using var client = host.CreateApiClient();
+        client.BaseAddress = new Uri("http://localhost");
+
+        using var response = await client.GetAsync("/health/live");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
+    }
+
+    // Answers contain personal data and tokens. They must not stay on a computer that several people use.
+    [Fact]
+    public async Task ApiAnswersAreNotStored()
+    {
+        await using var host = new ApiTestHost(Environments.Production);
+        using var client = host.CreateApiClient();
+
+        using var response = await client.GetAsync("/api/v1/rides");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore, "Cache-Control: no-store fehlt.");
+    }
+
+    [Fact]
     public async Task DevelopmentServesOpenApiAndSwaggerUi()
     {
         await using var host = new ApiTestHost();

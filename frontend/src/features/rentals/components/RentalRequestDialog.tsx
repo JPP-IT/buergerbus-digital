@@ -130,7 +130,7 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
           <input type="tel" value={form.phone} maxLength={50} onChange={(event) => change({ phone: event.target.value })} required autoComplete="tel" className={ui.field} />
         </Field>
         <Field label="Bemerkung" isWide>
-          <textarea value={form.remarks} rows={3} maxLength={1000} onChange={(event) => change({ remarks: event.target.value })} className={ui.field} />
+          <textarea value={form.remarks} rows={3} maxLength={600} onChange={(event) => change({ remarks: event.target.value })} className={ui.field} />
         </Field>
       </div>
     </RentalDialog>

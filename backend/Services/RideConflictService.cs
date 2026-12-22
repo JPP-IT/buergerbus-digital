@@ -24,7 +24,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
 
         var defaultDurationMinutes = (await settings.GetAsync()).DefaultRideDurationMinutes;
         var exclusiveEnd = isRental
-            ? ride.Endzeit ?? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
+            ? ride.Endzeit ?? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit)
             : RideTimes.PlannedEnd(ride.Startzeit, ride.Endzeit,
                 passengerLegs ?? [], defaultDurationMinutes);
         if (exclusiveEnd <= ride.Startzeit)
@@ -50,7 +50,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
                 f.Startzeit < exclusiveEnd &&
                 ((f.Endzeit != null && f.Endzeit > ride.Startzeit) ||
                  (f.Endzeit == null && (f.Fahrttyp.ToLower() == "vermietung" || f.Fahrttyp.ToLower() == "rental") &&
-                    (f.DatumBis ?? f.Startzeit).Date.AddDays(1) > ride.Startzeit) ||
+                    (f.DatumBis ?? f.Startzeit) >= ride.Startzeit.Date) ||
                  (f.Endzeit == null && f.Fahrttyp.ToLower() != "vermietung" && f.Fahrttyp.ToLower() != "rental" &&
                     f.Startzeit >= earliestOpenStart)))
             .OrderBy(f => f.Startzeit)
@@ -76,7 +76,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
             var otherIsRental = IsRental(other.Fahrttyp);
             // A rental without a clock end still occupies the last rental day.
             var otherEnd = other.Endzeit ?? (otherIsRental
-                ? (other.DatumBis ?? other.Startzeit).Date.AddDays(1)
+                ? RideTimes.EndOfDay(other.DatumBis ?? other.Startzeit)
                 : RideTimes.PlannedEnd(other.Startzeit, null,
                     other.Legs.Select(t => new RideLegTimes(t.Startzeit, t.Terminzeit, t.Endzeit)), defaultDurationMinutes));
             if (otherEnd <= ride.Startzeit)
