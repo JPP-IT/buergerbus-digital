@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Zieladresse } from '../../types/Zieladresse'
 import {
-  createTargetAddressForm, filterTargetAddresses, findTargetAddressFormError, sortTargetAddresses, toTargetAddressInput,
+  createTargetAddressForm, filterTargetAddresses, findTargetAddressFormError, sortTargetAddresses, suggestTargetAddresses, toTargetAddressInput,
 } from './utils.ts'
 
 function address(id: number, bezeichnung: string, overrides: Partial<Zieladresse> = {}): Zieladresse {
@@ -30,6 +30,15 @@ test('filters by initiative and by name, address and hints', () => {
   assert.deepEqual(idsOf(filterTargetAddresses(addresses, { search: 'am markt', initiativeId: null })), [4])
   assert.deepEqual(idsOf(filterTargetAddresses(addresses, { search: 'gleis', initiativeId: 1 })), [3])
   assert.deepEqual(idsOf(filterTargetAddresses(addresses, { search: 'gleis', initiativeId: 2 })), [])
+})
+
+test('suggests by name and address, but not what is already there', () => {
+  assert.deepEqual(idsOf(suggestTargetAddresses(addresses, ' ')), [2, 4, 3, 1])
+  assert.deepEqual(idsOf(suggestTargetAddresses(addresses, 'BAHN')), [4, 3])
+  assert.deepEqual(idsOf(suggestTargetAddresses(addresses, 'am markt')), [4])
+  assert.deepEqual(idsOf(suggestTargetAddresses(addresses, 'am markt 2, 00000 testort ')), [])
+  assert.deepEqual(idsOf(suggestTargetAddresses(addresses, 'Aufzug')), [], 'the hints are not shown, so they do not count')
+  assert.deepEqual(idsOf(suggestTargetAddresses(addresses, 'Eigene Straße 5')), [])
 })
 
 test('the form starts with the stored values or with the chosen initiative', () => {

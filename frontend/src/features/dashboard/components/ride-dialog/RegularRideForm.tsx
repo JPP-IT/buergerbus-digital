@@ -17,6 +17,7 @@ import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
+import type { Zieladresse } from "../../../../types/Zieladresse";
 
 type PassengerForm = RideFormState["passengers"][number];
 
@@ -33,6 +34,7 @@ type RegularRideFormProps = {
   visibleFahrzeuge: Fahrzeug[];
   fahrerListe: FahrerListItem[];
   knownGuests: Fahrgast[];
+  targetAddresses: Zieladresse[];
 
   selectedRideVehicle: Fahrzeug | null;
   defaultRideDurationMinutes: number;
@@ -65,6 +67,7 @@ export function RegularRideForm({
   visibleFahrzeuge,
   fahrerListe,
   knownGuests,
+  targetAddresses,
   selectedRideVehicle,
   defaultRideDurationMinutes,
   updateRideField,
@@ -316,6 +319,7 @@ export function RegularRideForm({
         rideType={rideType}
         activeRideForm={activeRideForm}
         knownGuests={knownGuests}
+        targetAddresses={targetAddresses}
         selectedRideVehicle={selectedRideVehicle}
         updatePassengerField={updatePassengerField}
         autofillPassengerFromKnownGuest={autofillPassengerFromKnownGuest}

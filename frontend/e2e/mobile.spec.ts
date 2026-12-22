@@ -1375,3 +1375,98 @@ test.describe('F03 target addresses', () => {
     await expect(page.getByRole('button', { name: 'Zieladressen' })).toHaveCount(0)
   })
 })
+
+test.describe('F03 target addresses in a ride', () => {
+  const station = 'Bahnhofstraße 45, 12345 Musterstadt'
+  const doctors = 'Marktplatz 3, 12345 Musterstadt'
+
+  async function openNewRide(page: Page) {
+    await page.goto('/dashboard')
+    const day = await openToday(page)
+    await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    return page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+  }
+
+  test('a standard ride offers them and takes any other address as well', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.targetAddresses = [targetAddress(1, 'Bahnhof'), targetAddress(2, 'Ärztehaus am Markt', { adresse: doctors })]
+    const form = await openNewRide(page)
+    const field = form.getByPlaceholder('Zieladresse', { exact: true })
+    const suggestions = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' }).getByRole('option')
+
+    // An empty field offers all of them, typing narrows them down by name or address.
+    await expect(suggestions).toHaveCount(0)
+    await field.click()
+    await expect(suggestions).toHaveText([`Ärztehaus am Markt${doctors}`, `Bahnhof${station}`])
+    expect(await findHorizontalOverflow(page)).toEqual([])
+    expect((await suggestions.first().boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
+    await field.fill('ärzte')
+    await expect(suggestions).toHaveCount(1)
+    await suggestions.click()
+    await expect(field).toHaveValue(doctors)
+    await expect(field).toBeFocused()
+    await expect(suggestions).toHaveCount(0)
+
+    // With the keyboard. Escape only closes the suggestions.
+    await field.fill('')
+    await expect(suggestions).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(suggestions).toHaveCount(0)
+    await expect(form).toBeVisible()
+    await field.fill('musterstadt')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(suggestions.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Enter')
+    await expect(field).toHaveValue(station)
+
+    // The way back starts where the way there ends, and its fields offer them too.
+    await form.getByRole('checkbox', { name: 'Rückfahrt in dieser Fahrt' }).check()
+    await expect(form.getByLabel('Abholort Rückfahrt')).toHaveValue(station)
+    await form.getByLabel('Ziel Rückfahrt').fill('Markt')
+    await suggestions.click()
+    await expect(form.getByLabel('Ziel Rückfahrt')).toHaveValue(doctors)
+
+    // What was typed stays, also when it fits to a suggestion that was not chosen.
+    await field.fill('Bahnhof')
+    await expect(suggestions).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(suggestions).toHaveCount(0)
+    await expect(field).toHaveValue('Bahnhof')
+    await field.fill('Eigener Weg 7, 12345 Musterstadt')
+    await expect(suggestions).toHaveCount(0)
+    await form.getByPlaceholder('Hinweise').click()
+    await expect(field).toHaveValue('Eigener Weg 7, 12345 Musterstadt')
+  })
+
+  test('a theme ride offers those of the initiative an admin has selected', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    api.targetAddresses = [targetAddress(1, 'Bahnhof'), targetAddress(2, 'Ärztehaus am Markt', { adresse: doctors, initiativeId: 2 })]
+    const form = await openNewRide(page)
+    await form.getByRole('button', { name: 'Themenfahrt' }).click()
+    const field = form.getByLabel('Zieladresse', { exact: true })
+    const suggestions = form.getByRole('listbox', { name: 'Gespeicherte Zieladressen' }).getByRole('option')
+
+    // Both are to be seen, also where the field is at the lower edge of the form.
+    await field.click()
+    await expect(suggestions).toHaveText([`Bahnhof${station}`])
+    await expect(suggestions).toBeInViewport({ ratio: 0.99 })
+    await expect(field).toBeInViewport({ ratio: 0.99 })
+    await suggestions.click()
+    await expect(field).toHaveValue(station)
+    await field.fill('Weihnachtsmarkt Oberdorf')
+    await expect(suggestions).toHaveCount(0)
+    await expect(field).toHaveValue('Weihnachtsmarkt Oberdorf')
+  })
+
+  test('without the target addresses every address can still be typed', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === '/api/v1/target-addresses', route => route.fulfill({ status: 500, json: {} }))
+    const form = await openNewRide(page)
+    const field = form.getByPlaceholder('Zieladresse', { exact: true })
+    await field.fill(station)
+    await expect(field).toHaveValue(station)
+    await expect(form.getByRole('alert')).toHaveCount(0)
+  })
+})

@@ -282,7 +282,7 @@ export function dayFromToday(days: number) {
 }
 
 // role 'disponent' plans the rides: the day plan shows editing and deleting. role 'gast' only sees the calendar
-// and the own rental requests. role 'admin' is only there for the target addresses.
+// and the own rental requests. role 'admin' looks after all initiatives.
 type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' | 'admin' }
 
 type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
@@ -376,7 +376,8 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (key === 'GET /api/v1/rides') return json(route, rides)
     if (key === 'GET /api/v1/drivers') return json(route, drivers)
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
-    if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
+    const isAdmin = role === 'admin'
+    if (key === 'GET /api/v1/passengers' && (isAdmin || role === 'disponent')) return json(route, [])
     if (key === 'GET /api/v1/vehicles/occupancy') return json(route, state.occupancy)
 
     if (key === 'GET /api/v1/rental-requests' && role === 'disponent') return json(route, state.rentalRequests)
@@ -412,7 +413,6 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, target)
     }
 
-    const isAdmin = role === 'admin'
     if (key === 'GET /api/v1/admin/initiatives' && isAdmin) return json(route, initiatives)
     const addressId = pathname.match(/^\/api\/v1\/target-addresses(?:\/(\d+))?$/)?.[1]
     if (pathname.startsWith('/api/v1/target-addresses') && (isAdmin || role === 'disponent')) {

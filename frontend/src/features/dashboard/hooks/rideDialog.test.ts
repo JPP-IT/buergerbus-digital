@@ -98,7 +98,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
+      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, targetAddresses: [], remarksPlaceholder: '', selectedRideVehicle: null,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))

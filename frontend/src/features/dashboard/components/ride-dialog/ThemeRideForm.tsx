@@ -1,7 +1,11 @@
+import { TargetAddressInput } from "../../../targetAddresses/components/TargetAddressInput";
+
 import type { RideFormField, RideFormState } from "../../types/rideFormTypes";
+import type { Zieladresse } from "../../../../types/Zieladresse";
 
 type ThemeRideFormProps = {
   activeRideForm: RideFormState | null;
+  targetAddresses: Zieladresse[];
   updateRideField: (
     field: RideFormField,
     value: string,
@@ -10,6 +14,7 @@ type ThemeRideFormProps = {
 
 export function ThemeRideForm({
   activeRideForm,
+  targetAddresses,
   updateRideField,
 }: ThemeRideFormProps) {
   return (
@@ -37,13 +42,11 @@ export function ThemeRideForm({
         Zieladresse
       </label>
 
-      <input
+      <TargetAddressInput
         id="theme-destination"
-        type="text"
+        targetAddresses={targetAddresses}
         value={activeRideForm?.themeDestination ?? ""}
-        onChange={(event) =>
-          updateRideField("themeDestination", event.target.value)
-        }
+        onChange={(value) => updateRideField("themeDestination", value)}
         placeholder="z. B. Marktplatz 1, Frankfurt"
         className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
       />

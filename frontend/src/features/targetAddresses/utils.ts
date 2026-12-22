@@ -29,6 +29,15 @@ export function sortTargetAddresses(addresses: Zieladresse[], order: TargetAddre
   return order === 'za' ? sorted.reverse() : sorted
 }
 
+// What fits to the typed text while filling in a ride. An empty field offers all of them.
+export function suggestTargetAddresses(addresses: Zieladresse[], typed: string): Zieladresse[] {
+  const wanted = typed.trim().toLowerCase()
+  const fits = ({ bezeichnung, adresse }: Zieladresse) =>
+    // The one that is already there is no suggestion.
+    adresse.toLowerCase() !== wanted && [bezeichnung, adresse].some((text) => text.toLowerCase().includes(wanted))
+  return sortTargetAddresses(addresses.filter(fits), 'az')
+}
+
 export function createTargetAddressForm(address: Zieladresse | null, initiativeId: number | null = null): TargetAddressForm {
   return {
     name: address?.bezeichnung ?? '',

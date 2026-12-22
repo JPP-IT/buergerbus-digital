@@ -198,6 +198,20 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    test('target addresses in the form of a ride', { tag: '@F03' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.targetAddresses = [targetAddress(1, 'Ärztehaus'), targetAddress(2, 'Bahnhof')]
+      await page.goto('/dashboard')
+      await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+      // The suggestions cover a part of it, and a contrast can only be measured with a text.
+      await page.getByPlaceholder('Hinweise').fill('Klingel defekt')
+      await page.getByPlaceholder('Zieladresse', { exact: true }).click()
+      await page.keyboard.press('ArrowDown')
+      await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toBeVisible()
+      await expectReadable(page)
+    })
+
     test('own profile', { tag: '@F20' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/profil')

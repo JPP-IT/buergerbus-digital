@@ -145,7 +145,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrerregistrierung
 * Fahrtteilnahme stornieren
 * Mietanfragen von Gästen annehmen und ablehnen
-* Zieladressen verwalten, die immer wieder gebraucht werden
+* Zieladressen verwalten, die immer wieder gebraucht werden, und im Fahrtformular auswählen
 
 ### Benachrichtigungssystem
 

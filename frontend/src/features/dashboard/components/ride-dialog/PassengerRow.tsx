@@ -1,5 +1,7 @@
+import { useId } from "react";
 import { Trash2, Undo2 } from "lucide-react";
 
+import { TargetAddressInput } from "../../../targetAddresses/components/TargetAddressInput";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 import { isPassengerTimeOnFollowingDay } from "../../utils/rideFormUtils";
 import { isTimeValue } from "../../utils/rideTimes";
@@ -7,6 +9,7 @@ import { isTimeValue } from "../../utils/rideTimes";
 import type { FollowingDayTarget, RideFormState } from "../../types/rideFormTypes";
 import type { PassengerTimeField, RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
+import type { Zieladresse } from "../../../../types/Zieladresse";
 
 type PassengerForm = RideFormState["passengers"][number];
 
@@ -25,6 +28,7 @@ type PassengerRowProps = {
   rideEndsOnFollowingDay: boolean;
   setFollowingDay: (target: FollowingDayTarget, onFollowingDay: boolean) => void;
   knownGuests: Fahrgast[];
+  targetAddresses: Zieladresse[];
   updatePassengerField: UpdatePassengerField;
   autofillPassengerFromKnownGuest: (
     passengerId: number,
@@ -45,11 +49,13 @@ export function PassengerRow({
   rideEndsOnFollowingDay,
   setFollowingDay,
   knownGuests,
+  targetAddresses,
   updatePassengerField,
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
   removePassengerField,
 }: PassengerRowProps) {
+  const rowId = useId();
   const passengerName = passenger.name ?? "";
   const passengerSearchQuery = passengerName.trim().toLowerCase();
 
@@ -108,6 +114,29 @@ export function PassengerRow({
         />
         {renderFollowingDayChoice(field, ariaLabel)}
       </fieldset>
+    );
+  }
+
+  function renderReturnAddress(
+    field: "returnPickupAddress" | "returnDestinationAddress",
+    label: string,
+    placeholder: string,
+  ) {
+    const id = `${rowId}-${field}`;
+    return (
+      <div className="min-w-0 text-sm text-slate-700">
+        <label htmlFor={id} className="mb-2 block font-semibold">
+          {label}
+        </label>
+        <TargetAddressInput
+          id={id}
+          targetAddresses={targetAddresses}
+          value={passenger[field] ?? ""}
+          onChange={(value) => updatePassengerField(passenger.id, field, value)}
+          placeholder={placeholder}
+          className={textFieldClassName}
+        />
+      </div>
     );
   }
 
@@ -231,14 +260,14 @@ export function PassengerRow({
         />
 
         {rideType === "theme" ? null : (
-          <input
-            type="text"
+          <TargetAddressInput
+            targetAddresses={targetAddresses}
             value={passenger.destinationAddress ?? ""}
-            onChange={(event) =>
-              updatePassengerField(passenger.id, "destinationAddress", event.target.value)
+            onChange={(value) =>
+              updatePassengerField(passenger.id, "destinationAddress", value)
             }
             placeholder="Zieladresse"
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className={textFieldClassName}
           />
         )}
 
@@ -275,30 +304,8 @@ export function PassengerRow({
 
           {passenger.hasReturnTrip ? (
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              <label className="min-w-0 text-sm font-semibold text-slate-700">
-                Abholort Rückfahrt
-                <input
-                  type="text"
-                  value={passenger.returnPickupAddress ?? ""}
-                  onChange={(event) =>
-                    updatePassengerField(passenger.id, "returnPickupAddress", event.target.value)
-                  }
-                  placeholder="z. B. Arztpraxis"
-                  className={`mt-2 font-normal ${textFieldClassName}`}
-                />
-              </label>
-              <label className="min-w-0 text-sm font-semibold text-slate-700">
-                Ziel Rückfahrt
-                <input
-                  type="text"
-                  value={passenger.returnDestinationAddress ?? ""}
-                  onChange={(event) =>
-                    updatePassengerField(passenger.id, "returnDestinationAddress", event.target.value)
-                  }
-                  placeholder="z. B. Wohnadresse"
-                  className={`mt-2 font-normal ${textFieldClassName}`}
-                />
-              </label>
+              {renderReturnAddress("returnPickupAddress", "Abholort Rückfahrt", "z. B. Arztpraxis")}
+              {renderReturnAddress("returnDestinationAddress", "Ziel Rückfahrt", "z. B. Wohnadresse")}
               {renderTimeField("returnTime", "Abholung Rückfahrt", "Abholung Rückfahrt")}
               {renderTimeField("returnEndTime", "Ankunft Rückfahrt (optional)", "Ankunft Rückfahrt")}
             </div>
