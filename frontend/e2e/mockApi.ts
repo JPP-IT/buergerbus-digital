@@ -228,8 +228,44 @@ const drivers = [{
   bemerkung: null,
 }]
 
-// role 'disponent' plans the rides: the day plan shows editing and deleting.
-type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' }
+// F16: guests ask for the vehicle, the disposition decides.
+export function rentalRequest(id: number, day: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    initiativeId: 1,
+    initiative: 'Testinitiative',
+    fahrzeugId: 1 as number | null,
+    fahrzeug: 'Bürgerbus 1 (XX-BB 101)' as string | null,
+    von: `${day}T09:00:00`,
+    bis: `${day}T17:00:00`,
+    zweck: 'Vereinsausflug',
+    personenzahl: 6,
+    mieter: 'Sportverein Musterstadt',
+    ansprechperson: 'Erika Beispiel' as string | null,
+    telefon: '0170 1234567',
+    email: 'gast@example.test' as string | null,
+    bemerkung: null as string | null,
+    status: 'Offen',
+    antwort: null as string | null,
+    angelegtAm: `${today()}T06:00:00Z`,
+    bearbeitetAm: null as string | null,
+    bearbeitetVon: null as string | null,
+    fahrtId: null as number | null,
+    ...overrides,
+  }
+}
+
+type RentalRequest = ReturnType<typeof rentalRequest>
+
+// A day of the calendar a number of days from today.
+export function dayFromToday(days: number) {
+  const [year, month, day] = today().split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+// role 'disponent' plans the rides: the day plan shows editing and deleting. role 'gast' only sees the calendar
+// and the own rental requests.
+type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' }
 
 type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
 
@@ -238,6 +274,9 @@ export type MockApi = {
   // F13: somebody else changes a ride, or deletes it, while the page is open.
   changeRide: (id: number, changes: Partial<Ride>, aenderungen: Change[]) => void
   deleteRide: (id: number) => void
+  // F16: when the vehicle is needed, and what guests have asked for, newest first.
+  occupancy: { fahrzeugId: number; von: string; bis: string }[]
+  rentalRequests: RentalRequest[]
 }
 
 export const colleague = 'Vera Vertretung'
@@ -247,7 +286,7 @@ export const colleague = 'Vera Vertretung'
 export async function mockApi(page: Page, { signedIn = false, notices = [], role = 'fahrer' }: MockOptions = {}): Promise<MockApi> {
   let session = signedIn
   const rides = buildRides()
-  const profile = { ...driver, fahrer: { ...driver.fahrer }, activeRole: role, roles: [role] }
+  const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({
     rideId: id, count: 1, entry: { zeitpunkt: `${today()}T05:00:00Z`, person: 'Disposition Test' as string | null, art: 'Angelegt', aenderungen: [] as Change[] },
@@ -268,6 +307,8 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       countChange(target, colleague, aenderungen)
     },
     deleteRide,
+    occupancy: [],
+    rentalRequests: [],
   }
 
   const json = (route: Route, body: unknown, status = 200) =>
@@ -315,6 +356,39 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (key === 'GET /api/v1/drivers') return json(route, drivers)
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
     if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
+    if (key === 'GET /api/v1/vehicles/occupancy') return json(route, state.occupancy)
+
+    if (key === 'GET /api/v1/rental-requests' && role === 'disponent') return json(route, state.rentalRequests)
+    if (key === 'GET /api/v1/rental-requests/mine' && role === 'gast') return json(route, state.rentalRequests)
+    if (key === 'POST /api/v1/rental-requests' && role === 'gast') {
+      const sent = request.postDataJSON() as Record<string, unknown> & { von: string }
+      const added = rentalRequest(500 + state.rentalRequests.length, sent.von.slice(0, 10), sent)
+      state.rentalRequests.unshift(added)
+      return json(route, added, 201)
+    }
+    const decision = pathname.match(/^\/api\/v1\/rental-requests\/(\d+)\/(accept|reject)$/)
+    if (decision && method === 'POST' && role === 'disponent') {
+      const target = state.rentalRequests.find(entry => entry.id === Number(decision[1]))
+      if (!target) return json(route, 'Mietanfrage wurde nicht gefunden.', 404)
+      const isAccepted = decision[2] === 'accept'
+      const taken = state.occupancy.find(({ von, bis }) => von < target.bis && bis > target.von)
+      if (isAccepted && taken && searchParams.get('confirmOverlaps') !== 'true') {
+        return json(route, {
+          title: 'Mögliche Überschneidung',
+          detail: 'Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.',
+          ueberschneidungen: [{ art: 'Fahrzeug', hinweis: 'Das Fahrzeug fährt in dieser Zeit eine andere Fahrt.', fahrtId: 1, startzeit: taken.von, ende: taken.bis, termin: null }],
+        }, 409)
+      }
+      const { antwort } = request.postDataJSON() as { antwort: string }
+      Object.assign(target, {
+        status: isAccepted ? 'Angenommen' : 'Abgelehnt',
+        antwort: antwort || null,
+        bearbeitetAm: `${today()}T07:00:00Z`,
+        bearbeitetVon: 'Disposition Test',
+        fahrtId: isAccepted ? 700 + target.id : null,
+      })
+      return json(route, target)
+    }
 
     // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.
     const refuseOutdated = (target: Ride) => {

@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout, findHorizontalOverflow, MIN_TARGET_PX } from './layout'
-import { buildRides, colleague, driver, loginRejected, mockApi, password, ride, today, type MockApi } from './mockApi'
+import {
+  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, today, type MockApi,
+} from './mockApi'
 
 // F15: login, calendar and day plan, own ride and the driver's availability on a phone and a tablet,
 // upright and sideways, see the projects in playwright.config.ts.
@@ -1065,5 +1067,150 @@ test.describe('F15 slow network and details', () => {
         .map(box => getComputedStyle(box).backgroundColor))
     expect(backgrounds.length).toBeGreaterThan(0)
     expect(new Set(backgrounds)).toEqual(new Set(['rgb(43, 45, 49)']))
+  })
+})
+
+test.describe('F16 rental requests', () => {
+  const dateOf = (day: string) => day.split('-').reverse().join('.')
+
+  async function fillPeriod(form: Locator, day: string) {
+    await form.getByLabel('Datum von').fill(day)
+    await form.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+    await form.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
+  }
+
+  test('a guest asks for the vehicle on a day on which it is free', { tag: '@F16' }, async ({ page }) => {
+    const [taken, free] = [dayFromToday(3), dayFromToday(4)]
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    api.occupancy = [{ fahrzeugId: 1, von: `${taken}T07:00:00`, bis: `${taken}T08:00:00` }]
+    await page.goto('/dashboard')
+
+    await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Mietanfrage stellen' })
+    const send = form.getByRole('button', { name: 'Anfrage senden' })
+    // The only vehicle is chosen, and what the account knows is filled in.
+    await expect(form.getByLabel('Fahrzeug')).toHaveValue('1')
+    await expect(form.getByLabel('Name oder Verein')).toHaveValue('Erika Beispiel')
+    await expect(form.getByText(driver.email)).toBeVisible()
+    await expectMobileLayout(page)
+
+    // One ride in the morning is enough: the day is not offered.
+    await fillPeriod(form, taken)
+    await expect(form.getByLabel('Datum bis')).toHaveValue(taken)
+    await expect(form.getByRole('alert')).toContainText(`Das Fahrzeug ist am ${dateOf(taken)} schon belegt.`)
+    await expect(send).toBeDisabled()
+    await expectMobileLayout(page)
+
+    await fillPeriod(form, free)
+    await expect(form.getByLabel('Datum bis')).toHaveValue(free)
+    await expect(form.getByRole('alert')).toHaveCount(0)
+    // What is missing is said next to the button.
+    await send.click()
+    await expect(form.getByRole('alert')).toHaveText('Bitte gib an, wofür du das Fahrzeug brauchst.')
+    await form.getByLabel('Zweck').fill('Vereinsausflug')
+    await form.getByLabel('Personenzahl').fill('6')
+    await expect(form.getByRole('alert')).toHaveCount(0)
+    await send.click()
+
+    await expect(form).toBeHidden()
+    await expect(page.getByRole('status').filter({ hasText: 'Deine Mietanfrage ist eingegangen.' })).toBeVisible()
+    expect(api.rentalRequests).toHaveLength(1)
+    expect(api.rentalRequests[0]).toMatchObject({
+      fahrzeugId: 1, von: `${free}T09:00:00`, bis: `${free}T17:00:00`, zweck: 'Vereinsausflug', personenzahl: 6,
+    })
+  })
+
+  test('a refused request keeps the entries', { tag: '@F16' }, async ({ page }) => {
+    const refused = 'Das Fahrzeug ist inzwischen belegt.'
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    await page.route(url => url.pathname === '/api/v1/rental-requests', route => route.fulfill({ status: 409, json: refused }))
+    await page.goto('/dashboard')
+
+    await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Mietanfrage stellen' })
+    await expect(form.getByLabel('Fahrzeug')).toHaveValue('1')
+    await fillPeriod(form, dayFromToday(4))
+    await form.getByLabel('Zweck').fill('Vereinsausflug')
+    await form.getByLabel('Personenzahl').fill('6')
+    await form.getByRole('button', { name: 'Anfrage senden' }).click()
+
+    await expect(form.getByRole('alert')).toHaveText(refused)
+    await expect(form.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(form.getByLabel('Zweck')).toHaveValue('Vereinsausflug')
+    await expect(form.getByRole('button', { name: 'Anfrage senden' })).toBeEnabled()
+  })
+
+  test('a guest follows the own requests', { tag: '@F16' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    api.rentalRequests = [
+      rentalRequest(2, dayFromToday(9)),
+      rentalRequest(1, dayFromToday(5), { status: 'Abgelehnt', antwort: 'An diesem Tag ist die Werkstatt dran.', bearbeitetAm: `${today()}T07:00:00Z` }),
+    ]
+    await page.goto('/dashboard')
+
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await page.getByRole('button', { name: 'Meine Mietanfragen' }).click()
+    await expect(page).toHaveURL(/\/mietanfragen$/)
+    await expect(page.getByRole('heading', { name: 'Offen (1)' })).toBeVisible()
+    await expect(page.getByRole('article').last()).toContainText('An diesem Tag ist die Werkstatt dran.')
+    await expect(page.getByRole('button', { name: 'Annehmen' })).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
+  test('the disposition accepts a request, also over another ride', { tag: '@F16' }, async ({ page }) => {
+    const day = dayFromToday(5)
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.rentalRequests = [rentalRequest(1, day, { personenzahl: 9 })]
+    api.occupancy = [{ fahrzeugId: 1, von: `${day}T10:00:00`, bis: `${day}T11:00:00` }]
+    await page.goto('/mietanfragen')
+
+    const card = page.getByRole('article', { name: /^Sportverein Musterstadt/ })
+    await expect(card.getByRole('link', { name: '0170 1234567' })).toHaveAttribute('href', 'tel:01701234567')
+    await expectMobileLayout(page)
+
+    await card.getByRole('button', { name: 'Annehmen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
+    await expect(dialog.getByRole('status')).toHaveText('Angefragt sind 9 Personen, das Fahrzeug hat 8 Fahrgastplätze.')
+    await dialog.getByRole('button', { name: 'Anfrage annehmen' }).click()
+
+    // Nothing is planned before the overlap has been seen.
+    await expect(dialog.getByRole('alert')).toContainText('Das Fahrzeug fährt in dieser Zeit eine andere Fahrt.')
+    expect(api.rentalRequests[0].status).toBe('Offen')
+    const confirm = dialog.getByRole('button', { name: 'Trotzdem annehmen' })
+    await expect(confirm).toBeFocused()
+    await expectMobileLayout(page)
+    await confirm.click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Die Vermietung steht im Kalender.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Entschieden (1)' })).toBeVisible()
+    await expect(card).toContainText('Angenommen')
+  })
+
+  test('the disposition rejects a request with a reason', { tag: '@F16' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.rentalRequests = [rentalRequest(1, dayFromToday(5))]
+    await page.goto('/mietanfragen')
+
+    await page.getByRole('button', { name: 'Ablehnen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mietanfrage ablehnen' })
+    await dialog.getByLabel('Nachricht an den Gast').fill('An diesem Tag ist die Werkstatt dran.')
+    await expectMobileLayout(page)
+    await dialog.getByRole('button', { name: 'Anfrage ablehnen' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('article')).toContainText('An diesem Tag ist die Werkstatt dran.')
+    await expect(page.getByRole('button', { name: 'Ablehnen' })).toHaveCount(0)
+  })
+
+  test('a driver has no rental requests', { tag: '@F16' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/mietanfragen')
+
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.getByRole('button', { name: 'Mietanfrage stellen' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+    await expect(page.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Mietanfragen' })).toHaveCount(0)
   })
 })

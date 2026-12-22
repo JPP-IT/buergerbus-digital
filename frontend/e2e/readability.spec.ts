@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { buildRides, driver, mockApi, password, today, type MockApi } from './mockApi'
+import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, today, type MockApi } from './mockApi'
 import { expectReadable } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
@@ -135,6 +135,46 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(day.getByRole('list', { name: 'Fahrgäste: Arztfahrt und Einkauf mit Rückfahrt' })).toContainText('Anna Testperson')
       // F02: the box with the notes of the passenger, also in the dark theme.
       await expect(day.getByRole('list', { name: 'Fahrgäste: Arztfahrt und Einkauf mit Rückfahrt' })).toContainText('Klingel defekt')
+      await expectReadable(page)
+    })
+
+    test('rental requests of a guest', { tag: '@F16' }, async ({ page }) => {
+      const taken = dayFromToday(3)
+      api = await mockApi(page, { signedIn: true, role: 'gast' })
+      api.occupancy = [{ fahrzeugId: 1, von: `${taken}T07:00:00`, bis: `${taken}T08:00:00` }]
+      api.rentalRequests = [
+        rentalRequest(2, dayFromToday(9)),
+        rentalRequest(1, dayFromToday(5), { status: 'Angenommen', antwort: 'Schlüssel gibt es im Gemeindehaus.', bearbeitetAm: `${today()}T07:00:00Z` }),
+      ]
+      await page.goto('/mietanfragen')
+      await expect(page.getByRole('heading', { name: 'Entschieden (1)' })).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
+      const form = page.getByRole('dialog', { name: 'Mietanfrage stellen' })
+      await expect(form.getByLabel('Fahrzeug')).toHaveValue('1')
+      await form.getByLabel('Datum von').fill(taken)
+      await expect(form.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('rental requests of the disposition', { tag: '@F16' }, async ({ page }) => {
+      const day = dayFromToday(5)
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.occupancy = [{ fahrzeugId: 1, von: `${day}T10:00:00`, bis: `${day}T11:00:00` }]
+      api.rentalRequests = [
+        rentalRequest(2, day, { personenzahl: 9, bemerkung: 'Wir holen das Fahrzeug selbst ab.' }),
+        rentalRequest(1, dayFromToday(6), { status: 'Abgelehnt', antwort: 'An diesem Tag ist die Werkstatt dran.', bearbeitetAm: `${today()}T07:00:00Z`, bearbeitetVon: 'Disposition Test' }),
+      ]
+      await page.goto('/mietanfragen')
+      await expect(page.getByRole('heading', { name: 'Entschieden (1)' })).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Annehmen' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
+      await expect(dialog.getByRole('status')).toBeVisible()
+      await dialog.getByRole('button', { name: 'Anfrage annehmen' }).click()
+      await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toBeVisible()
       await expectReadable(page)
     })
 
