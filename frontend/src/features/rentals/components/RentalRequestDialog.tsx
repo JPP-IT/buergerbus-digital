@@ -1,16 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from '../../../context/AuthContext'
 import { ui } from '../../../design/ui'
 import { getFahrzeugBelegung, getFahrzeuge } from '../../../services/fahrzeugApi'
 import { sendRentalRequest } from '../../../services/rentalRequestApi'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../../../types/FahrzeugBelegung'
-import { FiveMinuteTimeField } from '../../dashboard/components/FiveMinuteTimeField'
-import { toDateKey } from '../../dashboard/utils/dateUtils'
 import {
-  createRentalRequestForm, describeTakenDays, findFormError, findTakenDays, latestDate, maxPersons, rentableVehicles,
-  toRentalRequestInput, withDateFrom, type RentalRequestForm,
+  createRentalRequestForm, describePeriods, findFormError, findOccupancyOfDays, findTakenPeriods, maxPersons,
+  rentableVehicles, toRentalRequestInput, type RentalRequestForm,
 } from '../utils'
+import { Field, PeriodFields, Required } from './PeriodFields'
 import { RentalDialog, RentalError } from './RentalDialog'
 
 type RentalRequestDialogProps = {
@@ -21,7 +20,7 @@ type RentalRequestDialogProps = {
 
 const messageOf = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
-/** A guest asks for a vehicle on days on which it is free (F16). */
+/** A guest asks for a vehicle for a time in which it is free (F16). */
 export function RentalRequestDialog({ initialDate = null, onClose, onSent }: RentalRequestDialogProps) {
   const { currentUser } = useAuth()
   const [form, setForm] = useState(() => createRentalRequestForm(initialDate, new Date(), currentUser))
@@ -48,8 +47,8 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
     return () => { isActive = false }
   }, [])
 
-  const now = new Date()
-  const takenDays = findTakenDays(form, occupancy, now)
+  const takenPeriods = findTakenPeriods(form.vehicleId, form, occupancy)
+  const occupied = findOccupancyOfDays(form.vehicleId, form, occupancy)
 
   function change(changes: Partial<RentalRequestForm>) {
     setError('')
@@ -76,15 +75,17 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
       title="Mietanfrage stellen"
       submitLabel="Anfrage senden"
       isSending={isSending}
-      isSubmitDisabled={takenDays.length > 0 || !vehicles?.length}
+      isSubmitDisabled={takenPeriods.length > 0 || !vehicles?.length}
       onClose={onClose}
       onSubmit={() => void submit()}
       notice={loadError ? <RentalError>{loadError}</RentalError>
-        : takenDays.length > 0 ? <RentalError>{describeTakenDays(takenDays)}</RentalError>
+        : takenPeriods.length > 0 ? (
+          <RentalError>Das Fahrzeug ist in dieser Zeit schon belegt: {describePeriods(takenPeriods)}. Bitte wähle eine andere Zeit oder ein anderes Fahrzeug.</RentalError>
+        )
         : error ? <RentalError>{error}</RentalError> : null}
     >
       <p className="text-sm leading-6 text-slate-600">
-        Die Disposition prüft deine Anfrage. Die Antwort bekommst du per E-Mail an <span className="font-semibold text-slate-800 [overflow-wrap:anywhere]">{currentUser?.email}</span>.
+        Die Disposition prüft deine Anfrage. Erst mit ihrer Zusage ist das Fahrzeug für dich reserviert. Die Antwort bekommst du per E-Mail an <span className="font-semibold text-slate-800 [overflow-wrap:anywhere]">{currentUser?.email}</span>.
         Felder mit <Required /> sind Pflicht.
       </p>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -96,14 +97,12 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
         </Field>
         {vehicles?.length === 0 ? <p className="text-sm text-slate-700 sm:col-span-2">Zurzeit gibt es kein Fahrzeug, das du mieten kannst.</p> : null}
 
-        <Field label="Datum von" isRequired>
-          <input type="date" value={form.dateFrom} min={toDateKey(now)} max={latestDate(now)} onChange={(event) => { setError(''); setForm(withDateFrom(form, event.target.value)) }} required className={ui.field} />
-        </Field>
-        <TimeField label="Uhrzeit von" value={form.timeFrom} onChange={(timeFrom) => change({ timeFrom })} />
-        <Field label="Datum bis" isRequired>
-          <input type="date" value={form.dateTo} min={form.dateFrom || toDateKey(now)} max={latestDate(now)} onChange={(event) => change({ dateTo: event.target.value })} required className={ui.field} />
-        </Field>
-        <TimeField label="Uhrzeit bis" value={form.timeTo} onChange={(timeTo) => change({ timeTo })} />
+        <PeriodFields period={form} now={new Date()} onChange={change} />
+        {occupied.length > 0 && takenPeriods.length === 0 ? (
+          <p role="status" className={`rounded-xl border px-4 py-3 text-sm sm:col-span-2 ${ui.attention}`}>
+            Zu diesen Zeiten ist das Fahrzeug schon belegt: {describePeriods(occupied)}.
+          </p>
+        ) : null}
 
         <Field label="Zweck" isRequired>
           <input value={form.purpose} maxLength={200} onChange={(event) => change({ purpose: event.target.value })} required placeholder="z. B. Vereinsausflug" className={ui.field} />
@@ -125,34 +124,5 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
         </Field>
       </div>
     </RentalDialog>
-  )
-}
-
-function Required() {
-  return <span className="text-rose-700" aria-hidden="true">*</span>
-}
-
-function Field({ label, isRequired = false, isWide = false, children }: { label: string; isRequired?: boolean; isWide?: boolean; children: ReactNode }) {
-  return (
-    <label className={`${ui.label} ${isWide ? 'sm:col-span-2' : ''}`}>
-      {label} {isRequired ? <Required /> : null}
-      {children}
-    </label>
-  )
-}
-
-// Two lists, each with a name of its own for screen readers.
-function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <div>
-      <span className={ui.label} aria-hidden="true">{label} <Required /></span>
-      <FiveMinuteTimeField
-        label={label}
-        value={value}
-        onChange={onChange}
-        wrapperClassName="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
-        fieldClassName={ui.field}
-      />
-    </div>
   )
 }

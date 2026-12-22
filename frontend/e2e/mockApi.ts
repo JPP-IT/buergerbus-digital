@@ -371,7 +371,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const target = state.rentalRequests.find(entry => entry.id === Number(decision[1]))
       if (!target) return json(route, 'Mietanfrage wurde nicht gefunden.', 404)
       const isAccepted = decision[2] === 'accept'
-      const taken = state.occupancy.find(({ von, bis }) => von < target.bis && bis > target.von)
+      const { antwort, ...plan } = request.postDataJSON() as { antwort: string; fahrzeugId?: number; von?: string; bis?: string }
+      const planned = { ...target, ...plan }
+      const taken = state.occupancy.find(({ von, bis }) => von < planned.bis && bis > planned.von)
       if (isAccepted && taken && searchParams.get('confirmOverlaps') !== 'true') {
         return json(route, {
           title: 'Mögliche Überschneidung',
@@ -379,8 +381,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
           ueberschneidungen: [{ art: 'Fahrzeug', hinweis: 'Das Fahrzeug fährt in dieser Zeit eine andere Fahrt.', fahrtId: 1, startzeit: taken.von, ende: taken.bis, termin: null }],
         }, 409)
       }
-      const { antwort } = request.postDataJSON() as { antwort: string }
-      Object.assign(target, {
+      Object.assign(target, plan, {
         status: isAccepted ? 'Angenommen' : 'Abgelehnt',
         antwort: antwort || null,
         bearbeitetAm: `${today()}T07:00:00Z`,

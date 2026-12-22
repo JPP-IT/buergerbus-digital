@@ -1071,18 +1071,17 @@ test.describe('F15 slow network and details', () => {
 })
 
 test.describe('F16 rental requests', () => {
-  const dateOf = (day: string) => day.split('-').reverse().join('.')
-
   async function fillPeriod(form: Locator, day: string) {
     await form.getByLabel('Datum von').fill(day)
     await form.getByLabel('Uhrzeit von: Stunde').selectOption('09')
     await form.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
   }
 
-  test('a guest asks for the vehicle on a day on which it is free', { tag: '@F16' }, async ({ page }) => {
-    const [taken, free] = [dayFromToday(3), dayFromToday(4)]
+  test('a guest asks for the vehicle for a time in which it is free', { tag: '@F16' }, async ({ page }) => {
+    const day = dayFromToday(3)
+    const taken = `${day.split('-').reverse().join('.')}, 09:30 bis 10:30 Uhr`
     api = await mockApi(page, { signedIn: true, role: 'gast' })
-    api.occupancy = [{ fahrzeugId: 1, von: `${taken}T07:00:00`, bis: `${taken}T08:00:00` }]
+    api.occupancy = [{ fahrzeugId: 1, von: `${day}T09:30:00`, bis: `${day}T10:30:00` }]
     await page.goto('/dashboard')
 
     await page.getByRole('button', { name: 'Mietanfrage stellen' }).click()
@@ -1094,15 +1093,21 @@ test.describe('F16 rental requests', () => {
     await expect(form.getByText(driver.email)).toBeVisible()
     await expectMobileLayout(page)
 
-    // One ride in the morning is enough: the day is not offered.
-    await fillPeriod(form, taken)
-    await expect(form.getByLabel('Datum bis')).toHaveValue(taken)
-    await expect(form.getByRole('alert')).toContainText(`Das Fahrzeug ist am ${dateOf(taken)} schon belegt.`)
+    // The day tells when the vehicle is needed, so that the guest can choose the times by it.
+    await form.getByLabel('Datum von').fill(day)
+    await expect(form.getByLabel('Datum bis')).toHaveValue(day)
+    await expect(form.getByRole('status')).toContainText(taken)
+    await expect(send).toBeEnabled()
+
+    await fillPeriod(form, day)
+    await expect(form.getByRole('alert')).toContainText('Das Fahrzeug ist in dieser Zeit schon belegt:')
+    await expect(form.getByRole('alert')).toContainText(taken)
     await expect(send).toBeDisabled()
     await expectMobileLayout(page)
 
-    await fillPeriod(form, free)
-    await expect(form.getByLabel('Datum bis')).toHaveValue(free)
+    // Right after the ride it is free, on the same day.
+    await form.getByLabel('Uhrzeit von: Stunde').selectOption('10')
+    await form.getByLabel('Uhrzeit von: Minute').selectOption('30')
     await expect(form.getByRole('alert')).toHaveCount(0)
     // What is missing is said next to the button.
     await send.click()
@@ -1116,7 +1121,7 @@ test.describe('F16 rental requests', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Deine Mietanfrage ist eingegangen.' })).toBeVisible()
     expect(api.rentalRequests).toHaveLength(1)
     expect(api.rentalRequests[0]).toMatchObject({
-      fahrzeugId: 1, von: `${free}T09:00:00`, bis: `${free}T17:00:00`, zweck: 'Vereinsausflug', personenzahl: 6,
+      fahrzeugId: 1, von: `${day}T10:30:00`, bis: `${day}T17:00:00`, zweck: 'Vereinsausflug', personenzahl: 6,
     })
   })
 
@@ -1185,6 +1190,34 @@ test.describe('F16 rental requests', () => {
     await expect(page.getByText('Die Vermietung steht im Kalender.')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Entschieden (1)' })).toBeVisible()
     await expect(card).toContainText('Angenommen')
+  })
+
+  test('the disposition changes the time before accepting', { tag: '@F16' }, async ({ page }) => {
+    const day = dayFromToday(5)
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.rentalRequests = [rentalRequest(1, day)]
+    api.occupancy = [{ fahrzeugId: 1, von: `${day}T10:00:00`, bis: `${day}T11:00:00` }]
+    await page.goto('/mietanfragen')
+
+    await page.getByRole('button', { name: 'Annehmen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
+    await expect(dialog.getByLabel('Datum von')).toHaveValue(day)
+    await expect(dialog.getByLabel('Uhrzeit von: Stunde')).toHaveValue('09')
+    const accept = dialog.getByRole('button', { name: 'Anfrage annehmen' })
+    await accept.click()
+    await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toBeVisible()
+
+    // Another time, so the question starts again.
+    await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('18')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await accept.click()
+    await expect(dialog.getByRole('alert')).toHaveText('Das Ende muss nach dem Beginn liegen.')
+    await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('11')
+    await accept.click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('article')).toContainText('11:00 bis 17:00 Uhr')
+    expect(api.rentalRequests[0]).toMatchObject({ status: 'Angenommen', von: `${day}T11:00:00`, bis: `${day}T17:00:00` })
   })
 
   test('the disposition rejects a request with a reason', { tag: '@F16' }, async ({ page }) => {

@@ -1,14 +1,17 @@
 import type { Fahrzeug } from '../../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../../types/FahrzeugBelegung'
 import type { RentalRequestInput } from '../../types/RentalRequest'
-import { addDays, parseDateInputValue, toDateKey } from '../dashboard/utils/dateUtils.ts'
+import { parseDateInputValue, toDateKey } from '../dashboard/utils/dateUtils.ts'
 
-export type RentalRequestForm = {
-  vehicleId: string
+export type RentalPeriod = {
   dateFrom: string
   timeFrom: string
   dateTo: string
   timeTo: string
+}
+
+export type RentalRequestForm = RentalPeriod & {
+  vehicleId: string
   purpose: string
   persons: string
   renter: string
@@ -41,8 +44,13 @@ export function createRentalRequestForm(selectedDate: Date | null, today: Date, 
 }
 
 // The last day follows the first one, until it lies behind it on purpose.
-export function withDateFrom(form: RentalRequestForm, dateFrom: string): RentalRequestForm {
-  return { ...form, dateFrom, dateTo: !form.dateTo || form.dateTo < dateFrom || form.dateTo === form.dateFrom ? dateFrom : form.dateTo }
+export function withDateFrom(period: RentalPeriod, dateFrom: string): Pick<RentalPeriod, 'dateFrom' | 'dateTo'> {
+  return { dateFrom, dateTo: !period.dateTo || period.dateTo < dateFrom || period.dateTo === period.dateFrom ? dateFrom : period.dateTo }
+}
+
+/** The period of a request, to be changed by the disposition. */
+export function toRentalPeriod(from: string, to: string): RentalPeriod {
+  return { dateFrom: from.slice(0, 10), timeFrom: from.slice(11, 16), dateTo: to.slice(0, 10), timeTo: to.slice(11, 16) }
 }
 
 export function rentableVehicles(vehicles: Fahrzeug[]) {
@@ -54,10 +62,9 @@ export function findFormError(form: RentalRequestForm, now: Date): string | null
   if (!form.vehicleId) return 'Bitte wähle ein Fahrzeug aus.'
   if (!form.dateFrom || !form.timeFrom) return 'Bitte gib an, wann du das Fahrzeug abholen möchtest.'
   if (!form.dateTo || !form.timeTo) return 'Bitte gib an, wann du das Fahrzeug zurückbringst.'
-  const [from, to] = [startOf(form), endOf(form)]
-  if (to <= from) return 'Das Ende muss nach dem Beginn liegen.'
+  if (endOf(form) <= startOf(form)) return 'Das Ende muss nach dem Beginn liegen.'
   const current = `${toDateKey(now)}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:00`
-  if (from <= current) return 'Der Beginn muss in der Zukunft liegen.'
+  if (startOf(form) <= current) return 'Der Beginn muss in der Zukunft liegen.'
   if (form.dateTo > latestDate(now)) return 'Eine Mietanfrage ist höchstens zwei Jahre im Voraus möglich.'
   if (!form.purpose.trim()) return 'Bitte gib an, wofür du das Fahrzeug brauchst.'
   const persons = Number(form.persons)
@@ -71,8 +78,9 @@ export function latestDate(now: Date) {
   return toDateKey(new Date(now.getFullYear() + maxYearsAhead, now.getMonth(), now.getDate()))
 }
 
-const startOf = (form: RentalRequestForm) => `${form.dateFrom}T${form.timeFrom}:00`
-const endOf = (form: RentalRequestForm) => `${form.dateTo}T${form.timeTo}:00`
+export const isComplete = (period: RentalPeriod) => Boolean(period.dateFrom && period.timeFrom && period.dateTo && period.timeTo)
+export const startOf = (period: RentalPeriod) => `${period.dateFrom}T${period.timeFrom}:00`
+export const endOf = (period: RentalPeriod) => `${period.dateTo}T${period.timeTo}:00`
 
 export function toRentalRequestInput(form: RentalRequestForm): RentalRequestInput {
   return {
@@ -88,32 +96,29 @@ export function toRentalRequestInput(form: RentalRequestForm): RentalRequestInpu
   }
 }
 
-/**
- * The days of the rental on which the vehicle is not free, as "YYYY-MM-DD". A day counts as taken as a whole, even
- * if the vehicle is needed for one hour only. The server refuses such a request as well.
- */
-export function findTakenDays(form: RentalRequestForm, occupancy: FahrzeugBelegung[], now: Date): string[] {
-  if (!form.vehicleId || !form.dateFrom || !form.dateTo || form.dateTo > latestDate(now)) return []
-
-  const own = occupancy.filter((entry) => entry.fahrzeugId === Number(form.vehicleId))
-  const days: string[] = []
-  // Until midnight does not touch the day that begins then.
-  const isInRental = (day: string) => day < form.dateTo || (day === form.dateTo && (form.timeTo !== '00:00' || form.dateFrom === form.dateTo))
-  for (let date = parseDateInputValue(form.dateFrom); isInRental(toDateKey(date)); date = addDays(date, 1)) {
-    const [day, nextDay] = [toDateKey(date), toDateKey(addDays(date, 1))]
-    if (own.some((entry) => entry.von < `${nextDay}T00:00:00` && entry.bis > `${day}T00:00:00`)) days.push(day)
-  }
-  return days
+/** When the vehicle is taken during the rental, in order. The server refuses such a request as well. */
+export function findTakenPeriods(vehicleId: string, period: RentalPeriod, occupancy: FahrzeugBelegung[]): FahrzeugBelegung[] {
+  return isComplete(period) ? findOccupancy(vehicleId, startOf(period), endOf(period), occupancy) : []
 }
 
-const shortDate = (day: string) => day.split('-').reverse().join('.')
+/** Everything the vehicle is planned for on the days of the rental, to choose the times by it. */
+export function findOccupancyOfDays(vehicleId: string, { dateFrom, dateTo }: RentalPeriod, occupancy: FahrzeugBelegung[]): FahrzeugBelegung[] {
+  return dateFrom && dateTo ? findOccupancy(vehicleId, `${dateFrom}T00:00:00`, `${dateTo}T24:00:00`, occupancy) : []
+}
 
-export function describeTakenDays(days: string[]) {
-  const named = days.slice(0, 3).map(shortDate)
-  const text = days.length > 3
-    ? `${named.join(', ')} und an weiteren Tagen`
-    : named.length > 1 ? `${named.slice(0, -1).join(', ')} und am ${named.at(-1)}` : named[0]
-  return `Das Fahrzeug ist am ${text} schon belegt. Bitte wähle andere Tage oder ein anderes Fahrzeug.`
+// Half-open as on the server: a rental may start when the last ride ends.
+function findOccupancy(vehicleId: string, from: string, to: string, occupancy: FahrzeugBelegung[]) {
+  const seen = new Set<string>()
+  return occupancy
+    .filter((entry) => entry.fahrzeugId === Number(vehicleId) && entry.von < to && entry.bis > from)
+    // The rides of a tour may have the same times.
+    .filter(({ von, bis }) => !seen.has(von + bis) && seen.add(von + bis))
+    .sort((a, b) => a.von.localeCompare(b.von))
+}
+
+export function describePeriods(periods: FahrzeugBelegung[]) {
+  const named = periods.slice(0, 3).map(({ von, bis }) => formatPeriod(von, bis)).join('; ')
+  return periods.length > 3 ? `${named} und zu weiteren Zeiten` : named
 }
 
 const weekday = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })

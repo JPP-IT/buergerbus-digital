@@ -14,8 +14,8 @@ public record CreateMietanfrageRequest(
     string? Telefon,
     string? Bemerkung);
 
-/// <summary>Without a vehicle the one the guest asked for is taken.</summary>
-public record AcceptMietanfrageRequest(int? FahrzeugId, string? Antwort);
+/// <summary>The disposition may change the vehicle and the period. What is missing stays as the guest asked for it.</summary>
+public record AcceptMietanfrageRequest(int? FahrzeugId, string? Antwort, DateTime? Von = null, DateTime? Bis = null);
 
 public record RejectMietanfrageRequest(string? Antwort);
 

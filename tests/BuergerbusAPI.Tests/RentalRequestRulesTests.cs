@@ -51,32 +51,32 @@ public sealed class RentalRequestRulesTests
         => Assert.Contains(expected, RentalRequestRules.Validate(request, Now));
 
     [Fact]
-    public void ADayIsTakenAsAWhole()
+    public void TheDispositionMayDecideWhileThePeriodIsRunning()
     {
-        // One hour on the 13th, and a night from the 14th to the 15th.
-        (DateTime, DateTime)[] occupancy = [(At(13, 8), At(13, 9)), (At(14, 22), At(15, 1))];
-
-        Assert.Equal([At(13)], TakenDays(At(13, 14), At(13, 18)));
-        Assert.Equal([At(13), At(14), At(15)], TakenDays(At(12, 9), At(16, 9)));
-        Assert.Empty(TakenDays(At(12, 9), At(12, 17)));
-        // Until midnight is not yet the next day.
-        Assert.Empty(TakenDays(At(12, 9), At(13)));
-        Assert.Empty(TakenDays(At(16), At(17)));
-
-        List<DateTime> TakenDays(DateTime from, DateTime to) => RentalRequestRules.TakenDays(from, to, occupancy);
+        // A guest has to ask before it starts.
+        Assert.Null(RentalRequestRules.ValidatePeriod(Now.AddHours(-1), Now.AddHours(1), Now));
+        Assert.Contains("schon vorbei", RentalRequestRules.ValidatePeriod(Now.AddHours(-2), Now, Now));
     }
 
     [Fact]
-    public void OccupancyUntilMidnightLeavesTheNextDayFree()
-        => Assert.Empty(RentalRequestRules.TakenDays(At(13, 9), At(13, 17), [(At(12), At(13)), (At(14), At(15))]));
+    public void ARentalUntilMidnightDoesNotTouchTheNextDay()
+    {
+        Assert.Equal(At(12), RentalRequestRules.LastDay(At(12, 17)));
+        Assert.Equal(At(12), RentalRequestRules.LastDay(At(13)));
+        Assert.Equal(At(13), RentalRequestRules.LastDay(At(13, 1)));
+    }
 
-    [Theory]
-    [InlineData(1, "am 12.01.2027 schon")]
-    [InlineData(2, "am 12.01.2027 und am 13.01.2027 schon")]
-    [InlineData(3, "am 12.01.2027, 13.01.2027 und am 14.01.2027 schon")]
-    [InlineData(5, "am 12.01.2027, 13.01.2027, 14.01.2027 und an weiteren Tagen schon")]
-    public void TheTakenDaysAreNamed(int count, string expected)
-        => Assert.Contains(expected, RentalRequestRules.TakenDaysError([.. Enumerable.Range(12, count).Select(day => At(day))]));
+    [Fact]
+    public void TheTimesTheVehicleIsTakenAreNamed()
+    {
+        Assert.Equal("Das Fahrzeug ist in dieser Zeit schon belegt: am 12.01.2027 von 08:00 bis 09:00 Uhr. Bitte wähle eine andere Zeit oder ein anderes Fahrzeug.",
+            RentalRequestRules.TakenError([(At(12, 8), At(12, 9))]));
+        // The rides of a tour have the same times.
+        Assert.Contains("belegt: am 12.01.2027 von 08:00 bis 09:00 Uhr; vom 14.01.2027, 22:00 Uhr, bis 15.01.2027, 01:00 Uhr. Bitte",
+            RentalRequestRules.TakenError([(At(12, 8), At(12, 9)), (At(12, 8), At(12, 9)), (At(14, 22), At(15, 1))]));
+        Assert.Contains("am 14.01.2027 von 08:00 bis 09:00 Uhr und zu weiteren Zeiten. Bitte",
+            RentalRequestRules.TakenError(Enumerable.Range(12, 4).Select(day => (At(day, 8), At(day, 9)))));
+    }
 
     [Fact]
     public void TheRentalKeepsWhatIsNeededForHandingOver()

@@ -56,6 +56,7 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
 
         var answer = await api.ReadLatestMailAsync(email);
         Assert.Contains("angenommen", answer);
+        Assert.DoesNotContain("Angefragt hattest du", answer);
         Assert.Contains("Nachricht der Disposition: Schlüssel liegt im Rathaus.", WebUtility.HtmlDecode(answer));
         // Who decided and the ride itself are for planning.
         var own = Assert.Single(await MineAsync(guest));
@@ -88,27 +89,34 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
     }
 
     [MariaDbFact]
-    public async Task GuestsAskOnlyForDaysOnWhichTheVehicleIsFree()
+    public async Task GuestsAskOnlyForTimesInWhichTheVehicleIsFree()
     {
         var vehicle = await AddVehicleAsync();
         var (guest, _) = await GuestAsync();
-        await PlanAsync(vehicle, Day.AddHours(8));
+        // From 10:00 to 10:30.
+        await PlanAsync(vehicle, Day.AddHours(10));
         // A draft plans nothing yet.
-        await PlanAsync(vehicle, Day.AddDays(1).AddHours(8), "Gespeichert");
+        await PlanAsync(vehicle, Day.AddHours(14), "Gespeichert");
 
-        // The ride is over at 08:30, but the day is taken.
-        using var sameDay = await guest.PostAsJsonAsync(Requests, RequestFor(vehicle));
-        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, sameDay);
-        Assert.Equal($"\"Das Fahrzeug ist am {Day:dd.MM.yyyy} schon belegt. Bitte wähle andere Tage oder ein anderes Fahrzeug.\"",
-            System.Text.RegularExpressions.Regex.Unescape(await sameDay.Content.ReadAsStringAsync()));
-        using var overIt = await guest.PostAsJsonAsync(Requests, RequestFor(vehicle, Day.AddDays(-2)) with { Bis = Day.AddDays(2) });
+        using var overIt = await guest.PostAsJsonAsync(Requests, RequestFor(vehicle));
         await ApiAssert.StatusAsync(HttpStatusCode.Conflict, overIt);
+        Assert.Equal($"\"Das Fahrzeug ist in dieser Zeit schon belegt: am {Day:dd.MM.yyyy} von 10:00 bis 10:30 Uhr. Bitte wähle eine andere Zeit oder ein anderes Fahrzeug.\"",
+            System.Text.RegularExpressions.Regex.Unescape(await overIt.Content.ReadAsStringAsync()));
+        using var overDays = await guest.PostAsJsonAsync(Requests, RequestFor(vehicle, Day.AddDays(-2)) with { Bis = Day.AddDays(2) });
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, overDays);
         Assert.Empty(await MineAsync(guest));
 
-        await AskAsync(guest, RequestFor(vehicle, Day.AddDays(1)));
-        // Until midnight before the ride. Another vehicle is free on the same day.
-        await AskAsync(guest, RequestFor(vehicle, Day.AddDays(-1)) with { Bis = Day });
+        // The rest of the day stays free, up to the minute.
+        await AskAsync(guest, RequestFor(vehicle) with { Bis = Day.AddHours(10) });
+        var after = await AskAsync(guest, RequestFor(vehicle) with { Von = Day.AddHours(10.5) });
         await AskAsync(guest, RequestFor(await AddVehicleAsync()));
+
+        // An accepted request takes the vehicle for its own time only.
+        await DecideAsync(await api.ClientAsync(TestAccounts.DisponentA), after.Id, "accept", new { });
+        var (other, _) = await GuestAsync();
+        using var duringRental = await other.PostAsJsonAsync(Requests, RequestFor(vehicle) with { Von = Day.AddHours(16), Bis = Day.AddHours(18) });
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, duringRental);
+        await AskAsync(other, RequestFor(vehicle) with { Von = Day.AddHours(17), Bis = Day.AddHours(18) });
     }
 
     [MariaDbFact]
@@ -187,6 +195,37 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         var own = Assert.Single(await MineAsync(guest));
         Assert.Equal(other, own.FahrzeugId);
         Assert.Contains(own.Fahrzeug!, WebUtility.HtmlDecode(await api.ReadLatestMailAsync(email)));
+    }
+
+    [MariaDbFact]
+    public async Task TheDispositionMayChangeThePeriod()
+    {
+        var vehicle = await AddVehicleAsync();
+        var (guest, email) = await GuestAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var asked = await AskAsync(guest, RequestFor(vehicle));
+        var changed = new AcceptMietanfrageRequest(null, "Vorher ist die Werkstatt dran.", Day.AddHours(11), Day.AddDays(1));
+
+        foreach (var wrong in new[] { changed with { Bis = Day.AddHours(11) }, changed with { Bis = Day.AddYears(3) }, changed with { Von = Day.AddYears(-1), Bis = Day.AddDays(-90) } })
+        {
+            using var refused = await disposition.PostAsJsonAsync($"{Requests}/{asked.Id}/accept", wrong);
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, refused);
+        }
+
+        Assert.Empty(await RidesOfAsync(vehicle));
+        // The changed period is the one that is checked: the ride at nine does not matter any more.
+        await PlanAsync(vehicle, Day.AddHours(9));
+        var accepted = await DecideAsync(disposition, asked.Id, "accept", changed);
+
+        Assert.Equal((Day.AddHours(11), Day.AddDays(1)), (accepted.Von, accepted.Bis));
+        var rental = await api.WithDbAsync(db => db.Fahrten.AsNoTracking().SingleAsync(ride => ride.Id == accepted.FahrtId));
+        Assert.Equal((Day, Day, Day.AddHours(11), Day.AddDays(1)), (rental.Datum, rental.DatumBis, rental.Startzeit, rental.Endzeit));
+        var own = Assert.Single(await MineAsync(guest));
+        Assert.Equal((Day.AddHours(11), Day.AddDays(1)), (own.Von, own.Bis));
+        // The guest is told that it is not what was asked for.
+        var answer = WebUtility.HtmlDecode(await api.ReadLatestMailAsync(email));
+        Assert.Contains($"Zeitraum: am {Day:dd.MM.yyyy} von 11:00 bis 00:00 Uhr", answer);
+        Assert.Contains($"Angefragt hattest du das Fahrzeug am {Day:dd.MM.yyyy} von 09:00 bis 17:00 Uhr. Nachricht der Disposition: Vorher ist die Werkstatt dran.", answer);
     }
 
     [MariaDbFact]

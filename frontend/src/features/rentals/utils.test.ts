@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Fahrzeug } from '../../types/Fahrzeug'
 import {
-  createRentalRequestForm, describeTakenDays, findFormError, findTakenDays, formatMoment, formatPeriod, rentableVehicles,
-  toRentalRequestInput, withDateFrom, type RentalRequestForm,
+  createRentalRequestForm, describePeriods, endOf, findFormError, findOccupancyOfDays, findTakenPeriods, formatMoment,
+  formatPeriod, rentableVehicles, startOf, toRentalPeriod, toRentalRequestInput, withDateFrom, type RentalRequestForm,
 } from './utils.ts'
 
 const now = new Date(2027, 0, 4, 12, 0)
@@ -57,35 +57,46 @@ test('the request is sent without empty entries', () => {
   })
 })
 
-test('a day is taken as a whole', () => {
+test('the vehicle is taken only while it is needed', () => {
   const occupancy = [
-    { fahrzeugId: 7, von: '2027-01-13T08:00:00', bis: '2027-01-13T09:00:00' },
     { fahrzeugId: 7, von: '2027-01-14T22:00:00', bis: '2027-01-15T01:00:00' },
-    { fahrzeugId: 7, von: '2027-01-16T10:00:00', bis: '2027-01-17T00:00:00' },
+    { fahrzeugId: 7, von: '2027-01-12T08:00:00', bis: '2027-01-12T09:00:00' },
+    { fahrzeugId: 7, von: '2027-01-12T08:00:00', bis: '2027-01-12T09:00:00' },
     { fahrzeugId: 8, von: '2027-01-12T10:00:00', bis: '2027-01-12T12:00:00' },
   ]
-  const taken = (change: Partial<RentalRequestForm>) => findTakenDays({ ...form, ...change }, occupancy, now)
+  const starts = (periods: Array<{ von: string }>) => periods.map(({ von }) => von.slice(0, 13))
+  const taken = (change: Partial<RentalRequestForm>, vehicleId = '7') => starts(findTakenPeriods(vehicleId, { ...form, ...change }, occupancy))
 
-  // Another vehicle is taken on that day.
+  // One rental may start when the ride ends, and end when the next one starts.
   assert.deepEqual(taken({}), [])
-  assert.deepEqual(taken({ dateFrom: '2027-01-13', dateTo: '2027-01-13', timeFrom: '14:00' }), ['2027-01-13'])
-  assert.deepEqual(taken({ dateTo: '2027-01-17' }), ['2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16'])
-  // Until midnight is not yet the next day.
-  assert.deepEqual(taken({ dateTo: '2027-01-13', timeTo: '00:00' }), [])
-  assert.deepEqual(taken({ dateFrom: '2027-01-17', dateTo: '2027-01-17' }), [])
-  // As long as something is missing or cannot be right, there is nothing to say.
-  assert.deepEqual(taken({ vehicleId: '' }), [])
-  assert.deepEqual(taken({ dateFrom: '' }), [])
-  assert.deepEqual(taken({ dateFrom: '2027-01-13', dateTo: '9999-12-31' }), [])
-  // Also before the times are chosen, and on the days the clocks change.
-  assert.deepEqual(taken({ dateFrom: '2027-01-13', dateTo: '2027-01-13', timeFrom: '', timeTo: '' }), ['2027-01-13'])
-  assert.deepEqual(findTakenDays({ ...form, dateFrom: '2027-03-27', dateTo: '2027-03-29' }, [{ fahrzeugId: 7, von: '2027-03-28T10:00:00', bis: '2027-03-29T08:00:00' }], now), ['2027-03-28', '2027-03-29'])
+  assert.deepEqual(taken({ timeFrom: '07:00', timeTo: '08:00' }), [])
+  assert.deepEqual(taken({ dateTo: '2027-01-14', timeTo: '22:00' }), [])
+  assert.deepEqual(taken({ timeFrom: '08:55' }), ['2027-01-12T08'])
+  // In order, and the same time only once.
+  assert.deepEqual(taken({ timeFrom: '07:00', dateTo: '2027-01-15' }), ['2027-01-12T08', '2027-01-14T22'])
+  assert.deepEqual(taken({}, '8'), ['2027-01-12T10'])
+  // As long as something is missing, there is nothing to refuse.
+  assert.deepEqual(taken({ timeFrom: '07:00', timeTo: '' }), [])
+  assert.deepEqual(taken({ timeFrom: '07:00' }, ''), [])
+
+  // To choose the times, all of the day is of interest.
+  const ofDays = (change: Partial<RentalRequestForm>) => starts(findOccupancyOfDays('7', { ...form, timeFrom: '', timeTo: '', ...change }, occupancy))
+  assert.deepEqual(ofDays({}), ['2027-01-12T08'])
+  assert.deepEqual(ofDays({ dateFrom: '2027-01-13', dateTo: '2027-01-13' }), [])
+  assert.deepEqual(ofDays({ dateFrom: '2027-01-15', dateTo: '2027-01-15' }), ['2027-01-14T22'])
+  assert.deepEqual(ofDays({ dateTo: '' }), [])
 })
 
-test('the taken days are named', () => {
-  assert.match(describeTakenDays(['2027-01-12']), /am 12\.01\.2027 schon belegt/)
-  assert.match(describeTakenDays(['2027-01-12', '2027-01-13']), /am 12\.01\.2027 und am 13\.01\.2027 schon/)
-  assert.match(describeTakenDays(['2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15']), /12\.01\.2027, 13\.01\.2027, 14\.01\.2027 und an weiteren Tagen/)
+test('the taken times are named', () => {
+  const periods = [12, 13, 14, 15].map((day) => ({ fahrzeugId: 7, von: `2027-01-${day}T08:00:00`, bis: `2027-01-${day}T09:00:00` }))
+  assert.equal(describePeriods(periods.slice(0, 2)), 'Di., 12.01.2027, 08:00 bis 09:00 Uhr; Mi., 13.01.2027, 08:00 bis 09:00 Uhr')
+  assert.match(describePeriods(periods), /14\.01\.2027, 08:00 bis 09:00 Uhr und zu weiteren Zeiten$/)
+})
+
+test('the disposition starts with the period of the request', () => {
+  const period = toRentalPeriod('2027-01-12T09:00:00', '2027-01-13T17:30:00')
+  assert.deepEqual(period, { dateFrom: '2027-01-12', timeFrom: '09:00', dateTo: '2027-01-13', timeTo: '17:30' })
+  assert.deepEqual([startOf(period), endOf(period)], ['2027-01-12T09:00:00', '2027-01-13T17:30:00'])
 })
 
 test('periods and moments are readable', () => {

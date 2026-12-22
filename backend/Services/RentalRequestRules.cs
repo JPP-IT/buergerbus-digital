@@ -14,23 +14,11 @@ public static class RentalRequestRules
 
     public static string? Validate(CreateMietanfrageRequest request, DateTime localNow)
     {
-        if (request.Von == default || request.Bis == default)
-            return "Bitte gib an, von wann bis wann du das Fahrzeug brauchst.";
-
-        foreach (var time in new[] { request.Von, request.Bis })
-        {
-            if (RideTimes.IsSkippedByClockChange(time))
-                return $"Die Uhrzeit {time:HH\\:mm} gibt es am {time:dd.MM.yyyy} wegen der Umstellung auf Sommerzeit nicht.";
-        }
-
-        if (request.Bis <= request.Von)
-            return "Das Ende muss nach dem Beginn liegen.";
+        if (ValidatePeriod(request.Von, request.Bis, localNow) is { } error)
+            return error;
 
         if (request.Von <= localNow)
             return "Der Beginn muss in der Zukunft liegen.";
-
-        if (request.Bis > localNow.AddYears(MaxYearsAhead))
-            return "Eine Mietanfrage ist höchstens zwei Jahre im Voraus möglich.";
 
         if (request.Personenzahl is < 1 or > MaxPersons)
             return $"Die Personenzahl muss zwischen 1 und {MaxPersons} liegen.";
@@ -43,34 +31,39 @@ public static class RentalRequestRules
             ?? Text(request.Bemerkung, Mietanfrage.MaxBemerkungLength, "Die Bemerkung");
     }
 
+    /// <summary>For the period a guest asks for and for the one the disposition accepts.</summary>
+    public static string? ValidatePeriod(DateTime from, DateTime to, DateTime localNow)
+    {
+        if (from == default || to == default)
+            return "Bitte gib an, von wann bis wann das Fahrzeug gebraucht wird.";
+
+        foreach (var time in new[] { from, to })
+        {
+            if (RideTimes.IsSkippedByClockChange(time))
+                return $"Die Uhrzeit {time:HH\\:mm} gibt es am {time:dd.MM.yyyy} wegen der Umstellung auf Sommerzeit nicht.";
+        }
+
+        if (to <= from)
+            return "Das Ende muss nach dem Beginn liegen.";
+
+        if (to <= localNow)
+            return "Der Zeitraum ist schon vorbei.";
+
+        return to > localNow.AddYears(MaxYearsAhead) ? "Eine Vermietung auf Anfrage ist höchstens zwei Jahre im Voraus möglich." : null;
+    }
+
     public static string? ValidateAnswer(string? answer) => Text(answer, Mietanfrage.MaxAntwortLength, "Die Nachricht");
 
-    /// <summary>The days a rental touches. One that ends at midnight does not touch the day after.</summary>
-    public static IEnumerable<DateTime> DaysOf(DateTime from, DateTime to)
-    {
-        for (var day = from.Date; day < to; day = day.AddDays(1))
-            yield return day;
-    }
+    /// <summary>A rental that ends at midnight does not touch the day after.</summary>
+    public static DateTime LastDay(DateTime to) => to.AddTicks(-1).Date;
 
-    /// <summary>
-    /// Guests ask only for days on which the vehicle is free. A day counts as taken as a whole, even if the vehicle is
-    /// needed for one hour only.
-    /// </summary>
-    public static List<DateTime> TakenDays(DateTime from, DateTime to, IEnumerable<(DateTime Von, DateTime Bis)> occupancy)
-    {
-        var taken = occupancy.ToList();
-        return [.. DaysOf(from, to).Where(day => taken.Any(item => item.Von < day.AddDays(1) && item.Bis > day))];
-    }
-
-    // Tells nothing about the rides behind it, as in the calendar of the guests.
-    public static string TakenDaysError(IReadOnlyList<DateTime> days)
+    // Names only the times, as the calendar of the guests does, and nothing about the rides behind them.
+    public static string TakenError(IEnumerable<(DateTime Von, DateTime Bis)> occupancy)
     {
         const int named = 3;
-        var dates = days.Take(named).Select(day => day.ToString("dd.MM.yyyy")).ToList();
-        var text = days.Count > named ? $"{string.Join(", ", dates)} und an weiteren Tagen"
-            : dates.Count > 1 ? $"{string.Join(", ", dates[..^1])} und am {dates[^1]}"
-            : dates[0];
-        return $"Das Fahrzeug ist am {text} schon belegt. Bitte wähle andere Tage oder ein anderes Fahrzeug.";
+        var periods = occupancy.Distinct().Select(item => RideConflictService.Period(item.Von, item.Bis)).ToList();
+        var text = string.Join("; ", periods.Take(named)) + (periods.Count > named ? " und zu weiteren Zeiten" : "");
+        return $"Das Fahrzeug ist in dieser Zeit schon belegt: {text}. Bitte wähle eine andere Zeit oder ein anderes Fahrzeug.";
     }
 
     /// <summary>The remark of the rental in the calendar, so that everything needed for handing over is there.</summary>

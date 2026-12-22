@@ -66,10 +66,12 @@ public static partial class FahrtenEndpoints
                 return Results.Conflict($"Du hast schon {open.Count} offene Mietanfragen. Bitte warte, bis darüber entschieden ist.");
             }
 
-            var takenDays = await TakenDaysAsync(conflictService, vehicle, request.Von, request.Bis);
-            if (takenDays.Count > 0)
+            // Only what is planned takes the vehicle, other requests do not. It is taken from the moment of accepting.
+            var taken = await conflictService.FindAsync(
+                RentalOf(request.Mieter!, request.Von, request.Bis, null, vehicle.Id, vehicle.InitiativeId), vehicle.InitiativeId, ignoreRideId: null, isRental: true);
+            if (taken.Count > 0)
             {
-                return Results.Conflict(RentalRequestRules.TakenDaysError(takenDays));
+                return Results.Conflict(RentalRequestRules.TakenError(taken.Select(item => (item.Startzeit, item.Ende))));
             }
 
             var rentalRequest = new Mietanfrage
@@ -152,24 +154,14 @@ public static partial class FahrtenEndpoints
                 return refusal!;
             }
 
-            if (rentalRequest.Bis <= RideTimes.LocalNow())
+            var asked = (rentalRequest.Von, rentalRequest.Bis);
+            var (from, to) = (request.Von ?? asked.Von, request.Bis ?? asked.Bis);
+            if (RentalRequestRules.ValidatePeriod(from, to, RideTimes.LocalNow()) is { } periodError)
             {
-                return Results.BadRequest("Der angefragte Zeitraum ist schon vorbei. Bitte lehne die Anfrage ab.");
+                return Results.BadRequest(periodError);
             }
 
-            var meta = new FahrtMetaDto(
-                Titel: rentalRequest.Mieter,
-                Datum: rentalRequest.Von.Date,
-                DatumBis: RentalRequestRules.DaysOf(rentalRequest.Von, rentalRequest.Bis).Last(),
-                Zielort: string.Empty,
-                Fahrttyp: "Vermietung",
-                Startzeit: rentalRequest.Von,
-                Endzeit: rentalRequest.Bis,
-                Bemerkung: RentalRequestRules.RideRemark(rentalRequest),
-                Status: "Offen",
-                FahrerId: null,
-                FahrzeugId: vehicleId,
-                InitiativeId: rentalRequest.InitiativeId);
+            var meta = RentalOf(rentalRequest.Mieter, from, to, RentalRequestRules.RideRemark(rentalRequest), vehicleId, rentalRequest.InitiativeId);
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var overlaps = new List<RideOverlapDto>();
             var validation = await ValidateRideWriteAsync(db, httpContext.User, meta, [], timeValidation, conflictService, defaultDuration, overlaps)
@@ -187,6 +179,7 @@ public static partial class FahrtenEndpoints
                 ApplyRideMetadata(ride, meta);
                 rentalRequest.Fahrt = ride;
                 rentalRequest.FahrzeugId = vehicleId;
+                (rentalRequest.Von, rentalRequest.Bis) = (from, to);
                 Decide(rentalRequest, MietanfrageStatus.Angenommen, request.Antwort, userId);
                 AddRentalRequestEntry(audit, "Accepted", userId, rentalRequest);
                 return Task.CompletedTask;
@@ -196,7 +189,7 @@ public static partial class FahrtenEndpoints
                 return notSaved;
             }
 
-            await SendDecisionQuietlyAsync(db, loggers, mails, rentalRequest);
+            await SendDecisionQuietlyAsync(db, loggers, mails, rentalRequest, asked == (from, to) ? null : RideConflictService.Period(asked.Von, asked.Bis));
             return Results.Ok(await ToRentalRequestDtoAsync(db, id, forPlanning: true));
         })
         .RequireAuthorization();
@@ -239,14 +232,19 @@ public static partial class FahrtenEndpoints
         .RequireAuthorization();
     }
 
-    // Drafts and cancelled rides take no vehicle, other requests neither.
-    private static async Task<List<DateTime>> TakenDaysAsync(RideConflictService conflictService, Fahrzeug vehicle, DateTime from, DateTime to)
-    {
-        var days = RentalRequestRules.DaysOf(from, to).ToList();
-        var wholeDays = new FahrtMetaDto(string.Empty, days[0], days[^1], string.Empty, "Vermietung", days[0], days[^1].AddDays(1), null, string.Empty, null, vehicle.Id, vehicle.InitiativeId);
-        var occupancy = await conflictService.FindAsync(wholeDays, vehicle.InitiativeId, ignoreRideId: null, isRental: true);
-        return RentalRequestRules.TakenDays(from, to, occupancy.Select(item => (item.Startzeit, item.Ende)));
-    }
+    private static FahrtMetaDto RentalOf(string renter, DateTime from, DateTime to, string? remark, int? vehicleId, int initiativeId) => new(
+        Titel: renter,
+        Datum: from.Date,
+        DatumBis: RentalRequestRules.LastDay(to),
+        Zielort: string.Empty,
+        Fahrttyp: "Vermietung",
+        Startzeit: from,
+        Endzeit: to,
+        Bemerkung: remark,
+        Status: "Offen",
+        FahrerId: null,
+        FahrzeugId: vehicleId,
+        InitiativeId: initiativeId);
 
     // Locked, so that two people cannot decide at the same time. Needs a transaction.
     private static async Task<(Mietanfrage? Request, IResult? Refusal)> LoadOpenRentalRequestAsync(AppDbContext db, int id)
@@ -278,11 +276,11 @@ public static partial class FahrtenEndpoints
             vehicleId = request.FahrzeugId
         });
 
-    private static Task SendDecisionQuietlyAsync(AppDbContext db, ILoggerFactory loggers, TripEmailNotificationService mails, Mietanfrage request)
+    private static Task SendDecisionQuietlyAsync(AppDbContext db, ILoggerFactory loggers, TripEmailNotificationService mails, Mietanfrage request, string? askedPeriod = null)
         => SendQuietlyAsync(loggers, request, async () =>
         {
             var vehicle = await db.Fahrzeuge.AsNoTracking().FirstOrDefaultAsync(item => item.Id == request.FahrzeugId);
-            await mails.SendRentalRequestDecidedEmailAsync(request, vehicle is null ? "nicht mehr vorhanden" : VehicleName(vehicle));
+            await mails.SendRentalRequestDecidedEmailAsync(request, vehicle is null ? "nicht mehr vorhanden" : VehicleName(vehicle), askedPeriod);
         });
 
     // What has been stored stays stored, also if the mail cannot be queued.

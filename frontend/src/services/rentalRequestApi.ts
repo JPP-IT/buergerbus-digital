@@ -19,10 +19,10 @@ export function sendRentalRequest(request: RentalRequestInput): Promise<RentalRe
   return sendJson(url, 'POST', request, 'Die Mietanfrage konnte nicht gesendet werden.')
 }
 
-// Creates the rental in the calendar. Like a ride, it asks first when it overlaps (RideOverlapError).
+// Creates the rental in the calendar, with the vehicle and the period of the decision. Like a ride, it asks first when it overlaps (RideOverlapError).
 export function acceptRentalRequest(
   id: number,
-  decision: { fahrzeugId: number | null; antwort: string },
+  decision: { fahrzeugId: number; von: string; bis: string; antwort: string },
   { confirmOverlaps = false }: WriteOptions = {},
 ): Promise<RentalRequest> {
   return sendJson(`${url}/${id}/accept${confirmOverlaps ? '?confirmOverlaps=true' : ''}`, 'POST', decision, 'Die Mietanfrage konnte nicht angenommen werden.')

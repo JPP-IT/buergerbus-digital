@@ -154,6 +154,12 @@ for (const theme of ['light', 'dark'] as const) {
       const form = page.getByRole('dialog', { name: 'Mietanfrage stellen' })
       await expect(form.getByLabel('Fahrzeug')).toHaveValue('1')
       await form.getByLabel('Datum von').fill(taken)
+      await expect(form.getByRole('status')).toBeVisible()
+      // The button fades in once the vehicles are there. What counts is how it looks afterwards.
+      await expect(form.getByRole('button', { name: 'Anfrage senden' })).toHaveCSS('opacity', '1')
+      await expectReadable(page)
+      await form.getByLabel('Uhrzeit von: Stunde').selectOption('07')
+      await form.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
       await expect(form.getByRole('alert')).toBeVisible()
       await expectReadable(page)
     })
@@ -174,7 +180,7 @@ for (const theme of ['light', 'dark'] as const) {
       const dialog = page.getByRole('dialog', { name: 'Mietanfrage annehmen' })
       await expect(dialog.getByRole('status')).toBeVisible()
       await dialog.getByRole('button', { name: 'Anfrage annehmen' }).click()
-      await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toHaveCSS('opacity', '1')
       await expectReadable(page)
     })
 

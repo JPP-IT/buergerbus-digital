@@ -66,7 +66,7 @@ function MietanfragenPage() {
               <h1 className="break-words text-2xl font-bold tracking-tight text-slate-800 sm:text-4xl">{isPlanning ? 'Mietanfragen' : 'Meine Mietanfragen'}</h1>
               <p className="mt-2 text-sm text-slate-600">
                 {isPlanning
-                  ? 'Gäste möchten ein Fahrzeug mieten. Eine angenommene Anfrage steht als Vermietung im Kalender.'
+                  ? 'Gäste möchten ein Fahrzeug mieten. Beim Annehmen kannst du Fahrzeug und Zeitraum ändern, danach steht die Vermietung im Kalender.'
                   : 'Hier siehst du, was aus deinen Anfragen geworden ist.'}
               </p>
             </div>

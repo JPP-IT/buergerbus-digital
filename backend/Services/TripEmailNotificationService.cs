@@ -68,7 +68,8 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         }
     }
 
-    public async Task SendRentalRequestDecidedEmailAsync(Mietanfrage request, string vehicleName)
+    /// <param name="askedPeriod">What the guest had asked for, if the disposition has changed the period.</param>
+    public async Task SendRentalRequestDecidedEmailAsync(Mietanfrage request, string vehicleName, string? askedPeriod)
     {
         // An account that is blocked or has moved to another initiative gets no more data of this one.
         var user = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(user => user.Id == request.GastId && user.Aktiv && user.InitiativeId == request.InitiativeId);
@@ -76,6 +77,8 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
 
         var type = request.Status == MietanfrageStatus.Angenommen ? "RentalRequestAccepted" : "RentalRequestRejected";
         var message = request.Antwort is null ? "Bei Fragen wende dich bitte an deine Bürgerbus-Initiative." : $"Nachricht der Disposition: {request.Antwort}";
+        if (askedPeriod is not null)
+            message = $"Die Disposition hat den Zeitraum angepasst. Angefragt hattest du das Fahrzeug {askedPeriod}. {message}";
         var context = new RentalRequestDecisionTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), await InitiativeNameAsync(request.InitiativeId), message);
         await QueueRenderedAsync(type, await templates.RenderAsync(type, context), user, request.InitiativeId);
     }
