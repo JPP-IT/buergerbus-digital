@@ -2,12 +2,14 @@ import type { CalendarRide } from "../../../types/DashboardRide";
 import type { CalendarDay } from "../utils/calendarViewUtils";
 import { formatCalendarDayLabel } from "../utils/calendarViewUtils";
 import { isSameDay, toDateKey } from "../utils/dateUtils";
+import { describeAbsentDrivers, findAbsencesOnDay, type NamedAbsence } from "../utils/driverAbsences";
 import {
   getRideCalendarDisplayTime,
   getRideCalendarTitle,
   getRideColor,
   formatTripTimeRange,
 } from "../utils/rideDisplayUtils";
+import { AbsenceSign, AbsentDriverNames } from "./CalendarAbsences";
 
 type CalendarView = "Monat" | "Woche" | "Tag";
 
@@ -16,6 +18,7 @@ type MonthWeekCalendarProps = {
   selectedView: CalendarView;
   selectedDate: Date;
   ridesByDay: Map<string, CalendarRide[]>;
+  absences: NamedAbsence[];
   openDayDialog: (date: Date) => void;
 };
 
@@ -40,12 +43,13 @@ function describeRide(ride: CalendarRide, day: Date) {
 }
 
 // What a screen reader announces for a day: the full date, the number of rides and, where the
-// calendar shows titles, time and title of each ride. The visible short forms beside it are hidden from
-// it, so that nothing is read twice. In the month the name leaves out the visible times (WCAG 2.5.3).
-function DayName({ day, rides, withRides }: { day: Date; rides: CalendarRide[]; withRides: boolean }) {
+// calendar shows titles, time and title of each ride, then the absent drivers. The visible short forms
+// beside it are hidden from it, so that nothing is read twice. In the month the name leaves out the visible
+// times (WCAG 2.5.3).
+function DayName({ day, rides, withRides, absences }: { day: Date; rides: CalendarRide[]; withRides: boolean; absences: NamedAbsence[] }) {
   return (
     <span className="sr-only">
-      {formatCalendarDayLabel(day, rides.length, withRides ? rides.map((ride) => describeRide(ride, day)) : [])}
+      {formatCalendarDayLabel(day, rides.length, withRides ? rides.map((ride) => describeRide(ride, day)) : [], describeAbsentDrivers(absences, day))}
     </span>
   );
 }
@@ -69,12 +73,14 @@ function WeekAgenda({
   activeCalendarDays,
   selectedDate,
   ridesByDay,
+  absences,
   openDayDialog,
 }: Omit<MonthWeekCalendarProps, "selectedView">) {
   return (
     <ul className="mt-4 space-y-2 lg:hidden">
       {activeCalendarDays.map((day) => {
         const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
+        const absencesOfDay = findAbsencesOnDay(absences, day.date);
         const isSelected = isSameDay(day.date, selectedDate);
 
         return (
@@ -84,7 +90,7 @@ function WeekAgenda({
               onClick={() => openDayDialog(day.date)}
               className={`flex min-h-11 w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition ${dayCellClassName(day, isSelected)}`}
             >
-              <DayName day={day.date} rides={ridesForDay} withRides />
+              <DayName day={day.date} rides={ridesForDay} withRides absences={absencesOfDay} />
               <span aria-hidden="true" className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
                 {weekdayShortFormatter.format(day.date)}
               </span>
@@ -104,6 +110,7 @@ function WeekAgenda({
                   </span>
                 ))
               )}
+              <AbsentDriverNames absences={absencesOfDay} day={day.date} />
             </button>
           </li>
         );
@@ -117,6 +124,7 @@ export function MonthWeekCalendar({
   selectedView,
   selectedDate,
   ridesByDay,
+  absences,
   openDayDialog,
 }: MonthWeekCalendarProps) {
   const isWeek = selectedView === "Woche";
@@ -128,6 +136,7 @@ export function MonthWeekCalendar({
           activeCalendarDays={activeCalendarDays}
           selectedDate={selectedDate}
           ridesByDay={ridesByDay}
+          absences={absences}
           openDayDialog={openDayDialog}
         />
       ) : null}
@@ -148,6 +157,7 @@ export function MonthWeekCalendar({
           const isSelected = isSameDay(day.date, selectedDate);
           const dayLabel = day.date.getDate().toString();
           const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
+          const absencesOfDay = findAbsencesOnDay(absences, day.date);
           const visibleMarkers = ridesForDay.slice(0, 3);
           const hiddenMarkers = ridesForDay.length - visibleMarkers.length;
 
@@ -156,24 +166,32 @@ export function MonthWeekCalendar({
               key={day.date.toISOString()}
               type="button"
               onClick={() => openDayDialog(day.date)}
-              className={`flex min-w-0 flex-col justify-between rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
+              className={`flex min-w-0 flex-col justify-between gap-1 rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
                 selectedView === "Monat"
                   ? "min-h-16 sm:min-h-22 lg:min-h-24"
                   : "min-h-24 sm:min-h-32"
               } ${dayCellClassName(day, isSelected)}`}
             >
-              <DayName day={day.date} rides={ridesForDay} withRides={isWeek} />
-              <span
-                aria-hidden="true"
-                className={`text-sm font-semibold ${
-                  day.isCurrentMonth
-                    ? isSelected
-                      ? "text-[#0053a0]"
-                      : "text-slate-700"
-                    : "text-slate-500"
-                }`}
-              >
-                {dayLabel}
+              <DayName day={day.date} rides={ridesForDay} withRides={isWeek} absences={absencesOfDay} />
+              {/* On a phone the sign takes a second line if several drivers are absent. */}
+              <span className="flex flex-wrap items-center justify-between gap-x-0.5">
+                <span
+                  aria-hidden="true"
+                  className={`text-sm font-semibold ${
+                    day.isCurrentMonth
+                      ? isSelected
+                        ? "text-[#0053a0]"
+                        : "text-slate-700"
+                      : "text-slate-500"
+                  }`}
+                >
+                  {dayLabel}
+                </span>
+                {isWeek ? (
+                  <AbsentDriverNames absences={absencesOfDay} day={day.date} />
+                ) : (
+                  <AbsenceSign absences={absencesOfDay} day={day.date} />
+                )}
               </span>
 
               {/* Phones: a dot per ride; the times would be too small to read. */}

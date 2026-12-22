@@ -7,10 +7,11 @@ type LoadedAbsences = { initiativeId: number | null; absences: Absence[]; hasErr
 const noAbsences: Absence[] = []
 
 /**
- * The absences of the drivers (F04), to mark an absent driver in the day and in the form of a ride. They are loaded
- * each time one of them opens. The server checks the driver again when a ride is saved. A driver gets only the own ones.
+ * The absences of the drivers (F04), to mark an absent driver in the calendar, in the day and in the form of a ride.
+ * They are loaded again each time a dialog opens or closes. The server checks the driver again when a ride is saved.
+ * A driver gets only the own ones.
  */
-export function useDriverAbsences(isNeeded: boolean, initiativeId: number | null) {
+export function useDriverAbsences(isNeeded: boolean, initiativeId: number | null, isDialogOpen: boolean) {
   const [loaded, setLoaded] = useState<LoadedAbsences | null>(null)
 
   useEffect(() => {
@@ -24,7 +25,7 @@ export function useDriverAbsences(isNeeded: boolean, initiativeId: number | null
       .then((result) => { if (!isCancelled) setLoaded(result) })
 
     return () => { isCancelled = true }
-  }, [isNeeded, initiativeId])
+  }, [isNeeded, initiativeId, isDialogOpen])
 
   const current = loaded?.initiativeId === initiativeId ? loaded : null
   return { absences: current?.absences ?? noAbsences, hasAbsenceError: current?.hasError ?? false }

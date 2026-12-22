@@ -243,6 +243,24 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    test('absent driver in month, week and day of the calendar', { tag: '@F04' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      // From yesterday until the next month, so that the sign is on the chosen day, on others and on a grey one.
+      api.absences = [{ id: 1, fahrerId: 7, von: `${dayFromToday(-1)}T00:00:00`, bis: `${dayFromToday(45)}T00:00:00`, art: 'Fortbildung' }]
+      await page.goto('/dashboard')
+      await expect(page.getByTitle('Abwesend: Erika Beispiel').first()).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Woche', exact: true }).click()
+      await expect(page.getByRole('button', { name: /, abwesend: Erika Beispiel$/ }).first()).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Tag', exact: true }).click()
+      await expect(page.getByRole('listitem').filter({ hasText: 'Erika Beispiel: Fortbildung' })).toBeVisible()
+      await expectReadable(page)
+    })
+
     test('absent driver in the day and in the form of a ride', { tag: '@F04' }, async ({ page }) => {
       test.slow()
       api = await mockApi(page, { signedIn: true, role: 'disponent' })

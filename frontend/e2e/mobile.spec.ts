@@ -1218,6 +1218,73 @@ test.describe('F04 absences', () => {
     })
   }
 
+  test('month, week and day of the calendar show the absent drivers', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.absences = [
+      { id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Urlaub' },
+      { id: 2, fahrerId: 8, von: `${today()}T14:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Fortbildung' },
+    ]
+    const colleague = { fahrerId: 8, benutzerId: 4, name: 'Maximilian Mustermann-Beispielhausen', status: 'Aktiv', aktiv: true }
+    await page.route(url => url.pathname === '/api/v1/drivers', async route => {
+      const own = { ...colleague, fahrerId: 7, benutzerId: 3, name: 'Erika Beispiel' }
+      await route.fulfill({ json: [own, colleague] })
+    })
+    await page.goto('/dashboard')
+    const names = `Erika Beispiel, ${colleague.name} (ab 14:00 Uhr)`
+    const absentToday = page.getByRole('button', { name: new RegExp(`${dayLabel(today())}.*, abwesend: ${names.replace(/[()]/g, '\\$&')}$`) })
+
+    // The month has a sign with the number of drivers.
+    await expect(absentToday).toBeVisible()
+    await expect(page.getByTitle(`Abwesend: ${names}`)).toHaveText('2')
+    await expect(page.getByTitle(/^Abwesend/)).toHaveCount(1)
+    await expect(page.getByText('Fahrer abwesend', { exact: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    await page.getByRole('button', { name: 'Woche', exact: true }).click()
+    await expect(absentToday).toBeVisible()
+    await expect(absentToday.getByText(names, { exact: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    const entries = [`Erika Beispiel: Urlaub, ${shown(today())}`, `${colleague.name}: Fortbildung, ${shown(today())}, ab 14:00 Uhr`]
+    await page.getByRole('button', { name: 'Tag', exact: true }).click()
+    await expect(page.getByRole('listitem').filter({ hasText: /Urlaub|Fortbildung/ })).toHaveText(entries)
+    await expectMobileLayout(page)
+
+    // The opened day names them as well, the month has no room for that.
+    await page.getByRole('button', { name: 'Monat', exact: true }).click()
+    const day = await openToday(page)
+    await expect(day.getByRole('listitem').filter({ hasText: /Urlaub|Fortbildung/ })).toHaveText(entries)
+    await expectMobileLayout(page)
+  })
+
+  test('the calendar follows a changed absence and says when it could not load them', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    const sign = page.getByTitle('Abwesend: Erika Beispiel')
+    const day = await openToday(page)
+    await expect(sign).toHaveCount(0)
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Krank' }]
+    await day.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(sign).toBeVisible()
+
+    await page.route(url => url.pathname === '/api/v1/absences', route => route.fulfill({ status: 500 }))
+    await page.reload()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Abwesenheiten der Fahrer konnten nicht geladen werden. Im Kalender fehlen sie deshalb.' })).toBeVisible()
+    await expect(sign).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
+  test('a driver sees the own absence in the calendar', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Urlaub' }]
+    await page.goto('/dashboard')
+    await expect(page.getByTitle('Abwesend: Erika Beispiel')).toBeVisible()
+    // The legend does not speak of the other drivers, whose absences are not shown.
+    await expect(page.getByText('Du bist abwesend', { exact: true })).toBeVisible()
+    await expect(page.getByText('Fahrer abwesend', { exact: true })).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
   test('without the role of a driver the own profile has no absences', { tag: '@F04' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/profil')

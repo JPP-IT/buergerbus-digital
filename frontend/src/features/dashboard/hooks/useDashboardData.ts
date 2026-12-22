@@ -33,6 +33,7 @@ type UseDashboardDataResult = {
   calendarRides: CalendarRide[];
   setCalendarRides: Dispatch<SetStateAction<CalendarRide[]>>;
   fahrerListe: FahrerListItem[];
+  hasFahrerError: boolean;
   fahrzeugListe: Fahrzeug[];
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
@@ -58,6 +59,7 @@ export function useDashboardData({
   const [calendarRides, setCalendarRides] = useState<CalendarRide[]>([]);
   const [knownGuests, setKnownGuests] = useState<Fahrgast[]>([]);
   const [fahrerListe, setFahrerListe] = useState<FahrerListItem[]>([]);
+  const [hasFahrerError, setHasFahrerError] = useState(false);
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
   const [initiativeListe, setInitiativeListe] = useState<Initiative[]>([]);
   const [isDashboardHydrated, setIsDashboardHydrated] = useState(false);
@@ -84,6 +86,7 @@ export function useDashboardData({
     let isCancelled = false;
 
     async function loadFahrer() {
+      setHasFahrerError(false);
       if (!canViewDrivers || (canManageInitiatives && selectedInitiativeId == null)) {
         setFahrerListe([]);
         return;
@@ -103,6 +106,7 @@ export function useDashboardData({
         if (!isCancelled) {
           fahrerListeRef.current = [];
           setFahrerListe([]);
+          setHasFahrerError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -295,6 +299,7 @@ export function useDashboardData({
     calendarRides,
     setCalendarRides: changeCalendarRides,
     fahrerListe,
+    hasFahrerError,
     fahrzeugListe,
     initiativeListe,
     knownGuests,

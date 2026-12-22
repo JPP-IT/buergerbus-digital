@@ -684,7 +684,7 @@ const later = async () => undefined
 function day16(item: CalendarRide, view: Partial<ComponentProps<typeof DayDialog>> = {}) {
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
-    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], hasAbsenceError: false, closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
+    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
     confirmDeleteRide: async () => null, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
@@ -715,6 +715,10 @@ for (const dayRole of ['dispo', 'fahrer'] as const) {
   assertEqual(day16(drivenRide, { dayRole, absences: [{ ...sick[0], fahrerId: 1 }] }).includes('abwesend'), false, `${dayRole}: ein anderer Fahrer ist abwesend`)
   const own = day16(drivenRide, { dayRole, absences: sick, isFahrer: true, isRideCrudRestricted: true })
   assertEqual([own.includes('Du bist abwesend:'), own.includes('Fahrer abwesend')], [true, false], `${dayRole}: eigene Abwesenheit`)
+}
+// The day names the absent drivers, also without a ride.
+for (const selectedDayRides of [[drivenRide], []]) {
+  assertEqual(contains(day16(drivenRide, { selectedDayRides, absencesOfDay: [{ ...sick[0], name: 'Frieda Fahrer' }] }), ['Abwesend</p>', 'Frieda Fahrer: Krank, Mi., 16.12.2026, ab 10:30 Uhr']), [], `${selectedDayRides.length} Fahrten: Abwesende des Tages`)
 }
 assertEqual(day16(drivenRide, { hasAbsenceError: true }).includes('Die Abwesenheiten der Fahrer konnten nicht geladen werden.'), true, 'Abwesenheiten nicht geladen')
 

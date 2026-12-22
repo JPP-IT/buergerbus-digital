@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { Absence } from '../../../types/Absence'
 import type { CalendarRide } from '../../../types/DashboardRide'
 import type { RideFormState } from '../types/rideFormTypes'
-import { findAbsencesForForm, findAbsencesForRide } from './driverAbsences.ts'
+import { countAbsentDrivers, describeAbsentDrivers, findAbsencesForForm, findAbsencesForRide, findAbsencesOnDay, nameAbsences } from './driverAbsences.ts'
 import { createInitialRideForms } from './rideFormUtils.ts'
 
 const absence = (id: number, von: string, bis: string, fahrerId = 7): Absence => ({ id, fahrerId, von, bis, art: 'Urlaub' })
@@ -45,6 +45,28 @@ test('a ride finds the absences of its driver', () => {
   assert.deepEqual(forRide({ fahrerId: null }), [])
   // A draft without departure.
   assert.deepEqual(forRide({ status: 'saved', time: '', plannedEnd: null }), [1])
+})
+
+const calendar = nameAbsences(
+  [...absences, absence(4, '2027-03-10T15:00:00', '2027-03-11T00:00:00'), absence(5, '2027-03-09T18:00:00', '2027-03-10T08:00:00', 9), absence(6, '2027-03-10T00:00:00', '2027-03-11T00:00:00', 10)],
+  [{ fahrerId: 7, name: 'Erika Beispiel' }, { fahrerId: 8, name: 'Anton Muster' }, { fahrerId: 9, name: 'Zoe Test' }],
+)
+const onDay = (day: number) => findAbsencesOnDay(calendar, new Date(2027, 2, day))
+
+test('a day of the calendar names the absent drivers in order, with the time of a part of the day', () => {
+  // Driver 10 is not in the list, because the account does not drive any more.
+  assert.deepEqual(idsOf(onDay(10)), [3, 1, 4, 5])
+  assert.equal(describeAbsentDrivers(onDay(10), new Date(2027, 2, 10)),
+    'Anton Muster, Erika Beispiel (10:00 bis 12:00 Uhr), Erika Beispiel (ab 15:00 Uhr), Zoe Test (bis 08:00 Uhr)')
+  assert.equal(countAbsentDrivers(onDay(10)), 3)
+  assert.equal(describeAbsentDrivers([], new Date(2027, 2, 10)), '')
+})
+
+test('an absence ends before midnight of the next day', () => {
+  assert.deepEqual([12, 13, 31].map((day) => idsOf(onDay(day))), [[3, 2], [3], [3]])
+  assert.deepEqual(idsOf(findAbsencesOnDay(calendar, new Date(2027, 3, 1))), [])
+  // The clocks go forward on 28 March 2027.
+  assert.equal(describeAbsentDrivers(onDay(28), new Date(2027, 2, 28)), 'Anton Muster')
 })
 
 test('a ride that is done and a rental need no driver', () => {

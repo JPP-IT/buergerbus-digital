@@ -230,6 +230,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Doppelte Abwesenheit | Überschneidet sich ein Zeitraum mit einer eingetragenen Abwesenheit, wird er abgelehnt, die Meldung nennt den eingetragenen und die Eingaben bleiben stehen | ⬜ | F04.2, automatisiert getestet |
 | Abwesender Fahrer in der Auswahl | Im Fahrtformular steht bei einem Fahrer, der zur Zeit der Fahrt abwesend ist, „Abwesend“ mit Art und Zeitraum; er lässt sich trotzdem wählen, beim Speichern kommt ein Hinweis, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F04.3, automatisiert getestet |
 | Abwesender Fahrer an einer Fahrt | Ist der Fahrer einer geplanten Fahrt abwesend, steht das im Tagesplan an der Fahrt; Fahrer sehen es nur bei den eigenen, bei abgeschlossenen Fahrten steht nichts | ⬜ | F04.3, automatisiert getestet |
+| Abwesenheiten im Kalender | Die Disposition sieht im Monat ein Zeichen je Tag, bei mehreren Fahrern mit der Anzahl, in der Woche die Namen, am Tag und im geöffneten Tagesplan auch Art und Zeitraum; Fahrer sehen nur die eigenen, Gäste keine | ⬜ | F04.4, automatisiert getestet |
 | Fremdes Profil anzeigen | Admin kann Profile öffnen              | ⬜       |           |
 | Fremdes Profil löschen  | Admin kann fremdes Profil löschen      | ⬜       |           |
 | Eigenes Profil löschen  | Wird verhindert oder nicht angeboten   | ⬜       |           |

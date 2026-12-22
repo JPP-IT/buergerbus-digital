@@ -18,9 +18,10 @@ import {
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
 import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
-import { findAbsencesForRide } from "../utils/driverAbsences";
+import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
+import { AbsencesOfDay } from "./CalendarAbsences";
 import { AbsencesNotLoaded, DriverAbsenceNotice } from "./DriverAbsenceNotice";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
@@ -174,6 +175,8 @@ type DayDialogProps = {
   fahrzeugListe: Fahrzeug[];
   // To mark the rides whose driver is absent. A driver gets only the own ones.
   absences: Absence[];
+  // Who is absent on this day, with or without a ride.
+  absencesOfDay: NamedAbsence[];
   hasAbsenceError: boolean;
 
   closeDayDialog: () => void;
@@ -209,6 +212,7 @@ export function DayDialog({
   currentDriverDisplayName,
   fahrzeugListe,
   absences,
+  absencesOfDay,
   hasAbsenceError,
   closeDayDialog,
   openRideDialogForSelection,
@@ -491,16 +495,20 @@ export function DayDialog({
 
         <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
           {selectedDayRides.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-center text-slate-400">
-              <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
-                Keine Fahrten an diesem Tag
-              </p>
+            <div className="flex h-full flex-col">
+              <AbsencesOfDay absences={absencesOfDay} className="shrink-0" />
+              <div className="flex flex-1 items-center justify-center text-center text-slate-400">
+                <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
+                  Keine Fahrten an diesem Tag
+                </p>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
               {hasAbsenceError && !isFahrer ? (
                 <AbsencesNotLoaded>Fahrten mit abwesendem Fahrer sind deshalb nicht gekennzeichnet.</AbsencesNotLoaded>
               ) : null}
+              <AbsencesOfDay absences={absencesOfDay} />
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}

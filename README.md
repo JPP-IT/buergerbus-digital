@@ -131,6 +131,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrer Fahrten zuordnen
 * Abwesenheiten der Fahrer eintragen
 * Abwesende Fahrer in der Fahrerauswahl und an geplanten Fahrten kennzeichnen
+* Abwesenheiten im Kalender anzeigen
 
 ### Fahrzeugverwaltung
 

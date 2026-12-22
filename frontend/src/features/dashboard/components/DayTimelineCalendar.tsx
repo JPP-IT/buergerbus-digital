@@ -5,6 +5,8 @@ import { isSameDay } from "../utils/dateUtils";
 import { formatHourLabel } from "../utils/calendarViewUtils";
 import { buildDayTimelineRideLayout } from "../utils/rideTimelineLayout";
 import { getRideTimelineRange } from "../utils/rideTimelineUtils";
+import type { NamedAbsence } from "../utils/driverAbsences";
+import { AbsencesOfDay } from "./CalendarAbsences";
 import {
   continuesFromDayBefore,
   getDayTimelineRideDisplayTime,
@@ -16,6 +18,7 @@ import {
 type DayTimelineCalendarProps = {
   selectedDate: Date;
   selectedDayRides: CalendarRide[];
+  absencesOfDay: NamedAbsence[];
   openDayDialog: (date: Date) => void;
 };
 
@@ -40,6 +43,7 @@ const DAY_TIMELINE_DEFAULT_START_MINUTES = 7 * 60;
 export function DayTimelineCalendar({
   selectedDate,
   selectedDayRides,
+  absencesOfDay,
   openDayDialog,
 }: DayTimelineCalendarProps) {
   const dayHeaderLabel = weekdayFormatter.format(selectedDate);
@@ -114,6 +118,8 @@ export function DayTimelineCalendar({
       <div className="mb-3 text-center text-sm font-semibold capitalize text-slate-600 sm:mb-4">
         {dayHeaderLabel}, {dayHeaderDateLabel}
       </div>
+
+      <AbsencesOfDay absences={absencesOfDay} className="mb-3 sm:mb-4" />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div ref={timelineScrollRef} className="max-h-[70vh] overflow-y-auto">
