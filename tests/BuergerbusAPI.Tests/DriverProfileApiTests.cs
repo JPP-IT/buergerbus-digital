@@ -44,6 +44,8 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         {
             (user.Vorname, user.Nachname, user.Telefonnummer) = ("Test", "Person", "0000");
             (user.Fuehrerscheinklasse, user.LetzteG25, user.NaechsteG25) = ("D1", new(2026, 1, 2), new(2031, 1, 2));
+            // Stored in UTC, in Germany it is the next day already.
+            user.Fahrer!.AngelegtAm = new(2025, 6, 30, 22, 30, 0);
         });
         var client = await api.LoginAsync(driver.Email, SeededApiFixture.Password);
         var before = await ReadProfileAsync(client);
@@ -51,9 +53,10 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         using var response = await sender.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", Request with { Ort = "  Testort " });
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-        var expected = new FahrerListItemDto(driver.Id, driver.UserId, "Test Person", Request.Telefonnummer, "Aktiv", true, Request.Bemerkung);
-        Assert.Equal(expected, await response.Content.ReadFromJsonAsync<FahrerListItemDto>());
-        Assert.Contains(expected, (await sender.GetFromJsonAsync<FahrerListItemDto[]>("/api/v1/drivers"))!);
+        var expected = new FahrerListItemDto(driver.Id, driver.UserId, "Test Person", Request.Telefonnummer, "Aktiv", true, Request.Bemerkung,
+            "Person", new(2025, 7, 1), []);
+        Assert.Equivalent(expected, await response.Content.ReadFromJsonAsync<FahrerListItemDto>(), strict: true);
+        Assert.Equivalent(expected, (await ListAsync(sender)).Single(item => item.FahrerId == driver.Id), strict: true);
 
         // The driver is still signed in and sees the new data in the own profile.
         var after = await ReadProfileAsync(client);
@@ -119,15 +122,50 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
     [InlineData("role")]
     [InlineData("account")]
     [InlineData("driver")]
+    public async Task DispositionSeesInactiveDriversOnlyOnRequest(string missing)
+    {
+        var sender = await api.ClientAsync(TestAccounts.DisponentA);
+        var driver = await CreateInactiveDriverAsync(missing);
+
+        Assert.DoesNotContain(await ListAsync(sender), item => item.FahrerId == driver.Id);
+        Assert.DoesNotContain(await ListAsync(sender, "?includeInactive=false"), item => item.FahrerId == driver.Id);
+        var all = await ListAsync(sender, "?includeInactive=true");
+
+        var entry = Assert.Single(all, item => item.FahrerId == driver.Id);
+        Assert.Equal((false, "Inaktiv"), (entry.Aktiv, entry.Status));
+        var active = Assert.Single(all, item => item.FahrerId == api.Data.DriverIds[TestAccounts.FahrerA.Key]);
+        Assert.Equal((true, "Aktiv"), (active.Aktiv, active.Status));
+    }
+
+    [MariaDbFact]
+    public async Task InactiveDriversOfAnotherInitiativeStayHidden()
+    {
+        var driver = await CreateInactiveDriverAsync("driver");
+
+        var other = await ListAsync(await api.ClientAsync(TestAccounts.DisponentB), "?includeInactive=true");
+
+        Assert.NotEmpty(other);
+        Assert.DoesNotContain(other, item => item.FahrerId == driver.Id);
+    }
+
+    [MariaDbFact]
+    public async Task DriversDoNotSeeInactiveOnes()
+    {
+        await CreateInactiveDriverAsync("driver");
+
+        var own = await ListAsync(await api.ClientAsync(TestAccounts.FahrerA), "?includeInactive=true");
+
+        Assert.Equal(api.Data.DriverIds[TestAccounts.FahrerA.Key], Assert.Single(own).FahrerId);
+    }
+
+    [MariaDbTheory]
+    [InlineData("role")]
+    [InlineData("account")]
+    [InlineData("driver")]
     public async Task OnlyActiveDriversCanBeChanged(string missing)
     {
         var sender = await api.ClientAsync(TestAccounts.DisponentA);
-        var driver = await CreateDriverAsync(user =>
-        {
-            if (missing == "role") user.BenutzerRollen.Clear();
-            user.Aktiv = missing != "account";
-            user.Fahrer!.Aktiv = missing != "driver";
-        });
+        var driver = await CreateInactiveDriverAsync(missing);
 
         using var response = await sender.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", Request);
 
@@ -158,6 +196,17 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         foreach (var content in new[] { Request.Telefonnummer!, "Teststra", Request.Postleitzahl!, Request.Bemerkung! })
             Assert.DoesNotContain(content, entry.MetadataJson);
     }
+
+    private static async Task<FahrerListItemDto[]> ListAsync(HttpClient client, string query = "")
+        => (await client.GetFromJsonAsync<FahrerListItemDto[]>($"/api/v1/drivers{query}"))!;
+
+    private Task<(int UserId, int Id, string Email)> CreateInactiveDriverAsync(string missing)
+        => CreateDriverAsync(user =>
+        {
+            if (missing == "role") user.BenutzerRollen.Clear();
+            user.Aktiv = missing != "account";
+            user.Fahrer!.Aktiv = missing != "driver";
+        });
 
     private async Task<(int UserId, int Id, string Email)> CreateDriverAsync(Action<Benutzer> prepare)
     {

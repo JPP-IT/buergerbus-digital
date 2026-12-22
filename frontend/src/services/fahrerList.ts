@@ -17,9 +17,12 @@ export function updateDriver(driverId: number, input: DriverInput): Promise<Fahr
   return sendJson(`${API_BASE_URL}/api/v1/drivers/${driverId}`, 'PUT', input, 'Die Angaben konnten nicht gespeichert werden.')
 }
 
-export async function getAllFahrer(initiativeId?: number | null): Promise<FahrerListItem[]> {
-  const query = initiativeId ? `?initiativeId=${initiativeId}` : ''
-  const response = await apiFetch(`${API_BASE_URL}/api/v1/drivers${query}`, {
+/** The drivers who can be assigned. Only the disposition gets the inactive ones as well, for „Fahrerinfos“. */
+export async function getAllFahrer(initiativeId?: number | null, includeInactive = false): Promise<FahrerListItem[]> {
+  const params = new URLSearchParams()
+  if (initiativeId) params.set('initiativeId', String(initiativeId))
+  if (includeInactive) params.set('includeInactive', 'true')
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/drivers?${params}`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',

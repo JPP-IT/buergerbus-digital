@@ -77,6 +77,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/absences/{id:int}", PlannersAndDrivers) { Path = [of => of.AbsenceAsync()], Body = of => of.NewAbsence() },
         new("DELETE /api/v1/absences/{id:int}", PlannersAndDrivers) { Path = [of => of.AbsenceAsync()] },
 
+        // Drivers reach only the duty times of their own, see DriverDutyTimeApiTests.
+        new("GET /api/v1/drivers/{driverId:int}/duty-times", PlannersAndDrivers) { Path = [of => Task.FromResult($"{of.DriverId}")] },
+        new("POST /api/v1/drivers/{driverId:int}/duty-times", PlannersAndDrivers) { Path = [of => Task.FromResult($"{of.DriverId}")], Body = _ => Sample.NewDutyTime() },
+        new("DELETE /api/v1/duty-times/{id:int}", PlannersAndDrivers) { Path = [of => of.DutyTimeAsync()] },
+
         new("GET /api/v1/vehicles", Everybody),
         new("GET /api/v1/vehicles/occupancy", Everybody),
         new("POST /api/v1/vehicles", Planners) { Body = Vehicle },
@@ -357,6 +362,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
     {
         private static int lastDay;
         private static int lastAbsence;
+        private static int lastDutyTime;
 
         public int InitiativeId => api.Data.InitiativeId(initiativeKey);
 
@@ -417,6 +423,23 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             return AddAsync(new Abwesenheit
             {
                 FahrerId = DriverId, InitiativeId = InitiativeId, Von = absence.Von, Bis = absence.Bis, Art = AbwesenheitsArt.Urlaub
+            }, item => item.Id);
+        }
+
+        // Every duty time gets its own minutes for the same reason.
+        public static CreateDienstzeitenRequest NewDutyTime()
+        {
+            var number = Interlocked.Increment(ref lastDutyTime);
+            var from = new TimeOnly(0, 0).AddMinutes(number / 7 * 5);
+            return new CreateDienstzeitenRequest([1 + number % 7], from, from.AddMinutes(5));
+        }
+
+        public Task<string> DutyTimeAsync()
+        {
+            var time = NewDutyTime();
+            return AddAsync(new Dienstzeit
+            {
+                FahrerId = DriverId, InitiativeId = InitiativeId, Wochentag = time.Wochentage![0], Von = time.Von, Bis = time.Bis
             }, item => item.Id);
         }
 

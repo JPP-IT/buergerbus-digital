@@ -266,6 +266,38 @@ namespace BuergerbusAPI.Migrations
                     b.ToTable("BenutzerRollen");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Dienstzeit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<TimeOnly>("Bis")
+                        .HasColumnType("time(6)");
+
+                    b.Property<int>("FahrerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.Property<TimeOnly>("Von")
+                        .HasColumnType("time(6)");
+
+                    b.Property<int>("Wochentag")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FahrerId");
+
+                    b.HasIndex("InitiativeId");
+
+                    b.ToTable("Dienstzeiten");
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.EmailOutbox", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1405,6 +1437,25 @@ namespace BuergerbusAPI.Migrations
                     b.Navigation("Rolle");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Dienstzeit", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Fahrer", "Fahrer")
+                        .WithMany("Dienstzeiten")
+                        .HasForeignKey("FahrerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Fahrer");
+
+                    b.Navigation("Initiative");
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.Fahrer", b =>
                 {
                     b.HasOne("BuergerbusAPI.Models.Benutzer", "Benutzer")
@@ -1669,6 +1720,8 @@ namespace BuergerbusAPI.Migrations
             modelBuilder.Entity("BuergerbusAPI.Models.Fahrer", b =>
                 {
                     b.Navigation("Abwesenheiten");
+
+                    b.Navigation("Dienstzeiten");
 
                     b.Navigation("Fahrten");
                 });

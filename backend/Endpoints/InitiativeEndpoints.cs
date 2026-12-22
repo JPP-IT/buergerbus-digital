@@ -238,10 +238,15 @@ public static class InitiativeEndpoints
                 user.AuthVersion++;
             }
 
-            // Absences belong to the driver and move with the account.
+            // Absences and duty times belong to the driver and move with the account.
             foreach (var absence in await db.Abwesenheiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
             {
                 absence.InitiativeId = initiative.Id;
+            }
+
+            foreach (var time in await db.Dienstzeiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
+            {
+                time.InitiativeId = initiative.Id;
             }
 
             await db.SaveChangesAsync();

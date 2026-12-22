@@ -108,8 +108,14 @@ public class InitiativeDeletionService
                     cancellationToken
                 );
 
-            // Absences belong to the driver and move with the account.
+            // Absences and duty times belong to the driver and move with the account.
             await db.Abwesenheiten
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(item => item.InitiativeId, defaultInitiativeId),
+                    cancellationToken
+                );
+            await db.Dienstzeiten
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteUpdateAsync(
                     setters => setters.SetProperty(item => item.InitiativeId, defaultInitiativeId),

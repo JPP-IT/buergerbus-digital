@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout, findHorizontalOverflow, MIN_TARGET_PX } from './layout'
 import {
-  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, today, type MockApi,
+  buildRides, colleague, dayFromToday, driver, furtherDrivers, loginRejected, mockApi, password, rentalRequest, ride, today, type MockApi,
 } from './mockApi'
 
 // F15: login, calendar and day plan, own ride and the driver's availability on a phone and a tablet,
@@ -1151,7 +1151,8 @@ test.describe('F04 absences', () => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/fahrerinfos')
     const open = page.getByRole('button', { name: 'Abwesenheiten', exact: true })
-    await expect(page.getByText('Keine eingetragen').filter({ visible: true })).toBeVisible()
+    // Neither a duty time nor an absence.
+    await expect(page.getByText('Keine eingetragen').filter({ visible: true })).toHaveCount(2)
     await expect(open).toBeDisabled()
     await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
     await open.click()
@@ -1188,7 +1189,7 @@ test.describe('F04 absences', () => {
     await expect(open).toBeEnabled()
     // Whoever the search hides is not edited by mistake.
     await page.getByPlaceholder(/^Suche/).fill('niemand')
-    await expect(open).toHaveCount(0)
+    await expect(open).toBeDisabled()
     await page.getByPlaceholder(/^Suche/).fill('')
     await expect(selection).toBeChecked()
     await expectMobileLayout(page)
@@ -1233,10 +1234,9 @@ test.describe('F04 absences', () => {
 
   test('only one driver is selected for editing', { tag: '@F04' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
-    const entry = (fahrerId: number, name: string) => ({ fahrerId, benutzerId: fahrerId, name, status: 'Aktiv', aktiv: true })
-    await page.route(url => url.pathname === '/api/v1/drivers', route => route.fulfill({ json: [entry(7, 'Erika Beispiel'), entry(8, 'Max Mustermann')] }))
+    api.drivers.push(...furtherDrivers)
     await page.goto('/fahrerinfos')
-    const [erika, max] = ['Erika Beispiel', 'Max Mustermann'].map(name => page.getByRole('checkbox', { name: `${name} auswählen` }))
+    const [erika, max] = ['Erika Beispiel', 'Max Albrecht'].map(name => page.getByRole('checkbox', { name: `${name} auswählen` }))
     const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
 
     await erika.check()
@@ -1245,9 +1245,169 @@ test.describe('F04 absences', () => {
     await max.uncheck()
     await expect(open).toBeDisabled()
     await max.check()
-    await page.route(url => url.pathname === '/api/v1/users/8', route => route.fulfill({ json: driver }))
+    await page.route(url => url.pathname === '/api/v1/users/4', route => route.fulfill({ json: driver }))
     await open.click()
-    await expect(page.getByRole('dialog', { name: 'Profil von Max Mustermann bearbeiten' }).getByLabel('Ort')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Profil von Max Albrecht bearbeiten' }).getByLabel('Ort')).toBeVisible()
+  })
+
+  test('the list of the drivers is filtered and sorted and shows inactive ones', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(2)}T00:00:00`, art: 'Urlaub' }]
+    await page.goto('/fahrerinfos')
+    const [erika, max, ina] = ['Erika Beispiel', 'Max Albrecht', 'Ina Zander'].map(name => `${name} auswählen`)
+    const expectList = async (...names: string[]) =>
+      expect.poll(() => page.getByRole('checkbox').evaluateAll(boxes => boxes.map(box => box.getAttribute('aria-label')))).toEqual(names)
+
+    await expectList(max, erika, ina)
+    await expect(page.getByText('3 von 3 angezeigt')).toBeVisible()
+    await expect(page.getByText('Inaktiv', { exact: true }).filter({ visible: true })).toHaveCount(1)
+    await expect(page.getByRole('checkbox', { name: ina })).toBeDisabled()
+    await expect(page.getByText('Inaktive Fahrer lassen sich hier nur ansehen.')).toBeVisible()
+    await expectMobileLayout(page)
+
+    await page.getByPlaceholder(/^Suche/).fill('albrecht')
+    await expectList(max)
+    await page.getByPlaceholder(/^Suche/).fill('')
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('Inaktiv')
+    await expectList(ina)
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('Aktiv')
+    await expectList(max, erika)
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('Alle')
+
+    const availability = page.getByRole('combobox', { name: 'Verfügbarkeit' })
+    await availability.selectOption('Abwesend')
+    await expectList(erika)
+    await expect(page.getByText(`Abwesend am ${shown(today())}. 1 von 3 angezeigt`)).toBeVisible()
+    await expectMobileLayout(page)
+    await page.getByLabel('Verfügbarkeit am').fill(dayFromToday(2))
+    await expectList()
+    await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
+    await availability.selectOption('Verfügbar')
+    await expectList(max, erika)
+    await availability.selectOption('Alle')
+
+    // Max drives from Monday to Friday between 8 and 12.
+    await expect(page.getByText('Mo. bis Fr. 08:00–12:00 Uhr').filter({ visible: true })).toHaveCount(1)
+    const dutyTime = page.getByRole('combobox', { name: 'Dienstzeit', exact: true })
+    await dutyTime.selectOption('Freitag')
+    await expectList(max)
+    await page.getByLabel('Dienstzeit um: Stunde').selectOption('11')
+    await expectList(max)
+    await expectMobileLayout(page)
+    await page.getByLabel('Dienstzeit um: Stunde').selectOption('12')
+    await expectList()
+    await dutyTime.selectOption('Keine eingetragen')
+    await expectList(erika, ina)
+    await dutyTime.selectOption('Alle')
+
+    await page.getByRole('combobox', { name: 'Fahrer seit' }).selectOption('Unter 1 Jahr')
+    await expectList(max)
+    await page.getByRole('combobox', { name: 'Fahrer seit' }).selectOption('Alle')
+    const order = page.getByRole('combobox', { name: 'Sortieren nach' })
+    await order.selectOption('Am längsten Fahrer zuerst')
+    await expectList(ina, erika, max)
+    await order.selectOption('Nächste Abwesenheit zuerst')
+    await expectList(erika, max, ina)
+    await order.selectOption('Nachname Z-A')
+    await expectList(ina, erika, max)
+    await order.selectOption('Früheste Dienstzeit zuerst')
+    await expectList(max, erika, ina)
+  })
+
+  test('an absence that hides its driver in the filtered list leaves the dialog open', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    await page.getByRole('combobox', { name: 'Verfügbarkeit' }).selectOption('Verfügbar')
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    const open = page.getByRole('button', { name: 'Abwesenheiten', exact: true })
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
+    await dialog.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+    await dialog.getByLabel('Art').selectOption('Urlaub')
+    await dialog.getByLabel('Datum von').fill(today())
+    await dialog.getByLabel('Datum bis').fill(today())
+    await dialog.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(page.getByText('0 von 1 angezeigt')).toBeAttached()
+    await expect(dialog.getByRole('listitem')).toContainText('Urlaub')
+
+    await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
+    await expect(open).toBeDisabled()
+  })
+
+  test('a driver enters and deletes duty times in the own profile', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    const section = page.getByRole('region', { name: 'Dienstzeiten' })
+    await expect(section).toContainText('Es ist keine Dienstzeit eingetragen.')
+    await expect(section).toContainText('Fahrten außerhalb davon sind weiterhin möglich.')
+
+    const add = section.getByRole('button', { name: 'Dienstzeit eintragen' })
+    const save = section.getByRole('button', { name: 'Dienstzeit speichern' })
+    await add.click()
+    await expect(section.getByRole('button', { name: 'Montag' })).toBeFocused()
+    await save.click()
+    await expect(section.getByRole('alert')).toHaveText('Bitte wähle mindestens einen Wochentag aus.')
+    for (const day of ['Donnerstag', 'Dienstag', 'Montag', 'Montag']) await section.getByRole('button', { name: day }).click()
+    await expect(section.getByRole('button', { pressed: true })).toHaveText(['Dienstag', 'Donnerstag'])
+    await section.getByLabel('Uhrzeit von: Stunde').selectOption('08')
+    await section.getByLabel('Uhrzeit bis: Stunde').selectOption('12')
+    await section.getByLabel('Uhrzeit bis: Minute').selectOption('30')
+    await expectMobileLayout(page)
+    await save.click()
+
+    await expect(section.getByRole('status')).toHaveText('Die Dienstzeit wurde eingetragen.')
+    await expect(add).toBeFocused()
+    const entries = section.getByRole('listitem')
+    await expect(entries).toContainText(['Dienstag, 08:00 bis 12:30 Uhr', 'Donnerstag, 08:00 bis 12:30 Uhr'])
+    await expectMobileLayout(page)
+
+    // The refused entry stays in the form, to be corrected.
+    await add.click()
+    await section.getByRole('button', { name: 'Dienstag' }).click()
+    await section.getByLabel('Uhrzeit von: Stunde').selectOption('12')
+    await section.getByLabel('Uhrzeit bis: Stunde').selectOption('14')
+    await save.click()
+    await expect(section.getByRole('alert')).toHaveText('Zu dieser Zeit ist schon eine Dienstzeit eingetragen.')
+    await section.getByLabel('Uhrzeit von: Minute').selectOption('30')
+    await save.click()
+    await expect(entries).toHaveCount(3)
+
+    await section.getByRole('button', { name: 'Löschen: Dienstag, 08:00 bis 12:30 Uhr' }).click()
+    await page.getByRole('dialog', { name: 'Dienstzeit löschen?' }).getByRole('button', { name: 'Löschen' }).click()
+    await expect(section.getByRole('status')).toHaveText('Die Dienstzeit wurde gelöscht.')
+    await expect(entries).toContainText(['Dienstag, 12:30 bis 14:00 Uhr', 'Donnerstag, 08:00 bis 12:30 Uhr'])
+    await expect(add).toBeFocused()
+  })
+
+  test('the disposition enters a duty time of a driver', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    await page.getByRole('combobox', { name: 'Dienstzeit', exact: true }).selectOption('Keine eingetragen')
+    const open = page.getByRole('button', { name: 'Dienstzeiten', exact: true })
+    await expect(open).toBeDisabled()
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Dienstzeiten von Erika Beispiel' })
+    await dialog.getByRole('button', { name: 'Dienstzeit eintragen' }).click()
+    for (const day of ['Samstag', 'Sonntag']) await dialog.getByRole('button', { name: day }).click()
+    await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+    await dialog.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
+    await expectMobileLayout(page)
+    await dialog.getByRole('button', { name: 'Dienstzeit speichern' }).click()
+    await expect(dialog.getByRole('listitem')).toContainText(['Samstag, 09:00 bis 17:00 Uhr', 'Sonntag, 09:00 bis 17:00 Uhr'])
+    await expectMobileLayout(page)
+
+    // The filter hides the driver now, but the dialog stayed.
+    await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(page.getByText('0 von 1 angezeigt')).toBeVisible()
+    await expect(open).toBeDisabled()
+    await page.getByRole('combobox', { name: 'Dienstzeit', exact: true }).selectOption('Sonntag')
+    await expect(page.getByText('Sa., So. 09:00–17:00 Uhr').filter({ visible: true })).toBeVisible()
+    await expectMobileLayout(page)
   })
 
   test('the profile of a driver that cannot be loaded cannot be saved either', { tag: '@F04' }, async ({ page }) => {
@@ -1374,11 +1534,11 @@ test.describe('F04 absences', () => {
     await expectMobileLayout(page)
   })
 
-  test('without the role of a driver the own profile has no absences', { tag: '@F04' }, async ({ page }) => {
+  test('without the role of a driver the own profile has no absences and duty times', { tag: '@F04' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/profil')
     await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
-    await expect(page.getByRole('heading', { name: 'Abwesenheiten' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /Abwesenheiten|Dienstzeiten/ })).toHaveCount(0)
   })
 })
 

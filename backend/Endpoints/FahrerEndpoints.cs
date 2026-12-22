@@ -16,7 +16,8 @@ public static class FahrerEndpoints
         app.MapGet("/api/v1/drivers", async (
             HttpContext httpContext,
             AppDbContext db,
-            int? initiativeId
+            int? initiativeId,
+            bool? includeInactive
         ) =>
         {
             var principal = httpContext.User;
@@ -49,14 +50,22 @@ public static class FahrerEndpoints
             // Names, phone numbers and remarks of the others are personal data, so drivers see only themselves.
             var onlyUserId = canManage ? null : AuthUtils.GetUserId(principal);
 
-            var fahrerList = await ActiveDrivers(db)
+            // The disposition can also ask for those who do not drive at the moment or any more (F04). Without it the
+            // list stays the one of the drivers who can be assigned.
+            var active = ActiveDrivers(db);
+            var withInactive = canManage && includeInactive == true;
+            var fahrerList = await db.Fahrer
+                .Include(f => f.Benutzer)
+                .Include(f => f.Dienstzeiten)
                 .AsNoTracking()
                 .Where(f => (canManage || f.BenutzerId == onlyUserId)
                     && f.Benutzer!.InitiativeId == targetInitiativeId.Value)
-                .OrderBy(f => f.Id)
+                .Select(f => new { Driver = f, IsActive = active.Any(item => item.Id == f.Id) })
+                .Where(item => withInactive || item.IsActive)
+                .OrderBy(item => item.Driver.Id)
                 .ToListAsync();
 
-            return Results.Ok(fahrerList.Select(ToListItem).ToList());
+            return Results.Ok(fahrerList.Select(item => ToListItem(item.Driver, item.IsActive)).ToList());
         })
         .RequireAuthorization();
 
@@ -112,7 +121,7 @@ public static class FahrerEndpoints
                 await db.SaveChangesAsync();
             }
 
-            return Results.Ok(ToListItem(driver));
+            return Results.Ok(ToListItem(driver, isActive: true));
         })
         .RequireAuthorization();
 
@@ -123,6 +132,7 @@ public static class FahrerEndpoints
     private static IQueryable<Fahrer> ActiveDrivers(AppDbContext db)
         => db.Fahrer
             .Include(f => f.Benutzer)
+            .Include(f => f.Dienstzeiten)
             .Where(f => f.Aktiv
                 && f.Benutzer != null
                 && f.Benutzer.Aktiv
@@ -130,7 +140,7 @@ public static class FahrerEndpoints
                     br.Rolle != null
                     && br.Rolle.Rollenname == AuthUtils.FahrerRole));
 
-    private static FahrerListItemDto ToListItem(Fahrer f)
+    private static FahrerListItemDto ToListItem(Fahrer f, bool isActive)
     {
         var nameParts = new[] { f.Benutzer?.Vorname, f.Benutzer?.Nachname }
             .Where(part => !string.IsNullOrWhiteSpace(part))
@@ -149,9 +159,12 @@ public static class FahrerEndpoints
             f.BenutzerId,
             displayName,
             f.Benutzer?.Telefonnummer,
-            f.Aktiv ? "Aktiv" : "Inaktiv",
-            f.Aktiv,
-            f.Bemerkung
+            isActive ? "Aktiv" : "Inaktiv",
+            isActive,
+            f.Bemerkung,
+            f.Benutzer?.Nachname?.Trim(),
+            DateOnly.FromDateTime(RideTimes.ToLocal(f.AngelegtAm)),
+            DienstzeitDto.ListOf(f.Dienstzeiten)
         );
     }
 }

@@ -28,6 +28,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Table.Of<BenutzerRolle>(item => (item.BenutzerId, item.RolleId), id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Fahrer>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Abwesenheit>(item => item.Id, id => item => item.InitiativeId == id),
+        Table.Of<Dienstzeit>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<PasswordResetToken>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<RefreshSession>(item => item.Id, id => item => item.Benutzer!.InitiativeId == id),
         Table.Of<Fahrten>(item => item.Id, id => item => item.InitiativeId == id),
@@ -300,6 +301,11 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                     {
                         InitiativeId = initiative, FahrerId = await db.Fahrer.Where(driver => driver.Benutzer!.InitiativeId == initiative).Select(driver => driver.Id).FirstAsync(),
                         Von = new DateTime(2026, 5, 4), Bis = new DateTime(2026, 5, 9), Art = AbwesenheitsArt.Urlaub
+                    });
+                    db.Dienstzeiten.Add(new Dienstzeit
+                    {
+                        InitiativeId = initiative, FahrerId = await db.Fahrer.Where(driver => driver.Benutzer!.InitiativeId == initiative).Select(driver => driver.Id).FirstAsync(),
+                        Wochentag = 1, Von = new TimeOnly(8, 0), Bis = new TimeOnly(12, 0)
                     });
                     db.Mietanfragen.Add(new Mietanfrage
                     {

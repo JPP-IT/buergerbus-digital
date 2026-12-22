@@ -54,7 +54,7 @@ export function nameAbsences(absences: Absence[], drivers: Pick<FahrerListItem, 
     .sort((left, right) => left.name.localeCompare(right.name, 'de-DE') || left.von.localeCompare(right.von))
 }
 
-export function findAbsencesOnDay(absences: NamedAbsence[], day: Date): NamedAbsence[] {
+export function findAbsencesOnDay<Item extends Absence>(absences: Item[], day: Date): Item[] {
   const period = wholeDay(toDateKey(day))
   return absences.filter((absence) => isWithin(absence, period))
 }

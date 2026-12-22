@@ -17,8 +17,9 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Verlauf einer Fahrt, `GET /api/v1/rides/{id}/history` | ja | nein (403) | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
 | Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
-| `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
+| `GET /api/v1/drivers` | alle Fahrer der Initiative, mit `?includeInactive=true` auch inaktive | nur der eigene Eintrag | nein (403) |
 | Abwesenheiten der Fahrer mit der Art (F04) | alle der Initiative, eintragen, ändern und löschen | nur die eigenen, eintragen, ändern und löschen | nein (403) |
+| Dienstzeiten der Fahrer (F04) | alle der Initiative, eintragen und löschen | nur die eigenen, eintragen und löschen | nein (403) |
 | `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
 | Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
 | Mietanfragen (F16) | alle der Initiative, ändern, annehmen und ablehnen | nur die eigenen, in der Oberfläche nicht angeboten | stellen, nur die eigenen sehen |

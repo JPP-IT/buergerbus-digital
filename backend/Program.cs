@@ -280,6 +280,7 @@ app.MapFahrzeugServiceEndpoints();
 app.MapFahrgastEndpoints();
 app.MapFahrerEndpoints();
 app.MapAbwesenheitEndpoints();
+app.MapDienstzeitEndpoints();
 
 app.MapFahrtenEndpoints();
 app.MapControllers(); 

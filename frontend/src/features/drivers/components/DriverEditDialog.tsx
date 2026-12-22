@@ -66,7 +66,7 @@ export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogP
         <form noValidate autoComplete="off" onSubmit={(event) => void handleSubmit(event)} className="flex min-h-0 flex-1 flex-col">
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 py-4 sm:grid-cols-2 sm:px-6">
             <p className="text-sm text-slate-600 sm:col-span-2">
-              {driver.name} sieht diese Angaben im eigenen Profil und kann sie ändern. Urlaub, Krankheit und Fortbildung gehören unter „Abwesenheiten“.
+              {driver.name} sieht diese Angaben im eigenen Profil und kann sie ändern. Urlaub, Krankheit und Fortbildung gehören unter „Abwesenheiten“, feste Zeiten in der Woche unter „Dienstzeiten“.
             </p>
             <Field label="Telefonnummer">
               <input type="tel" value={form.telefonnummer} maxLength={50} onChange={(event) => change({ telefonnummer: event.target.value })} className={ui.field} />
@@ -85,7 +85,7 @@ export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogP
               <input type="text" value={form.ort} maxLength={100} onChange={(event) => change({ ort: event.target.value })} className={ui.field} />
             </Field>
             <Field label="Bemerkung" isWide>
-              <textarea value={form.bemerkung} rows={3} maxLength={1000} placeholder="Zum Beispiel: fährt nur dienstags und donnerstags" onChange={(event) => change({ bemerkung: event.target.value })} className={ui.field} />
+              <textarea value={form.bemerkung} rows={3} maxLength={1000} placeholder="Zum Beispiel: fährt nicht bei Dunkelheit" onChange={(event) => change({ bemerkung: event.target.value })} className={ui.field} />
             </Field>
             {errorMessage}
           </div>

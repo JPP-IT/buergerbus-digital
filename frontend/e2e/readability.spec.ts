@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, today, type MockApi } from './mockApi'
+import { buildRides, dayFromToday, driver, furtherDrivers, mockApi, password, rentalRequest, today, type MockApi } from './mockApi'
 import { expectReadable, scrollAreas } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
@@ -242,6 +242,40 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('status').filter({ hasText: 'wurden gespeichert' })).toBeVisible()
       await expectReadable(page)
     })
+
+    test('filtered list of the drivers with an inactive one', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.drivers.push(...furtherDrivers)
+      await page.goto('/fahrerinfos')
+      await expect(page.getByText('Inaktive Fahrer lassen sich hier nur ansehen.')).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('combobox', { name: 'Verfügbarkeit' }).selectOption('Abwesend')
+      await page.getByRole('combobox', { name: 'Dienstzeit', exact: true }).selectOption('Montag')
+      await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    for (const role of ['fahrer', 'disponent'] as const) {
+      test(`duty times of a driver, role ${role}`, { tag: '@F04' }, async ({ page }) => {
+        api = await mockApi(page, { signedIn: true, role })
+        api.drivers[0].dienstzeiten = [{ id: 1, wochentag: 2, von: '08:00:00', bis: '12:00:00' }]
+        await page.goto(role === 'fahrer' ? '/profil' : '/fahrerinfos')
+        if (role === 'disponent') {
+          await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+          await page.getByRole('button', { name: 'Dienstzeiten', exact: true }).click()
+        }
+        const section = role === 'fahrer' ? page.getByRole('region', { name: 'Dienstzeiten' }) : page.getByRole('dialog', { name: 'Dienstzeiten von Erika Beispiel' })
+        await expect(section.getByRole('listitem')).toContainText('Dienstag')
+        await expectReadable(page)
+
+        await section.getByRole('button', { name: 'Dienstzeit eintragen' }).click()
+        await section.getByRole('button', { name: 'Mittwoch' }).click()
+        await section.getByRole('button', { name: 'Dienstzeit speichern' }).click()
+        await expect(section.getByRole('alert')).toBeVisible()
+        await expectReadable(page)
+      })
+    }
 
     test('absences of a driver for the disposition', { tag: '@F04' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true, role: 'disponent' })

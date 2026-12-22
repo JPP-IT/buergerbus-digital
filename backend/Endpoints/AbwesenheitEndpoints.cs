@@ -153,7 +153,7 @@ public static class AbwesenheitEndpoints
         return app;
     }
 
-    private static bool MayUse(ClaimsPrincipal principal) => AuthUtils.CanManageRides(principal) || AuthUtils.IsFahrer(principal);
+    internal static bool MayUse(ClaimsPrincipal principal) => AuthUtils.CanManageRides(principal) || AuthUtils.IsFahrer(principal);
 
     // The absences somebody may see and change. The query filter limits them to the own initiative, except for admins.
     private static IQueryable<Abwesenheit> AbsencesFor(ClaimsPrincipal principal, AppDbContext db)
@@ -169,7 +169,7 @@ public static class AbwesenheitEndpoints
 
     // The driver and the disposition may enter the same holiday at the same moment. The account is locked, because
     // whoever deletes it locks it before the driver.
-    private static async Task<IDbContextTransaction> LockAsync(AppDbContext db, int accountId)
+    internal static async Task<IDbContextTransaction> LockAsync(AppDbContext db, int accountId)
     {
         var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {accountId} FOR UPDATE");

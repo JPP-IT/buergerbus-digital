@@ -24,8 +24,8 @@ und werden mit dem Konto des Gasts oder mit der Initiative gelöscht. Eine angen
 Vermietung im Kalender, die bleibt.
 
 Auch für **Abwesenheiten der Fahrer** (`Abwesenheiten`, F04) gibt es noch keine Frist. Vergangene zeigt die Oberfläche
-nicht mehr, sie bleiben aber gespeichert, auch mit der Art „Krank“. Gelöscht werden sie mit dem Konto des Fahrers oder
-mit der Initiative.
+nicht mehr, sie bleiben aber gespeichert, auch mit der Art „Krank“. Gelöscht werden sie mit dem Konto des Fahrers.
+Dasselbe gilt für seine **Dienstzeiten** (`Dienstzeiten`, F04), die bis dahin gelten oder gelöscht werden.
 
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`

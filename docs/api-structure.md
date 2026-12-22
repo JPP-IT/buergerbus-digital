@@ -12,6 +12,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
+| Dienstzeiten | `/api/v1/drivers/{driverId}/duty-times`, `/api/v1/duty-times/{id}` | `DienstzeitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/drivers/{driverId}`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
@@ -118,6 +119,13 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 
 Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
 
+## Fahrerliste
+
+`GET /api/v1/drivers` liefert die Fahrer, die Fahrten übernehmen können (siehe [driver-role-coupling.md](driver-role-coupling.md)). `fahrerSeit` ist der Tag, an dem der Fahrer in der Anwendung angelegt wurde, `dienstzeiten` sind seine festen Zeiten in der Woche.
+
+- Mit `?includeInactive=true` bekommen Admins und Disponenten auch die inaktiven, mit `aktiv: false` (F04). Bei Fahrern bleibt es beim eigenen Eintrag.
+- Gefiltert und sortiert wird im Browser: nach Name, Status, Verfügbarkeit an einem Tag, Dienstzeit und `fahrerSeit`. Die Verfügbarkeit ergibt sich nur aus den Abwesenheiten, nicht aus den Dienstzeiten. Wer nur einen Teil des Tages fehlt, gilt als abwesend und als verfügbar.
+
 ## Fahrerprofil durch die Disposition
 
 `PUT /api/v1/drivers/{driverId}` ändert Telefonnummer, Straße, Postleitzahl, Ort und Bemerkung eines Fahrers (F04). Admins und Disponenten dürfen das, Disponenten nur in der eigenen Initiative. Die Antwort ist der Eintrag aus `GET /api/v1/drivers`.
@@ -127,7 +135,7 @@ Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er
 - Es gilt für Fahrer, die auch in der Liste stehen (siehe [driver-role-coupling.md](driver-role-coupling.md)). Für alle anderen und für Fahrer einer anderen Initiative antwortet der Server mit `404`.
 - Eine neue Bemerkung steht danach auch im Profil des Kontos, weil der Fahrer dort dasselbe Feld sieht.
 - Im Änderungsprotokoll steht unter `DriverUpdated`, welche Felder geändert wurden, aber nicht ihr Inhalt.
-- Wann ein Fahrer nicht kann, steht in den Abwesenheiten.
+- Wann ein Fahrer nicht kann, steht in den Abwesenheiten, wann er üblicherweise fährt, in den Dienstzeiten.
 
 ## Abwesenheiten
 
@@ -155,6 +163,21 @@ Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
 - Die Oberfläche rechnet das aus der Liste der Abwesenheiten aus (`driverAbsences.ts`). Die Fahrten selbst enthalten keine Angabe dazu.
 
 Noch offen (F04): Trägt sich ein Fahrer selbst in eine Fahrt ein, prüft der Server seine Abwesenheit nicht. Der Hinweis steht danach an der Fahrt.
+
+## Dienstzeiten
+
+Fahrer und Disposition tragen ein, an welchen Wochentagen und zu welchen Zeiten ein Fahrer üblicherweise fährt (F04).
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `GET /api/v1/drivers/{driverId}/duty-times` | Dienstzeiten des Fahrers in der Reihenfolge der Woche |
+| `POST /api/v1/drivers/{driverId}/duty-times` | dieselbe Zeit für einen oder mehrere Wochentage eintragen, die Antwort sind alle Dienstzeiten des Fahrers |
+| `DELETE /api/v1/duty-times/{id}` | löschen |
+
+- Pflicht sind `wochentage` (1 = Montag bis 7 = Sonntag), `von` und `bis` (Ortszeit, `08:00`). Beginn und Ende liegen am selben Tag. Geändert wird eine Dienstzeit, indem man sie löscht und neu einträgt.
+- **Keine Sperre:** Dienstzeiten sind eine Angabe für die Planung. Fahrer können sich auch außerhalb davon in Fahrten eintragen und eingetragen werden. Einen Hinweis gibt es dabei nicht.
+- **Überschneidung:** Zwei Dienstzeiten eines Fahrers am selben Wochentag überschneiden sich nicht. Sonst antwortet der Server mit `409`, nennt die eingetragene Zeit und trägt keinen der Tage ein.
+- Im Änderungsprotokoll stehen unter `DriverDutyTime` die Nummer des Fahrers, die Wochentage und die Uhrzeiten.
 
 ## Bereinigungen
 

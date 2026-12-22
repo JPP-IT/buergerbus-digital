@@ -130,6 +130,8 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrer verwalten
 * Fahrer Fahrten zuordnen
 * Telefonnummer, Anschrift und Bemerkung der Fahrer durch die Disposition ändern
+* Fahrerliste nach Status, Verfügbarkeit und Dienstzeit filtern und sortieren
+* Feste Dienstzeiten der Fahrer je Wochentag eintragen
 * Abwesenheiten der Fahrer eintragen
 * Abwesende Fahrer in der Fahrerauswahl und an geplanten Fahrten kennzeichnen
 * Abwesenheiten im Kalender anzeigen
