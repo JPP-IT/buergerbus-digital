@@ -56,9 +56,10 @@ public static class EmailTemplateEndpoints
             catch (InvalidOperationException) { return Results.NotFound(); }
         }).RequireAuthorization("AdminOnly");
 
-        app.MapPost("/api/v1/admin/email/templates/{type}/test-send", async (string type, string email, HttpContext context, EmailTemplateService templates, EmailOutboxService outbox, AuditService audit, CancellationToken ct) =>
+        app.MapPost("/api/v1/admin/email/templates/{type}/test-send", async (string type, TestMailRequest request, HttpContext context, EmailTemplateService templates, EmailOutboxService outbox, AuditService audit, CancellationToken ct) =>
         {
-            if (!System.Net.Mail.MailAddress.TryCreate(email, out _)) return Results.BadRequest("Ungültige Testadresse oder Vorlage.");
+            var email = request.Email?.Trim() ?? "";
+            if (InputRules.RejectEmail(email) is { } refusal) return Results.BadRequest(refusal);
             try
             {
                 var rendered = await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct);
