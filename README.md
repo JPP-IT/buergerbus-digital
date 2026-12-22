@@ -21,7 +21,7 @@ Die Anwendung ermöglicht:
 * Verwaltung von Fahrern
 * Fahrzeugverwaltung
 * Rollen- und Benutzerverwaltung
-* Kalenderübersicht aller Fahrten
+* Kalenderübersicht aller Fahrten mit Tagesplan zum Drucken
 * Registrierung von Fahrern auf Fahrten
 * Benachrichtigungssystem
 * Sichere Authentifizierung und Rechteverwaltung
@@ -508,7 +508,14 @@ npm run test:e2e
 
 In Tailwind ist `text-sm` deshalb 16 px und `text-xs` 14 px (`@theme` in `src/index.css`). Der dunkle Modus setzt die hellen Hinweisfarben in `src/index.css` auf dunkle Flächen mit heller Schrift. Die Farben der Fahrtstatus in `src/config/rideStatusConfig.ts` sind so gewählt, dass weiße Schrift darauf 4,5 : 1 erreicht.
 
-`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen beide Sätze mit `npm run test:e2e` im Job `e2e`.
+Den Kalender (F10) prüft ein dritter Satz auf dem Smartphone und am Bildschirm: welche Tage Monat, Woche und Tag laden, der Tagesplan je Rolle und was auf dem Papier steht.
+
+```bash
+cd frontend
+npm run test:calendar
+```
+
+`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen alle Sätze mit `npm run test:e2e` im Job `e2e`.
 
 ## Abnahmeszenarien
 
