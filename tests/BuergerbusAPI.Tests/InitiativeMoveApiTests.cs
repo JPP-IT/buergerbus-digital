@@ -8,17 +8,19 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
-/// <summary>Vehicles and regular passengers that move to another initiative, and the rides of the former one.</summary>
+/// <summary>Vehicles, regular passengers and drivers that move to another initiative, and the rides of the former one.</summary>
 [Trait("Bereich", "Initiativen")]
 [Trait("Anforderung", "F14")]
 public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
 {
     [MariaDbTheory]
-    [InlineData(true, "Das Fahrzeug ist noch für")]
-    [InlineData(false, "Der Fahrgast ist noch für")]
-    public async Task NobodyMovesAwayFromPlannedRides(bool isVehicle, string reason)
+    [InlineData("vehicle", "Das Fahrzeug ist noch für")]
+    [InlineData("passenger", "Der Fahrgast ist noch für")]
+    [InlineData("driver", "Diese Person ist noch für")]
+    public async Task NobodyMovesAwayFromPlannedRides(string who, string reason)
     {
         var (vehicle, passenger) = (await AddVehicleAsync(8), await AddRegularPassengerAsync("Anna", "Testgast"));
+        var (user, driver) = await AddDriverAsync();
         var now = RideTimes.LocalNow();
         // Rides that are over or cancelled do not need them anymore.
         await PlanAsync(now.Date.AddDays(-3).AddHours(9));
@@ -47,12 +49,15 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         async Task<HttpResponseMessage> MoveAsync(int initiative)
         {
             var admin = await api.ClientAsync(TestAccounts.AdminA);
-            return isVehicle
-                ? await admin.PutAsJsonAsync($"/api/v1/vehicles/{vehicle}", new UpdateFahrzeugRequest("T-UMZUG", "Testbus", 8, 0, new DateTime(2026, 1, 1), initiative, null, null))
-                : await admin.PutAsJsonAsync($"/api/v1/passengers/{passenger}", new CreateFahrgastDto("Anna", "Testgast", "Teststraße 1", null, "+49 000 111", null, null, null, null, null, true, initiative));
+            return who switch
+            {
+                "vehicle" => await admin.PutAsJsonAsync($"/api/v1/vehicles/{vehicle}", new UpdateFahrzeugRequest("T-UMZUG", "Testbus", 8, 0, new DateTime(2026, 1, 1), initiative, null, null)),
+                "passenger" => await admin.PutAsJsonAsync($"/api/v1/passengers/{passenger}", new CreateFahrgastDto("Anna", "Testgast", "Teststraße 1", null, "+49 000 111", null, null, null, null, null, true, initiative)),
+                _ => await admin.PutAsJsonAsync($"/api/v1/users/{user}/initiative", new UpdateInitiativeRequest(initiative))
+            };
         }
 
-        Task<FahrtenDto> PlanAsync(DateTime start, string status = "Offen", bool withEnd = true) => PlanRideAsync(vehicle, passenger, start, status, withEnd);
+        Task<FahrtenDto> PlanAsync(DateTime start, string status = "Offen", bool withEnd = true) => PlanRideAsync(vehicle, passenger, start, status, withEnd, driver);
     }
 
     [MariaDbFact]
@@ -144,10 +149,58 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         Assert.True(await api.WithDbAsync(db => db.FahrtTeilnehmer.Where(item => item.FahrtId == ride.Id).Select(item => item.IstTemporaer).SingleAsync()));
     }
 
-    private async Task<FahrtenDto> PlanRideAsync(int vehicle, int passenger, DateTime start, string status = "Offen", bool withEnd = true)
+    // Whoever plans the driver at this moment waits for the move and finds somebody of another initiative.
+    [MariaDbTheory]
+    [InlineData("assign", HttpStatusCode.BadRequest)]
+    [InlineData("create", HttpStatusCode.BadRequest)]
+    [InlineData("change", HttpStatusCode.BadRequest)]
+    [InlineData("take over", HttpStatusCode.Forbidden)]
+    public async Task ADriverWhoMovesAtThisMomentIsNotPlannedAnymore(string how, HttpStatusCode expected)
+    {
+        var (user, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var driver = await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == user).Select(item => item.Id).SingleAsync());
+        using var own = await api.LoginAsync(email, SeededApiFixture.Password);
+        var dispatcher = await DispatcherAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        var (edit, another) = (Edit(ride), Request(NextStart(), Passenger("Anna")));
+
+        Assert.Equal([expected], await DuringAsync(
+            db => db.Benutzer.Where(item => item.Id == user).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)),
+            _ =>
+            [
+                how switch
+                {
+                    "assign" => AssignAsync(ride.Id, $"driver/{driver}"),
+                    "create" => dispatcher.PostAsJsonAsync("/api/v1/rides", another with { Fahrt = another.Fahrt with { FahrerId = driver } }),
+                    "change" => PutAsync(edit with { Fahrt = edit.Fahrt with { FahrerId = driver } }, ride.Id),
+                    _ => own.PostAsync($"/api/v1/rides/{ride.Id}/self-registration?version={ride.Version}", null)
+                }
+            ]));
+
+        Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(item => item.FahrerId == driver)));
+    }
+
+    [MariaDbFact]
+    public async Task ADriverWhoIsPlannedAtThisMomentDoesNotMove()
+    {
+        var (user, driver) = await AddDriverAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"));
+
+        Assert.Equal([HttpStatusCode.Conflict], await DuringAsync(
+            async db =>
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {user} LOCK IN SHARE MODE");
+                await db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(set => set.SetProperty(item => item.FahrerId, driver));
+            },
+            admin => [admin.PutAsJsonAsync($"/api/v1/users/{user}/initiative", new UpdateInitiativeRequest(api.Data.InitiativeB))]));
+
+        Assert.Equal(api.Data.InitiativeA, await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.InitiativeId).SingleAsync()));
+    }
+
+    private async Task<FahrtenDto> PlanRideAsync(int vehicle, int passenger, DateTime start, string status = "Offen", bool withEnd = true, int? driver = null)
     {
         var request = Request(start, Passenger("Anna") with { FahrgastId = passenger });
-        request = request with { Fahrt = request.Fahrt with { FahrzeugId = vehicle, Status = status, Endzeit = withEnd ? request.Fahrt.Endzeit : null } };
+        request = request with { Fahrt = request.Fahrt with { FahrzeugId = vehicle, FahrerId = driver, Status = status, Endzeit = withEnd ? request.Fahrt.Endzeit : null } };
         return await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides?confirmOverlaps=true", request));
     }
 

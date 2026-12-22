@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 /// <summary>
 /// Enthält API-Endpunkte zum Abrufen und Aktualisieren
 /// von Initiativen und Benutzer-Initiativen.
@@ -191,7 +192,8 @@ public static class InitiativeEndpoints
             UpdateInitiativeRequest request,
             HttpContext httpContext,
             AppDbContext db,
-            AuditService audit
+            AuditService audit,
+            SystemSettingsService settings
         ) =>
         {
             var principal = httpContext.User;
@@ -204,6 +206,9 @@ public static class InitiativeEndpoints
                 return Results.Forbid();
             }
 
+            // Waits for a ride that is being planned with this driver, see RideOccupancyService.LockDriverAsync.
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
             {
@@ -229,6 +234,12 @@ public static class InitiativeEndpoints
                 return Results.NotFound("Initiative wurde nicht gefunden.");
             }
 
+            if (initiative.Id != user.InitiativeId
+                && await FahrtenEndpoints.RefuseMoveAsync(db, settings, "Diese Person", user.InitiativeId, ride => ride.Fahrer!.BenutzerId == id) is { } refusal)
+            {
+                return refusal;
+            }
+
             var previousInitiativeId = user.InitiativeId;
             user.InitiativeId = initiative.Id;
             // An open login still names the former initiative and would keep access to its data.
@@ -239,6 +250,7 @@ public static class InitiativeEndpoints
             }
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
             await audit.WriteAsync("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
 
             return Results.Ok(new InitiativeDto(initiative.Id, initiative.Name));

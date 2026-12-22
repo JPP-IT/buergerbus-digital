@@ -119,7 +119,7 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Wird ein Fahrzeug, ein Fahrerkonto oder ein Stammgast gelöscht, zählt das als Änderung jeder betroffenen Fahrt. Verliert eine Fahrt dabei ihren Fahrer, ist sie wieder offen. Das gilt auch für Fahrten einer anderen Initiative, aus der das Fahrzeug oder der Stammgast stammt. Ihr Eintrag im Protokoll gehört zur Initiative der Fahrt.
 - Das Löschen eines Stammgasts steht immer auch selbst im Änderungsprotokoll (`Deleted`, `Passenger`), mit seiner Nummer und ohne Namen, auch wenn er in keiner Fahrt war.
 - Ohne neuen Stand bleibt die nächtliche Anonymisierung. Ältere Formulare lehnt der Server hier am Fahrgast ab.
-- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
+- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer einen Fahrer einplant, sperrt vor der Serie dessen Konto gegen Änderungen, damit es nicht gleichzeitig die Initiative wechselt. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
 
 **Verlauf.** `GET /api/v1/rides/{id}/history` zeigt Admins und Disponenten die letzten 200 Änderungen, neueste zuerst: `zeitpunkt`, `person`, `art` (`Angelegt`, `Geaendert`) und je Angabe `feld`, `alt`, `neu` und `fahrgast`. Mit `?since=<version>` kommt nur, was seit diesem Stand geschehen ist. `geaendertAm` und `geaendertVon` an der Fahrt nennen die letzte Änderung ohne Haken.
 

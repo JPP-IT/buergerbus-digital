@@ -138,8 +138,8 @@ public static partial class FahrtenEndpoints
     }
 
     /// <summary>
-    /// A vehicle or a passenger, locked by the caller, only moves to another initiative when nothing is planned with it
-    /// anymore. Otherwise the new initiative could change rides of the former one.
+    /// A vehicle, a passenger or a driver, locked by the caller, only moves to another initiative when nothing is planned
+    /// with them anymore. Otherwise the new initiative could change rides of the former one.
     /// </summary>
     internal static async Task<IResult?> RefuseMoveAsync(
         AppDbContext db, SystemSettingsService settings, string who, int formerInitiativeId, Expression<Func<Fahrten, bool>> concerned)

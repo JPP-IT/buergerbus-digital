@@ -33,6 +33,7 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest("In einem Entwurf wird der Fahrer beim Bearbeiten der Fahrt eingetragen.");
             }
 
+            await RideOccupancyService.LockDriverAsync(db, fahrerId);
             var fahrer = await db.Fahrer
                 .Include(f => f.Benutzer)
                     .ThenInclude(u => u!.BenutzerRollen)
@@ -114,6 +115,11 @@ public static partial class FahrtenEndpoints
             if (IsDraft(fahrt.Status))
             {
                 return Results.Forbid();
+            }
+
+            if (await ResolveFahrerIdAsync(db, userId) is int ownDriverId)
+            {
+                await RideOccupancyService.LockDriverAsync(db, ownDriverId);
             }
 
             var fahrer = await db.Fahrer

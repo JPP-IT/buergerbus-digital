@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -131,6 +134,29 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
         await db.SaveChangesAsync();
         return passenger.Id;
     });
+
+    // Sends the requests while something else has begun but is not finished, and goes on with that as soon as they wait.
+    protected async Task<List<HttpStatusCode>> DuringAsync(Func<AppDbContext, Task> begin, Func<HttpClient, Task<HttpResponseMessage>[]> send, Func<AppDbContext, Task>? goOn = null)
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        return await api.WithDbAsync(async db =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            await begin(db);
+            var answers = TogetherAsync(send(admin));
+            await Task.WhenAny(answers, Task.Delay(500));
+            if (goOn is not null)
+                await goOn(db);
+            await other.CommitAsync();
+            return await answers;
+        });
+    }
+
+    protected async Task<(int User, int Driver)> AddDriverAsync()
+    {
+        var (user, _) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        return (user, await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == user).Select(item => item.Id).SingleAsync()));
+    }
 
     protected Task<int> AddVehicleAsync(byte capacity, bool isActive = true) => api.WithDbAsync(async db =>
     {

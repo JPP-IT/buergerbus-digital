@@ -109,6 +109,9 @@ public static partial class FahrtenEndpoints
         if (meta.FahrzeugId is int vehicleId)
             await RideOccupancyService.LockVehicleAsync(db, vehicleId);
 
+        if (meta.FahrerId is int driverId)
+            await RideOccupancyService.LockDriverAsync(db, driverId);
+
         var planned = new Fahrten
         {
             Fahrttyp = meta.Fahrttyp, Startzeit = meta.Startzeit, Endzeit = meta.Endzeit,
