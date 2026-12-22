@@ -88,6 +88,9 @@ public static partial class FahrtenEndpoints
         if (meta.Tour?.Trim().Length > MaxTourLength)
             return Results.BadRequest(TourTooLong);
 
+        if (HasTooManyPassengers(teilnehmer.Count, existing?.Teilnehmer.Count ?? 0))
+            return Results.BadRequest(TooManyPassengers);
+
         if (isRental && teilnehmer.Count > 0)
             return Results.BadRequest(RentalHasNoPassengers);
 
@@ -260,6 +263,18 @@ public static partial class FahrtenEndpoints
         return null;
     }
 
+    private const int MaxPassengers = 50;
+    private static readonly string TooManyPassengers = $"Eine Fahrt kann höchstens {MaxPassengers} Fahrgäste haben.";
+
+    // A ride from before the limit can keep its passengers, but not get more.
+    private static bool HasTooManyPassengers(int planned, int before) => planned > MaxPassengers && planned > before;
+
+    // The same before anything is locked, because every regular passenger in the request would be locked.
+    private static async Task<IResult?> RefuseTooManyPassengersAsync(AppDbContext db, int rideId, int planned)
+        => planned > MaxPassengers && HasTooManyPassengers(planned, await db.FahrtTeilnehmer.CountAsync(passenger => passenger.FahrtId == rideId))
+            ? Results.BadRequest(TooManyPassengers)
+            : null;
+
     private const string RentalHasNoPassengers = "Eine Vermietung hat keine Fahrgäste.";
     private const int MaxTourLength = 60;
     private const string TourTooLong = "Der Name der Tour darf höchstens 60 Zeichen lang sein.";
@@ -289,6 +304,9 @@ public static partial class FahrtenEndpoints
     {
         if (IsRentalRide(ride.Fahrttyp))
             return Results.BadRequest(RentalHasNoPassengers);
+
+        if (passenger is null && ride.Teilnehmer.Count >= MaxPassengers)
+            return Results.BadRequest(TooManyPassengers);
 
         var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
         var isDraft = IsDraft(ride.Status);

@@ -29,6 +29,7 @@ Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort
 | `DELETE /api/v1/participants/{id}` | Fahrgast entfernen, außer dem letzten einer veröffentlichten Fahrt |
 | `PUT /api/v1/rides/{id}` | Fahrt mit allen Fahrgästen speichern |
 
+- Eine Fahrt hat höchstens 50 Fahrgäste, auch als Entwurf und an jedem Termin einer Serie, sonst antwortet der Server mit `400`. Ältere Fahrten mit mehr Fahrgästen lassen sich weiter lesen und ändern, nur nicht vergrößern.
 - Beim Speichern der ganzen Fahrt gehört zu jedem vorhandenen Fahrgast seine `id`. Ohne `id` ist er neu, und wer in der Liste fehlt, wird entfernt. Haken und Reihenfolge bleiben, wenn sie nicht in der Anfrage stehen.
 - Sitzt unter derselben `id` danach jemand anderes, ist der Haken weg. Eine Korrektur am Vor- oder Nachnamen behält ihn. Wird ein Stammgast gewählt, behält er ihn nur, wenn der ganze Name gleich ist.
 - Telefonnummer, Abholzeit, Termin- bzw. Ankunftszeit (`terminzeit`), Ausstiegszeit, `rueckfahrt`, `hatBegleitperson` und `hilfsmittel` immer mitsenden, leer heißt gelöscht. Ohne `rueckfahrt` entfällt also eine gespeicherte Rückfahrt. `adresse` ist nur die Anschrift für einen neuen Stammgast.

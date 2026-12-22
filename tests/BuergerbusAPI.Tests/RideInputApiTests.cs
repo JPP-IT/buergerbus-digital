@@ -1,0 +1,161 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
+using BuergerbusAPI.Tests.Seed;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Xunit;
+
+namespace BuergerbusAPI.Tests;
+
+/// <summary>What a ride may contain, whoever sends it.</summary>
+[Trait("Bereich", "Fahrten")]
+[Trait("Anforderung", "P6")]
+public sealed class RideInputApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
+{
+    private const string TooMany = "Eine Fahrt kann höchstens 50 Fahrgäste haben.";
+
+    [MariaDbTheory]
+    [InlineData("Offen")]
+    [InlineData("Gespeichert")]
+    public async Task ARideHasAtMostFiftyPassengers(string status)
+    {
+        var dispatcher = await DispatcherAsync();
+        var draft = await ReadAnswerAsync(await dispatcher.PostAsJsonAsync("/api/v1/rides", Draft(NextStart(), 50)));
+        Assert.Equal(50, draft.Teilnehmer.Count);
+
+        var request = Draft(NextStart(), 51, status);
+        var series = new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2));
+        var edit = Edit(draft);
+        edit = edit with { Teilnehmer = [.. edit.Teilnehmer, Passenger("Zuviel")] };
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, TooMany, await dispatcher.PostAsJsonAsync("/api/v1/rides", request));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, TooMany, await dispatcher.PostAsJsonAsync("/api/v1/ride-series", series));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, TooMany, await PutAsync(edit with { Fahrt = edit.Fahrt with { Status = status } }, draft.Id));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, TooMany, await AddAsync(draft.Id, Passenger("Zuviel")));
+        Assert.Equal(50, (await ReadRideAsync(draft.Id)).Teilnehmer.Count);
+    }
+
+    // The passenger is new to all dates. One of them has no place left.
+    [MariaDbFact]
+    public async Task NoDateOfASeriesGetsMoreThanFiftyPassengers()
+    {
+        var dispatcher = await DispatcherAsync();
+        var request = Draft(NextStart(), 1);
+        using var created = await dispatcher.PostAsJsonAsync("/api/v1/ride-series", new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2)));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
+        var dates = (await created.Content.ReadFromJsonAsync<FahrtSerieDto>())!.Fahrten.OrderBy(ride => ride.Datum).ToList();
+        await FillAsync(dates[1].Id, 50);
+
+        var (first, second) = (await ReadRideAsync(dates[0].Id), await ReadRideAsync(dates[1].Id));
+        var refused = await dispatcher.PutAsJsonAsync($"/api/v1/rides/{first.Id}/series",
+            new UpdateFahrtSerieRequest(Edit(first).Fahrt, [.. Edit(first).Teilnehmer, Passenger("Zuviel")], true));
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, TooMany, refused);
+        AssertSame(first, await ReadRideAsync(first.Id));
+        AssertSame(second, await ReadRideAsync(second.Id));
+    }
+
+    // From before the limit.
+    [MariaDbFact]
+    public async Task ARideWithMorePassengersCanBeReadAndChangedButNotGrow()
+    {
+        var ride = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", Draft(NextStart(), 1)));
+        await FillAsync(ride.Id, 60);
+        ride = await ReadRideAsync(ride.Id);
+        Assert.Equal(60, ride.Teilnehmer.Count);
+
+        var edit = Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Bemerkung = "Neu" } };
+        Assert.Equal("Neu", (await SaveAsync(edit, ride.Id)).Bemerkung);
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, TooMany, await PutAsync(edit with { Teilnehmer = [.. edit.Teilnehmer, Passenger("Zuviel")] }, ride.Id));
+        Assert.Equal(59, (await SaveAsync(edit with { Teilnehmer = edit.Teilnehmer[1..] }, ride.Id)).Teilnehmer.Count);
+    }
+
+    // Joined with each other, 60 passengers and their 60 route segments would be 3600 rows.
+    [MariaDbFact]
+    public async Task EveryPassengerIsReadOnlyOnce()
+    {
+        var dispatcher = await DispatcherAsync();
+        var ride = await ReadAnswerAsync(await dispatcher.PostAsJsonAsync("/api/v1/rides", Draft(NextStart(), 1)));
+        await FillAsync(ride.Id, 60);
+        var everything = await api.WithDbAsync(async db => await db.Fahrten.CountAsync() + await db.Teilstrecken.CountAsync());
+        using var rows = new RowsPerQuery(await api.WithDbAsync(db => Task.FromResult(db.Database.GetDbConnection().Database)));
+
+        var list = (await dispatcher.GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides"))!;
+        var single = await ReadRideAsync(ride.Id);
+
+        Assert.Equal(60, single.Teilnehmer.Count);
+        AssertSame(single, list.Single(item => item.Id == ride.Id));
+        Assert.InRange(rows.Most, 60, everything + 1);
+    }
+
+    // Without a vehicle, so the seats do not matter.
+    private CreateFahrtRequest Draft(DateTime start, int passengers, string status = "Gespeichert")
+    {
+        var request = Request(start, [.. Enumerable.Range(1, passengers).Select(number => Passenger($"Nummer {number:00}"))]);
+        return request with
+        {
+            Fahrt = request.Fahrt with { Status = status, FahrzeugId = null },
+            Teilnehmer = [.. request.Teilnehmer.Select(passenger => passenger with { Startzeit = start })]
+        };
+    }
+
+    private Task<int> FillAsync(int rideId, int passengers) => api.WithDbAsync(async db =>
+    {
+        var ride = await db.Fahrten.Include(item => item.Teilnehmer).SingleAsync(item => item.Id == rideId);
+        while (ride.Teilnehmer.Count < passengers)
+        {
+            ride.Teilnehmer.Add(new FahrtTeilnehmer
+            {
+                Vorname = $"Weitere {ride.Teilnehmer.Count:00}", Nachname = "Testgast", IstTemporaer = true,
+                Teilstrecken = [new Teilstrecke { Fahrt = ride, Abholadresse = "Abholstelle", Zieladresse = "Testziel", Startzeit = ride.Startzeit }]
+            });
+        }
+
+        return await db.SaveChangesAsync();
+    });
+
+    /// <summary>How many rows the server reads from one database with a single query.</summary>
+    private sealed class RowsPerQuery : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly string database;
+        private readonly ConcurrentBag<IDisposable> subscriptions = [];
+        private int most;
+
+        public RowsPerQuery(string database)
+        {
+            this.database = database;
+            subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public int Most => most;
+
+        public void OnNext(DiagnosticListener listener)
+        {
+            if (listener.Name == DbLoggerCategory.Name)
+                subscriptions.Add(listener.Subscribe(this));
+        }
+
+        public void OnNext(KeyValuePair<string, object?> entry)
+        {
+            if (entry.Value is DataReaderDisposingEventData reader && reader.Command.Connection?.Database == database)
+                most = Math.Max(most, reader.ReadCount);
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose()
+        {
+            foreach (var subscription in subscriptions)
+                subscription.Dispose();
+        }
+    }
+}

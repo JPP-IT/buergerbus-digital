@@ -43,6 +43,11 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest(ruleError);
             }
 
+            if (request.Teilnehmer.Count > MaxPassengers)
+            {
+                return Results.BadRequest(TooManyPassengers);
+            }
+
             // Nobody is in the rides yet, so there are no ids to keep.
             var template = request.Teilnehmer.Select(passenger => passenger with { Id = null }).ToList();
 
@@ -149,6 +154,11 @@ public static partial class FahrtenEndpoints
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
                 return Results.Forbid();
+            }
+
+            if (await RefuseTooManyPassengersAsync(db, id, request.Teilnehmer.Count) is { } tooMany)
+            {
+                return tooMany;
             }
 
             var (series, rides) = await LoadSeriesFromAsync(db, id, request.Teilnehmer);
