@@ -12,9 +12,12 @@ Ablauf, danach löscht sie der tägliche Lauf (siehe [data-retention.md](data-re
 
 Jedes Token gehört zu einer Anmeldung (`RefreshSession.FamilyId`), die der Server bei jedem Aufruf prüft.
 Abmelden beendet diese Anmeldung samt allen ihren Tokens, auch in anderen Tabs. Andere Geräte bleiben
-angemeldet. Zu einer Sitzung speichert der Server weder IP-Adresse noch Browser. Ein neues Passwort
-beendet alle Sitzungen des Kontos, und eine serverseitig geprüfte `AuthVersion` macht bereits
-ausgegebene Tokens ungültig. Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
+angemeldet. Erreicht das Abmelden den Server nicht, steht das auf der Anmeldeseite. Der Browser meldet
+sich dann nicht über das Cookie wieder an und holt das Abmelden beim nächsten Laden nach.
+
+Zu einer Sitzung speichert der Server weder IP-Adresse noch Browser. Ein neues Passwort beendet alle
+Sitzungen des Kontos, und eine serverseitig geprüfte `AuthVersion` macht bereits ausgegebene Tokens
+ungültig. Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
 
 ## Passwörter
 

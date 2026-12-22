@@ -20,6 +20,7 @@ public static class ExampleValues
 
     public static bool Contains(string? value)
         => value is not null
-            && (Regex.IsMatch(value, "CHANGE_ME|<.*>", RegexOptions.IgnoreCase)
+            // A generated value may contain angle brackets, so other placeholders have to fill the whole value.
+            && (Regex.IsMatch(value, @"CHANGE_ME|<DOMAIN>|^\s*<.*>\s*$", RegexOptions.IgnoreCase)
                 || EarlierHashes.Contains(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value.Trim())))));
 }

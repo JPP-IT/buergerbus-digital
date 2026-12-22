@@ -713,6 +713,37 @@ test.describe('F15 slow network and details', () => {
     })
   }
 
+  // Without an answer the cookie still counts, so the next visit must not sign the person in again.
+  for (const failure of ['offline', 'server error'] as const) {
+    test(`signing out stays signed out and is made up for later: ${failure}`, { tag: '@F01' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      let attempts = 0
+      await page.route(url => url.pathname === '/api/v1/auth/logout', route => {
+        attempts += 1
+        if (attempts > 1) return route.fallback()
+        return failure === 'offline' ? route.abort('internetdisconnected') : route.fulfill({ status: 500 })
+      })
+      await page.goto('/dashboard')
+      await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+      await page.getByRole('button', { name: 'Abmelden' }).click()
+      await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeVisible()
+
+      await page.goto('/dashboard')
+
+      await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible()
+      await expect(page.getByText('Das Abmelden ist noch nicht abgeschlossen.')).toBeHidden()
+      expect(attempts).toBe(2)
+
+      await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+      await page.getByLabel('Passwort', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Login', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+      await page.reload()
+      await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+      expect(attempts).toBe(2)
+    })
+  }
+
   // Signed out while the profile is still loading: the late answer does not replace who signed in since.
   test('a late answer of an earlier session does not change who is signed in', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })

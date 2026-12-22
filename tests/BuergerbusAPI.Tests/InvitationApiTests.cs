@@ -76,6 +76,22 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
     }
 
+    // Two people may open the same mail. Which password counts must not depend on chance.
+    [MariaDbFact]
+    public async Task OnlyOneOfSeveralRequestsAtOnceMayUseTheLink()
+    {
+        var (_, email, invitation) = await api.InviteAsync();
+        using var client = api.CreateAnonymousClient();
+        string[] passwords = [.. Enumerable.Range(1, 4).Select(number => $"Own new password {number}!")];
+
+        var answers = await Task.WhenAll(passwords.Select(password =>
+            client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, password))));
+
+        var accepted = Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
+        Assert.All(answers.Except([accepted]), answer => Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode));
+        (await api.LoginAsync(email, passwords[Array.IndexOf(answers, accepted)])).Dispose();
+    }
+
     [MariaDbFact]
     public async Task InvitationMailNamesTheDeadline()
     {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using BuergerbusAPI.Data;
+using BuergerbusAPI.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -28,6 +29,15 @@ public sealed class StartConfigurationTests
 
         Assert.Contains("JWT_SECRET", error.Message);
     }
+
+    // Generated keys and passwords may contain any character.
+    [Theory]
+    [InlineData("<CHANGE_ME>", true)]
+    [InlineData(" <own value> ", true)]
+    [InlineData("admin@<domain>", true)]
+    [InlineData("k3<v9_Zr>7qLw", false)]
+    public void AnOwnValueMayContainAngleBrackets(string value, bool example)
+        => Assert.Equal(example, ExampleValues.Contains(value));
 
     [Theory]
     [InlineData("Staging", "SEED_ADMIN_PASSWORD", ".env.example")]

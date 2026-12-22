@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { login as loginRequest, logout as logoutRequest, refreshToken } from '../services/auth'
+import { isLogoutPending, login as loginRequest, logout as logoutRequest, refreshToken } from '../services/auth'
 import { getCurrentUserProfile } from '../services/profile'
 import { clearStoredAuth, getStoredToken, setStoredToken } from '../services/httpClient'
 import type { LoginCredentials } from '../types/Login'
@@ -18,12 +18,12 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 const SESSION_EXPIRED_MESSAGE = 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'
 const SESSION_IDLE_MESSAGE = 'Deine Sitzung wurde wegen Inaktivität beendet. Bitte melde dich erneut an.'
+const LOGOUT_PENDING_MESSAGE = 'Das Abmelden ist noch nicht abgeschlossen. Bitte lade die Seite neu, sobald du wieder eine Verbindung hast.'
 const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000
 let restoreAccessTokenInFlight: Promise<string | null> | null = null
 
 function restoreAccessTokenOnce() {
-  restoreAccessTokenInFlight ??= refreshToken()
-    .then(response => response.token)
+  restoreAccessTokenInFlight ??= (isLogoutPending() ? logoutRequest().then(() => null) : refreshToken().then(response => response.token))
     .catch(() => null)
     .finally(() => { restoreAccessTokenInFlight = null })
   return restoreAccessTokenInFlight
@@ -41,10 +41,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [currentUser])
 
   const logout = useCallback((message?: string) => {
-    void logoutRequest().catch(() => undefined)
     clearStoredAuth()
     setCurrentUser(null)
     setError(message ?? null)
+    logoutRequest().catch(() => {
+      if (isLogoutPending()) setError(LOGOUT_PENDING_MESSAGE)
+    })
   }, [])
 
   const resetIdleTimeout = useCallback(() => {

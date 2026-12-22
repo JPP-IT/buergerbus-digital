@@ -184,6 +184,11 @@ public static class AuthEndpoints
                 return tooManyAttempts;
             }
 
+            var userId = await db.PasswordResetTokens.Where(t => t.TokenHash == tokenHash).Select(t => t.UserId).FirstOrDefaultAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            // Requests for the same account wait for each other here. Only the first one finds its link still open.
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {userId} FOR UPDATE");
+
             var resetToken = await db.PasswordResetTokens
                 .Include(t => t.Benutzer)
                 .FirstOrDefaultAsync(t => t.TokenHash == tokenHash);
@@ -208,6 +213,7 @@ public static class AuthEndpoints
 
             await db.SaveChangesAsync();
             await audit.WriteAsync("password_reset", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
+            await transaction.CommitAsync();
 
             return Results.Ok(new { message = "Passwort wurde erfolgreich zurückgesetzt." });
         }).RequireRateLimiting("auth-reset-password").WithMetadata(SmallRequest).AllowAnonymous().WorksAcrossInitiatives();

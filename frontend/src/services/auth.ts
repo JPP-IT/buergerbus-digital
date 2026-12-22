@@ -3,6 +3,13 @@ import { readErrorMessage } from './errorMessage'
 import { apiFetch } from './httpClient'
 import type { LoginCredentials, LoginResponse, RefreshTokenResponse } from '../types/Login'
 
+const LOGOUT_PENDING_KEY = 'bb:logout-pending'
+
+// Until the server has confirmed the logout, the cookie would sign this browser in again.
+export function isLogoutPending(): boolean {
+  return localStorage.getItem(LOGOUT_PENDING_KEY) !== null
+}
+
 export async function login(
   credentials: LoginCredentials,
 ): Promise<LoginResponse> {
@@ -19,6 +26,7 @@ export async function login(
     throw new Error(await readErrorMessage(response, 'Login fehlgeschlagen.'))
   }
 
+  localStorage.removeItem(LOGOUT_PENDING_KEY)
   return response.json()
 }
 
@@ -43,5 +51,8 @@ export async function refreshToken(): Promise<RefreshTokenResponse> {
 }
 
 export async function logout(): Promise<void> {
-  await apiFetch(`${API_BASE_URL}/api/v1/auth/logout`, { method: 'POST', auth: false, credentials: 'include' })
+  localStorage.setItem(LOGOUT_PENDING_KEY, 'true')
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/logout`, { method: 'POST', auth: false, credentials: 'include' })
+  if (!response.ok) throw new Error('Abmelden fehlgeschlagen.')
+  localStorage.removeItem(LOGOUT_PENDING_KEY)
 }

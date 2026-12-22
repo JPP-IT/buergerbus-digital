@@ -232,7 +232,7 @@ secret_missing() {
 }
 
 placeholder() {
-  [[ "$1" == CHANGE_ME* || "$1" == HIER* || "$1" == *'<'*'>'* ]]
+  [[ "$1" == CHANGE_ME* || "$1" == HIER* || "$1" == '<'*'>' || "$1" == *'<DOMAIN>'* ]]
 }
 
 # Frühere Vorlagen enthielten einen JWT_SECRET und ein SEED_ADMIN_PASSWORD ohne Platzhaltertext. Der
