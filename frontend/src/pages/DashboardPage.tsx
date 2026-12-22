@@ -13,6 +13,7 @@ import { useAuth } from "../context/AuthContext";
 import { useInitiative } from "../context/InitiativeContext";
 import { useDashboardData } from "../features/dashboard/hooks/useDashboardData";
 import { useVehicleOccupancy } from "../features/dashboard/hooks/useVehicleOccupancy";
+import { useDriverAbsences } from "../features/dashboard/hooks/useDriverAbsences";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { saveDashboardState } from "../services/dashboardState";
@@ -183,6 +184,14 @@ function DashboardPage() {
     fahrerListe,
     fahrzeugListe,
   });
+
+  // Abwesende Fahrer werden im Tagesplan und in der Fahrerauswahl gekennzeichnet
+  const { absences, hasAbsenceError } = useDriverAbsences(
+    canViewDrivers &&
+      (isDayDialogOpen || isRideDialogOpen) &&
+      (!canManageInitiatives || selectedInitiativeId != null),
+    selectedInitiativeId,
+  );
 
   // Dynamischer Platzhaltertext je nach Fahrtart
   const remarksPlaceholder = useMemo(() => {
@@ -592,6 +601,8 @@ function DashboardPage() {
           collapsedDriverRideIds={collapsedDriverRideIds}
           currentDriverDisplayName={currentDriverDisplayName}
           fahrzeugListe={fahrzeugListe}
+          absences={absences}
+          hasAbsenceError={hasAbsenceError}
           closeDayDialog={closeDayDialog}
           openRideDialogForSelection={openRideDialogForSelection}
           openEditRideDialog={openEditRideDialog}
@@ -632,6 +643,8 @@ function DashboardPage() {
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
         fahrerListe={fahrerListe}
+        absences={absences}
+        hasAbsenceError={hasAbsenceError}
         knownGuests={knownGuests}
         rentalName={rentalName}
         setRentalName={setRentalName}

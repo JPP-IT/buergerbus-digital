@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-re
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
+import type { Absence } from "../../../types/Absence";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
@@ -17,8 +18,10 @@ import {
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
 import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { findAbsencesForRide } from "../utils/driverAbsences";
 import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
+import { AbsencesNotLoaded, DriverAbsenceNotice } from "./DriverAbsenceNotice";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
 import { RideLastChange } from "./RideLastChange";
@@ -169,6 +172,9 @@ type DayDialogProps = {
   currentDriverDisplayName: string;
   // To tell the driver which bus the ride takes.
   fahrzeugListe: Fahrzeug[];
+  // To mark the rides whose driver is absent. A driver gets only the own ones.
+  absences: Absence[];
+  hasAbsenceError: boolean;
 
   closeDayDialog: () => void;
   openRideDialogForSelection: () => void;
@@ -202,6 +208,8 @@ export function DayDialog({
   collapsedDriverRideIds,
   currentDriverDisplayName,
   fahrzeugListe,
+  absences,
+  hasAbsenceError,
   closeDayDialog,
   openRideDialogForSelection,
   openEditRideDialog,
@@ -490,6 +498,9 @@ export function DayDialog({
             </div>
           ) : (
             <div className="space-y-3">
+              {hasAbsenceError && !isFahrer ? (
+                <AbsencesNotLoaded>Fahrten mit abwesendem Fahrer sind deshalb nicht gekennzeichnet.</AbsencesNotLoaded>
+              ) : null}
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}
@@ -592,6 +603,12 @@ export function DayDialog({
                         </div>
                       </div>
 
+                      <DriverAbsenceNotice
+                        absences={findAbsencesForRide(absences, ride)}
+                        driverName={ride.driverName}
+                        isOwn={isFahrer}
+                        className="mt-3"
+                      />
                       <RideDispatchDetails ride={ride} part="aids" />
                       {!collapsedDriverRideIds.includes(
                         ride.id,
@@ -746,6 +763,12 @@ export function DayDialog({
                         </span>
                       </div>
 
+                      <DriverAbsenceNotice
+                        absences={findAbsencesForRide(absences, ride)}
+                        driverName={ride.driverName}
+                        isOwn={isFahrer}
+                        className="mt-3"
+                      />
                       <div className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
                         <div className="min-w-0 break-words">
                           <span className="font-semibold text-slate-700">

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange } from "../types/rideFormTypes";
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { Fahrgast } from "../../../types/Fahrgast";
+import type { Absence } from "../../../types/Absence";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { WriteOptions } from "../../../services/fahrtApi";
@@ -35,6 +36,8 @@ type RideDialogProps = {
 
   visibleFahrzeuge: Fahrzeug[];
   fahrerListe: FahrerListItem[];
+  absences: Absence[];
+  hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
 
   rentalName: string;
@@ -108,6 +111,8 @@ function OpenRideDialog({
   closeRideDialog,
   visibleFahrzeuge,
   fahrerListe,
+  absences,
+  hasAbsenceError,
   knownGuests,
   rentalName,
   setRentalName,
@@ -281,6 +286,8 @@ function OpenRideDialog({
               activeRideForm={activeRideForm}
               visibleFahrzeuge={visibleFahrzeuge}
               fahrerListe={fahrerListe}
+              absences={absences}
+              hasAbsenceError={hasAbsenceError}
               knownGuests={knownGuests}
               selectedRideVehicle={selectedRideVehicle}
               defaultRideDurationMinutes={defaultRideDurationMinutes}

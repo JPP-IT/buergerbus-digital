@@ -1174,6 +1174,50 @@ test.describe('F04 absences', () => {
     await expectMobileLayout(page)
   })
 
+  test('the form of a ride marks a driver who is absent at that time', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T10:00:00`, bis: `${today()}T12:00:00`, art: 'Fortbildung' }]
+    await page.goto('/dashboard')
+    const day = await openToday(page)
+    await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+
+    // Without a departure the whole day counts. The driver can be chosen all the same.
+    await form.getByLabel('Fahrer (max. 1)').fill('Erika')
+    const choice = form.getByRole('button', { name: /^Erika Beispiel/ })
+    await expect(choice).toContainText(`Abwesend: Fortbildung, ${shown(today())}, 10:00 bis 12:00 Uhr`)
+    expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
+    expect(await findHorizontalOverflow(page)).toEqual([])
+    await choice.click()
+    const notice = form.getByRole('status').filter({ hasText: 'Fahrer abwesend: Erika Beispiel, Fortbildung' })
+    await expect(notice).toBeVisible()
+    expect(await findHorizontalOverflow(page)).toEqual([])
+
+    const departure = form.getByRole('group', { name: 'Abfahrt' })
+    await departure.getByLabel('Abfahrt: Stunde').selectOption('12')
+    await expect(notice).toHaveCount(0)
+    await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
+    // Planned for an hour, the ride reaches the absence.
+    await departure.getByLabel('Abfahrt: Stunde').selectOption('09')
+    await departure.getByLabel('Abfahrt: Minute').selectOption('30')
+    await expect(notice).toBeVisible()
+  })
+
+  for (const role of ['disponent', 'fahrer'] as const) {
+    test(`the day marks a ride whose driver is absent, role ${role}`, { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role })
+      api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Urlaub' }]
+      await page.goto('/dashboard')
+      const day = await openToday(page)
+
+      const mark = role === 'fahrer' ? 'Du bist abwesend: Urlaub' : 'Fahrer abwesend: Erika Beispiel, Urlaub'
+      await expect(day.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) }))
+        .toContainText(`${mark}, ${shown(today())} bis ${shown(dayFromToday(2))}`)
+      await expect(day.getByText(/abwesend:/)).toHaveCount(1)
+      await expectMobileLayout(page)
+    })
+  }
+
   test('without the role of a driver the own profile has no absences', { tag: '@F04' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/profil')

@@ -5,6 +5,7 @@ import type { BackendFahrtDto, BackendFahrtWriteDto } from '../../../services/da
 import type { Fahrgast } from '../../../types/Fahrgast'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { CalendarRide, RideHistoryEntry, RideStatus } from '../../../types/DashboardRide'
+import type { Absence } from '../../../types/Absence'
 import type { FahrerListItem } from '../../../types/FahrerListItem'
 import type { WriteOptions } from '../../../services/fahrtApi'
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from './useRideDialogState'
@@ -98,7 +99,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
+      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, absences: [], hasAbsenceError: false, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -680,10 +681,10 @@ assertEqual(requests, Array(2).fill('GET /api/v1/rides?initiativeId=1'), 'laufen
 
 // The day: who changed a ride last and its history are only for planning. Drivers see neither.
 const later = async () => undefined
-function day16(item: CalendarRide, view: { dayRole?: 'dispo' | 'fahrer'; isRideCrudRestricted?: boolean; ridePendingDelete?: CalendarRide } = {}) {
+function day16(item: CalendarRide, view: Partial<ComponentProps<typeof DayDialog>> = {}) {
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
-    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
+    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], hasAbsenceError: false, closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
     confirmDeleteRide: async () => null, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
@@ -705,6 +706,17 @@ const neverChanged = day16(mapBackendRideToCalendarRide(standardRide))
 assertEqual([neverChanged.includes('Zuletzt geändert'), neverChanged.includes('Verlauf anzeigen'), requests], [false, true, []], 'nie geändert, Verlauf noch nicht geladen')
 const checkedOff = mapBackendRideToCalendarRide({ ...standardRide, teilnehmer: [{ ...passenger(21, 'Anna', 'Test', null), istAbgehakt: true }] })
 assertEqual([day16(checkedOff, { ridePendingDelete: checkedOff }), day16(checkedOff, { ridePendingDelete: mapBackendRideToCalendarRide(standardRide) })].map((html) => html.includes('ist schon 1 Fahrgast abgehakt')), [true, false], 'Rückfrage nennt abgehakte Fahrgäste')
+
+// F04: a ride whose driver is absent is marked in both views. A driver reads it about the own absence.
+const drivenRide = mapBackendRideToCalendarRide({ ...standardRide, status: 'Zugewiesen', fahrerId: 11, fahrerEingetragen: true, geplantesEnde: `${day}11:00:00` }, drivers)
+const sick: Absence[] = [{ id: 1, fahrerId: 11, von: `${day}10:30:00`, bis: `${next}00:00:00`, art: 'Krank' }]
+for (const dayRole of ['dispo', 'fahrer'] as const) {
+  assertEqual(contains(day16(drivenRide, { dayRole, absences: sick }), ['Fahrer abwesend:', 'Frieda Fahrer, Krank, Mi., 16.12.2026, ab 10:30 Uhr']), [], `${dayRole}: Fahrer abwesend`)
+  assertEqual(day16(drivenRide, { dayRole, absences: [{ ...sick[0], fahrerId: 1 }] }).includes('abwesend'), false, `${dayRole}: ein anderer Fahrer ist abwesend`)
+  const own = day16(drivenRide, { dayRole, absences: sick, isFahrer: true, isRideCrudRestricted: true })
+  assertEqual([own.includes('Du bist abwesend:'), own.includes('Fahrer abwesend')], [true, false], `${dayRole}: eigene Abwesenheit`)
+}
+assertEqual(day16(drivenRide, { hasAbsenceError: true }).includes('Die Abwesenheiten der Fahrer konnten nicht geladen werden.'), true, 'Abwesenheiten nicht geladen')
 
 const showHistory = (entries: RideHistoryEntry[] | null, error: string | null = null) => renderToStaticMarkup(createElement(RideHistoryView, { entries, error, onRetry: nothing }))
 const retention = 'Ältere Einträge werden nach Ablauf der Aufbewahrungsfrist gelöscht.'

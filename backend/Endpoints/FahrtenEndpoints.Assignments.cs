@@ -10,7 +10,8 @@ public static partial class FahrtenEndpoints
 {
     private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService, AuditService audit, string? version) =>
+        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService,
+            SystemSettingsService settings, RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -57,6 +58,15 @@ public static partial class FahrtenEndpoints
             var previous = fahrt.FahrerId;
             if (previous == fahrerId)
                 return Results.Ok("Fahrer wurde zugewiesen.");
+
+            // Only absences (F04). Other rides of the driver at the same time are not checked here yet (F18).
+            if (!IsRentalRide(fahrt.Fahrttyp) && !IsCancelledRideStatus(fahrt.Status))
+            {
+                var plannedEnd = PlannedEndOf(fahrt, (await settings.GetAsync()).DefaultRideDurationMinutes);
+                var refusal = OverlapRefusal(await conflictService.FindAbsencesAsync(fahrerId, fahrt.Startzeit, plannedEnd), confirmOverlaps == true);
+                if (refusal is not null)
+                    return refusal;
+            }
 
             var before = StateOf(fahrt);
             fahrt.FahrerId = fahrerId;
@@ -316,12 +326,12 @@ public static partial class FahrtenEndpoints
             if (!IsDraft(fahrt.Status) && !IsCancelledRideStatus(fahrt.Status))
             {
                 // With the driver, so that another driver in the same tour is noticed. That the driver is planned
-                // elsewhere at the same time does not change with the vehicle and is not asked again.
+                // elsewhere or absent at the same time does not change with the vehicle and is not asked again.
                 var meta = new FahrtMetaDto(fahrt.Titel, fahrt.Datum, fahrt.DatumBis, fahrt.Zielort, fahrt.Fahrttyp,
                     fahrt.Startzeit, fahrt.Endzeit, fahrt.Bemerkung, fahrt.Status, fahrt.FahrerId, fahrzeugId, fahrt.InitiativeId, fahrt.Tour);
                 var overlaps = (await conflictService.FindAsync(meta, fahrt.InitiativeId, id, IsRental(fahrt.Fahrttyp),
                         fahrt.Teilnehmer.SelectMany(p => p.Teilstrecken).Select(RideLegTimes.Of)))
-                    .Where(overlap => overlap.Art != RideConflictService.Driver).ToList();
+                    .Where(overlap => overlap.Art is not (RideConflictService.Driver or RideConflictService.Absence)).ToList();
                 overlaps.AddRange(await conflictService.FindTourSeatsAsync(meta, fahrt.InitiativeId, id, fahrt.Teilnehmer, fahrzeug.Kapazitaet));
                 var refusal = OverlapRefusal(overlaps, confirmOverlaps == true);
                 if (refusal is not null)

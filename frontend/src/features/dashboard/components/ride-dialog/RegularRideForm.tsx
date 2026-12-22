@@ -1,9 +1,11 @@
-import { Bus, Check, Clock3, Route, UserRound } from "lucide-react";
+import { Bus, CalendarOff, Check, Clock3, Route, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
+import { AbsencesNotLoaded, DriverAbsenceNotice } from "../DriverAbsenceNotice";
 import { RideOccupancyOverview } from "../RideOccupancyOverview";
 import { PassengerList } from "./PassengerList";
+import { findAbsencesForForm } from "../../utils/driverAbsences";
 import { getRideOccupancyPreview } from "../../utils/rideOccupancy";
 import {
   getEarliestPickupTime,
@@ -11,10 +13,12 @@ import {
   isRideEndOnFollowingDay,
 } from "../../utils/rideFormUtils";
 import { dateOfTimestamp, timeOfTimestamp } from "../../utils/rideTimes";
+import { formatAbsencePeriod } from "../../../absences/utils";
 
 import type { FollowingDayTarget, RideFormField, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
 import type { Fahrgast } from "../../../../types/Fahrgast";
+import type { Absence } from "../../../../types/Absence";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
 
@@ -32,6 +36,8 @@ type RegularRideFormProps = {
 
   visibleFahrzeuge: Fahrzeug[];
   fahrerListe: FahrerListItem[];
+  absences: Absence[];
+  hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
 
   selectedRideVehicle: Fahrzeug | null;
@@ -64,6 +70,8 @@ export function RegularRideForm({
   activeRideForm,
   visibleFahrzeuge,
   fahrerListe,
+  absences,
+  hasAbsenceError,
   knownGuests,
   selectedRideVehicle,
   defaultRideDurationMinutes,
@@ -92,6 +100,10 @@ export function RegularRideForm({
   const plannedEndIsOnFollowingDay = Boolean(
     plannedEnd && activeRideForm && dateOfTimestamp(plannedEnd) > activeRideForm.date,
   );
+
+  const absencesOf = (driverId: number | null) =>
+    activeRideForm ? findAbsencesForForm(absences, driverId, activeRideForm, defaultRideDurationMinutes) : [];
+  const assignedDriverAbsences = absencesOf(activeRideForm?.fahrerId ?? null);
 
   const matchingDrivers =
     driverQuery.length > 0
@@ -198,7 +210,12 @@ export function RegularRideForm({
         >
           <UserRound className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
           Fahrer (max. 1)
-          {isDriverAssigned ? (
+          {assignedDriverAbsences.length > 0 ? (
+            <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
+              <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
+              Fahrer abwesend
+            </span>
+          ) : isDriverAssigned ? (
             <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
               <Check className="h-3.5 w-3.5" aria-hidden="true" />
               Fahrer zugewiesen
@@ -252,9 +269,31 @@ export function RegularRideForm({
                 <span className="text-xs text-slate-500">
                   {driver.telefonnummer ?? "Keine Telefonnummer"}
                 </span>
+
+                {absencesOf(driver.fahrerId).map((absence) => (
+                  <span
+                    key={absence.id}
+                    className="mt-1 inline-flex items-start gap-1 text-xs font-semibold text-amber-800"
+                  >
+                    <CalendarOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Abwesend: {absence.art}, {formatAbsencePeriod(absence)}
+                  </span>
+                ))}
               </button>
             ))}
           </div>
+        ) : null}
+
+        {/* Always there, so that a screen reader announces the notice when it appears. */}
+        <div role="status">
+          <DriverAbsenceNotice
+            absences={assignedDriverAbsences}
+            driverName={activeRideForm?.driverName ?? ""}
+            className="mt-2"
+          />
+        </div>
+        {hasAbsenceError ? (
+          <AbsencesNotLoaded className="mt-2">Beim Speichern wird der Fahrer trotzdem geprüft.</AbsencesNotLoaded>
         ) : null}
       </div>
 

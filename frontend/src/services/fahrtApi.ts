@@ -5,12 +5,13 @@ import type { BackendFahrtDto, BackendFahrtWriteDto } from './dashboardState'
 import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
 import type { RideHistoryEntry } from '../types/DashboardRide'
 
-// Another ride that needs the same vehicle or driver at the same time. Termin is the date of a series it concerns.
+// Another ride that needs the same vehicle or driver at the same time, or an absence of the driver, which has no
+// fahrtId (F04). Termin is the date of a series it concerns.
 export type RideOverlap = {
   // Plätze: the rides of one tour take more seats together than the vehicle has.
-  art: 'Fahrzeug' | 'Fahrer' | 'Plätze'
+  art: 'Fahrzeug' | 'Fahrer' | 'Plätze' | 'Abwesenheit'
   hinweis: string
-  fahrtId: number
+  fahrtId: number | null
   startzeit: string
   ende: string
   termin?: string | null

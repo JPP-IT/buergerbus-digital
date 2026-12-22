@@ -243,6 +243,27 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    test('absent driver in the day and in the form of a ride', { tag: '@F04' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' }]
+      await page.goto('/dashboard')
+      const ride = await findOwnRide(page)
+      await expect(ride).toContainText('Fahrer abwesend:')
+      await expectReadable(page)
+
+      await ride.getByRole('button', { name: 'Bearbeiten' }).click()
+      const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+      await expect(form.getByRole('status').filter({ hasText: 'Fahrer abwesend:' })).toBeVisible()
+      await expectReadable(page)
+
+      await form.getByLabel('Fahrer (max. 1)').fill('Erika')
+      const choice = form.getByRole('button', { name: /^Erika Beispiel/ })
+      await expect(choice).toContainText('Abwesend: Krank')
+      // The rest of the form is as before.
+      await expectReadable(page, choice)
+    })
+
     test('own profile', { tag: '@F20' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/profil')
