@@ -66,6 +66,14 @@ public static class AdminNotificationEndpoints
                 return Results.BadRequest("Typ ist erforderlich.");
             }
 
+            var tooLong = InputRules.RejectLength("Betreff", subject, InputRules.TitleLength)
+                ?? InputRules.RejectLength("Nachricht", message, InputRules.MessageLength)
+                ?? InputRules.RejectLength("Typ", type, InputRules.ShortTextLength);
+            if (tooLong is not null)
+            {
+                return Results.BadRequest(tooLong);
+            }
+
             var currentUserId = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrWhiteSpace(currentUserId))
             {
@@ -124,7 +132,7 @@ public static class AdminNotificationEndpoints
 
         app.MapGet("/api/v1/admin/email/outbox", async (int? page, int? pageSize, string? status, string? type, DateTime? fromUtc, DateTime? toUtc, AppDbContext db, CancellationToken ct) =>
         {
-            var currentPage = Math.Max(1, page ?? 1); var size = pageSize is 50 or 100 ? pageSize.Value : 25;
+            var currentPage = InputRules.PageNumber(page ?? 1); var size = pageSize is 50 or 100 ? pageSize.Value : 25;
             var query = db.EmailOutbox.AsNoTracking().AsQueryable();
             if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
             if (!string.IsNullOrWhiteSpace(type)) query = query.Where(x => x.EmailType == type);
@@ -190,7 +198,7 @@ public static class AdminNotificationEndpoints
     }
 
     private static bool TryValidate(AdminNotificationRequestDto request, out string error)
-    { error = string.Empty; if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 150) { error = "Der Titel ist erforderlich und darf höchstens 150 Zeichen lang sein."; return false; } if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 4000) { error = "Die Nachricht ist erforderlich und darf höchstens 4000 Zeichen lang sein."; return false; } if (request.ValidUntilUtc.HasValue && request.ValidUntilUtc <= request.ValidFromUtc) { error = "Das Gültigkeitsende muss nach dem Beginn liegen."; return false; } return true; }
+    { error = string.Empty; if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > InputRules.TitleLength) { error = "Der Titel ist erforderlich und darf höchstens 150 Zeichen lang sein."; return false; } if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > InputRules.MessageLength) { error = "Die Nachricht ist erforderlich und darf höchstens 4000 Zeichen lang sein."; return false; } if (!Enum.IsDefined(request.Audience)) { error = "Die Zielgruppe ist unbekannt."; return false; } if (!Enum.IsDefined(request.Priority)) { error = "Die Priorität ist unbekannt."; return false; } if (request.ValidUntilUtc.HasValue && request.ValidUntilUtc <= request.ValidFromUtc) { error = "Das Gültigkeitsende muss nach dem Beginn liegen."; return false; } return true; }
     private static AdminNotificationDto ToDto(AdminNotification x) => new(x.Id,x.Title,x.Message,x.Audience,x.InitiativeId,null,x.Priority,x.ValidFromUtc,x.ValidUntilUtc,x.IsActive,x.CreatedAtUtc,x.UpdatedAtUtc);
     private static string MaskEmail(string email) { var at = email.IndexOf('@'); return at <= 1 ? "***" : $"{email[0]}***{email[at..]}"; }
 }

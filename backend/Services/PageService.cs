@@ -107,7 +107,7 @@ public class PageService
             return (false, "Seite nicht gefunden.", null);
         }
 
-        var validationError = await ValidateAsync(request.Slug, request.Title, request.Content, id, cancellationToken);
+        var validationError = await ValidateAsync(request.Slug, request.Title, request.Content, entity, cancellationToken);
         if (validationError is not null)
         {
             return (false, validationError, null);
@@ -165,7 +165,7 @@ public class PageService
             .ToList();
     }
 
-    private async Task<string?> ValidateAsync(string slug, string title, string content, Guid? currentId, CancellationToken cancellationToken)
+    private async Task<string?> ValidateAsync(string? slug, string? title, string? content, SitePage? current, CancellationToken cancellationToken)
     {
         var normalizedSlug = NormalizeSlug(slug);
         if (normalizedSlug is null)
@@ -188,6 +188,15 @@ public class PageService
             return "Inhalt ist erforderlich.";
         }
 
+        var tooLong = InputRules.RejectLength("Slug", normalizedSlug, InputRules.TextLength, current?.Slug)
+            ?? InputRules.RejectLength("Titel", title.Trim(), InputRules.TextLength, current?.Title)
+            ?? InputRules.RejectLength("Inhalt", content.Trim(), InputRules.PageContentLength, current?.Content);
+        if (tooLong is not null)
+        {
+            return tooLong;
+        }
+
+        var currentId = current?.Id;
         var exists = await db.SitePages.AnyAsync(page => page.Slug == normalizedSlug && page.Id != currentId, cancellationToken);
         if (exists)
         {
@@ -197,10 +206,10 @@ public class PageService
         return null;
     }
 
-    private static string? NormalizeSlug(string slug)
+    private static string? NormalizeSlug(string? slug)
     {
-        var normalized = slug.Trim().ToLowerInvariant();
-        return SlugRegex.IsMatch(normalized) ? normalized : null;
+        var normalized = slug?.Trim().ToLowerInvariant();
+        return normalized is not null && SlugRegex.IsMatch(normalized) ? normalized : null;
     }
 
     private static AdminPageDto ToAdminDto(SitePage page)

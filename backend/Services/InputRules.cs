@@ -13,6 +13,11 @@ public static class InputRules
     public const int RemarkLength = 1000;
     public const int ShortTextLength = 50;
     public const int TextLength = 200;
+    public const int TitleLength = 150;
+    public const int SubjectLength = 250;
+    public const int MessageLength = 4000;
+    public const int UrlLength = 2000;
+    public const int PageContentLength = 100_000;
 
     /// <summary>
     /// Liefert den Grund der Ablehnung oder null, wenn der Text gelten darf. Was schon gespeichert ist, darf
@@ -28,6 +33,9 @@ public static class InputRules
         // The parser also accepts a name in front of the address, so the result has to be what was entered.
         => RejectLength("E-Mail", email, EmailLength)
             ?? (MailAddress.TryCreate(email, out var parsed) && parsed.Address == email ? null : "E-Mail ist ungültig.");
+
+    /// <summary>Begrenzt die Nummer der gewünschten Seite einer Liste, damit sich daraus noch rechnen lässt.</summary>
+    public static int PageNumber(int page) => Math.Clamp(page, 1, 1_000_000);
 
     /// <summary>Kürzt einen Text auf höchstens die angegebene Länge und zeigt das Kürzen am Ende an.</summary>
     public static string Shorten(string text, int maxLength)

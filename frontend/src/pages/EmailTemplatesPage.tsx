@@ -118,5 +118,5 @@ export default function EmailTemplatesPage() {
 }
 
 function FieldGroup({ title, fields, edit, onChange }: { title: string; fields: (keyof Template)[]; edit: Template; onChange: (template: Template) => void }) {
-  return <section><h3 className="text-base font-bold text-slate-800">{title}</h3><div className="mt-3 grid gap-4">{fields.map((field) => <label key={field} className="text-xs font-semibold uppercase tracking-wide text-slate-600">{fieldLabels[field]}<textarea value={edit[field] as string} onChange={(event) => onChange({ ...edit, [field]: event.target.value })} className={fieldClass} /></label>)}</div></section>
+  return <section><h3 className="text-base font-bold text-slate-800">{title}</h3><div className="mt-3 grid gap-4">{fields.map((field) => <label key={field} className="text-xs font-semibold uppercase tracking-wide text-slate-600">{fieldLabels[field]}<textarea value={edit[field] as string} maxLength={field === 'subject' ? INPUT_LIMITS.subject : INPUT_LIMITS.message} onChange={(event) => onChange({ ...edit, [field]: event.target.value })} className={fieldClass} /></label>)}</div></section>
 }

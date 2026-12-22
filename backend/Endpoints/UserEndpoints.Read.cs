@@ -88,7 +88,7 @@ public static partial class UserEndpoints
                 return Results.Forbid();
             }
 
-            page = Math.Max(1, page == 0 ? 1 : page);
+            page = InputRules.PageNumber(page);
             pageSize = Math.Clamp(pageSize == 0 ? 25 : pageSize, 1, 100);
 
             var query = db.Benutzer.AsNoTracking();

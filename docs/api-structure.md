@@ -63,14 +63,21 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 ## Höchstlängen
 
-Fehlt eine Pflichtangabe oder ist ein Text zu lang, antwortet die API mit `400` und nennt das Feld. Die Längen stehen in `InputRules` und für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben, ältere Einträge mit längeren Texten lassen sich also weiter speichern.
+Fehlt eine Pflichtangabe oder ist ein Text zu lang, antwortet die API mit `400` und nennt den Grund. Die Längen stehen in `InputRules` und für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben, ältere Einträge mit längeren Texten lassen sich also weiter speichern.
 
 | Bereich | Pflichtangaben | Höchstens Zeichen |
 | --- | --- | --- |
 | Konto anlegen | Name, E-Mail, Rolle, Initiative | Name 100, E-Mail 254 |
 | Profil ändern | Benutzername | Benutzername 100; Bemerkung 1000; Postleitzahl, Telefonnummer und Führerscheinklasse 50; Vorname, Nachname, Straße und Ort 200 |
+| Mitteilung auf der Startseite | Titel, Nachricht; Zielgruppe und Priorität nur mit bekanntem Wert | Titel 150, Nachricht 4000 |
+| Rundmail | Betreff, Nachricht, Typ | Betreff 150, Nachricht 4000, Typ 50 |
+| Mailvorlage | alles außer dem Abschluss | Betreff 250, jeder andere Text 4000 |
+| Seite | Slug, Titel, Inhalt | Slug und Titel 200, Inhalt 100000 |
+| Footer-Link | Label, Link-Typ, dazu die interne Seite oder die externe URL | Label 200, externe URL 2000 |
 
-Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammern.
+Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammern. Eine Testmail nennt ihre Adresse im Anfragetext, nicht in der Aufrufadresse.
+
+Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle Rollen. Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
 
 ## Bereinigungen
 

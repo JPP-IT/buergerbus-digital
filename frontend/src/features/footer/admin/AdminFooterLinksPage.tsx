@@ -3,6 +3,7 @@ import { ChevronLeft, Menu, Plus, Save, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import ProtectedSideMenu from '../../../components/ProtectedSideMenu'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
+import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { useRoleVisibility } from '../../../hooks/useRoleVisibility'
 import { getAdminPages } from '../../pages/api/pagesApi'
 import { createFooterLink, deleteFooterLink, getAdminFooterLinks, updateFooterLink } from '../api/footerApi'
@@ -280,6 +281,7 @@ function AdminFooterLinksPage() {
                   <input
                     id="footer-label"
                     value={form.label}
+                    maxLength={INPUT_LIMITS.text}
                     onChange={(event) => setForm((current) => ({ ...current, label: event.target.value }))}
                     className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
                   />
@@ -321,6 +323,7 @@ function AdminFooterLinksPage() {
                     <input
                       id="footer-url"
                       value={form.externalUrl}
+                      maxLength={INPUT_LIMITS.url}
                       onChange={(event) => setForm((current) => ({ ...current, externalUrl: event.target.value }))}
                       placeholder="https://forum.example.de"
                       className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"

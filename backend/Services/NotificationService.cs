@@ -138,7 +138,7 @@ public class NotificationService : INotificationService
 
     public async Task<PagedNotificationResultDto> GetNotificationsAsync(int page, int pageSize, string? status, string? type, DateTime? fromUtc)
     {
-        page = Math.Max(page, 1); pageSize = pageSize is 50 or 100 ? pageSize : 25;
+        page = InputRules.PageNumber(page); pageSize = pageSize is 50 or 100 ? pageSize : 25;
         var query = _db.Notifications.AsNoTracking().Include(notification => notification.Recipients).AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(item => item.Status == status);
         if (!string.IsNullOrWhiteSpace(type)) query = query.Where(item => item.Type == type);
@@ -247,11 +247,9 @@ public class NotificationService : INotificationService
         return NormalizeLegacyGroupToRoles(legacyRecipientGroup);
     }
 
-    private static string NormalizeRole(string roleName)
+    private static string NormalizeRole(string? roleName)
     {
-        var normalized = roleName.Trim();
-
-        return normalized.ToLowerInvariant() switch
+        return roleName?.Trim().ToLowerInvariant() switch
         {
             "admin" or "admins" => RoleAdmin,
             "disponent" or "disponenten" or "disponents" => RoleDisponent,

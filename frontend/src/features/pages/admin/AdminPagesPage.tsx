@@ -3,6 +3,7 @@ import { ChevronLeft, Menu, Plus, Save, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import ProtectedSideMenu from '../../../components/ProtectedSideMenu'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
+import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { useRoleVisibility } from '../../../hooks/useRoleVisibility'
 import { createPage, deletePage, getAdminPages, updatePage } from '../api/pagesApi'
 import type { AdminPage, CreatePageRequest } from '../types'
@@ -263,6 +264,7 @@ function AdminPagesPage() {
                   <input
                     id="page-title"
                     value={form.title}
+                    maxLength={INPUT_LIMITS.text}
                     onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
                     className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
                   />
@@ -273,6 +275,7 @@ function AdminPagesPage() {
                   <input
                     id="page-slug"
                     value={form.slug}
+                    maxLength={INPUT_LIMITS.text}
                     onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value }))}
                     placeholder="impressum"
                     className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
@@ -285,6 +288,7 @@ function AdminPagesPage() {
                     id="page-content"
                     rows={12}
                     value={form.content}
+                    maxLength={INPUT_LIMITS.pageContent}
                     onChange={(event) => setForm((current) => ({ ...current, content: event.target.value }))}
                     className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
                   />
