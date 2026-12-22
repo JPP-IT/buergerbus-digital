@@ -51,6 +51,9 @@ namespace BuergerbusAPI.Data
         // Fahrgäste
         public DbSet<Fahrgast> Fahrgaeste { get; set; }
 
+        // Wiederverwendbare Zieladressen
+        public DbSet<Zieladresse> Zieladressen { get; set; }
+
         // Initiative (Mandanten / Landkreise)
         public DbSet<Initiativen> Initiativen { get; set; }
 
@@ -387,6 +390,18 @@ namespace BuergerbusAPI.Data
                 .HasOne(f => f.Initiative)
                 .WithMany(i => i.Fahrgaeste)
                 .HasForeignKey(f => f.InitiativeId);
+
+            // Initiative -> Zieladressen (1:n)
+
+            modelBuilder.Entity<Zieladresse>(entity =>
+            {
+                entity.Property(z => z.Bezeichnung).HasMaxLength(Zieladresse.MaxBezeichnungLength);
+                entity.Property(z => z.Adresse).HasMaxLength(Zieladresse.MaxAdresseLength);
+                entity.Property(z => z.Hinweise).HasMaxLength(Zieladresse.MaxHinweiseLength);
+                entity.HasOne(z => z.Initiative)
+                    .WithMany()
+                    .HasForeignKey(z => z.InitiativeId);
+            });
 
             // Initiative -> Wartungen (1:n)
 
