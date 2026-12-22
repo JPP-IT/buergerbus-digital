@@ -752,6 +752,35 @@ test.describe('F15 slow network and details', () => {
     })
   }
 
+  // The server names the kind of a link in words.
+  test('a saved link of the footer can be changed', { tag: '@F01' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const link = {
+      id: 'a1', label: 'Impressum', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'impressum', externalUrl: null,
+      sortOrder: 1, isActive: true, openInNewTab: false, createdAt: '2026-11-05T00:00:00', updatedAt: '2026-11-05T00:00:00', updatedByUserId: null,
+    }
+    let sent: Record<string, unknown> = {}
+    await page.route(url => url.pathname === '/api/v1/users/me', route =>
+      route.fulfill({ json: { ...driver, activeRole: 'admin', roles: ['admin'] } }))
+    await page.route(url => url.pathname === '/api/v1/admin/pages', route =>
+      route.fulfill({ json: { pages: [{ id: 'p1', slug: 'impressum', title: 'Impressum', content: 'Test', isPublished: true }] } }))
+    await page.route(url => url.pathname === '/api/v1/admin/footer-links', route => route.fulfill({ json: { links: [link] } }))
+    await page.route(url => url.pathname === `/api/v1/admin/footer-links/${link.id}`, route => {
+      sent = route.request().postDataJSON()
+      return route.fulfill({ json: { ...link, ...sent } })
+    })
+    await page.goto('/admin/footer-links')
+
+    await expect(page.getByText('/pages/impressum')).toBeVisible()
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect(page.getByLabel('Interne Seite', { exact: true })).toHaveValue('p1')
+    await page.getByRole('textbox', { name: 'Label' }).fill('Impressum und Kontakt')
+    await page.getByRole('button', { name: /speichern/i }).click()
+
+    await expect(page.getByText('Footer-Link wurde aktualisiert.')).toBeVisible()
+    expect(sent).toMatchObject({ label: 'Impressum und Kontakt', linkType: 'InternalPage', sitePageId: 'p1', externalUrl: null })
+  })
+
   // Without an answer the cookie still counts, so the next visit must not sign the person in again.
   for (const failure of ['offline', 'server error'] as const) {
     test(`signing out stays signed out and is made up for later: ${failure}`, { tag: '@F01' }, async ({ page }) => {

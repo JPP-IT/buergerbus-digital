@@ -23,7 +23,7 @@ type FooterFormState = {
 function emptyForm(): FooterFormState {
   return {
     label: '',
-    linkType: 1,
+    linkType: 'InternalPage',
     sitePageId: null,
     externalUrl: '',
     sortOrder: 1,
@@ -120,8 +120,8 @@ function AdminFooterLinksPage() {
     const payload = {
       label: form.label.trim(),
       linkType: form.linkType,
-      sitePageId: form.linkType === 1 ? form.sitePageId : null,
-      externalUrl: form.linkType === 2 ? form.externalUrl.trim() : null,
+      sitePageId: form.linkType === 'InternalPage' ? form.sitePageId : null,
+      externalUrl: form.linkType === 'ExternalUrl' ? form.externalUrl.trim() : null,
       sortOrder: Number(form.sortOrder),
       isActive: form.isActive,
       openInNewTab: form.openInNewTab,
@@ -223,7 +223,7 @@ function AdminFooterLinksPage() {
                       <div className="min-w-0">
                         <h3 className="text-lg font-semibold text-slate-900">{link.label}</h3>
                         <p className="break-all text-sm text-slate-500">
-                          {link.linkType === 1 ? `/pages/${link.sitePageSlug ?? ''}` : link.externalUrl}
+                          {link.linkType === 'InternalPage' ? `/pages/${link.sitePageSlug ?? ''}` : link.externalUrl}
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs font-semibold">
@@ -292,15 +292,15 @@ function AdminFooterLinksPage() {
                   <select
                     id="footer-type"
                     value={form.linkType}
-                    onChange={(event) => setForm((current) => ({ ...current, linkType: Number(event.target.value) as FooterLinkType }))}
+                    onChange={(event) => setForm((current) => ({ ...current, linkType: event.target.value as FooterLinkType }))}
                     className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
                   >
-                    <option value={1}>Interne Seite</option>
-                    <option value={2}>Externe URL</option>
+                    <option value="InternalPage">Interne Seite</option>
+                    <option value="ExternalUrl">Externe URL</option>
                   </select>
                 </div>
 
-                {form.linkType === 1 ? (
+                {form.linkType === 'InternalPage' ? (
                   <div className="space-y-2">
                     <label className="text-sm font-medium text-slate-700" htmlFor="footer-page">Interne Seite</label>
                     <select
