@@ -81,12 +81,16 @@ public static partial class FahrtenEndpoints
         var isSameVehicle = published is not null && published.FahrzeugId == meta.FahrzeugId;
         var isSameDriver = published is not null && published.FahrerId == meta.FahrerId;
 
-        var timeError = timeValidation.Validate(meta, teilnehmer, isSaved, isRental, defaultDurationMinutes);
-        if (timeError is not null)
-            return Results.BadRequest(timeError);
+        var inputError = CheckRideInput(meta, teilnehmer, existing)
+            ?? timeValidation.Validate(meta, teilnehmer, isSaved, isRental, defaultDurationMinutes);
+        if (inputError is not null)
+            return Results.BadRequest(inputError);
 
         if (meta.Tour?.Trim().Length > MaxTourLength)
             return Results.BadRequest(TourTooLong);
+
+        if (HasTooManyPassengers(teilnehmer.Count, existing?.Teilnehmer.Count ?? 0))
+            return Results.BadRequest(TooManyPassengers);
 
         if (isRental && teilnehmer.Count > 0)
             return Results.BadRequest(RentalHasNoPassengers);
@@ -104,6 +108,9 @@ public static partial class FahrtenEndpoints
 
         if (meta.FahrzeugId is int vehicleId)
             await RideOccupancyService.LockVehicleAsync(db, vehicleId);
+
+        if (meta.FahrerId is int driverId)
+            await RideOccupancyService.LockDriverAsync(db, driverId);
 
         var planned = new Fahrten
         {
@@ -260,6 +267,41 @@ public static partial class FahrtenEndpoints
         return null;
     }
 
+    private static IResult? RefuseIncomplete(FahrtMetaDto? ride, List<CreateFahrtTeilnehmerDto>? passengers)
+        => ride is null || passengers is null || passengers.Any(passenger => passenger is null) ? Results.BadRequest(InputRules.Incomplete) : null;
+
+    private const string DatesOfRide = "Fahrten sind nur zwischen 2020 und 2100 möglich. Bitte prüfe das Datum.";
+
+    // Before anything is calculated with the dates.
+    private static string? CheckRideInput(FahrtMetaDto meta, List<CreateFahrtTeilnehmerDto> passengers, Fahrten? existing)
+    {
+        // A ride from before these limits keeps its dates, also for a time that is added or changed.
+        DateTime?[] known = existing is null ? []
+            : [existing.Datum.Date, RideTimes.EndOfDay(existing.Datum).Date, existing.DatumBis?.Date, existing.Startzeit.Date, existing.Endzeit?.Date];
+        bool IsWrong(DateTime? date) => InputRules.IsFarAway(date) && !known.Contains(date?.Date);
+
+        if (new[] { meta.Datum, meta.DatumBis, meta.Startzeit, meta.Endzeit }.Any(IsWrong)
+            || passengers.SelectMany(RideLegTimes.Of).SelectMany(leg => new[] { leg.Abholung, leg.Termin, leg.Ausstieg }).Any(IsWrong))
+            return DatesOfRide;
+
+        return InputRules.RejectLength("Titel", meta.Titel, InputRules.TextLength, existing?.Titel)
+            ?? InputRules.RejectLength("Ziel", meta.Zielort, InputRules.TextLength, existing?.Zielort)
+            ?? InputRules.RejectLength("Fahrttyp", meta.Fahrttyp, InputRules.TextLength, existing?.Fahrttyp)
+            ?? InputRules.RejectLength("Bemerkungen", meta.Bemerkung, InputRules.RemarkLength, existing?.Bemerkung);
+    }
+
+    private const int MaxPassengers = 50;
+    private static readonly string TooManyPassengers = $"Eine Fahrt kann höchstens {MaxPassengers} Fahrgäste haben.";
+
+    // A ride from before the limit can keep its passengers, but not get more.
+    private static bool HasTooManyPassengers(int planned, int before) => planned > MaxPassengers && planned > before;
+
+    // The same before anything is locked, because every regular passenger in the request would be locked.
+    private static async Task<IResult?> RefuseTooManyPassengersAsync(AppDbContext db, int rideId, int planned)
+        => planned > MaxPassengers && HasTooManyPassengers(planned, await db.FahrtTeilnehmer.CountAsync(passenger => passenger.FahrtId == rideId))
+            ? Results.BadRequest(TooManyPassengers)
+            : null;
+
     private const string RentalHasNoPassengers = "Eine Vermietung hat keine Fahrgäste.";
     private const int MaxTourLength = 60;
     private const string TourTooLong = "Der Name der Tour darf höchstens 60 Zeichen lang sein.";
@@ -290,6 +332,9 @@ public static partial class FahrtenEndpoints
         if (IsRentalRide(ride.Fahrttyp))
             return Results.BadRequest(RentalHasNoPassengers);
 
+        if (passenger is null && ride.Teilnehmer.Count >= MaxPassengers)
+            return Results.BadRequest(TooManyPassengers);
+
         var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
         var isDraft = IsDraft(ride.Status);
         // The same rules as for the whole ride, with the times the ride has. Older rides can have an end before the start.
@@ -297,9 +342,10 @@ public static partial class FahrtenEndpoints
             ride.Endzeit > ride.Startzeit ? ride.Endzeit : null, ride.Bemerkung, ride.Status, ride.FahrerId, ride.FahrzeugId, ride.InitiativeId, ride.Tour);
         var others = ride.Teilnehmer.Where(other => other != passenger).ToList();
         var otherLegs = others.SelectMany(other => other.Teilstrecken).Select(RideLegTimes.Of).ToList();
-        var timeError = timeValidation.ValidatePassenger(meta, request, otherLegs, isDraft, defaultDuration);
-        if (timeError is not null)
-            return Results.BadRequest(timeError);
+        var inputError = CheckRideInput(meta, [request], ride)
+            ?? timeValidation.ValidatePassenger(meta, request, otherLegs, isDraft, defaultDuration);
+        if (inputError is not null)
+            return Results.BadRequest(inputError);
 
         if (request.FahrgastId.HasValue && others.Any(other => other.FahrgastId == request.FahrgastId))
             return Results.BadRequest(RegularPassengerOnlyOnce);
@@ -358,13 +404,29 @@ public static partial class FahrtenEndpoints
         if (request.Hinweise?.Trim().Length > Fahrgast.MaxHinweiseLength)
             return Results.BadRequest($"Die Hinweise dürfen höchstens {Fahrgast.MaxHinweiseLength} Zeichen lang sein.");
 
+        var way = stored is null ? null : FirstSegment(stored);
+        var back = stored is null ? null : WayBack(stored);
+        var tooLong = InputRules.RejectLength("Vorname", request.Vorname, InputRules.TextLength, stored?.Vorname)
+            ?? InputRules.RejectLength("Nachname", request.Nachname, InputRules.TextLength, stored?.Nachname)
+            ?? InputRules.RejectLength("Adresse", request.Adresse, InputRules.TextLength, stored?.Adresse)
+            ?? InputRules.RejectLength("Telefonnummer", request.Telefonnummer, InputRules.TextLength, stored?.Telefonnummer)
+            ?? InputRules.RejectLength("Festnetznummer", request.Festnetznummer, InputRules.TextLength, stored?.Festnetznummer)
+            ?? InputRules.RejectLength("Handynummer", request.Handynummer, InputRules.TextLength, stored?.Handynummer)
+            ?? InputRules.RejectLength("Abholadresse", request.Abholadresse, InputRules.TextLength, way?.Abholadresse)
+            ?? InputRules.RejectLength("Zieladresse", request.Zieladresse, InputRules.TextLength, way?.Zieladresse)
+            ?? InputRules.RejectLength("Status", request.Status, InputRules.TextLength, way?.Status)
+            ?? InputRules.RejectLength("Abholadresse der Rückfahrt", request.Rueckfahrt?.Abholadresse, InputRules.TextLength, back?.Abholadresse)
+            ?? InputRules.RejectLength("Zieladresse der Rückfahrt", request.Rueckfahrt?.Zieladresse, InputRules.TextLength, back?.Zieladresse);
+        if (tooLong is not null)
+            return Results.BadRequest(tooLong);
+
         if (!isDraft)
         {
             // Deleting a regular passenger empties the addresses in the rides. What was already empty in a
             // published ride may stay so.
             var accepted = isSamePerson && !IsDraft(ride!.Status) ? stored : null;
-            var segment = accepted is null ? null : FirstSegment(accepted);
-            var wayBack = accepted is null ? null : WayBack(accepted);
+            var segment = accepted is null ? null : way;
+            var wayBack = accepted is null ? null : back;
             bool IsMissing(string? sent, string? before)
                 => string.IsNullOrWhiteSpace(sent) && (accepted is null || !string.IsNullOrWhiteSpace(before));
             // A way back that is new needs both places.
@@ -380,8 +442,8 @@ public static partial class FahrtenEndpoints
             if (IsMissing(request.Zieladresse, segment?.Zieladresse))
                 return Results.BadRequest("Teilnehmer benötigen eine Zieladresse.");
 
-            if (request.Rueckfahrt is { } back
-                && (IsMissingOnWayBack(back.Abholadresse, wayBack?.Abholadresse) || IsMissingOnWayBack(back.Zieladresse, wayBack?.Zieladresse)))
+            if (request.Rueckfahrt is { } requested
+                && (IsMissingOnWayBack(requested.Abholadresse, wayBack?.Abholadresse) || IsMissingOnWayBack(requested.Zieladresse, wayBack?.Zieladresse)))
                 return Results.BadRequest("Für eine Rückfahrt werden Abholort und Ziel benötigt.");
         }
 

@@ -68,9 +68,11 @@ Thumbs.db
 *.key
 *.p12
 *.crt
+*.pfx
+*.sql
+*.sql.gz
 .env
-.env.backup.*
-.env.install.*
+.env.*
 .buergerbus-start.lock/
 /backups/
 *.local
@@ -82,3 +84,4 @@ Thumbs.db
 
 # =========================
 !.env.example
+!.env.production.example

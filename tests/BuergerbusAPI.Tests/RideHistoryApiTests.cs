@@ -277,7 +277,7 @@ public sealed class RideHistoryApiTests(SeededApiFixture fixture) : RideApiTests
         ], (await ReadHistoryAsync(ride.Id)).Select(Describe));
     }
 
-    // An admin can plan for another initiative, and the account of a driver can move there.
+    // An admin can plan for another initiative, and the account of a driver can have moved there although it is planned.
     [MariaDbFact]
     public async Task AccountsOfOtherInitiativesAreNamed()
     {
@@ -286,8 +286,7 @@ public sealed class RideHistoryApiTests(SeededApiFixture fixture) : RideApiTests
         var name = await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.Nutzername).SingleAsync());
         var ride = await CreateRideAsync(Passenger("Anna"));
         await AssignAsync(ride.Id, $"driver/{driver}");
-        using (var moved = await (await api.ClientAsync(TestAccounts.AdminA)).PutAsJsonAsync($"/api/v1/users/{user}/initiative", new { InitiativeId = api.Data.InitiativeB }))
-            await ApiAssert.StatusAsync(HttpStatusCode.OK, moved);
+        await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)));
         Assert.Equal($"Test Disponent A: Fahrer - → {name}", Describe((await ReadHistoryAsync(ride.Id))[0]));
 
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);

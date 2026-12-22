@@ -329,6 +329,56 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         static FahrtTeilnehmerDto Only(FahrtenDto ride, bool isRegular) => ride.Teilnehmer.Single(item => item.FahrgastId.HasValue == isRegular);
     }
 
+    // Somebody can tick off everybody long before the ride. Their data is needed until it is over, and seven days longer.
+    [MariaDbTheory]
+    [InlineData(null, true, "Anna")]
+    // The times of a ride are local, the limit is not.
+    [InlineData(30, true, "Anna")]
+    [InlineData(-30, true, "Gelöschter")]
+    // Without an end, the ride lasts an hour.
+    [InlineData(30, false, "Anna")]
+    [InlineData(-30, false, "Gelöschter")]
+    public async Task DataIsKeptUntilSevenDaysAfterThePlannedEnd(int? minutes, bool hasEnd, string name)
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        await CheckOffAsync(ride.Teilnehmer[0].Id);
+        if (minutes.HasValue)
+        {
+            var end = RideTimes.ToLocal(DateTime.UtcNow.AddDays(-7)).AddMinutes(minutes.Value);
+            await MoveIntoThePastAsync([ride.Id], end.AddHours(-1), hasEnd);
+        }
+
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-30))));
+        await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+
+        Assert.Equal(name, (await ReadRideAsync(ride.Id)).Teilnehmer[0].Vorname);
+    }
+
+    // The ride was completed late.
+    [MariaDbFact]
+    public async Task DataIsKeptUntilSevenDaysAfterTheCompletion()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        await CheckOffAsync(ride.Teilnehmer[0].Id);
+        await MoveIntoThePastAsync([ride.Id]);
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-6))));
+
+        await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+
+        Assert.Equal("Anna", (await ReadRideAsync(ride.Id)).Teilnehmer[0].Vorname);
+    }
+
+    private Task<int> MoveIntoThePastAsync(IReadOnlyCollection<int> ids, DateTime? moved = null, bool hasEnd = true) => api.WithDbAsync(async db =>
+    {
+        var start = moved ?? RideTimes.LocalNow().AddDays(-30);
+        await db.Teilstrecken.Where(item => ids.Contains(item.FahrtId)).ExecuteUpdateAsync(setters => setters
+            .SetProperty(item => item.Startzeit, start).SetProperty(item => item.Terminzeit, (DateTime?)null).SetProperty(item => item.Endzeit, (DateTime?)null));
+        return await db.Fahrten.Where(item => ids.Contains(item.Id)).ExecuteUpdateAsync(setters => setters
+            .SetProperty(item => item.Datum, start.Date).SetProperty(item => item.Startzeit, start)
+            .SetProperty(item => item.Endzeit, hasEnd ? start.AddHours(1) : null)
+            .SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-30)));
+    });
+
     // The cleanup waits for the change and then looks at the ride again.
     [MariaDbFact]
     [Trait("Anforderung", "F13")]
@@ -338,7 +388,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var ids = rides.Select(ride => ride.Id).ToList();
         foreach (var ride in rides)
             await CheckOffAsync(ride.Teilnehmer[0].Id);
-        await api.WithDbAsync(db => db.Fahrten.Where(item => ids.Contains(item.Id)).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-30))));
+        await MoveIntoThePastAsync(ids);
 
         await api.WithDbAsync(async db =>
         {
@@ -360,7 +410,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var ids = rides.Select(ride => ride.Id).ToList();
         foreach (var ride in rides)
             await CheckOffAsync(ride.Teilnehmer[0].Id);
-        await api.WithDbAsync(db => db.Fahrten.Where(item => ids.Contains(item.Id)).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AbgeschlossenAm, DateTime.UtcNow.AddDays(-30))));
+        await MoveIntoThePastAsync(ids);
         var trigger = $"CREATE TRIGGER TestRefusesOneCleanup BEFORE UPDATE ON FahrtTeilnehmer FOR EACH ROW IF OLD.FahrtId = {ids[0]} THEN SIGNAL SQLSTATE '45000'; END IF";
         await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(trigger));
         try

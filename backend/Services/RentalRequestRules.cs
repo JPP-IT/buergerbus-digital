@@ -9,6 +9,10 @@ public static class RentalRequestRules
     public const int MaxPersons = 100;
     public const int MaxYearsAhead = 2;
 
+    // Together with purpose, persons and contact it becomes the remark of the rental, see RideRemark. That may have
+    // InputRules.RemarkLength.
+    public const int MaxRemarkLength = 600;
+
     // Every request sends a mail to the disposition.
     public const int MaxOpenRequests = 10;
 
@@ -28,7 +32,7 @@ public static class RentalRequestRules
             ?? Text(request.Ansprechperson, Mietanfrage.MaxAnsprechpersonLength, "Der Name der verantwortlichen Person")
             ?? Text(request.Telefon, Mietanfrage.MaxTelefonLength, "Die Telefonnummer", "Bitte gib eine Telefonnummer für Rückfragen an.")
             ?? (request.Telefon!.Any(char.IsDigit) ? null : "Bitte gib eine gültige Telefonnummer an.")
-            ?? Text(request.Bemerkung, Mietanfrage.MaxBemerkungLength, "Die Bemerkung");
+            ?? Text(request.Bemerkung, MaxRemarkLength, "Die Bemerkung");
     }
 
     /// <summary>For the period a guest asks for and for the one the disposition accepts.</summary>

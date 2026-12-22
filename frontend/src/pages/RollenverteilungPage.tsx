@@ -49,6 +49,8 @@ function RollenverteilungPage() {
   const [saveSuccess, setSaveSuccess] = useState('')
   const successTimerRef = useRef<number | null>(null)
   const [savingUserId, setSavingUserId] = useState<number | null>(null)
+  // The last change of the initiative of each user, with the initiative that is saved afterwards.
+  const initiativeChanges = useRef(new Map<number, Promise<InitiativeSummary | null>>())
   const [invitationProgress, setInvitationProgress] = useState<Record<number, InvitationProgress>>({})
   const [pendingAdminConfirmation, setPendingAdminConfirmation] = useState<PendingAdminConfirmation | null>(null)
 
@@ -366,7 +368,6 @@ function RollenverteilungPage() {
       return
     }
 
-    const previousInitiative = previousUser.initiative ?? null
     const nextInitiative = initiatives.find((entry) => entry.id === nextInitiativeId) ?? null
 
     setSaveError('')
@@ -377,22 +378,23 @@ function RollenverteilungPage() {
       ),
     )
 
-    void updateUserInitiative(userId, nextInitiativeId)
-      .then((savedInitiative) => {
-        setUsers((prev) =>
-          prev.map((entry) =>
-            entry.id === userId ? { ...entry, initiative: savedInitiative } : entry,
-          ),
-        )
-      })
-      .catch((err) => {
-        setUsers((prev) =>
-          prev.map((entry) =>
-            entry.id === userId ? { ...entry, initiative: previousInitiative } : entry,
-          ),
-        )
+    // One after the other, so that the list shows what is saved in the end, whatever the server refuses.
+    const changes = initiativeChanges.current
+    const change = (changes.get(userId) ?? Promise.resolve(previousUser.initiative ?? null)).then((saved) =>
+      updateUserInitiative(userId, nextInitiativeId).catch((err) => {
         setSaveError(err instanceof Error ? err.message : 'Initiative konnte nicht gespeichert werden.')
-      })
+        return saved
+      }),
+    )
+    changes.set(userId, change)
+    void change.then((initiative) => {
+      if (changes.get(userId) !== change) {
+        return
+      }
+
+      changes.delete(userId)
+      setUsers((prev) => prev.map((entry) => (entry.id === userId ? { ...entry, initiative } : entry)))
+    })
   }
 
   const createRoleOptions = getCreateRoleOptions(roles, isDisponent)

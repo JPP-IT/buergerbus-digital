@@ -1,4 +1,5 @@
 import type { ProfileFormData } from '../types'
+import { INPUT_LIMITS } from '../../../config/inputLimits'
 
 type DriverInfoSectionProps = {
   formData: ProfileFormData
@@ -16,6 +17,7 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
           id="driverLicense"
           type="text"
           value={formData.driverLicense}
+          maxLength={INPUT_LIMITS.shortText}
           onChange={(e) => onInputChange('driverLicense', e.target.value)}
           placeholder="z. B. B, BE, D1"
           className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"

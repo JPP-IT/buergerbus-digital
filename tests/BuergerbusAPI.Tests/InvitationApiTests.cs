@@ -76,6 +76,22 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
     }
 
+    // Two people may open the same mail. Which password counts must not depend on chance.
+    [MariaDbFact]
+    public async Task OnlyOneOfSeveralRequestsAtOnceMayUseTheLink()
+    {
+        var (_, email, invitation) = await api.InviteAsync();
+        using var client = api.CreateAnonymousClient();
+        string[] passwords = [.. Enumerable.Range(1, 4).Select(number => $"Own new password {number}!")];
+
+        var answers = await Task.WhenAll(passwords.Select(password =>
+            client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(invitation, password))));
+
+        var accepted = Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
+        Assert.All(answers.Except([accepted]), answer => Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode));
+        (await api.LoginAsync(email, passwords[Array.IndexOf(answers, accepted)])).Dispose();
+    }
+
     [MariaDbFact]
     public async Task InvitationMailNamesTheDeadline()
     {
@@ -121,21 +137,6 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
         using var reset = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(token, OwnPassword));
 
         await ApiAssert.StatusAsync(expected, reset);
-    }
-
-    [MariaDbFact]
-    public async Task NewResetRequestReplacesTheOlderResetLink()
-    {
-        var account = await api.CreateExtraAccountAsync();
-        using var client = api.CreateAnonymousClient();
-        var older = await RequestResetAsync(client, account.Email);
-        var newer = await RequestResetAsync(client, account.Email);
-        Assert.NotEqual(older, newer);
-
-        using (var rejected = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(older, OwnPassword)))
-            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        using var accepted = await client.PostAsJsonAsync(ResetPasswordPath, new ResetPasswordRequest(newer, OwnPassword));
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, accepted);
     }
 
     [MariaDbFact]
@@ -206,7 +207,7 @@ public sealed class InvitationApiTests(SeededApiFixture api) : IClassFixture<See
         using var client = api.CreateAnonymousClient();
         var email = await SendLinkAsync(client, invited);
 
-        var link = $"https://example.invalid/{page}?token={await api.ReadLatestLinkTokenAsync(email)}";
+        var link = $"https://example.invalid/{page}#token={await api.ReadLatestLinkTokenAsync(email)}";
 
         // The address stays visible, so it can still be copied.
         Assert.Contains($"<a href='{link}'>{link}</a>", await api.ReadLatestMailAsync(email));

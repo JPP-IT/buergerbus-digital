@@ -327,8 +327,8 @@ function FahrzeuginfosPage() {
       }
 
       closeModal()
-    } catch {
-      setFormError('Das Fahrzeug konnte nicht gespeichert werden.')
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
     }
@@ -509,8 +509,8 @@ function FahrzeuginfosPage() {
 
       setEditingWartungId(null)
       setWartungFormData(createEmptyWartungForm())
-    } catch {
-      setWartungFormError('Wartung konnte nicht gespeichert werden.')
+    } catch (err) {
+      setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
     } finally {
       setIsWartungSaving(false)
     }
@@ -570,8 +570,8 @@ function FahrzeuginfosPage() {
 
       setEditingSchadenId(null)
       setSchadenFormData(createEmptySchadenForm())
-    } catch {
-      setSchadenFormError('Schaden konnte nicht gespeichert werden.')
+    } catch (err) {
+      setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
     } finally {
       setIsSchadenSaving(false)
     }

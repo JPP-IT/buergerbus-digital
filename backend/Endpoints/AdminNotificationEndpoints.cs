@@ -42,7 +42,9 @@ public static class AdminNotificationEndpoints
         app.MapPost("/api/v1/admin/broadcast-emails", async (
             SendBroadcastNotificationRequest request,
             HttpContext httpContext,
+            AppDbContext db,
             INotificationService notificationService,
+            ILoggerFactory loggerFactory,
             AuditService audit) =>
         {
             var subject = request.Subject?.Trim();
@@ -64,6 +66,14 @@ public static class AdminNotificationEndpoints
                 return Results.BadRequest("Typ ist erforderlich.");
             }
 
+            var tooLong = InputRules.RejectLength("Betreff", subject, InputRules.TitleLength)
+                ?? InputRules.RejectLength("Nachricht", message, InputRules.MessageLength)
+                ?? InputRules.RejectLength("Typ", type, InputRules.ShortTextLength);
+            if (tooLong is not null)
+            {
+                return Results.BadRequest(tooLong);
+            }
+
             var currentUserId = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrWhiteSpace(currentUserId))
             {
@@ -72,6 +82,9 @@ public static class AdminNotificationEndpoints
 
             try
             {
+                // All mails and the entry in the log are saved together or not at all, so that sending
+                // again after a failure reaches nobody twice.
+                await using var transaction = await db.Database.BeginTransactionAsync();
                 var result = await notificationService.SendBroadcastAsync(
                     request with
                     {
@@ -81,19 +94,26 @@ public static class AdminNotificationEndpoints
                     },
                     currentUserId);
 
-                await audit.WriteAsync(
-                    result.Status == "Sent" ? "BroadcastEmailSent" : "BroadcastEmailPartiallyFailed",
-                    "EmailDelivery",
-                    result.Status == "Sent" ? "success" : "partial_failure",
-                    int.Parse(currentUserId), result.NotificationId.ToString(), null,
-                    new { Type = type, RecipientCount = result.SentCount + result.FailedCount, result.SentCount, result.FailedCount, result.Status });
+                await audit.WriteAsync("BroadcastEmailQueued", "EmailDelivery", "success", int.Parse(currentUserId), result.NotificationId.ToString(),
+                    metadata: new { Type = type, result.RecipientCount });
+                await transaction.CommitAsync();
 
                 return Results.Ok(result);
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex)
             {
+                // What could not be saved is still waiting here and would stop the entry about the failure as well.
+                db.ChangeTracker.Clear();
                 await audit.WriteAsync("BroadcastEmailFailed", "EmailDelivery", "failure", int.TryParse(currentUserId, out var userId) ? userId : null, metadata: new { Type = type });
-                return Results.BadRequest(ex.Message);
+
+                // Without an inner exception it is a refusal by the service and not a failure of the database.
+                if (ex is InvalidOperationException { InnerException: null })
+                {
+                    return Results.BadRequest(ex.Message);
+                }
+
+                loggerFactory.CreateLogger("AdminNotificationEndpoints").LogError(ex, "Rundmail konnte nicht eingereiht werden.");
+                return Results.Problem("Die Rundmail konnte nicht vorbereitet werden. Es wurde keine E-Mail verschickt.");
             }
         })
         .RequireAuthorization("AdminOnly");
@@ -112,7 +132,7 @@ public static class AdminNotificationEndpoints
 
         app.MapGet("/api/v1/admin/email/outbox", async (int? page, int? pageSize, string? status, string? type, DateTime? fromUtc, DateTime? toUtc, AppDbContext db, CancellationToken ct) =>
         {
-            var currentPage = Math.Max(1, page ?? 1); var size = pageSize is 50 or 100 ? pageSize.Value : 25;
+            var currentPage = InputRules.PageNumber(page ?? 1); var size = pageSize is 50 or 100 ? pageSize.Value : 25;
             var query = db.EmailOutbox.AsNoTracking().AsQueryable();
             if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
             if (!string.IsNullOrWhiteSpace(type)) query = query.Where(x => x.EmailType == type);
@@ -178,7 +198,7 @@ public static class AdminNotificationEndpoints
     }
 
     private static bool TryValidate(AdminNotificationRequestDto request, out string error)
-    { error = string.Empty; if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 150) { error = "Der Titel ist erforderlich und darf höchstens 150 Zeichen lang sein."; return false; } if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 4000) { error = "Die Nachricht ist erforderlich und darf höchstens 4000 Zeichen lang sein."; return false; } if (request.ValidUntilUtc.HasValue && request.ValidUntilUtc <= request.ValidFromUtc) { error = "Das Gültigkeitsende muss nach dem Beginn liegen."; return false; } return true; }
+    { error = string.Empty; if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > InputRules.TitleLength) { error = "Der Titel ist erforderlich und darf höchstens 150 Zeichen lang sein."; return false; } if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > InputRules.MessageLength) { error = "Die Nachricht ist erforderlich und darf höchstens 4000 Zeichen lang sein."; return false; } if (!Enum.IsDefined(request.Audience)) { error = "Die Zielgruppe ist unbekannt."; return false; } if (!Enum.IsDefined(request.Priority)) { error = "Die Priorität ist unbekannt."; return false; } if (request.ValidUntilUtc.HasValue && request.ValidUntilUtc <= request.ValidFromUtc) { error = "Das Gültigkeitsende muss nach dem Beginn liegen."; return false; } return true; }
     private static AdminNotificationDto ToDto(AdminNotification x) => new(x.Id,x.Title,x.Message,x.Audience,x.InitiativeId,null,x.Priority,x.ValidFromUtc,x.ValidUntilUtc,x.IsActive,x.CreatedAtUtc,x.UpdatedAtUtc);
     private static string MaskEmail(string email) { var at = email.IndexOf('@'); return at <= 1 ? "***" : $"{email[0]}***{email[at..]}"; }
 }

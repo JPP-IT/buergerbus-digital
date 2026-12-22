@@ -69,7 +69,7 @@ function LoginForm({
 
     const nextValues: LoginCredentials = {
       email: trimmedEmail,
-      password: values.password.trim(),
+      password: values.password,
     }
 
     if (onSubmit) {

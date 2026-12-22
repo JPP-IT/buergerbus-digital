@@ -192,4 +192,22 @@ public sealed class RideOverlapApiTests(SeededApiFixture fixture) : RideApiTests
         // A tour has a short name, the same for the planners and the drivers.
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "höchstens 60 Zeichen", await PostAsync(Plan(NextStart(), vehicle, tour: new string('T', 61))));
     }
+
+    [MariaDbTheory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public async Task AnOlderRentalUntilTheLastDateThereIsBlocksItsVehicle(int daysBefore)
+    {
+        var (start, vehicle, other) = (NextStart(), await AddVehicleAsync(8), await AddVehicleAsync(8));
+        var rental = await PlanAsync(Plan(start, vehicle) with { Fahrttyp = "rental", DatumBis = start.Date });
+        var last = DateTime.MaxValue.Date.AddDays(-daysBefore);
+        await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.Id == rental.Id).ExecuteUpdateAsync(set => set.SetProperty(ride => ride.DatumBis, last)));
+
+        var overlap = Assert.Single(await ReadOverlapsAsync(await PostAsync(Plan(start.AddDays(3), vehicle)), VehicleTaken));
+        var edit = Edit(rental with { DatumBis = last });
+        var moved = await PutAsync(edit with { Fahrt = edit.Fahrt with { FahrzeugId = other } }, rental.Id, confirm: false);
+
+        Assert.Equal(rental.Id, overlap.FahrtId);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, moved);
+    }
 }

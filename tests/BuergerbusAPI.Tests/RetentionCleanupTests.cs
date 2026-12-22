@@ -487,7 +487,7 @@ public sealed class RetentionCleanupTests(SeededApiFixture api) : IClassFixture<
         await api.WithScopeAsync(async services =>
         {
             var sessions = services.GetRequiredService<RefreshSessionService>();
-            Assert.Null(await sessions.RotateAsync(renewToken, new DefaultHttpContext()));
+            Assert.Null(await sessions.RotateAsync(renewToken));
             await sessions.RevokeAsync(signOutToken, "logout");
             return true;
         });

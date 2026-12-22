@@ -1,4 +1,13 @@
 # ==========================================================
+# Protokolle der Container begrenzen
+# ==========================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+# ==========================================================
 # Wiederverwendbare Backend-Konfiguration
 # ==========================================================
 x-backend-common: &backend-common
@@ -7,6 +16,9 @@ x-backend-common: &backend-common
     dockerfile: Dockerfile
     network: host
   restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: *logging
   depends_on:
     db:
       condition: service_healthy
@@ -90,6 +102,9 @@ services:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL}
     profiles: ["staging", "prod"]
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
     expose:
       - "80"
     depends_on:
@@ -129,6 +144,8 @@ services:
   db:
     image: mariadb:11.4.14@sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
     restart: always
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       MYSQL_DATABASE: ${DB_NAME}

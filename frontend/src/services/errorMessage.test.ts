@@ -64,6 +64,11 @@ assertEqual(
   `Die Einladung konnte nicht erzeugt werden. Das Konto wurde nicht angelegt. ${SERVER_ERROR_HINT}`,
   'the detail the API gives for an error of its own stays',
 )
+assertEqual(
+  await readErrorMessage(response(500, JSON.stringify({ title: 'An error occurred while processing your request.', status: 500, traceId: '00-1-2-00' }), 'application/problem+json'), fallback),
+  `${fallback} ${SERVER_ERROR_HINT}`,
+  'the answer of the API to an unexpected error, which names no reason',
+)
 
 // F20: without a connection the user reads a sentence instead of the text of the browser.
 for (const text of ['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed']) {

@@ -265,7 +265,7 @@ export function dayFromToday(days: number) {
 
 // role 'disponent' plans the rides: the day plan shows editing and deleting. role 'gast' only sees the calendar
 // and the own rental requests.
-type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' }
+type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' | 'admin' }
 
 type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
 

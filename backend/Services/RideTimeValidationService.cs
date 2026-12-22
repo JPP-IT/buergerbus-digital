@@ -36,7 +36,7 @@ public sealed class RideTimeValidationService
             return "Die Abfahrtszeit muss am Fahrtdatum liegen.";
 
         // A ride may run past midnight, but not beyond the following day.
-        var latestTime = ride.Datum.Date.AddDays(2);
+        var latestTime = RideTimes.EndOfDay(RideTimes.EndOfDay(ride.Datum));
         if (ride.Endzeit.HasValue && !isRental && ride.Endzeit.Value >= latestTime)
             return "Die Endzeit liegt außerhalb des zulässigen Fahrtdatums.";
 
@@ -69,7 +69,7 @@ public sealed class RideTimeValidationService
             return SkippedTimeError(skipped);
 
         var plannedEnd = RideTimes.PlannedEnd(ride.Startzeit, ride.Endzeit, otherLegs.Concat(legs), defaultDurationMinutes);
-        return ValidateParticipant(ride, participant, isDraft, isRental: false, plannedEnd, ride.Datum.Date.AddDays(2));
+        return ValidateParticipant(ride, participant, isDraft, isRental: false, plannedEnd, RideTimes.EndOfDay(RideTimes.EndOfDay(ride.Datum)));
     }
 
     private static string SkippedTimeError(DateTime skipped)
