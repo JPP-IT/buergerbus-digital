@@ -19,6 +19,21 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
 
+## Zeitraum des Kalenders (F10)
+
+Der Kalender lädt nur die Tage, die er zeigt. Wie viel der Server liest und antwortet, hängt deshalb nicht davon ab, wie viele Fahrten eine Initiative schon hatte.
+
+| Aufruf | Zeitraum |
+| --- | --- |
+| `GET /api/v1/rides?from=2027-03-01&to=2027-04-11` | `from` und `to` sind Pflicht |
+| `GET /api/v1/vehicles/occupancy?from=2027-03-01&to=2027-04-11` | `from` ist Pflicht, ohne `to` kommt alles ab diesem Tag |
+
+- `from` und `to` sind Kalendertage (`JJJJ-MM-TT`), beide gehören dazu. Der Zeitraum ist höchstens 366 Tage lang. Fehlt er, ist er zu lang oder endet er vor dem Beginn, antwortet der Server mit `400`.
+- Eine Vermietung über mehrere Tage kommt, sobald einer ihrer Tage im Zeitraum liegt. Jede andere Fahrt gehört zu dem Tag, an dem sie beginnt, auch wenn sie nach Mitternacht endet.
+- Die Belegung enthält jede Zeit, die in den Zeitraum hineinreicht, auch die einer Fahrt vom Vorabend.
+- Einen Aufruf ohne Zeitraum gibt es nicht. Wer Fahrten auswerten will, braucht dafür einen eigenen Endpunkt, der zählt statt alles zu laden.
+- Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`).
+
 ## Fahrgäste einer Fahrt
 
 Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort ist immer die ganze Fahrt.

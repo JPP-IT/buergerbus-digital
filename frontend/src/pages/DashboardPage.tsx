@@ -15,7 +15,6 @@ import { useDashboardData } from "../features/dashboard/hooks/useDashboardData";
 import { useVehicleOccupancy } from "../features/dashboard/hooks/useVehicleOccupancy";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
-import { saveDashboardState } from "../services/dashboardState";
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
 import { useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
 import {
@@ -24,6 +23,8 @@ import {
   addMonths,
   toDateInputValue,
 } from "../features/dashboard/utils/dateUtils";
+import { getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
+import { CalendarLoadingNotice } from "../features/dashboard/components/CalendarLoadingNotice";
 import { StatusLegend } from "../features/dashboard/components/StatusLegend";
 import { VehicleLegend } from "../features/dashboard/components/VehicleLegend";
 import ProtectedSideMenu from "../components/ProtectedSideMenu";
@@ -31,7 +32,6 @@ import { DashboardNotificationBanner } from "../features/dashboard/components/Da
 
 import type { CalendarRide } from "../types/DashboardRide";
 type DayRole = "dispo" | "fahrer";
-type CalendarView = "Monat" | "Woche" | "Tag";
 
 const calendarViews: CalendarView[] = ["Monat", "Woche", "Tag"];
 
@@ -103,6 +103,9 @@ function DashboardPage() {
   // Aktive Initiative für Admins / initiativeübergreifende Ansicht
   const { activeInitiativeId: selectedInitiativeId, setActiveInitiativeId: setSelectedInitiativeId } = useInitiative();
 
+  // Fahrten und Belegung werden nur für die Tage geladen, die der Kalender zeigt
+  const visiblePeriod = getVisiblePeriod(selectedView, currentMonth, selectedDate);
+
   // Lädt Fahrten, Fahrer, Fahrzeuge, Fahrgäste und Initiativen
   const {
     calendarRides,
@@ -111,11 +114,12 @@ function DashboardPage() {
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    isDashboardHydrated,
+    isLoadingRides,
     ridesError,
     reloadFahrten,
   } = useDashboardData({
     selectedInitiativeId,
+    visiblePeriod,
     canManageInitiatives,
     canManagePassengers,
     canViewRides,
@@ -123,9 +127,10 @@ function DashboardPage() {
   });
 
   // Gäste sehen statt der Fahrten nur, wann welches Fahrzeug belegt ist
-  const { occupiedTimes, hasOccupancyError } = useVehicleOccupancy(
+  const { occupiedTimes, hasOccupancyError, isLoadingOccupancy } = useVehicleOccupancy(
     !canViewRides,
     fahrzeugListe,
+    visiblePeriod,
   );
 
   // Verwaltet den kompletten Zustand vom Fahrt-erstellen/-bearbeiten-Dialog
@@ -278,25 +283,6 @@ function DashboardPage() {
     }
   }, [canManageInitiatives, initiativeListe, selectedInitiativeId, setSelectedInitiativeId]);
 
-  // Persistiert lokalen Dashboard-Zustand, sobald die Backend-Daten geladen sind
-  useEffect(() => {
-    if (!isDashboardHydrated) {
-      return;
-    }
-
-    const completedPassengerKeys = calendarRides.flatMap((ride) =>
-      ride.passengers
-        .filter((passenger) => passenger.istAbgehakt)
-        .map((passenger) => `${ride.id}:${passenger.id}`),
-    );
-
-    void saveDashboardState({
-      rides: calendarRides,
-      completedPassengerKeys,
-      nextRideId,
-    });
-  }, [calendarRides, isDashboardHydrated, nextRideId]);
-
   // Tagesdialog öffnen/schließen. Gäste kommen stattdessen in die Tagesansicht.
   function openDayDialog(date: Date) {
     if (!canViewRides) {
@@ -402,6 +388,15 @@ function DashboardPage() {
     setIsSideMenuOpen(false);
   }
 
+  // Ein angeklickter Tag kann am Rand des Monats liegen und zum Nachbarmonat gehören: der Monat, zu dem es
+  // zurückgeht, ist der des gewählten Tages.
+  function changeView(view: CalendarView) {
+    if (view !== selectedView) {
+      setCurrentMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+      setSelectedView(view);
+    }
+  }
+
   // Kalendernavigation: Monat, Woche oder Tag verschieben
   function shiftPeriod(amount: number) {
     if (selectedView === "Monat") {
@@ -444,6 +439,8 @@ function DashboardPage() {
     selectedDate,
     selectedView,
   });
+
+  const isLoadingCalendar = isLoadingRides || isLoadingOccupancy;
 
   // Aktuelles Fahrzeug für den Fahrt-Dialog
   const selectedRideVehicle = useMemo(
@@ -502,7 +499,7 @@ function DashboardPage() {
             monthHeading={monthHeading}
             calendarViews={calendarViews}
             selectedView={selectedView}
-            setSelectedView={setSelectedView}
+            setSelectedView={changeView}
             shiftPeriod={shiftPeriod}
             isRideCrudRestricted={isRideCrudRestricted}
             openRideDialogForSelection={openRideDialogForSelection}
@@ -549,21 +546,24 @@ function DashboardPage() {
               laden.
             </p>
           ) : null}
-          {selectedView === "Tag" ? (
-            <DayTimelineCalendar
-              selectedDate={selectedDate}
-              selectedDayRides={selectedDayRides}
-              openDayDialog={openDayDialog}
-            />
-          ) : (
-            <MonthWeekCalendar
-              activeCalendarDays={activeCalendarDays}
-              selectedView={selectedView}
-              selectedDate={selectedDate}
-              ridesByDay={ridesByDay}
-              openDayDialog={openDayDialog}
-            />
-          )}
+          <div className="relative" aria-busy={isLoadingCalendar}>
+            <CalendarLoadingNotice isLoading={isLoadingCalendar} />
+            {selectedView === "Tag" ? (
+              <DayTimelineCalendar
+                selectedDate={selectedDate}
+                selectedDayRides={selectedDayRides}
+                openDayDialog={openDayDialog}
+              />
+            ) : (
+              <MonthWeekCalendar
+                activeCalendarDays={activeCalendarDays}
+                selectedView={selectedView}
+                selectedDate={selectedDate}
+                ridesByDay={ridesByDay}
+                openDayDialog={openDayDialog}
+              />
+            )}
+          </div>
 
           {canViewRides ? (
             <StatusLegend />

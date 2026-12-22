@@ -218,7 +218,7 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
             await ApiAssert.StatusAsync(HttpStatusCode.OK, change);
         var guest = await api.LoginAsync(email, SeededApiFixture.Password);
 
-        foreach (var path in new[] { "/api/v1/rides", $"/api/v1/rides/{rideId}" })
+        foreach (var path in new[] { CalendarPaths.Rides(start), $"/api/v1/rides/{rideId}" })
         {
             using var response = await guest.GetAsync(path);
             await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, response);
@@ -358,19 +358,17 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
         // The test data has one ride in each initiative at the same time.
         foreach (var (account, vehicle) in new[] { (TestAccounts.GastA, api.Data.VehicleA), (TestAccounts.GastB, api.Data.VehicleB) })
         {
-            var occupancy = await ReadAsync(await api.ClientAsync(account), OccupancyPath);
+            var occupancy = await ReadAsync(await api.ClientAsync(account), CalendarPaths.Occupancy(TestData.FirstDay));
 
             Assert.Equal([vehicle], occupancy.EnumerateArray().Select(entry => entry.GetProperty("fahrzeugId").GetInt32()).Distinct());
         }
     }
 
-    private const string OccupancyPath = "/api/v1/vehicles/occupancy";
-
     private static void AssertOnlyVehicleAndTime(JsonElement entry)
         => Assert.Equal(["fahrzeugId", "von", "bis"], entry.EnumerateObject().Select(field => field.Name));
 
     private static async Task<JsonElement[]> ReadOccupancyAsync(HttpClient client, DateTime start)
-        => (await ReadAsync(client, OccupancyPath)).EnumerateArray().Where(entry => entry.GetProperty("von").GetDateTime() == start).ToArray();
+        => (await ReadAsync(client, CalendarPaths.Occupancy(start))).EnumerateArray().Where(entry => entry.GetProperty("von").GetDateTime() == start).ToArray();
 
     private static async Task<DateTime> ReadEndOfOccupancyAsync(HttpClient client, DateTime start)
         => Assert.Single(await ReadOccupancyAsync(client, start)).GetProperty("bis").GetDateTime();
@@ -391,11 +389,15 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
     }
 
     private static async Task<JsonElement> ReadListedRideAsync(HttpClient client, int rideId)
-        => (await ReadAsync(client, "/api/v1/rides")).EnumerateArray().Single(ride => ride.GetProperty("id").GetInt32() == rideId);
+        => (await ReadRideAsync(client, rideId))[0];
 
-    // The ride as it stands in the list and on its own.
+    // The ride as it stands in the list of its day and on its own.
     private static async Task<JsonElement[]> ReadRideAsync(HttpClient client, int rideId)
-        => [await ReadListedRideAsync(client, rideId), await ReadAsync(client, $"/api/v1/rides/{rideId}")];
+    {
+        var single = await ReadAsync(client, $"/api/v1/rides/{rideId}");
+        var list = await ReadAsync(client, CalendarPaths.Rides(single.GetProperty("datum").GetDateTime()));
+        return [list.EnumerateArray().Single(ride => ride.GetProperty("id").GetInt32() == rideId), single];
+    }
 
     // Without escaping, so that the texts can be found as they were entered.
     private static async Task<JsonElement> ReadAsync(HttpClient client, string path)

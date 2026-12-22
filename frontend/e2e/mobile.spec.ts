@@ -1177,7 +1177,7 @@ test.describe('F15 slow network and details', () => {
 
       const late = page.waitForResponse(response => slow === 'saving'
         ? response.url().includes('/completion')
-        : response.url().includes('/api/v1/rides?initiativeId=1'))
+        : new URL(response.url()).pathname === '/api/v1/rides' && response.url().includes('initiativeId=1'))
       held!()
       await settled(page, late)
       await expect(other).toBeVisible()

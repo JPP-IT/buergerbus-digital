@@ -1,4 +1,9 @@
-import { addDays, startOfWeek } from "./dateUtils";
+import { addDays, startOfWeek, toDateKey } from "./dateUtils.ts";
+
+export type CalendarView = "Monat" | "Woche" | "Tag";
+
+/** The first and the last day as "YYYY-MM-DD", both included. */
+export type CalendarPeriod = { from: string; to: string };
 
 export type CalendarDay = {
   date: Date;
@@ -53,6 +58,19 @@ export function buildWeekDays(selectedDate: Date): CalendarDay[] {
   }
 
   return days;
+}
+
+/** The days a view shows. The month has the days of its neighbours that fill its first and last weeks. */
+export function buildCalendarDays(view: CalendarView, currentMonth: Date, selectedDate: Date): CalendarDay[] {
+  if (view === "Monat") return buildMonthDays(currentMonth);
+  if (view === "Woche") return buildWeekDays(selectedDate);
+  return [{ date: selectedDate, isCurrentMonth: true }];
+}
+
+/** What a view needs from the server: exactly the days it shows. */
+export function getVisiblePeriod(view: CalendarView, currentMonth: Date, selectedDate: Date): CalendarPeriod {
+  const days = buildCalendarDays(view, currentMonth, selectedDate);
+  return { from: toDateKey(days[0].date), to: toDateKey(days[days.length - 1].date) };
 }
 
 export function formatMonthHeading(date: Date) {

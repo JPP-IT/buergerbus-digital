@@ -556,7 +556,7 @@ Bei `ASPNETCORE_ENVIRONMENT=Development` sind die Swagger UI unter `http://local
 Beispiel:
 
 ```http
-GET /api/v1/rides
+GET /api/v1/rides?from=2027-03-01&to=2027-03-31
 ```
 
 ---

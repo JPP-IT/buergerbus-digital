@@ -43,8 +43,10 @@ export async function getFahrzeuge(userId?: number): Promise<Fahrzeug[]> {
   return parseResponse<Fahrzeug[]>(response, 'Fahrzeugdaten konnten nicht geladen werden.')
 }
 
-export async function getFahrzeugBelegung(): Promise<FahrzeugBelegung[]> {
-  const response = await apiFetch(`${API_BASE_URL}/api/v1/vehicles/occupancy`)
+/** The days as "YYYY-MM-DD", both included. Without the last one, everything from the first day on. */
+export async function getFahrzeugBelegung({ from, to }: { from: string; to?: string }): Promise<FahrzeugBelegung[]> {
+  const query = new URLSearchParams(to ? { from, to } : { from })
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/vehicles/occupancy?${query}`)
 
   return parseResponse<FahrzeugBelegung[]>(response, 'Die Belegung konnte nicht geladen werden.')
 }

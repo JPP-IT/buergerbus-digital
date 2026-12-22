@@ -38,7 +38,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     {
         var driver = await api.ClientAsync(TestAccounts.FahrerA);
 
-        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(TestData.FirstDay, TestData.LastDay));
 
         Assert.NotNull(rides);
         Assert.Contains(rides, ride => ride.Id == api.Data.RideA1);
@@ -52,7 +52,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
         var guest = await api.ClientAsync(TestAccounts.GastA);
 
         // The same answer for ids that do not exist, otherwise guests could count rides and passengers.
-        foreach (var path in new[] { "/api/v1/rides", $"/api/v1/rides/{api.Data.RideA1}", "/api/v1/rides/999999" })
+        foreach (var path in new[] { CalendarPaths.Rides(TestData.FirstDay), $"/api/v1/rides/{api.Data.RideA1}", "/api/v1/rides/999999" })
         {
             using var response = await guest.GetAsync(path);
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

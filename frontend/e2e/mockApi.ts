@@ -352,11 +352,20 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
-    if (key === 'GET /api/v1/rides') return json(route, rides)
+    // F10: only what lies in the days asked for, both included.
+    const from = searchParams.get('from') ?? ''
+    const to = searchParams.get('to') ?? ''
+    if (key === 'GET /api/v1/rides') {
+      if (!from || !to) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
+      return json(route, rides.filter(entry => entry.datum.slice(0, 10) <= to && (entry.datumBis ?? entry.datum).slice(0, 10) >= from))
+    }
     if (key === 'GET /api/v1/drivers') return json(route, drivers)
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
     if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
-    if (key === 'GET /api/v1/vehicles/occupancy') return json(route, state.occupancy)
+    if (key === 'GET /api/v1/vehicles/occupancy') {
+      if (!from) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
+      return json(route, state.occupancy.filter(entry => (!to || entry.von.slice(0, 10) <= to) && entry.bis > `${from}T00:00:00`))
+    }
 
     if (key === 'GET /api/v1/rental-requests' && role === 'disponent') return json(route, state.rentalRequests)
     if (key === 'GET /api/v1/rental-requests/mine' && role === 'gast') return json(route, state.rentalRequests)

@@ -5,6 +5,7 @@ import { getFahrzeugBelegung, getFahrzeuge } from '../../../services/fahrzeugApi
 import { sendRentalRequest } from '../../../services/rentalRequestApi'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../../../types/FahrzeugBelegung'
+import { toDateKey } from '../../dashboard/utils/dateUtils'
 import {
   createRentalRequestForm, describePeriods, findFormError, findOccupancyOfDays, findTakenPeriods, maxPersons,
   rentableVehicles, toRentalRequestInput, type RentalRequestForm,
@@ -33,7 +34,7 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
   useEffect(() => {
     let isActive = true
     // Loaded anew, because the calendar behind the dialog may be hours old.
-    void Promise.all([getFahrzeuge(), getFahrzeugBelegung()])
+    void Promise.all([getFahrzeuge(), getFahrzeugBelegung({ from: toDateKey(new Date()) })])
       .then(([loaded, taken]) => {
         if (!isActive) return
         const rentable = rentableVehicles(loaded)
