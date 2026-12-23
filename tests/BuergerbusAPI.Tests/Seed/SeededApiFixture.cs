@@ -137,6 +137,24 @@ public sealed class SeededApiFixture : IAsyncLifetime
         return initiative.Id;
     });
 
+    // Until a request waits for a lock of the given test. On a busy machine a fixed pause can be over before it does.
+    internal static async Task SomebodyWaitsAsync(AppDbContext db)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var waiting = await db.Database.SqlQuery<long>($"""
+                SELECT COUNT(*) FROM information_schema.INNODB_TRX trx
+                JOIN information_schema.PROCESSLIST client ON client.ID = trx.trx_mysql_thread_id
+                WHERE trx.trx_state = 'LOCK WAIT' AND client.DB = DATABASE()
+                """).ToListAsync();
+            if (waiting[0] > 0)
+                return;
+            await Task.Delay(150);
+        }
+
+        Assert.Fail("No request waits for the lock.");
+    }
+
     // Mails are only queued in the outbox during tests; nothing is sent.
     internal async Task<string> ReadLatestMailAsync(string recipient)
     {

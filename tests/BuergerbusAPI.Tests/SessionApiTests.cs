@@ -275,7 +275,7 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
             await using var other = await db.Database.BeginTransactionAsync();
             await db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
             var waiting = laptop.PutAsJsonAsync($"/api/v1/users/{id}/roles", new UpdateRolesRequest([AuthUtils.AdminRole, AuthUtils.DisponentRole], null));
-            Assert.NotSame(waiting, await Task.WhenAny(waiting, Task.Delay(500)));
+            await SeededApiFixture.SomebodyWaitsAsync(db);
             if (copiedCookie)
                 Assert.Null(await RenewAsync(copied));
             else
