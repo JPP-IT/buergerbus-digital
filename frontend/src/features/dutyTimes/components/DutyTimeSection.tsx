@@ -25,6 +25,7 @@ export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionPr
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState('')
   const addButton = useRef<HTMLButtonElement>(null)
+  const submitButton = useRef<HTMLButtonElement>(null)
   const isDone = useRef(false)
 
   const load = useCallback(async () => {
@@ -80,6 +81,8 @@ export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionPr
       setError(missing)
       return
     }
+    // Sent with Enter from a field, which is locked now and would lose the focus.
+    submitButton.current?.focus()
     if (await send(() => createDutyTimes(driverId, input), 'Die Dienstzeit wurde eingetragen.')) close()
   }
 
@@ -102,12 +105,15 @@ export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionPr
           onSubmit={(event) => { event.preventDefault(); if (!isSending) void save(form) }}
           className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
         >
-          <DutyTimeFormFields form={form} onChange={(changes) => setForm({ ...form, ...changes })} />
+          {/* The answer belongs to what was sent, so nothing changes until it is there. */}
+          <fieldset disabled={isSending} className="min-w-0">
+            <DutyTimeFormFields form={form} onChange={(changes) => setForm({ ...form, ...changes })} />
+          </fieldset>
           {errorMessage}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <button type="button" onClick={close} className={ui.secondaryButton}>Abbrechen</button>
+            <button type="button" disabled={isSending} onClick={close} className={ui.secondaryButton}>Abbrechen</button>
             {/* While sending only marked, so that the focus stays on it. */}
-            <button type="submit" aria-disabled={isSending || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
+            <button ref={submitButton} type="submit" aria-disabled={isSending || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
               {isSending ? 'Wird gespeichert …' : 'Dienstzeit speichern'}
             </button>
           </div>

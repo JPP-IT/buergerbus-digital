@@ -196,6 +196,30 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
         }
     }
 
+    [MariaDbFact]
+    [Trait("Anforderung", "F04")]
+    public async Task AnAbsenceCanBeChangedWhileItIsBeingDeleted()
+    {
+        var disposition = await LoginWithRolesAsync(AuthUtils.DisponentRole);
+        var driver = await LoginWithRolesAsync(AuthUtils.FahrerRole);
+        var driverId = await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == driver.Id).Select(item => item.Id).SingleAsync());
+        var day = DateTime.Today.AddDays(1);
+
+        for (var round = 0; round < 15; round++)
+        {
+            using var added = await driver.Client.PostAsJsonAsync($"/api/v1/drivers/{driverId}/absences", new SaveAbwesenheitRequest(day, day.AddDays(1), AbwesenheitsArt.Urlaub));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, added);
+            var url = $"/api/v1/absences/{(await added.Content.ReadFromJsonAsync<AbwesenheitDto>())!.Id}";
+
+            var statuses = await AtOnceAsync(2, index => index == 0
+                ? disposition.Client.DeleteAsync(url)
+                : driver.Client.PutAsJsonAsync(url, new SaveAbwesenheitRequest(day, day.AddDays(2), AbwesenheitsArt.Urlaub)));
+
+            Assert.Equal(HttpStatusCode.NoContent, statuses[0]);
+            Assert.True(statuses[1] is HttpStatusCode.OK or HttpStatusCode.NotFound, $"unexpected answer {statuses[1]}");
+        }
+    }
+
     private static async Task<List<HttpStatusCode>> AtOnceAsync(int count, Func<int, Task<HttpResponseMessage>> send)
     {
         var responses = await Task.WhenAll(Enumerable.Range(0, count).Select(send));

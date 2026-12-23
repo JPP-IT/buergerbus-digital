@@ -1977,6 +1977,7 @@ test.describe('F04 absences', () => {
     await page.keyboard.press('Escape')
     await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('Die Telefonnummer darf nur Ziffern')
+    await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
     await expect(dialog.getByLabel('Ort')).toHaveValue('Neustadt')
     await expectMobileLayout(page)
 
@@ -2105,7 +2106,69 @@ test.describe('F04 absences', () => {
     await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
     await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
     await expect(open).toBeDisabled()
+    // The button cannot take the focus back.
+    await expect(page.getByText('0 von 1 angezeigt')).toBeFocused()
   })
+
+  test('a late answer about a driver does not close the dialog of the next one', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    await page.route(url => url.pathname === '/api/v1/users/4', route => route.fulfill({ json: driver }))
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/drivers/7', async route => { await isAnswered; await route.fallback() })
+    await page.goto('/fahrerinfos')
+    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await open.click()
+    const first = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await first.getByLabel('Telefonnummer').fill('0987 654321')
+    await first.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await first.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('checkbox', { name: 'Max Albrecht auswählen' }).check()
+    await open.click()
+    const next = page.getByRole('dialog', { name: 'Profil von Max Albrecht bearbeiten' })
+    await next.getByLabel('Ort').fill('Neustadt')
+    answer()
+    // It was saved all the same, so the list shows it.
+    await expect(page.getByText('0987 654321').filter({ visible: true })).toBeVisible()
+    await expect(next.getByLabel('Ort')).toHaveValue('Neustadt')
+  })
+
+  for (const { kind, save, path } of [
+    { kind: 'Abwesenheit', save: 'Abwesenheit speichern', path: '/api/v1/drivers/7/absences' },
+    { kind: 'Dienstzeit', save: 'Dienstzeit speichern', path: '/api/v1/drivers/7/duty-times' },
+  ]) {
+    test(`nothing changes in the form while it is being saved, ${kind}`, { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      let answer = () => {}
+      const isAnswered = new Promise<void>(resolve => { answer = resolve })
+      await page.route(url => url.pathname === path, async route => {
+        if (route.request().method() === 'POST') await isAnswered
+        await route.fallback()
+      })
+      await page.goto('/profil')
+      const form = page.getByRole('form', { name: `${kind} eintragen` })
+      await page.getByRole('button', { name: `${kind} eintragen` }).click()
+      if (kind === 'Abwesenheit') {
+        await form.getByLabel('Art').selectOption('Urlaub')
+        await form.getByLabel('Datum von').fill(dayFromToday(3))
+      } else {
+        await form.getByRole('button', { name: 'Samstag' }).click()
+        await form.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+        await form.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
+      }
+      await form.getByRole('button', { name: save }).click()
+
+      const sending = form.getByRole('button', { name: 'Wird gespeichert …' })
+      await expect(sending).toBeFocused()
+      await expect(form.getByRole('button', { name: 'Abbrechen' })).toBeDisabled()
+      await expect(kind === 'Abwesenheit' ? form.getByLabel('Art') : form.getByLabel('Uhrzeit von: Stunde')).toBeDisabled()
+      answer()
+      await expect(page.getByRole('button', { name: `${kind} eintragen` })).toBeFocused()
+    })
+  }
 
   test('a driver enters and deletes duty times in the own profile', { tag: '@F04' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })

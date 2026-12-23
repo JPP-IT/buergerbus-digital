@@ -100,9 +100,10 @@ public static class FahrerEndpoints
             user.Ort = DriverProfileRules.Clean(request.Ort);
 
             // The own profile shows the remark of the account and writes it to both when saved. So a new remark goes to
-            // both here as well, and an unchanged one leaves the account alone.
+            // both here as well, and an unchanged one leaves the account alone. One from before the person became a driver
+            // is only in the account, and the dialog shows it, so it can be cleared too.
             var remark = DriverProfileRules.Clean(request.Bemerkung);
-            if (remark != driver.Bemerkung)
+            if (remark != driver.Bemerkung || (driver.Bemerkung is null && remark != user.Bemerkung))
             {
                 driver.Bemerkung = remark;
                 driver.GeaendertAm = DateTime.UtcNow;
