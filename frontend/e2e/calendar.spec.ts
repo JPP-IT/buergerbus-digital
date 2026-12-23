@@ -7,7 +7,7 @@ import { buildRides, dayFromToday, mockApi, ride, today, type MockApi } from './
 import { expectReadable } from './readability'
 
 // F10: month, week and day of the calendar, the plan of a day and its printout, on a phone and on a desktop screen
-// (see the projects in playwright.config.ts).
+// (see the projects in playwright.config.ts). F11: who can save which rides as a calendar file.
 
 const OWN_RIDE = 'Arztfahrt und Einkauf mit Rückfahrt'
 

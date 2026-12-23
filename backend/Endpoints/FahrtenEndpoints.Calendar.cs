@@ -120,17 +120,21 @@ public static partial class FahrtenEndpoints
         // the clocks. Calendars would each read it their own way.
         var start = RideTimes.AddMinutes(overview.Startzeit, 0);
         var end = RideTimes.AddMinutes(overview.GeplantesEnde ?? start, 0);
+        var isEstimated = overview.Endzeit is null;
         // An appointment has to end after its start. Only older data can still break this rule, for example with a
         // departure in the skipped hour.
         if (end <= start)
+        {
             end = RideTimes.AddMinutes(start, defaultDurationMinutes);
+            isEstimated = true;
+        }
 
         string?[] description =
         [
             vehicle is null ? null : $"Fahrzeug: {vehicle}",
             string.IsNullOrWhiteSpace(overview.Tour) ? null : $"Tour: {overview.Tour}",
             IsRentalRide(overview.Fahrttyp) ? null : $"Fahrgäste: {overview.AnzahlFahrgaeste}",
-            overview.Endzeit.HasValue ? null : "Das Ende ist geschätzt.",
+            isEstimated ? "Das Ende ist geschätzt." : null,
             $"Stand {RideTimes.ToLocal(nowUtc):dd.MM.yyyy, HH:mm} Uhr. Spätere Änderungen stehen nur in Bürgerbus Digital."
         ];
 
