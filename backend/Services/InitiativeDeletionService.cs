@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Endpoints;
@@ -9,6 +10,7 @@ namespace BuergerbusAPI.Services;
 public class InitiativeDeletionService
 {
     private const string DefaultInitiativeName = "Default";
+    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(10);
 
     private readonly AppDbContext db;
     private readonly AuditService audit;
@@ -101,16 +103,22 @@ public class InitiativeDeletionService
         var initiativeId = initiative.Id;
         var defaultInitiativeId = defaultInitiative.Id;
 
-        await FahrtenEndpoints.LockRidesAsync(db,
-            ride => ride.InitiativeId == initiativeId || ride.Fahrzeug!.InitiativeId == initiativeId
-                || ride.Teilnehmer.Any(passenger => passenger.Fahrgast!.InitiativeId == initiativeId),
-            async () =>
+        var waiting = Stopwatch.StartNew();
+        while (!await TryLockAsync(initiativeId, cancellationToken))
+        {
+            if (!await db.Initiativen.AnyAsync(item => item.Id == initiativeId, cancellationToken))
             {
-                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE InitiativeId = {initiativeId} ORDER BY Id FOR UPDATE", cancellationToken);
-                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrzeuge WHERE InitiativeId = {initiativeId} ORDER BY Id FOR UPDATE", cancellationToken);
-                // Waits for accounts that are being assigned, and new ones wait for the deletion.
-                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {initiativeId} FOR UPDATE", cancellationToken);
-            });
+                return (false, "Initiative wurde nicht gefunden.");
+            }
+
+            if (waiting.Elapsed > LongestWait)
+            {
+                return (false, "Die Initiative wird gerade bearbeitet. Bitte versuche es gleich noch einmal.");
+            }
+
+            await Task.Delay(50, cancellationToken);
+        }
+
         await using var transaction = db.Database.CurrentTransaction!;
 
         try
@@ -184,6 +192,50 @@ public class InitiativeDeletionService
         {
             await transaction.RollbackAsync(cancellationToken);
             throw;
+        }
+    }
+
+    // Begins the transaction and locks everything that belongs to the initiative, the initiative itself last. Whoever
+    // changes something of it needs the own account and the initiative for the entry in the log, some of them the
+    // initiative first. So the deletion does not wait for it while it holds the accounts, but lets everything go.
+    private async Task<bool> TryLockAsync(int initiativeId, CancellationToken cancellationToken)
+    {
+        var isLocked = false;
+        await FahrtenEndpoints.LockRidesAsync(db,
+            ride => ride.InitiativeId == initiativeId || ride.Fahrzeug!.InitiativeId == initiativeId
+                || ride.Teilnehmer.Any(passenger => passenger.Fahrgast!.InitiativeId == initiativeId),
+            async () =>
+            {
+                await LockEachAsync(db.Fahrgaeste.Where(item => item.InitiativeId == initiativeId).Select(item => item.Id), id => $"SELECT Id FROM Fahrgaeste WHERE Id = {id} FOR UPDATE");
+                await LockEachAsync(db.Fahrzeuge.Where(item => item.InitiativeId == initiativeId).Select(item => item.Id), id => $"SELECT Id FROM Fahrzeuge WHERE Id = {id} FOR UPDATE");
+                await LockEachAsync(db.Zieladressen.Where(item => item.InitiativeId == initiativeId).Select(item => item.Id), id => $"SELECT Id FROM Zieladressen WHERE Id = {id} FOR UPDATE");
+                // As when deleting an account, which takes its requests with it. Accounts are not assigned meanwhile either.
+                await UserEndpoints.LockAccountRulesAsync(db);
+                if (await FindRemainingAccountsAsync(initiativeId, cancellationToken) is not null)
+                {
+                    // Nothing will be deleted, so nobody else has to wait.
+                    isLocked = true;
+                    return;
+                }
+
+                await LockEachAsync(db.Mietanfragen.Where(item => item.InitiativeId == initiativeId).Select(item => item.Id), id => $"SELECT Id FROM Mietanfragen WHERE Id = {id} FOR UPDATE");
+                await LockEachAsync(db.Benutzer.Where(item => item.InitiativeId == initiativeId).Select(item => item.Id), id => $"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
+                isLocked = (await db.Database.SqlQuery<int>($"SELECT Id FROM Initiativen WHERE Id = {initiativeId} FOR UPDATE SKIP LOCKED").ToListAsync(cancellationToken)).Count > 0;
+            });
+        if (!isLocked)
+        {
+            await db.Database.RollbackTransactionAsync(cancellationToken);
+        }
+
+        return isLocked;
+
+        // One by one: whoever deletes or moves one of them holds it first and then its place in the index of the initiative.
+        async Task LockEachAsync(IQueryable<int> ids, Func<int, FormattableString> query)
+        {
+            foreach (var id in await ids.Order().ToListAsync(cancellationToken))
+            {
+                await db.Database.ExecuteSqlAsync(query(id), cancellationToken);
+            }
         }
     }
 

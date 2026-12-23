@@ -278,8 +278,24 @@ public static class AuthEndpoints
             var verificationResult = passwordHasher.VerifyHashedPassword(user, user.PasswortHash, currentPassword);
             if (verificationResult == PasswordVerificationResult.Failed)
             {
-                await audit.WriteAsync("password_changed", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "wrong_password" });
-                return Results.BadRequest("Aktuelles Passwort ist falsch.");
+                return await RejectPasswordAsync();
+            }
+
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            // As in reset-password: first the account, then its links and sessions.
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {user.Id} FOR UPDATE");
+            // Meanwhile the password can have been replaced, or the login has ended, for example because the initiative is gone.
+            var stored = await db.Benutzer.AcrossInitiatives().AsNoTracking().Where(u => u.Id == user.Id)
+                .Select(u => new { u.PasswortHash, u.AuthVersion }).FirstOrDefaultAsync();
+            if (stored is not null && stored.PasswortHash != user.PasswortHash)
+            {
+                await transaction.RollbackAsync();
+                return await RejectPasswordAsync();
+            }
+
+            if (stored?.AuthVersion != user.AuthVersion)
+            {
+                return Results.Unauthorized();
             }
 
             user.PasswortHash = passwordHasher.HashPassword(user, newPassword);
@@ -290,8 +306,15 @@ public static class AuthEndpoints
 
             await db.SaveChangesAsync();
             await audit.WriteAsync("password_changed", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
+            await transaction.CommitAsync();
 
             return Results.Ok(new ChangePasswordResponse("Passwort wurde erfolgreich geändert."));
+
+            async Task<IResult> RejectPasswordAsync()
+            {
+                await audit.WriteAsync("password_changed", "Benutzer", "failed", user.Id, user.Id.ToString(), user.InitiativeId, new { reason = "wrong_password" });
+                return Results.BadRequest("Aktuelles Passwort ist falsch.");
+            }
         })
         .Accepts<ChangePasswordRequest>("application/json")
         .Produces<ChangePasswordResponse>(StatusCodes.Status200OK)

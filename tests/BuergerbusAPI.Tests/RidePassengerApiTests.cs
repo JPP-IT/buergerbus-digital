@@ -283,6 +283,27 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "nicht zur Initiative", await admin.PutAsJsonAsync($"/api/v1/participants/{ride.Teilnehmer[0].Id}", ofAnotherInitiative));
     }
 
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task ANewRegularPassengerIsInTheLogWhicheverFormAddsIt()
+    {
+        static CreateFahrtTeilnehmerDto NewRegular(string firstName) => Passenger(firstName) with { AlsStammgastSpeichern = true };
+
+        var ride = await CreateRideAsync(NewRegular("Anna"), Passenger("Bert"));
+        await AssertAddedInTheLogAsync([ride.Teilnehmer[0].FahrgastId]);
+
+        ride = await SaveAsync(Edit(ride) with { Teilnehmer = [.. Edit(ride).Teilnehmer, NewRegular("Cora")] }, ride.Id);
+        await AssertAddedInTheLogAsync([ride.Teilnehmer[2].FahrgastId]);
+
+        ride = await ReadAnswerAsync(await AddAsync(ride.Id, NewRegular("Dora")));
+        await AssertAddedInTheLogAsync([ride.Teilnehmer[3].FahrgastId]);
+
+        ride = await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[1].Id, Edit(ride.Teilnehmer[1]) with { AlsStammgastSpeichern = true }));
+        ride = await SaveAsync(Edit(ride), ride.Id);
+        Assert.Equal(4, ride.Teilnehmer.Count);
+        await AssertAddedInTheLogAsync(ride.Teilnehmer.Select(passenger => passenger.FahrgastId));
+    }
+
     // The cleanup skips passengers it has already made anonymous.
     [MariaDbFact]
     public async Task NewPersonalDataOfAnAnonymousPassengerIsCleanedUpAgain()
@@ -1270,7 +1291,8 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
             ("PassengerRemoved", () => RemoveAsync(ride.Teilnehmer[1].Id))
         ];
 
-        foreach (var (action, call) in calls)
+        // First without the entry of the new regular passenger, then without the one of the ride.
+        foreach (var (action, call) in calls.Prepend(("Created", calls[0].Call)))
         {
             using var response = await api.WithoutLogEntryAsync(action, call);
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);

@@ -136,6 +136,32 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
                 $"/api/v1/users/{id}", new Dictionary<string, object?> { ["username"] = $"Test {id}", ["aktiv"] = false });
     }
 
+    // The entry in the log needs the own account too, which the other one is just changing.
+    [MariaDbTheory]
+    [InlineData("")]
+    [InlineData("/initiative")]
+    public async Task TwoAdminsCanChangeEachOtherAtOnce(string what)
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var first = await LoginWithRolesAsync(AuthUtils.AdminRole);
+            var second = await LoginWithRolesAsync(AuthUtils.AdminRole);
+
+            var statuses = await AtOnceAsync(2, index => index == 0 ? ChangeAsync(first.Client, second.Id) : ChangeAsync(second.Client, first.Id));
+
+            // Moved to another initiative, the slower one can already have to log in again.
+            Assert.All(statuses, status => Assert.True(status == HttpStatusCode.OK || (what != "" && status == HttpStatusCode.Unauthorized), $"unexpected answer {status}"));
+        }
+
+        async Task<HttpResponseMessage> ChangeAsync(HttpClient client, int id)
+        {
+            var name = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.Nutzername).SingleAsync());
+            return await client.PutAsJsonAsync($"/api/v1/users/{id}{what}", what == ""
+                ? new Dictionary<string, object?> { ["username"] = name, ["ort"] = "Musterstadt" }
+                : new Dictionary<string, object?> { ["initiativeId"] = api.Data.InitiativeB });
+        }
+    }
+
     private static async Task<List<HttpStatusCode>> AtOnceAsync(int count, Func<int, Task<HttpResponseMessage>> send)
     {
         var responses = await Task.WhenAll(Enumerable.Range(0, count).Select(send));

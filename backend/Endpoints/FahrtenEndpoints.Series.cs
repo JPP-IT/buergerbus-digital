@@ -127,7 +127,7 @@ public static partial class FahrtenEndpoints
                     ApplyStatus(ride);
                     if (rides.Count == 0)
                     {
-                        await db.SaveChangesAsync();
+                        await SaveWithNewRegularsAsync(db, audit, userId);
                         regulars.Remember(passengers, applied);
                     }
 
@@ -258,7 +258,7 @@ public static partial class FahrtenEndpoints
                     ApplyStatus(ride);
                     if (ride == anchor)
                     {
-                        await db.SaveChangesAsync();
+                        await SaveWithNewRegularsAsync(db, audit, userId);
                         regulars.Remember(passengers, applied);
                     }
                 }

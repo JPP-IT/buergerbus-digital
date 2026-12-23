@@ -59,7 +59,10 @@ Datenbank. Eine kürzere Frist braucht keine Rückfrage. Jeder Stammgast, der so
 - **Nachweise:** Einträge `SETTINGS_CHANGED` und `RETENTION_CLEANUP` belegen, wer eine Frist geändert hat und
   was gelöscht wurde. Dazu zählen die früheren Einträge `EMAIL_SETTINGS_CHANGED` bestehender Installationen, die
   nur die Feldnamen nennen. Sie alle bleiben unabhängig von der Frist für das Änderungsprotokoll 3650 Tage. Eine
-  Änderung und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung schreibt keinen.
+  geänderte Einstellung und ihr Nachweis werden gemeinsam gespeichert oder gar nicht; Speichern ohne Änderung
+  schreibt keinen. Der Nachweis eines Löschlaufs entsteht erst an dessen Ende, siehe [Ablauf](#ablauf).
+- **Konten im Änderungsprotokoll:** Einträge zu einem Konto nennen den Benutzernamen. Er bleibt bis zum Ende der Frist für
+  das Änderungsprotokoll, auch wenn das Konto vorher gelöscht wird.
 - **Verkürzen:** Die Einstellungsseite vergleicht vor dem Speichern mit den Werten auf dem Server und fragt nach,
   wenn eine Frist kürzer wird. Gespeichert wird genau das, was die Rückfrage nennt.
 - **Zwischenspeicher:** Einstellungsseite, Nachweis und Löschlauf lesen die Fristen direkt aus der Datenbank,
@@ -72,13 +75,15 @@ Initiativen hinweg in Schritten über den Primärschlüssel: höchstens 1000 Ein
 Benachrichtigungen kommen deren Empfänger dazu. So sperrt auch ein großer Rückstand (z. B. beim ersten Lauf
 nach einer Übernahme) keine Tabelle lange.
 
-Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
-Änderungsprotokoll. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
+Ein Lauf, der etwas gelöscht hat, schreibt an seinem Ende `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
+Änderungsprotokoll, nicht zusammen mit der einzelnen Löschung. Ist die Datenbank dann nicht erreichbar oder stürzt die
+Anwendung vorher ab, fehlt dieser Nachweis. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
 `failure` und nennt sie unter `failed`. Nach einem Fehler folgt der nächste Lauf nach einer Stunde, dann nach
 jeweils der doppelten Zeit bis höchstens einen Tag (`DailyRun`). Wird die Anwendung mitten im Lauf
 beendet, lautet das Ergebnis `cancelled`. Gezählt wird immer, was schon endgültig gelöscht ist.
 
-Den gleichen Nachweis schreibt die Anonymisierung der einmaligen Fahrgäste, sobald ein Lauf jemanden anonymisiert hat:
+Den gleichen Nachweis schreibt die Anonymisierung der einmaligen Fahrgäste am Ende eines Laufs, wenn er jemanden
+anonymisiert hat oder es bei einer Fahrt nicht ging (Ergebnis `failure`, auch ohne anonymisierte Fahrgäste):
 `temporaryParticipants` ist ihre Anzahl, `failedRides` die Zahl der Fahrten, bei denen es nicht ging. Hat ein Admin den
 Lauf von Hand gestartet, steht das Konto dabei.
 

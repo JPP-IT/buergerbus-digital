@@ -265,7 +265,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Öffentliche Seiten              | Seiten sind ohne Login erreichbar  | ⬜       |           |
 | Löschfrist verkürzen            | Rückfrage nennt alten und neuen Wert, gespeichert wird erst nach dem Bestätigen | ⬜ | |
 | Stammgast, Zieladresse, Wartung oder Schaden ändern | Im Änderungsprotokoll stehen Konto, Zeitpunkt und die geänderten Felder, aber nicht ihr Inhalt | ⬜ | |
-| Löschfrist im Änderungsprotokoll | Eintrag `SETTINGS_CHANGED` zeigt das Feld mit altem und neuem Wert | ⬜ | |
+| Löschfrist im Änderungsprotokoll | Im Bereich „Einstellungen“ zeigt der Eintrag `SETTINGS_CHANGED` das Feld mit altem und neuem Wert | ⬜ | |
 
 ---
 

@@ -153,6 +153,63 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.Equal(before, await ChecksumAsync("Benutzer"));
     }
 
+    // For example from a list that was opened before somebody else assigned it.
+    [MariaDbFact]
+    [Trait("Anforderung", "F14")]
+    public async Task AssigningTheInitiativeAnAccountAlreadyHasIsNotInTheLog()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var (id, _) = await api.CreateExtraAccountAsync();
+
+        foreach (var initiative in new[] { api.Data.InitiativeA, api.Data.InitiativeB, api.Data.InitiativeB })
+        {
+            using var response = await admin.PutAsJsonAsync($"/api/v1/users/{id}/initiative", new UpdateInitiativeRequest(initiative));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        }
+
+        Assert.Equal(1, await api.WithDbAsync(db => db.AuditLogs.CountAsync(entry => entry.Action == "InitiativeAssigned" && entry.EntityId == id.ToString())));
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "F01")]
+    public async Task ANewPasswordIsNotStoredWithoutItsEntry()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        using var client = await api.LoginAsync(email, SeededApiFixture.Password);
+        var before = (await ChecksumAsync("Benutzer"), await ChecksumAsync("RefreshSessions"));
+
+        await RefusedAsync("password_changed", ChangeAsync);
+
+        Assert.Equal(before, (await ChecksumAsync("Benutzer"), await ChecksumAsync("RefreshSessions")));
+        // The account is as before, so the same form works now.
+        await ChangeAsync();
+        Assert.Equal("success", Assert.Single(await api.WithDbAsync(db => db.AuditLogs
+            .Where(entry => entry.Action == "password_changed" && entry.EntityId == id.ToString()).Select(entry => entry.Result).ToListAsync())));
+
+        async Task ChangeAsync()
+        {
+            using var response = await client.PostAsJsonAsync("/api/v1/auth/change-password", new ChangePasswordRequest(SeededApiFixture.Password, "Own new password 1!"));
+            response.EnsureSuccessStatusCode();
+        }
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "F01")]
+    public async Task AnInvitationIsNotSentAgainWithoutItsEntry()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var (id, _, _) = await api.InviteAsync();
+        var before = (await ChecksumAsync("PasswordResetTokens"), await ChecksumAsync("EmailOutbox"));
+
+        await RefusedAsync("InvitationSentAgain", async () =>
+        {
+            using var response = await admin.PostAsync($"/api/v1/users/{id}/invitation", null);
+            response.EnsureSuccessStatusCode();
+        });
+
+        Assert.Equal(before, (await ChecksumAsync("PasswordResetTokens"), await ChecksumAsync("EmailOutbox")));
+    }
+
     [MariaDbFact]
     [Trait("Anforderung", "F02")]
     public async Task ARegularPassengerThatBecomesInactiveByItselfIsInTheLog()

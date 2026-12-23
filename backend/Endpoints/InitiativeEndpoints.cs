@@ -79,6 +79,11 @@ public static class InitiativeEndpoints
 
         static async Task<IResult> UpdateInitiative(int id, UpdateInitiativeDetailsRequest request, HttpContext httpContext, AppDbContext db, AuditService audit)
         {
+            // The entry in the log needs both. In this order neither two admins who save the same initiative wait for each
+            // other nor somebody who is just changing this account.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {AuthUtils.GetUserId(httpContext.User)} LOCK IN SHARE MODE");
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {id} FOR UPDATE");
             var entity = await db.Initiativen.FirstOrDefaultAsync(i => i.Id == id);
             if (entity is null)
             {
@@ -111,6 +116,7 @@ public static class InitiativeEndpoints
             }
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Ok(new InitiativeDetailsDto(
                 entity.Id,
@@ -211,6 +217,7 @@ public static class InitiativeEndpoints
 
             // Waits for a ride that is being planned with this driver, see RideOccupancyService.LockDriverAsync.
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await UserEndpoints.LockAccountRulesAsync(db);
             await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
@@ -252,8 +259,12 @@ public static class InitiativeEndpoints
                 user.AuthVersion++;
             }
 
+            if (previousInitiativeId != initiative.Id)
+            {
+                audit.Add("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
+            }
+
             await db.SaveChangesAsync();
-            await audit.WriteAsync("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
             await transaction.CommitAsync();
 
             return Results.Ok(new InitiativeDto(initiative.Id, initiative.Name));
