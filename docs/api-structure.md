@@ -145,6 +145,7 @@ Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle
 - Wer im Fahrtformular als Stammgast gespeichert wird, hat denselben Eintrag `Created` wie unter `/api/v1/passengers`, bei einer Serie nur einmal.
 - Was zusammen mit einem Fahrzeug oder einer Initiative gelöscht wird, hat keinen eigenen Eintrag, zum Beispiel Wartungen und Schäden. Das gilt auch für Admin-Konten, die dabei zur Initiative „Default“ wechseln.
 - Ein neues Feld erscheint von selbst, zunächst unter seinem technischen Namen. Die Bezeichnung dafür steht in `FieldNames` (`AuditService`). `ChangeLogApiTests` geht alle Arten durch.
+- `result` ist bei Erfolg `success`, bei einem Fehler `failed` oder `failure`, jeweils ohne feste Großschreibung. Die Oberfläche zeigt Erfolg grün, Fehler rot und alles andere gelb, zum Beispiel `retry` (Mail wird noch einmal versucht) oder `cancelled` (Löschlauf abgebrochen).
 - Fahrten haben zusätzlich einen Verlauf mit Werten, siehe nächster Abschnitt.
 
 ## Mehrere Personen gleichzeitig (F13)
