@@ -6,7 +6,7 @@ import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 import { describeShorterPeriods, inactivePassengerField, retentionFields } from '../features/settings/retention'
 import { getSettings, getVersion, saveSettings, type Settings } from '../services/settingsApi'
 
-const fieldClass = 'mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15'
+const fieldClass = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15'
 const rideDuration = { key: 'defaultRideDurationMinutes', label: 'Standardfahrtdauer (Minuten)', min: 15, max: 1440 } as const
 const outside = (value: number, min: number, max: number) => !Number.isInteger(value) || value < min || value > max
 const fieldId = (key: string) => `einstellung-${key}`

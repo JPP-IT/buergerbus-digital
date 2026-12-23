@@ -65,7 +65,7 @@ export function PassengerFormDialog({
             type="button"
             onClick={onClose}
             disabled={isSaving}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
             aria-label={closeLabel}
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -111,7 +111,7 @@ export function PassengerFormDialog({
                 autoComplete={NO_AUTOFILL}
                 value={form.adresse ?? ''}
                 onChange={(event) => onFieldChange('adresse', event.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
               />
             </div>
 
@@ -122,7 +122,7 @@ export function PassengerFormDialog({
                 autoComplete={NO_AUTOFILL}
                 value={form.email ?? ''}
                 onChange={(event) => onFieldChange('email', event.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
               />
             </div>
 
@@ -133,7 +133,7 @@ export function PassengerFormDialog({
                 autoComplete={NO_AUTOFILL}
                 value={form.telefonnummer ?? ''}
                 onChange={(event) => onFieldChange('telefonnummer', event.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
               />
             </div>
 
@@ -144,7 +144,7 @@ export function PassengerFormDialog({
                 autoComplete={NO_AUTOFILL}
                 value={form.festnetznummer ?? ''}
                 onChange={(event) => onFieldChange('festnetznummer', event.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
               />
             </div>
 
@@ -155,7 +155,7 @@ export function PassengerFormDialog({
                 autoComplete={NO_AUTOFILL}
                 value={form.handynummer ?? ''}
                 onChange={(event) => onFieldChange('handynummer', event.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
               />
             </div>
 
@@ -165,7 +165,7 @@ export function PassengerFormDialog({
                 type="date"
                 value={form.letzteNutzung ?? ''}
                 readOnly
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-3 text-sm text-slate-500 sm:py-2"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-3 text-sm text-slate-500 sm:py-2"
               />
               <p className="mt-1 text-xs text-slate-500">Wird automatisch durch Fahrten aktualisiert.</p>
             </div>
@@ -175,7 +175,7 @@ export function PassengerFormDialog({
               <select
                 value={form.aktiv ?? 'true'}
                 onChange={(event) => onFieldChange('aktiv', event.target.value as 'true' | 'false')}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 h-12.5 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:h-11 sm:py-2"
               >
                 <option value="true">Ja</option>
                 <option value="false">Nein</option>
@@ -188,7 +188,7 @@ export function PassengerFormDialog({
                 <select
                   value={form.initiativeId ?? ''}
                   onChange={(event) => onFieldChange('initiativeId', event.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                  className="mt-1 h-12.5 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:h-11 sm:py-2"
                 >
                   <option value="" disabled>
                     {'Bitte w\u00e4hlen'}
@@ -204,7 +204,7 @@ export function PassengerFormDialog({
                   type="text"
                   value={nonAdminInitiativeName}
                   disabled
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm text-slate-700 sm:py-2"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm text-slate-700 sm:py-2"
                 />
               )}
             </div>

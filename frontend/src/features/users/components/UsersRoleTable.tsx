@@ -118,8 +118,8 @@ function UsersRoleTable({
           type="button"
           onClick={() => toggleRole(user.id, role.name)}
           disabled={!canManageUser || savingUserId === user.id || (isDisponent && isAdminRole)}
-          className={`rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 ${
-            isMobile ? 'min-h-11 whitespace-normal text-left leading-snug' : 'shrink-0'
+          className={`min-h-11 rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 ${
+            isMobile ? 'whitespace-normal text-left leading-snug' : 'shrink-0'
           } ${
             isSelected
               ? getRoleSelectedClass(role.name)
@@ -327,11 +327,11 @@ function UsersRoleTable({
                     <td className="truncate px-2 py-3 text-slate-700">{user.id}</td>
                     <td className="truncate px-2 py-3 text-slate-700">{user.username}</td>
                     <td className="truncate px-2 py-3 text-slate-700">{user.email}</td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2">
                       <select
                         value={user.initiative?.id ?? ''}
                         onChange={(event) => onInitiativeChange(user.id, event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                         disabled={!canManageUser || initiatives.length === 0 || isDisponent}
                       >
                         <option value="">Keine Initiative</option>
@@ -345,15 +345,15 @@ function UsersRoleTable({
                     <td className="px-2 py-3">
                       <div className="flex flex-col items-start gap-2">
                         {renderAccountStatus(user)}
-                        {renderInvitationButton(user, canManageUser, 'rounded-xl px-3 py-1 text-left text-xs')}
+                        {renderInvitationButton(user, canManageUser, 'min-h-11 rounded-xl px-3 py-1 text-left text-xs')}
                       </div>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2">
                       <div className="flex flex-nowrap gap-2 overflow-x-auto">
                         {renderRoleButtons(user, canManageUser)}
                       </div>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2">
                       <button
                         type="button"
                         onClick={() => onNavigateToProfile(user.id)}
@@ -363,7 +363,7 @@ function UsersRoleTable({
                             ? 'Profil öffnen'
                             : 'Keine Berechtigung: Fremde Profile nur für Admin oder Disponent gleicher Initiative.'
                         }
-                        className="rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-11 rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Profil anzeigen
                       </button>
@@ -386,7 +386,7 @@ function UsersRoleTable({
             id="pageSize"
             value={pageSize}
             onChange={(event) => onPageSizeChange(Number(event.target.value))}
-            className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           >
             <option value={10}>10</option>
             <option value={25}>25</option>

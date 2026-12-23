@@ -16,7 +16,7 @@ export function FiveMinuteTimeField({
   onChange,
   label,
   wrapperClassName = 'mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2',
-  fieldClassName = 'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none',
+  fieldClassName = 'h-12.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none',
 }: FiveMinuteTimeFieldProps) {
   const normalizedValue = snapTimeToFiveMinuteStep(value)
   const [hours = '', minutes = ''] = normalizedValue.split(':')
