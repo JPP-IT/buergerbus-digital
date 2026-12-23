@@ -15,6 +15,9 @@ import { useAuth } from "../context/AuthContext";
 import { useInitiative } from "../context/InitiativeContext";
 import { useDashboardData } from "../features/dashboard/hooks/useDashboardData";
 import { useVehicleOccupancy } from "../features/dashboard/hooks/useVehicleOccupancy";
+import { useDriverAbsences } from "../features/dashboard/hooks/useDriverAbsences";
+import { findAbsencesOnDay, nameAbsences } from "../features/dashboard/utils/driverAbsences";
+import { AbsencesNotLoaded } from "../features/dashboard/components/DriverAbsenceNotice";
 import { useBlockedPeriods } from "../features/vehicles/hooks/useBlockedPeriods";
 import { getBlocksOfDay } from "../features/vehicles/blockedPeriods";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
@@ -121,6 +124,7 @@ function DashboardPage() {
     calendarRides,
     setCalendarRides,
     fahrerListe,
+    hasFahrerError,
     fahrzeugListe,
     initiativeListe,
     knownGuests,
@@ -204,6 +208,21 @@ function DashboardPage() {
     fahrerListe,
     fahrzeugListe,
   });
+
+  // Abwesende Fahrer werden im Kalender, im Tagesdialog und in der Fahrerauswahl gekennzeichnet
+  const { absences, hasAbsenceError } = useDriverAbsences(
+    canViewDrivers && (!canManageInitiatives || selectedInitiativeId != null),
+    selectedInitiativeId,
+    isDayDialogOpen || isRideDialogOpen,
+  );
+  const namedAbsences = useMemo(
+    () => nameAbsences(absences, fahrerListe),
+    [absences, fahrerListe],
+  );
+  const absencesOfDay = useMemo(
+    () => findAbsencesOnDay(namedAbsences, selectedDate),
+    [namedAbsences, selectedDate],
+  );
 
   // Dynamischer Platzhaltertext je nach Fahrtart
   const remarksPlaceholder = useMemo(() => {
@@ -608,6 +627,7 @@ function DashboardPage() {
                 <DayTimelineCalendar
                   selectedDate={selectedDate}
                   selectedDayRides={selectedDayRides}
+                  absencesOfDay={absencesOfDay}
                   dayBlocks={getDayBlocks(selectedDate)}
                   openDayDialog={openDayDialog}
                   isBesidePlan={hasDayPlan}
@@ -628,14 +648,19 @@ function DashboardPage() {
                 selectedDate={selectedDate}
                 ridesByDay={ridesByDay}
                 getDayBlocks={getDayBlocks}
+                absences={namedAbsences}
                 isIncomplete={isLoadingCalendar || ridesError !== null || hasOccupancyError}
                 openDayDialog={openDayDialog}
               />
             )}
           </div>
 
+          {(hasAbsenceError || hasFahrerError) && !isFahrer ? (
+            <AbsencesNotLoaded className="mt-4">Im Kalender fehlen sie deshalb.</AbsencesNotLoaded>
+          ) : null}
+
           {canViewRides ? (
-            <StatusLegend />
+            <StatusLegend isFahrer={isFahrer} />
           ) : (
             <VehicleLegend vehicles={fahrzeugListe} />
           )}
@@ -663,6 +688,9 @@ function DashboardPage() {
           collapsedDriverRideIds={collapsedDriverRideIds}
           currentDriverDisplayName={currentDriverDisplayName}
           fahrzeugListe={fahrzeugListe}
+          absences={absences}
+          absencesOfDay={absencesOfDay}
+          hasAbsenceError={hasAbsenceError}
           blockedPeriods={blockedPeriods}
           dayBlocks={getDayBlocks(selectedDate)}
           closeDayDialog={closeDayDialog}
@@ -724,6 +752,8 @@ function DashboardPage() {
         visibleFahrzeuge={visibleFahrzeuge}
         blockedPeriods={blockedPeriods}
         fahrerListe={fahrerListe}
+        absences={absences}
+        hasAbsenceError={hasAbsenceError}
         knownGuests={knownGuests}
         targetAddresses={targetAddresses}
         rentalName={rentalName}

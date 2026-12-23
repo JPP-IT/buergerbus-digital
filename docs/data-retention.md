@@ -26,6 +26,10 @@ Für **Mietanfragen** (`Mietanfragen`, F16) gibt es noch keine Frist. Sie enthal
 und werden mit dem Konto des Gasts oder mit der Initiative gelöscht. Eine angenommene Anfrage steht außerdem als
 Vermietung im Kalender, die bleibt.
 
+Auch für **Abwesenheiten der Fahrer** (`Abwesenheiten`, F04) gibt es noch keine Frist. Vergangene zeigt die Oberfläche
+nicht mehr, sie bleiben aber gespeichert, auch mit der Art „Krank“. Gelöscht werden sie mit dem Konto des Fahrers.
+Dasselbe gilt für seine **Dienstzeiten** (`Dienstzeiten`, F04), die bis dahin gelten oder gelöscht werden.
+
 Auch für **Sperrzeiten** (`Sperrzeiten`, F19) gibt es keine Frist. Sie nennen Fahrzeug, Zeitraum und Grund und sollen
 keine Namen enthalten, darauf weist das Formular hin. Gelöscht werden sie von Hand, mit dem Fahrzeug oder mit der Initiative.
 

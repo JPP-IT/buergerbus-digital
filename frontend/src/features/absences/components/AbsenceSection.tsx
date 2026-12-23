@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
+import { ui } from '../../../design/ui'
+import { createAbsence, deleteAbsence, getAbsences, updateAbsence } from '../../../services/absenceApi'
+import type { Absence } from '../../../types/Absence'
+import { emptyAbsenceForm, findAbsenceFormError, formatAbsencePeriod, toAbsenceForm, toAbsenceInput, type AbsenceForm } from '../utils'
+import { AbsenceFormFields } from './AbsenceFormFields'
+import { AbsenceSummary } from './AbsenceSummary'
+
+type AbsenceSectionProps = {
+  driverId: number
+  // Who else sees the entries.
+  hint: string
+  onChanged?: () => void
+}
+
+type Draft = { id: number | null; form: AbsenceForm }
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
+
+/** The current and the coming absences of a driver (F04), to be entered by the driver or by the disposition. */
+export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProps) {
+  const [absences, setAbsences] = useState<Absence[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [toDelete, setToDelete] = useState<Absence | null>(null)
+  const [isSending, setIsSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState('')
+  const addButton = useRef<HTMLButtonElement>(null)
+  const submitButton = useRef<HTMLButtonElement>(null)
+  const isDone = useRef(false)
+
+  const load = useCallback(async () => {
+    try {
+      setAbsences(await getAbsences({ driverId }))
+      setLoadError(null)
+    } catch (caught) {
+      setLoadError(messageOf(caught))
+    }
+  }, [driverId])
+
+  useEffect(() => { void load() }, [load])
+
+  // The button that was just pressed is gone together with the form or the entry.
+  useEffect(() => {
+    if (!isDone.current || draft || toDelete) return
+    isDone.current = false
+    addButton.current?.focus()
+  }, [draft, toDelete])
+
+  function open(next: Draft) {
+    setDraft(next)
+    setError(null)
+    setSuccess('')
+  }
+
+  function close() {
+    isDone.current = true
+    setDraft(null)
+    setError(null)
+  }
+
+  async function send(action: () => Promise<unknown>, message: string) {
+    setIsSending(true)
+    setError(null)
+    setSuccess('')
+    let failure: string | null = null
+    try {
+      await action()
+    } catch (caught) {
+      failure = messageOf(caught)
+    }
+    // Also after a refusal: somebody else may have entered, changed or deleted something meanwhile.
+    await load()
+    setIsSending(false)
+    setError(failure)
+    if (failure) return false
+    setSuccess(message)
+    onChanged?.()
+    return true
+  }
+
+  async function save({ id, form }: Draft) {
+    const missing = findAbsenceFormError(form, new Date(), id !== null)
+    if (missing) {
+      setError(missing)
+      return
+    }
+    // Sent with Enter from a field, which is locked now and would lose the focus.
+    submitButton.current?.focus()
+    const input = toAbsenceInput(form)
+    const isSaved = id === null
+      ? await send(() => createAbsence(driverId, input), 'Die Abwesenheit wurde eingetragen.')
+      : await send(() => updateAbsence(id, input), 'Die Abwesenheit wurde geändert.')
+    if (isSaved) close()
+  }
+
+  async function remove(absence: Absence) {
+    await send(() => deleteAbsence(absence.id), 'Die Abwesenheit wurde gelöscht.')
+    isDone.current = true
+    setToDelete(null)
+  }
+
+  const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</p> : null
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-600">{hint} Schon geplante Fahrten ändern sich durch eine Abwesenheit nicht. Öffnest du den Tag im Kalender, steht der Hinweis bei der Fahrt.</p>
+
+      {draft ? (
+        <form
+          noValidate
+          aria-label={draft.id === null ? 'Abwesenheit eintragen' : 'Abwesenheit ändern'}
+          onSubmit={(event) => { event.preventDefault(); if (!isSending) void save(draft) }}
+          className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
+        >
+          {/* The answer belongs to what was sent, so nothing changes until it is there. */}
+          <fieldset disabled={isSending} className="min-w-0">
+            <AbsenceFormFields form={draft.form} onChange={(changes) => setDraft({ ...draft, form: { ...draft.form, ...changes } })} />
+          </fieldset>
+          {errorMessage}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+            <button type="button" disabled={isSending} onClick={close} className={ui.secondaryButton}>Abbrechen</button>
+            {/* While sending only marked, so that the focus stays on it. */}
+            <button ref={submitButton} type="submit" aria-disabled={isSending || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
+              {isSending ? 'Wird gespeichert …' : 'Abwesenheit speichern'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <button ref={addButton} type="button" onClick={() => open({ id: null, form: emptyAbsenceForm })} className={`${ui.primaryButton} w-full sm:w-auto`}>
+            Abwesenheit eintragen
+          </button>
+          {errorMessage}
+        </>
+      )}
+
+      <p role="status" className={success ? `rounded-xl border px-4 py-3 text-sm ${ui.success}` : 'sr-only'}>{success}</p>
+
+      {loadError && !error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{loadError}</p> : null}
+      {!absences && !loadError ? <p className="text-sm text-slate-600">Abwesenheiten werden geladen …</p> : null}
+      {absences?.length === 0 ? <p className="text-sm text-slate-600">Es ist keine Abwesenheit eingetragen.</p> : null}
+      {absences?.length ? (
+        <ul aria-label="Eingetragene Abwesenheiten" className="space-y-3">
+          {absences.map((absence) => (
+            <li key={absence.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+              <AbsenceSummary absence={absence} />
+              {draft ? null : (
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" onClick={() => open({ id: absence.id, form: toAbsenceForm(absence) })} aria-label={`Bearbeiten: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Bearbeiten</button>
+                  <button type="button" onClick={() => { setToDelete(absence); setSuccess('') }} aria-label={`Löschen: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Löschen</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <ConfirmationDialog
+        isOpen={toDelete !== null}
+        title="Abwesenheit löschen?"
+        description={toDelete ? `${toDelete.art}, ${formatAbsencePeriod(toDelete)}` : ''}
+        confirmLabel="Löschen"
+        isConfirming={isSending}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => { if (toDelete) void remove(toDelete) }}
+      />
+    </div>
+  )
+}
