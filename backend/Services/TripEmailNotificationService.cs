@@ -7,8 +7,16 @@ namespace BuergerbusAPI.Services;
 
 public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAccessor httpContextAccessor, ILogger<TripEmailNotificationService> logger, SystemSettingsService settingsService, EmailOutboxService outbox, EmailTemplateService templates)
 {
-    private async Task QueueRenderedAsync(string type, RenderedEmail rendered, Benutzer user, int? initiativeId)
+    /// <summary>Every mail about a ride or a rental request is prepared here, so nobody gets one they have deselected (F12.4).</summary>
+    private async Task QueueAsync(string type, object context, Benutzer user, int? initiativeId)
     {
+        if (!MailSelection.IsWanted(user.AbgewaehlteMails, type))
+        {
+            logger.LogInformation("Mail {MailType} nicht vorbereitet: im Profil abgewählt.", type);
+            return;
+        }
+
+        var rendered = await templates.RenderAsync(type, context);
         var creatorId = int.TryParse(httpContextAccessor.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
         var notification = new Notification { Id = Guid.NewGuid(), Type = type, Subject = rendered.Subject, Message = rendered.PlainText, CreatedByUserId = creatorId, CreatedAt = DateTime.UtcNow, Status = "Pending", RecipientGroup = "SingleUser" };
         var recipient = new NotificationRecipient { Id = Guid.NewGuid(), NotificationId = notification.Id, UserId = user.Id, Email = user.Email, DisplayName = user.Nutzername, Status = "Pending", CreatedAt = DateTime.UtcNow };
@@ -25,7 +33,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         if (!(await settingsService.GetAsync()).EnableSelfRegistrationEmails) { logger.LogInformation("Selbstanmeldungs-E-Mail aufgrund der Systemeinstellung übersprungen."); return; }
         var user = await GetUserAsync(fahrer); if (user is null) return;
         var context = new SelfRegistrationTemplateContext(user.Nutzername ?? user.Vorname ?? "", ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", ride.Initiative?.Name ?? "Bürgerbus");
-        await QueueRenderedAsync("TripSelfRegistered", await templates.RenderAsync("TripSelfRegistered", context), user, ride.InitiativeId);
+        await QueueAsync("TripSelfRegistered", context, user, ride.InitiativeId);
     }
 
     /// <summary>
@@ -58,7 +66,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
                 {
                     try
                     {
-                        await QueueRenderedAsync(type, await templates.RenderAsync(type, ContextOf(type, user, rides, text, initiativeName)), user, initiativeId);
+                        await QueueAsync(type, ContextOf(type, user, rides, text, initiativeName), user, initiativeId);
                     }
                     catch (Exception exception)
                     {
@@ -102,7 +110,8 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
 
     /// <summary>
     /// The disposition of an initiative or, if it has none, the administration, which works for all initiatives. Without
-    /// the one who has just done it: they know, and nobody else is told instead.
+    /// the one who has just done it: they know, and nobody else is told instead. The same goes for those who have deselected
+    /// the mail: they are still responsible, so it does not go to the administration in their place.
     /// </summary>
     private async Task<List<Benutzer>> PlannersAsync(int initiativeId, int? exceptUserId = null)
     {
@@ -129,7 +138,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         foreach (var user in recipients)
         {
             var context = new RentalRequestReceivedTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), request.Personenzahl.ToString(), initiativeName);
-            await QueueRenderedAsync("RentalRequestReceived", await templates.RenderAsync("RentalRequestReceived", context), user, request.InitiativeId);
+            await QueueAsync("RentalRequestReceived", context, user, request.InitiativeId);
         }
     }
 
@@ -145,7 +154,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         if (askedPeriod is not null)
             message = $"Die Disposition hat den Zeitraum angepasst. Angefragt hattest du das Fahrzeug {askedPeriod}. {message}";
         var context = new RentalRequestDecisionTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), await InitiativeNameAsync(request.InitiativeId), message);
-        await QueueRenderedAsync(type, await templates.RenderAsync(type, context), user, request.InitiativeId);
+        await QueueAsync(type, context, user, request.InitiativeId);
     }
 
     private async Task<string> InitiativeNameAsync(int id)

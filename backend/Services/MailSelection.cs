@@ -34,6 +34,10 @@ public static class MailSelection
             _ => true
         });
 
+    /// <summary>Whether somebody gets this mail. What cannot be chosen always comes.</summary>
+    public static bool IsWanted(Mailarten deselected, string mailType)
+        => !Kinds.Any(kind => kind.MailTypes.Contains(mailType) && deselected.HasFlag(kind.Art));
+
     /// <param name="choices">By the name of the kind, whether the mails shall come. Kinds that are not named stay as they are.</param>
     /// <returns>The new selection, or nothing if a name is unknown.</returns>
     public static Mailarten? Change(Mailarten deselected, IReadOnlyDictionary<string, bool> choices)

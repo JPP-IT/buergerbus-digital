@@ -227,7 +227,7 @@ Jede gespeicherte Änderung einer Fahrt wird mit dem Stand davor verglichen (F12
 - Die Mails entstehen nach dem Speichern. Scheitert eine, bleibt die Änderung bestehen, die anderen Mails gehen hinaus, und im Log steht die Nummer der Fahrt.
 - Keine Mail gibt es beim Abhaken von Fahrgästen, beim Löschen von Fahrgastdaten und beim Löschen einer Initiative.
 
-Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelten nur für diese beiden Mails.
+Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelten nur für diese beiden Mails und gehen der Auswahl im Profil vor.
 
 ### Auswahl im Profil
 
@@ -243,6 +243,9 @@ Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelte
 | `FahrerGesucht` | `TripReopened` | Disponent, Admin |
 | `Mietanfragen` | `RentalRequestReceived` | Disponent, Admin |
 
+- Geprüft wird die Auswahl, wenn die Mail entsteht (`TripEmailNotificationService`). Eine abgewählte Mail kommt gar nicht erst in die Warteschlange und steht auch nicht im Mailverlauf. Was dort schon wartet, geht noch hinaus.
+- Die Auswahl gilt je Person. Wer in der Disposition eine Mail abwählt, bleibt zuständig: Haben alle sie abgewählt, geht sie an niemanden, auch nicht an die Admins.
+- Ändern andere die Fahrt ab 48 Stunden vor der Abfahrt, zählt das als `KurzfristigeAenderungen`. Wer nur diese abwählt, bekommt dann auch bei einer neuen Uhrzeit keine Mail mehr. Ändert der Fahrer seine Fahrt selbst oder wird eine vergangene Fahrt korrigiert, zählt das als `Aenderungen`. Absage und Austragen gehören immer zu `Absagen`, auch kurzfristig.
 - Einladung, neues Passwort, Rundmails und Antworten auf die eigene Mietanfrage kommen immer. Gäste haben kein Profil und deshalb nichts zu wählen.
 - `PUT` nennt nur, was sich ändert, zum Beispiel `{ "arten": { "Absagen": false } }`. Alles andere bleibt, auch wenn ein zweiter Tab gleichzeitig speichert. Ein unbekannter Name ergibt `400`, und nichts wird geändert.
 - Gespeichert ist in `Benutzer.AbgewaehlteMails` nur, was jemand abgewählt hat. Bestehende und neue Konten bekommen also zuerst alles, ebenso Arten, die später dazukommen.

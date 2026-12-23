@@ -60,6 +60,16 @@ public sealed class MailSelectionTests
     public void AnUnknownNameChangesNothing(string name)
         => Assert.Null(MailSelection.Change(Mailarten.Keine, new Dictionary<string, bool> { ["Absagen"] = false, [name] = false }));
 
+    [Fact]
+    public void OnlyTheMailsOfADeselectedKindAreNotWanted()
+    {
+        Assert.All(EmailTemplateService.Types, type => Assert.True(MailSelection.IsWanted(Mailarten.Keine, type)));
+        Assert.All(MailSelection.Kinds, kind => Assert.Equal(kind.MailTypes.Order(StringComparer.Ordinal),
+            EmailTemplateService.Types.Where(type => !MailSelection.IsWanted(kind.Art, type)).Order(StringComparer.Ordinal)));
+        Assert.Equal(["PasswordReset", "RentalRequestAccepted", "RentalRequestRejected", "UserCreated"],
+            EmailTemplateService.Types.Where(type => MailSelection.IsWanted((Mailarten)127, type)).Order(StringComparer.Ordinal));
+    }
+
     private static string Offered(string roles, SystemSettings settings)
         => string.Join(" ", MailSelection.OfferedTo(roles.Split(','), settings).Select(kind => kind.Art));
 }

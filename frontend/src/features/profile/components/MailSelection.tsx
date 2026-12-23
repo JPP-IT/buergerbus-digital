@@ -4,9 +4,9 @@ import { chooseMails, getMailSettings, type MailKind, type MailSettings } from '
 const texts: Record<MailKind, { label: string; hint: string }> = {
   NeueFahrten: { label: 'Neue Fahrten', hint: 'Du wurdest als Fahrer eingetragen.' },
   EigeneAnmeldungen: { label: 'Eigene Anmeldungen', hint: 'Bestätigung, wenn du dich selbst für eine Fahrt einträgst.' },
-  Aenderungen: { label: 'Änderungen', hint: 'Datum, Uhrzeit, Ziel oder Fahrzeug deiner Fahrt haben sich geändert.' },
-  KurzfristigeAenderungen: { label: 'Kurzfristige Änderungen', hint: 'Änderungen ab 48 Stunden vor der Abfahrt, auch bei den Fahrgästen.' },
-  Absagen: { label: 'Absagen', hint: 'Deine Fahrt fällt aus, oder du bist nicht mehr eingetragen.' },
+  Aenderungen: { label: 'Änderungen', hint: 'Datum, Uhrzeit, Ziel oder Fahrzeug deiner Fahrt, soweit nicht kurzfristig.' },
+  KurzfristigeAenderungen: { label: 'Kurzfristige Änderungen', hint: 'Jemand ändert deine Fahrt oder deren Fahrgäste, weniger als 48 Stunden vor der Abfahrt.' },
+  Absagen: { label: 'Absagen', hint: 'Deine Fahrt fällt aus, oder du bist nicht mehr eingetragen, auch kurzfristig.' },
   FahrerGesucht: { label: 'Fahrer gesucht', hint: 'Eine geplante Fahrt hat keinen Fahrer mehr.' },
   Mietanfragen: { label: 'Neue Mietanfragen', hint: 'Jemand möchte ein Fahrzeug mieten.' },
 }
