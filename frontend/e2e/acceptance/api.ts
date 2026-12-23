@@ -48,8 +48,12 @@ async function createAccount(role: 'Disponent' | 'Fahrer', initiativeId: number,
   const roles = await asAdmin<Array<{ id: number; name: string }>>('GET', '/api/v1/roles')
   const roleId = roles.find(entry => entry.name === role)?.id
   await asAdmin('POST', '/api/v1/users', { name, email: account.email, roleId, initiativeId })
+  await acceptInvitation(account)
+  return account
+}
 
-  // Nobody can set a password for somebody else, so the invitation is accepted like a person would do it.
+// Nobody can set a password for somebody else, so the invitation is accepted like a person would do it.
+export async function acceptInvitation(account: Account) {
   const link = (await waitForMail(account.email)).match(/\/konto-aktivieren#token=([\w%-]+)/)
   if (!link) throw new Error(`Die Einladung an ${account.email} enthält keinen Link.`)
   const response = await fetch(`${backendUrl}/api/v1/auth/reset-password`, {
@@ -58,7 +62,6 @@ async function createAccount(role: 'Disponent' | 'Fahrer', initiativeId: number,
     body: JSON.stringify({ token: decodeURIComponent(link[1]), newPassword: account.password }),
   })
   if (!response.ok) throw new Error(`Konto ${account.email}: ${response.status} ${await response.text()}`)
-  return account
 }
 
 // An initiative with one planner, one driver and one bus.

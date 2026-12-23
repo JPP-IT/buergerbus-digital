@@ -146,6 +146,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("POST /api/v1/admin/email/templates/{type}/test-send", Admins) { Path = [MailType], Body = _ => new TestMailRequest("test@example.invalid") },
 
         new("POST /api/v1/admin/cleanup/temporary-participants", Admins),
+        new("GET /api/v1/admin/version", Admins),
         new("GET /api/v1/admin/settings", Admins),
         new("PUT /api/v1/admin/settings", Admins) { Body = _ => SystemSettingsService.ToDto(new SystemSettings()) },
         new("GET /api/v1/admin/audit-logs", Admins) { Query = _ => "page=1&pageSize=25" },

@@ -209,6 +209,9 @@ Mit einer vorhandenen `.env` bietet `./start.sh` im Terminal die Auswahl zum Sta
 
 - **Konfiguration bearbeiten.** `./start.sh --configure` öffnet eine Kopie der `.env` im Editor. Der Assistent verwendet `VISUAL`, dann `EDITOR`, anschließend `nano` oder `vi`. Nach dem Schließen prüft er den Entwurf und fragt vor dem Speichern. Dabei sichert er die bisherige Datei als `.env.backup.*`. Den Start der Container bestätigst du gesondert. Compose-Projekt und Umgebung bleiben der Installation zugeordnet. Zugangsdaten eines bestehenden Datenbank-Volumes bleiben erhalten.
 - **Datenbank sichern.** `./start.sh --backup` erstellt aus der laufenden MariaDB dieses Compose-Projekts eine komprimierte SQL-Sicherung in `backups/`. Der Befehl benötigt `gzip` und lässt die laufenden Dienste weiterarbeiten. Das Archiv enthält die Anwendungsdatenbank samt Daten und Schema und wird lokal mit restriktiven Dateirechten gespeichert. [MariaDB-Dokumentation zu `mariadb-dump`](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump)
+- **Sicherung einspielen.** `./start.sh --restore backups/<Datei>.sql.gz` ersetzt die Datenbank durch eine solche Sicherung und sichert den jetzigen Stand vorher.
+
+Aktualisieren, Zurückgehen und die Kurzprüfung nach einer Lieferung beschreibt [docs/betrieb.md](docs/betrieb.md), was sich geändert hat [CHANGELOG.md](CHANGELOG.md).
 
 Der Assistent ergänzt bei einem Start fehlende Werte nach Zustimmung. Bewahre `.env` zusammen mit den Datenbanksicherungen geschützt auf. Wenn ein bestehendes Datenbank-Volume seine Konfiguration verloren hat, stelle zuerst die ursprüngliche `.env` aus der Sicherung wieder her.
 
@@ -541,11 +544,23 @@ npm run test:acceptance -- --project=desktop --grep @F08
 
 Die Tests bauen die Oberfläche und starten Backend und Oberfläche selbst, auf den Ports 5080 und 4174. Jeder Lauf legt eine eigene Datenbank `buergerbus_e2e_…` an, jeder Test darin eine eigene Initiative mit Disposition, Fahrer und Bus. Alle Personen sind erfunden, alle Adressen enden auf `@example.invalid`. Die Datenbanken bleiben für die Fehlersuche stehen und verschwinden mit dem Container. In der Pipeline laufen die Szenarien im Job `acceptance`, ohne Zugangsdaten und ohne fremde Server.
 
+Mit ihnen läuft `testdata.spec.ts`. Der Test ruft das Skript für die [Testdaten einer Testumgebung](docs/betrieb.md#testdaten) auf.
+
 Zum Schluss Postfach und Datenbank entfernen:
 
 ```bash
 docker rm -f buergerbus-test-mail buergerbus-test-db
 ```
+
+## Sicherung und Wiederherstellung
+
+`tests/start-restore.sh` sichert mit `start.sh` eine Wegwerf-Datenbank, spielt die Sicherung ein und prüft auch beschädigte und fremde Dateien. Es braucht Docker und Bash ab 4.2 und räumt seinen Container danach weg.
+
+```bash
+tests/start-restore.sh
+```
+
+In der Pipeline liegen die Ergebnisse der Servertests, der Browsertests und der Abnahmeszenarien beim jeweiligen Lauf unter „Artifacts“, auch wenn ein Test fehlschlägt.
 
 ---
 

@@ -136,6 +136,7 @@ approved=false
 locked=false
 candidate=''
 dump_candidate=''
+backend_stopped=false
 
 compose() (
   # Only the installer fields are taken from the chosen dotenv file.
@@ -266,12 +267,17 @@ check_db_credentials() {
   fi
 }
 
+find_db_container() {
+  command -v gzip >/dev/null 2>&1 || fail "gzip wird für die Datenbanksicherung benötigt."
+  REPLY="$(docker ps --quiet --no-trunc --filter "label=com.docker.compose.project=$project" \
+    --filter 'label=com.docker.compose.service=db')" || fail "Der Datenbank-Container konnte nicht geprüft werden."
+  [[ "$REPLY" =~ ^[0-9a-f]{64}$ ]] || fail "Für $project muss genau ein Datenbank-Container laufen."
+}
+
 backup_database() {
   local db_container name archive
-  command -v gzip >/dev/null 2>&1 || fail "gzip wird für das Datenbank-Backup benötigt."
-  db_container="$(docker ps --quiet --no-trunc --filter "label=com.docker.compose.project=$project" \
-    --filter 'label=com.docker.compose.service=db')" || fail "Der Datenbank-Container konnte nicht geprüft werden."
-  [[ "$db_container" =~ ^[0-9a-f]{64}$ ]] || fail "Für $project muss genau ein Datenbank-Container laufen."
+  find_db_container
+  db_container=$REPLY
 
   mkdir -p -- backups
   dump_candidate="$(mktemp "backups/.${project}_$(date -u +%Y%m%dT%H%M%SZ)_XXXXXX")" ||
@@ -290,6 +296,47 @@ backup_database() {
   mv -- "$dump_candidate" "$archive"
   dump_candidate=''
   info "Datenbank-Backup erstellt. Datei $PWD/$archive"
+}
+
+# Geprüft wird alles, bevor etwas geändert ist. Danach steht das Backend, bis jemand die Version startet, zu der die
+# Sicherung gehört: Eine neuere würde die Datenbank sonst gleich wieder aktualisieren.
+restore_database() {
+  local archive=$1 db_container name="${settings[DB_NAME]-}" dumped service backend
+  [[ -f "$archive" ]] || fail "Die Sicherung $archive gibt es nicht."
+  [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || fail "DB_NAME ist ungültig."
+  find_db_container
+  db_container=$REPLY
+  gzip -t -- "$archive" 2>/dev/null || fail "Die Sicherung $archive ist beschädigt."
+  [[ "$(gzip -dc -- "$archive" | tail -n 1)" == '-- Dump completed'* ]] || fail "Die Sicherung $archive ist unvollständig."
+  dumped="$(gzip -dc -- "$archive" | sed -n 's/^USE `\(.*\)`;$/\1/p')"
+  [[ "$dumped" == "$name" ]] || fail "Die Sicherung gehört nicht zur Datenbank $name, sondern zu ${dumped:-einer unbekannten}."
+
+  info "Die Sicherung $archive ersetzt die Datenbank des Docker-Projekts $project."
+  info "Alles, was seit der Sicherung eingegeben wurde, ist danach nur noch in der Sicherung, die jetzt zuerst entsteht."
+  if ! ask_yes_no 'Einspielen? (j/N)' n; then
+    info "Nichts geändert."
+    return 0
+  fi
+
+  for service in backend-prod backend-dev; do
+    backend="$(docker ps --quiet --filter "label=com.docker.compose.project=$project" \
+      --filter "label=com.docker.compose.service=$service")" || fail "Das Backend konnte nicht geprüft werden."
+    if [[ -n "$backend" ]]; then
+      docker stop "$backend" >/dev/null || fail "Das Backend konnte nicht gestoppt werden."
+    fi
+  done
+  backend_stopped=true
+  backup_database
+
+  # Zuerst die ganze Datenbank weg: Eine Tabelle, die erst ein späteres Update angelegt hat, steht nicht in der Sicherung
+  # und würde bleiben. Beim nächsten Update käme sie dann ein zweites Mal.
+  if ! { printf 'DROP DATABASE IF EXISTS `%s`;\n' "$name"; gzip -dc -- "$archive"; } | docker exec -i "$db_container" sh -ec '
+    export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD fehlt}"
+    exec mariadb --user=root --protocol=socket --binary-mode --default-character-set=utf8mb4
+  '; then
+    fail "Das Einspielen ist fehlgeschlagen. Der Stand von vorhin liegt in der eben erstellten Sicherung."
+  fi
+  info "Datenbank wiederhergestellt aus $archive"
 }
 
 check_legacy_proxy() {
@@ -543,6 +590,9 @@ append_settings() {
 }
 
 cleanup() {
+  if $backend_stopped; then
+    info "Das Backend steht. Wechsle zu der Version, zu der die Datenbank gehört, und starte sie mit ./start.sh --start"
+  fi
   if [[ -n "$candidate" ]]; then rm -f -- "$candidate"; fi
   if [[ -n "$dump_candidate" ]]; then rm -f -- "$dump_candidate"; fi
   if $locked; then rmdir -- "$lock_dir"; fi
@@ -569,11 +619,18 @@ probe() {
   return 1
 }
 
+readonly usage='Aufruf mit ./start.sh [--start|--configure|--backup|--restore <Sicherung>|--help]'
 action="${1:-}"
-(( $# <= 1 )) || fail "Aufruf mit ./start.sh [--start|--configure|--backup|--help]"
+archive="${2:-}"
+if [[ "$action" == --restore ]]; then
+  (( $# == 2 )) || fail "$usage"
+  if [[ "$archive" != /* ]]; then archive="$PWD/$archive"; fi
+else
+  (( $# <= 1 )) || fail "$usage"
+fi
 case "$action" in
-  ''|--start|--configure|--backup) ;;
-  --help) info "Aufruf mit ./start.sh [--start|--configure|--backup]"; exit 0 ;;
+  ''|--start|--configure|--backup|--restore) ;;
+  --help) info "$usage"; exit 0 ;;
   *) fail "Unbekannte Aktion $action. Verwende ./start.sh --help." ;;
 esac
 
@@ -600,10 +657,11 @@ if [[ -f "$env_file" ]]; then
   project="${settings[COMPOSE_PROJECT_NAME]:-$legacy_project}"
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "COMPOSE_PROJECT_NAME ist ungültig."
   if [[ "$action" == --backup ]]; then backup_database; exit 0; fi
+  if [[ "$action" == --restore ]]; then restore_database "$archive"; exit 0; fi
   check_db_credentials "$project"
   if [[ "$action" == --configure ]]; then edit_existing_config; fi
 else
-  [[ "$action" != --configure && "$action" != --backup ]] || fail "Richte zuerst eine Installation mit ./start.sh ein."
+  [[ "$action" != --configure && "$action" != --backup && "$action" != --restore ]] || fail "Richte zuerst eine Installation mit ./start.sh ein."
   check_db_credentials "$legacy_project"
 fi
 
@@ -677,6 +735,10 @@ if [[ "$profile" != dev ]]; then
   # Die Container lesen diese Dateien ohne Sonderrechte. Nach einem Update mit strenger umask könnten sie es nicht.
   chmod a+r docker/caddy/Caddyfile docker/nginx/external-proxy.inc.template 2>/dev/null || true
 fi
+
+# Steht in den Systemeinstellungen, damit bei jeder Meldung klar ist, welcher Stand läuft.
+APP_VERSION="$(git describe --tags --always --dirty 2>/dev/null)" || APP_VERSION=''
+export APP_VERSION
 
 launch_options=(-p "$project" --env-file "$selected_env" "${compose_files[@]}" "${profiles[@]}")
 compose "${launch_options[@]}" config --quiet >/dev/null 2>&1 ||
