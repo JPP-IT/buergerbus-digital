@@ -315,6 +315,22 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         await AssertBothSeeAsync(MietanfrageStatus.Entfallen, next.AddHours(14), next.AddHours(15));
     }
 
+    [MariaDbFact]
+    public async Task AnAcceptedRequestFollowsAVehicleAssignedOnItsOwn()
+    {
+        var (vehicle, other) = (await AddVehicleAsync(), await AddVehicleAsync());
+        var (guest, _) = await GuestAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var asked = await AskAsync(guest, RequestFor(vehicle));
+        var accepted = await DecideAsync(disposition, asked.Id, "accept", new { });
+
+        using var assigned = await disposition.PatchAsync($"/api/v1/rides/{accepted.FahrtId}/vehicle/{other}", null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
+        var own = Assert.Single(await MineAsync(guest));
+        Assert.Equal((MietanfrageStatus.Angenommen, other, asked.Von, asked.Bis), (own.Status, own.FahrzeugId, own.Von, own.Bis));
+    }
+
     // Clearing the calendar of what has taken place does not cancel it afterwards.
     [MariaDbTheory]
     [InlineData(-10, MietanfrageStatus.Angenommen)]
