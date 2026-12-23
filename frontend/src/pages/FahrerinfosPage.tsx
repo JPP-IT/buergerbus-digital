@@ -334,34 +334,35 @@ function FahrerinfosPage() {
                   ))}
                 </div>
 
+                {/* Narrow gaps up to 1280 px, so that it also fits a tablet held sideways whose font is wide. */}
                 <div className={shownDrivers.length ? 'hidden overflow-x-auto rounded-2xl border border-slate-200 lg:block' : 'hidden'}>
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50">
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Auswahl</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Fahrer-ID</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Name</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Telefonnummer</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Status</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Dienstzeiten</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Bemerkung</th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700">Abwesenheit</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Auswahl</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Fahrer-ID</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Name</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Telefonnummer</th>
+                        <th className="min-w-18 px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Status</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Dienstzeiten</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Bemerkung</th>
+                        <th className="px-2 py-3 xl:px-4 text-left font-semibold text-slate-700">Abwesenheit</th>
                       </tr>
                     </thead>
                     <tbody>
                       {shownDrivers.map((driver) => (
                         <tr key={driver.fahrerId} className={`border-b border-slate-100 ${driver.aktiv ? '' : 'bg-red-50 text-red-700'}`}>
-                          <td className="px-4 py-3">{renderSelection(driver)}</td>
-                          <td className="px-4 py-3">{driver.fahrerId}</td>
-                          <td className="px-4 py-3">
+                          <td className="px-2 py-3 xl:px-4">{renderSelection(driver)}</td>
+                          <td className="px-2 py-3 xl:px-4">{driver.fahrerId}</td>
+                          <td className="px-2 py-3 xl:px-4">
                             <p>{driver.name}</p>
                             <p className="text-xs text-slate-600">Fahrer seit {formatServiceStart(driver.fahrerSeit)}</p>
                           </td>
-                          <td className="px-4 py-3">{renderPhoneLink(driver.telefonnummer)}</td>
-                          <td className="px-4 py-3">{driver.status}</td>
-                          <td className="px-4 py-3">{renderDutyTimes(driver)}</td>
-                          <td className="px-4 py-3">{driver.bemerkung || '-'}</td>
-                          <td className="px-4 py-3">{renderAbsences(driver)}</td>
+                          <td className="px-2 py-3 xl:px-4">{renderPhoneLink(driver.telefonnummer)}</td>
+                          <td className="px-2 py-3 xl:px-4">{driver.status}</td>
+                          <td className="px-2 py-3 xl:px-4">{renderDutyTimes(driver)}</td>
+                          <td className="px-2 py-3 xl:px-4">{driver.bemerkung || '-'}</td>
+                          <td className="px-2 py-3 xl:px-4">{renderAbsences(driver)}</td>
                         </tr>
                       ))}
                     </tbody>
