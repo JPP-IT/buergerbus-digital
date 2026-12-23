@@ -252,6 +252,27 @@ for (const kind of kinds) {
   })
 }
 
+test('a blocked period entered while the others are on their way stays', { tag: ['@F13', '@F19'] }, async ({ page }) => {
+  const { goOn, allowed } = hold()
+  await openVehicles(page)
+  api.blockedPeriods = [{ id: 1, fahrzeugId: 1, von: `${dayFromToday(5)}T00:00:00`, bis: `${dayFromToday(6)}T00:00:00`, grund: 'Hauptuntersuchung' }]
+  await page.route(url => url.pathname === '/api/v1/blocked-periods', async route => {
+    // As they were when the page asked.
+    const json = structuredClone(api.blockedPeriods)
+    await allowed
+    return route.fulfill({ json })
+  })
+  const dialog = await editVehicle(page, 1, 'Sperrzeiten')
+  await dialog.getByLabel('Gesperrt von').fill(dayFromToday(8))
+  await dialog.getByLabel('Grund').fill('Werkstatt')
+  await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+  const list = dialog.getByRole('region', { name: 'Eingetragene Sperrzeiten' })
+  await expect(list.getByRole('status')).toHaveText('Die Sperrzeit wurde eingetragen.')
+  goOn()
+
+  await expect(list.getByRole('listitem')).toHaveText([/Hauptuntersuchung/, /Werkstatt/])
+})
+
 test('the list shows the open damages and the next maintenance of the entries', { tag: '@F13' }, async ({ page }) => {
   await openVehicles(page)
   const dialog = await editVehicle(page, 2, 'Schäden')
