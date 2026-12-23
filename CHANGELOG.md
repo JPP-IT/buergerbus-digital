@@ -14,7 +14,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 
 ### Neu
 
-- **F01 Konten:** Neue Konten bekommen eine Einladung per Mail und vergeben ihr Passwort selbst. Konten lassen sich sperren. Abmelden gilt auf allen offenen Tabs.
+- **F01 Konten:** Neue Konten bekommen eine Einladung per Mail und vergeben ihr Passwort selbst. Konten lassen sich inaktiv setzen. Abmelden gilt auf allen offenen Tabs.
 - **F02 Fahrgäste:** Festnetznummer, Handynummer und Hinweise stehen in eigenen Feldern, auch in der Fahrt.
 - **F03 Zieladressen:** Oft gebrauchte Ziele lassen sich speichern und im Fahrtformular auswählen.
 - **F05 Plätze:** Die Anwendung zählt die Plätze je Abschnitt, mit Begleitpersonen, und lehnt eine Überbelegung ab. Hilfsmittel sind hervorgehoben.

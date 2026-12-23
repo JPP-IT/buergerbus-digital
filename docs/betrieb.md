@@ -67,7 +67,7 @@ Das Backend bleibt danach gestoppt. Wechsle zu der Version, zu der die Sicherung
 
 Mit dem alten Stand kommt auch zurück, was seitdem gelöscht oder geändert wurde:
 
-- Gelöschte und gesperrte Konten sind wieder da, ebenso alte Rollen und Passwörter. Sperre sie erneut.
+- Konten, die seitdem gelöscht oder inaktiv gesetzt wurden, sind wieder da und aktiv, ebenso alte Rollen und Passwörter. Setze sie erneut inaktiv.
 - Daten, deren [Löschfrist](data-retention.md) inzwischen um ist, löscht der nächste tägliche Lauf wieder. Fahrgäste, die jemand von Hand gelöscht hat, musst du noch einmal löschen.
 - Mails, die beim Sichern noch warteten, gehen noch einmal hinaus.
 
