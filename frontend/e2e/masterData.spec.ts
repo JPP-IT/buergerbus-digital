@@ -22,11 +22,11 @@ const people = [['Anna', 'Musterfrau'], ['Bernd', 'Beispiel']].map(([vorname, na
 // The two tabs of a vehicle that work alike.
 const kinds = [
   {
-    path: 'maintenance', tab: 'Wartungen', add: 'Wartung anlegen', saved: 'Wartung wurde erfolgreich angelegt.', text: 'ort',
+    path: 'maintenance', tab: 'Wartungen', add: 'Wartung anlegen', saved: 'Wartung wurde erfolgreich angelegt.', gone: 'Wartung wurde nicht gefunden.', text: 'ort',
     entry: { id: 11, fahrzeugId: 1, initiativeId: 1, letzterTermin: `${dayFromToday(-30)}T00:00:00`, naechsterTermin: null, grund: 'Inspektion', ort: 'Werkstatt Nord', kosten: 120 },
   },
   {
-    path: 'damages', tab: 'Schäden', add: 'Schaden anlegen', saved: 'Schaden wurde erfolgreich angelegt.', text: 'beschreibung',
+    path: 'damages', tab: 'Schäden', add: 'Schaden anlegen', saved: 'Schaden wurde erfolgreich angelegt.', gone: 'Schaden wurde nicht gefunden.', text: 'beschreibung',
     entry: { id: 11, fahrzeugId: 1, initiativeId: 1, beschreibung: 'Kratzer an der Tür', entstandenAm: `${dayFromToday(-30)}T00:00:00`, behobenAm: null, status: 'Offen' },
   },
 ] as const
@@ -68,7 +68,10 @@ async function openVehicles(page: Page, before: (route: Route, key: string) => P
       vehicles.push({ ...buses[0], ...body, id: vehicles.length + 1 })
       return route.fulfill({ status: 201, json: vehicles.at(-1) })
     }
-    if (first !== 'vehicles') return route.fulfill({ json: Object.assign(entries.find(({ path, id }) => path === first && id === Number(second))!, body) })
+    if (first !== 'vehicles') {
+      const target = entries.find(({ path, id }) => path === first && id === Number(second))
+      return target ? route.fulfill({ json: Object.assign(target, body) }) : route.fulfill({ status: 404, json: kinds.find(({ path }) => path === first)!.gone })
+    }
     if (method === 'GET') return route.fulfill({ json: entries.filter(({ path, fahrzeugId }) => path === third && fahrzeugId === Number(second)) })
     entries.push({ path: third, naechsterTermin: null, behobenAm: null, ...body, id: 20 + entries.length, fahrzeugId: Number(second), initiativeId: 1 })
     return route.fulfill({ status: 201, json: entries.at(-1) })
@@ -175,6 +178,43 @@ for (const kind of kinds) {
     await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
 
     await expect(dialog.getByRole('article')).toContainText(['Der neuere', 'Der ältere'])
+  })
+
+  test(`${kind.path}: an entry somebody else has deleted leaves the list and the form`, { tag: '@F13' }, async ({ page }) => {
+    const { entries } = await openVehicles(page)
+    const gone = entries.find(({ path }) => path === kind.path)!
+    entries.push({ ...gone, id: 12, [kind.text]: 'Der andere' })
+    const dialog = await editVehicle(page, 1, kind.tab)
+    const article = dialog.getByRole('article').filter({ hasText: gone[kind.text] as string })
+    await article.getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = await fillEntry(page, kind, 'Zu spät')
+    entries.splice(entries.indexOf(gone), 1)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+    await expect(form.getByText(kind.gone)).toBeVisible()
+    await expect(dialog.getByRole('article')).toHaveText([/Der andere/])
+    // The form is one for a new entry again.
+    await expect(form.getByRole('button', { name: kind.add })).toBeVisible()
+    await expect(form.getByRole('button', { name: /^Neue/ })).toHaveCount(0)
+    await expect(form.locator('input[type=date]').first()).toHaveValue('')
+    if (kind.path !== 'damages') return
+    await close(page)
+    await expect(card(page, 'Bürgerbus 1')).toContainText(/Offene Schäden\s*1/)
+  })
+
+  test(`${kind.path}: the form keeps a new entry when the vehicle is gone`, { tag: '@F13' }, async ({ page }) => {
+    await openVehicles(page, async (route, key) => {
+      if (!key.startsWith('POST')) return
+      await route.fulfill({ status: 404, json: 'Fahrzeug wurde nicht gefunden.' })
+      return true
+    })
+    const dialog = await editVehicle(page, 1, kind.tab)
+    const form = await fillEntry(page, kind, 'Neu')
+    await form.getByRole('button', { name: kind.add }).click()
+
+    await expect(form.getByText('Fahrzeug wurde nicht gefunden.')).toBeVisible()
+    await expect(form.locator('input[type=date]').first()).toHaveValue(dayFromToday(-1))
+    await expect(dialog.getByRole('article')).toHaveCount(1)
   })
 
   test(`${kind.path}: nothing of another vehicle is shown when it cannot be loaded`, { tag: '@F13' }, async ({ page }) => {

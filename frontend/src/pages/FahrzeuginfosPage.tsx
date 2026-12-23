@@ -519,6 +519,12 @@ function FahrzeuginfosPage() {
       setWartungFormData(createEmptyWartungForm())
       void reloadVehicles()
     } catch (err) {
+      // Somebody else has deleted it meanwhile.
+      if (editingWartungId && err instanceof NotFoundError) {
+        setWartungen((previous) => previous.filter((item) => item.id !== editingWartungId))
+        cancelEditWartung()
+        void reloadVehicles()
+      }
       setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
@@ -574,6 +580,12 @@ function FahrzeuginfosPage() {
       setSchadenFormData(createEmptySchadenForm())
       void reloadVehicles()
     } catch (err) {
+      // Somebody else has deleted it meanwhile.
+      if (editingSchadenId && err instanceof NotFoundError) {
+        setSchaeden((previous) => previous.filter((item) => item.id !== editingSchadenId))
+        cancelEditSchaden()
+        void reloadVehicles()
+      }
       setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
