@@ -8,7 +8,8 @@ namespace BuergerbusAPI.Services;
 public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAccessor httpContextAccessor, ILogger<TripEmailNotificationService> logger, SystemSettingsService settingsService, EmailOutboxService outbox, EmailTemplateService templates)
 {
     /// <summary>Every mail about a ride or a rental request is prepared here, so nobody gets one they have deselected (F12.4).</summary>
-    private async Task QueueAsync(string type, object context, Benutzer user, int? initiativeId)
+    /// <param name="beginsSoon">See <see cref="MailUrgency.IsUrgent"/>.</param>
+    private async Task QueueAsync(string type, object context, Benutzer user, int? initiativeId, bool beginsSoon = false)
     {
         if (!MailSelection.IsWanted(user.AbgewaehlteMails, type))
         {
@@ -23,17 +24,21 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         notification.Recipients.Add(recipient);
         db.Notifications.Add(notification);
         await db.SaveChangesAsync();
-        await outbox.EnqueueAsync(type, user.Email, user.Nutzername, rendered.Subject, rendered.Html, notification.Id, recipient.Id, initiativeId);
+        await outbox.EnqueueAsync(type, user.Email, user.Nutzername, rendered.Subject, rendered.Html, MailUrgency.IsUrgent(type, beginsSoon), notification.Id, recipient.Id, initiativeId);
     }
 
     private async Task<Benutzer?> GetUserAsync(Fahrer fahrer) => await db.Benutzer.FirstOrDefaultAsync(user => user.Id == fahrer.BenutzerId);
 
     public async Task SendTripSelfRegistrationEmailAsync(Fahrten ride, Fahrer fahrer)
     {
-        if (!(await settingsService.GetAsync()).EnableSelfRegistrationEmails) { logger.LogInformation("Selbstanmeldungs-E-Mail aufgrund der Systemeinstellung übersprungen."); return; }
+        var settings = await settingsService.GetAsync();
+        if (!settings.EnableSelfRegistrationEmails) { logger.LogInformation("Selbstanmeldungs-E-Mail aufgrund der Systemeinstellung übersprungen."); return; }
         var user = await GetUserAsync(fahrer); if (user is null) return;
         var context = new SelfRegistrationTemplateContext(user.Nutzername ?? user.Vorname ?? "", ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", ride.Initiative?.Name ?? "Bürgerbus");
-        await QueueAsync("TripSelfRegistered", context, user, ride.InitiativeId);
+        // Drivers can also enter themselves afterwards.
+        var now = RideTimes.LocalNow();
+        var isOver = RideTimes.PlannedEnd(ride, ride.Teilnehmer.SelectMany(passenger => passenger.Teilstrecken), settings.DefaultRideDurationMinutes) <= now;
+        await QueueAsync("TripSelfRegistered", context, user, ride.InitiativeId, !isOver && RideEvents.BeginsSoon(ride.Startzeit, now));
     }
 
     /// <summary>
@@ -44,6 +49,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
     /// </summary>
     public Task SendRideEventsAsync(IReadOnlyCollection<RideEvent> events, int? actingUserId) => db.AcrossInitiativesAsync(async () =>
     {
+        var now = RideTimes.LocalNow();
         // Some mails state one time or one destination, so only rides that agree in them share such a mail.
         var groups = events.GroupBy(item => (item.Type, item.DriverId, item.Ride.InitiativeId, item.Text,
             Time: item.Type is RideEvents.DriverAssigned or RideEvents.Updated or RideEvents.ChangedAtShortNotice ? item.Ride.Start.ToString("HH:mm") : "",
@@ -52,6 +58,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         {
             var (type, driverId, initiativeId, text, _, _) = group.Key;
             var rides = group.Select(item => item.Ride).OrderBy(ride => ride.Start).ToList();
+            var beginsSoon = rides.Any(ride => RideEvents.IsAtShortNotice(ride, now));
             try
             {
                 if (type == RideEvents.DriverAssigned && !(await settingsService.GetAsync()).EnableDriverAssignmentEmails)
@@ -66,7 +73,7 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
                 {
                     try
                     {
-                        await QueueAsync(type, ContextOf(type, user, rides, text, initiativeName), user, initiativeId);
+                        await QueueAsync(type, ContextOf(type, user, rides, text, initiativeName), user, initiativeId, beginsSoon);
                     }
                     catch (Exception exception)
                     {
@@ -135,10 +142,11 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
     {
         var recipients = await PlannersAsync(request.InitiativeId);
         var initiativeName = await InitiativeNameAsync(request.InitiativeId);
+        var beginsSoon = RideEvents.BeginsSoon(request.Von, RideTimes.LocalNow());
         foreach (var user in recipients)
         {
             var context = new RentalRequestReceivedTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), request.Personenzahl.ToString(), initiativeName);
-            await QueueAsync("RentalRequestReceived", context, user, request.InitiativeId);
+            await QueueAsync("RentalRequestReceived", context, user, request.InitiativeId, beginsSoon);
         }
     }
 

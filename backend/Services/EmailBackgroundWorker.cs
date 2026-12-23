@@ -36,15 +36,19 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         var now = DateTime.UtcNow;
         while (recentAttempts.TryPeek(out var oldest) && oldest <= now - LimitPeriod) recentAttempts.Dequeue();
         var remaining = Math.Clamp(settings.MaxEmailsPerMinute, 1, 500) - recentAttempts.Count;
-        if (remaining <= 0) return;
-        var due = await db.EmailOutbox.Where(item => (item.Status == "Pending" && item.NextAttemptUtc <= now) || (item.Status == "Processing" && item.ProcessingStartedAtUtc < now.AddMinutes(-5)))
-            .OrderBy(item => item.CreatedAtUtc).Take(remaining).ToListAsync(ct);
-        foreach (var item in due)
+        // One at a time: an urgent mail that is queued while a broadcast is being sent is the next one (F12.5).
+        for (; remaining > 0; remaining--)
         {
-            item.Status = "Processing"; item.ProcessingStartedAtUtc = DateTime.UtcNow;
+            now = DateTime.UtcNow;
+            // Otherwise a mail that the administration sends again meanwhile keeps the attempts it had before.
+            db.ChangeTracker.Clear();
+            var next = await db.EmailOutbox.Where(item => (item.Status == "Pending" && item.NextAttemptUtc <= now) || (item.Status == "Processing" && item.ProcessingStartedAtUtc < now.AddMinutes(-5)))
+                .OrderByDescending(item => item.IsUrgent).ThenBy(item => item.CreatedAtUtc).FirstOrDefaultAsync(ct);
+            if (next is null) return;
+            next.Status = "Processing"; next.ProcessingStartedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
             recentAttempts.Enqueue(DateTime.UtcNow);
-            await SendAsync(scope, item.Id, settings.MaxEmailAttempts, ct);
+            await SendAsync(scope, next.Id, settings.MaxEmailAttempts, ct);
         }
         // The mail history is deleted by the daily retention cleanup.
     }

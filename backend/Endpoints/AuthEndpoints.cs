@@ -365,7 +365,7 @@ public static class AuthEndpoints
 
         var resetLink = PasswordResetTokenHelper.BuildResetLink(services.GetRequiredService<EmailSettings>().FrontendUrl, token);
         var rendered = await services.GetRequiredService<EmailTemplateService>().RenderAsync("PasswordReset", new PasswordResetTemplateContext(user.Nutzername, resetLink, PasswordResetTokenHelper.ResetLifetimeMinutes.ToString(), user.Initiative?.Name ?? "Bürgerbus", "Bürgerbus-Team"));
-        await services.GetRequiredService<EmailOutboxService>().EnqueueAsync("PasswordReset", user.Email, user.Nutzername, rendered.Subject, rendered.Html, initiativeId: user.InitiativeId);
+        await services.GetRequiredService<EmailOutboxService>().EnqueueAsync("PasswordReset", user.Email, user.Nutzername, rendered.Subject, rendered.Html, isUrgent: true, initiativeId: user.InitiativeId);
         await services.GetRequiredService<AuditService>().WriteAsync("password_reset_requested", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
     }
 

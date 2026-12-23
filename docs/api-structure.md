@@ -230,6 +230,21 @@ Jede gespeicherte Änderung einer Fahrt wird mit dem Stand davor verglichen (F12
 
 Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelten nur für diese beiden Mails und gehen der Auswahl im Profil vor.
 
+### Dringende E-Mails
+
+Dringende Mails gehen vor allen anderen hinaus (F12, `MailUrgency`), auch während eine Rundmail läuft. Sonst entscheidet das Alter.
+
+| Dringend | Mails |
+| --- | --- |
+| immer | Einladung, neues Passwort, Testmails, kurzfristige Änderung einer Fahrt und jede Mail an den Gast zu seiner Mietanfrage |
+| wenn die Fahrt oder Vermietung in höchstens 48 Stunden beginnt | alle übrigen Mails zu Fahrten und die Mail über eine neue Mietanfrage |
+| nie | Rundmails |
+
+- Es gilt dieselbe Frist wie bei „Kurzfristige Änderung“ (`RideEvents.ShortNotice`). Betrifft eine Mail mehrere Fahrten, genügt eine, die so bald beginnt.
+- Festgelegt wird das, wenn die Mail entsteht, und in `EmailOutbox.IsUrgent` gespeichert. Mails, die beim Update schon warten, gelten als nicht dringend und gehen wie bisher hinaus.
+- Warten auf dieselbe Person noch ältere Mails zu Fahrten oder Mietanfragen, gehen sie vor der dringenden hinaus. Sonst käme die überholte Nachricht zuletzt an. Ausnahme: Ist der Versand einer älteren Mail gerade gescheitert, wartet sie auf ihren nächsten Versuch und kann nach der dringenden ankommen.
+- Der Versand sieht alle 10 Sekunden nach neuen Mails und nimmt immer eine nach der anderen. Das Minutenlimit gilt auch für dringende Mails: Ist es ausgeschöpft, warten sie bis zu einer Minute.
+
 ### Auswahl im Profil
 
 `GET`/`PUT /api/v1/users/me/mail-settings` lesen und ändern, welche dieser E-Mails das eigene Konto bekommt (F12, `MailSelection`). Das geht nur für das eigene Konto, auch Admins ändern keine fremde Auswahl.

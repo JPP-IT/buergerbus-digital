@@ -126,7 +126,7 @@ public sealed class BroadcastApiTests(SeededApiFixture api) : IClassFixture<Seed
         var subject = $"{Guid.NewGuid():N}{new string('x', 300)}";
 
         var stored = await api.WithScopeAsync(services => services.GetRequiredService<EmailOutboxService>()
-            .EnqueueAsync("Test", "probe@example.invalid", null, subject, "Test"));
+            .EnqueueAsync("Test", "probe@example.invalid", null, subject, "Test", isUrgent: false));
 
         Assert.Equal(subject[..249] + "…", stored.Subject);
     }

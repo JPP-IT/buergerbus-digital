@@ -123,6 +123,39 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         Assert.DoesNotContain("example.invalid", mail.LastError);
     }
 
+    // The administration sends a mail again while the others are still on their way. It begins with its first attempt.
+    [MariaDbFact]
+    [Trait("Anforderung", "F12")]
+    public async Task AMailSentAgainDuringARunGetsAllItsAttempts()
+    {
+        await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());
+        await QueueAsync(3);
+        var refused = await api.WithDbAsync(async db =>
+        {
+            var mail = await db.EmailOutbox.OrderBy(item => item.CreatedAtUtc).FirstAsync();
+            (mail.Recipient, mail.Attempts, mail.CreatedAtUtc) = (RefusingOneMailServer.Refused, 4, mail.CreatedAtUtc.AddMinutes(-1));
+            await db.SaveChangesAsync();
+            return mail.Id;
+        });
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var server = new RefusingOneMailServer(async () =>
+        {
+            using var response = await admin.PostAsync($"/api/v1/admin/email/outbox/{refused}/retry", null);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        });
+        await using var host = api.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IEmailService>(server)));
+        using var worker = new EmailBackgroundWorker(host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EmailBackgroundWorker>.Instance);
+
+        await worker.StartAsync(CancellationToken.None);
+        for (var watch = Stopwatch.StartNew(); await api.WithDbAsync(db => db.EmailOutbox.CountAsync(item => item.Status == "Sent")) < 2; await Task.Delay(50))
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "Der Mailversand hat die Mails nicht verschickt.");
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.Equal([RefusingOneMailServer.Refused, "test@example.invalid", RefusingOneMailServer.Refused, "test@example.invalid"], server.Tried);
+        var mail = await api.WithDbAsync(db => db.EmailOutbox.AsNoTracking().SingleAsync(item => item.Id == refused));
+        Assert.Equal(("Pending", 1, "SMTP-Versand fehlgeschlagen."), (mail.Status, mail.Attempts, mail.LastError));
+    }
+
     private Task<int> QueueAsync(int count) => api.WithDbAsync(db =>
     {
         db.EmailOutbox.AddRange(Enumerable.Range(0, count).Select(_ => new EmailOutbox
@@ -180,6 +213,21 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         finally
         {
             await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class RefusingOneMailServer(Func<Task> duringTheSecond) : IEmailService
+    {
+        public const string Refused = "abgelehnt@example.invalid";
+        public ConcurrentQueue<string> Tried { get; } = [];
+
+        public async Task SendEmailAsync(string to, string subject, string htmlBody)
+        {
+            Tried.Enqueue(to);
+            if (to == Refused)
+                throw new InvalidOperationException();
+            if (Tried.Count == 2)
+                await duringTheSecond();
         }
     }
 

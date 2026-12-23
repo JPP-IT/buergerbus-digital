@@ -255,6 +255,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int?>("InitiativeId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("IsUrgent")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(300)
                         .HasColumnType("varchar(300)");

@@ -64,7 +64,7 @@ public static class EmailTemplateEndpoints
             try
             {
                 var rendered = await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct);
-                var delivery = await outbox.EnqueueAsync($"Test:{type}", email, null, rendered.Subject, rendered.Html, ct: ct);
+                var delivery = await outbox.EnqueueAsync($"Test:{type}", email, null, rendered.Subject, rendered.Html, isUrgent: true, ct: ct);
                 var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (int?)null;
                 await audit.WriteAsync("EMAIL_TEMPLATE_TEST_SENT", "EmailTemplate", "success", userId, delivery.Id.ToString(), metadata: new { TemplateType = type, TestDeliveryId = delivery.Id });
                 return Results.Ok(new { delivery.Id });

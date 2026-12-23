@@ -10,6 +10,8 @@ public class EmailOutbox
     public string TemplateName { get; set; } = string.Empty;
     public string? TemplateDataJson { get; set; }
     public string Status { get; set; } = "Pending";
+    /// <summary>Leaves before the others, see <see cref="Services.MailUrgency"/>.</summary>
+    public bool IsUrgent { get; set; }
     public int Attempts { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? SentAtUtc { get; set; }

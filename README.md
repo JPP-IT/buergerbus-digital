@@ -356,7 +356,7 @@ Mailausgang, mit den Startwerten nach rund zweieinhalb Stunden. Im Log des Backe
 `NotSupportedException`. Nur das Testpostfach ist davon ausgenommen (`mailpit`, `localhost` oder `127.0.0.1`).
 
 Je Minute gehen höchstens 100 Mails hinaus (Einstellung `maxEmailsPerMinute`, die E-Mail-Verwaltung zeigt den
-Wert). Was darüber liegt, wartet im Mailausgang.
+Wert). Was darüber liegt, wartet im Mailausgang. Dringende Mails gehen dabei vor.
 
 Bei Port `465` wird meistens direktes SSL/TLS verwendet. Dann wäre typischerweise nötig:
 

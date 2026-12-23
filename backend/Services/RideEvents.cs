@@ -76,7 +76,10 @@ public static class RideEvents
     }
 
     public static bool IsAtShortNotice(RideFacts ride, DateTime now)
-        => ride.IsAhead(now) && ride.Start <= now + ShortNotice;
+        => ride.IsAhead(now) && BeginsSoon(ride.Start, now);
+
+    /// <summary>Also true once it has begun. Whoever can ask about something that is over has to look at its end too.</summary>
+    public static bool BeginsSoon(DateTime start, DateTime now) => start <= now + ShortNotice;
 
     private static List<string> ChangesOf(RideFacts was, RideFacts now)
     {
