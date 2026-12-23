@@ -74,11 +74,11 @@ function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; tit
 }
 
 // The name of a vehicle that is not available, in full, because names often differ only at their end. The week also
-// has room for the time, the sign needs a wide column.
+// has room for the time. In a narrow column it uses the padding of the day, and the sign needs a wide one.
 function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: boolean }) {
   return (
     <span
-      className="block rounded-md border border-amber-300 bg-amber-50 px-1 py-0.5 text-xs font-semibold leading-tight text-amber-900"
+      className="block rounded-md border border-amber-300 bg-amber-50 px-1 py-0.5 text-xs font-semibold leading-tight text-amber-900 sm:-mx-2 xl:mx-0"
       title={`${block.vehicle.bezeichnung} gesperrt: ${block.time}${block.reason ? `, ${block.reason}` : ""}`}
     >
       <span className="flex min-w-0 items-center gap-1">
