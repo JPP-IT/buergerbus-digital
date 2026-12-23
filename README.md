@@ -285,7 +285,7 @@ Für eine einzelne Prüfung genügt `/health/ready`, zum Beispiel einmal je Minu
 
 ### Umstieg einer bestehenden Installation
 
-Sichere die bestehende Datenbank und `.env`, und halte den bisherigen Compose-Projektnamen fest. Wenn sich der Verzeichnisname ändert oder du Compose bisher mit `-p` aufgerufen hast, trage den bisherigen Namen als `COMPOSE_PROJECT_NAME` ein. Vor einem Wechsel vom integrierten Nginx Proxy Manager zu Caddy deaktivierst du den Neustart des alten Proxy-Containers mit `docker update --restart=no <Containername>` und stoppst ihn mit `docker stop <Containername>`. Damit werden TCP 80/443 frei und die benannten Volumes bleiben erhalten.
+Halte den bisherigen Compose-Projektnamen fest. Wenn sich der Verzeichnisname ändert oder du Compose bisher mit `-p` aufgerufen hast, trage den bisherigen Namen als `COMPOSE_PROJECT_NAME` ein. Hole dann die neue Version, sichere mit deren `./start.sh --backup` die Datenbank, dazu die `.env`, und starte erst danach. Die Schritte stehen unter [Aktualisieren](docs/betrieb.md#aktualisieren). Vor einem Wechsel vom integrierten Nginx Proxy Manager zu Caddy deaktivierst du den Neustart des alten Proxy-Containers mit `docker update --restart=no <Containername>` und stoppst ihn mit `docker stop <Containername>`. Damit werden TCP 80/443 frei und die benannten Volumes bleiben erhalten.
 
 Übernimm `FRONTEND_URL`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` und `CORS_ALLOWED_ORIGINS` passend zur öffentlichen Domain. Für neue Installationen erzeugt der Assistent diese zusammengehörigen Werte. Konfigurationsbeispiele liegen in `.env.example` und `.env.production.example`.
 
@@ -471,7 +471,7 @@ export BUERGERBUS_TEST_MARIADB_REQUIRED=true
 dotnet test backend/BuergerbusAPI.sln -c Release
 ```
 
-Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`. Außerdem baut sie die Container-Images für Backend und Frontend und schlägt fehl, wenn ein Paket eine bekannte Sicherheitslücke hat, im Frontend ab der Stufe hoch.
+Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`. Außerdem baut und startet sie die Container-Images für Backend und Frontend. Hat ein Paket im Backend eine bekannte Sicherheitslücke, schlägt der Bau fehl. Für das Frontend meldet das ein eigener Job `audit` ab der Stufe hoch, damit eine neu bekannte Lücke nicht jeden Pull Request aufhält.
 
 Neue Tests tragen die Nummer ihrer Anforderung. Alle Tests zu einer Anforderung, hier F01 (Einladung und Anmeldung):
 
@@ -558,6 +558,16 @@ docker rm -f buergerbus-test-mail buergerbus-test-db
 
 ```bash
 tests/start-restore.sh
+```
+
+## Container-Images
+
+`tests/start-images.sh` startet die beiden Images für den Server mit `docker-compose.yml` und einer Wegwerf-Datenbank und fragt `/health/live` und die Startseite ab. Es braucht Docker und räumt danach auf. Nur bei einem Fehler zeigt es die Protokolle der Container.
+
+```bash
+docker build --tag buergerbus-backend backend
+docker build --tag buergerbus-frontend --file frontend/Dockerfile.prod --build-arg VITE_API_BASE_URL=https://example.invalid frontend
+tests/start-images.sh buergerbus-backend buergerbus-frontend
 ```
 
 In der Pipeline liegen die Ergebnisse der Servertests, der Browsertests und der Abnahmeszenarien beim jeweiligen Lauf unter „Artifacts“, auch wenn ein Test fehlschlägt.

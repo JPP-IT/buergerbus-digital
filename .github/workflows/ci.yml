@@ -83,9 +83,6 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install
         run: npm ci
-      - name: Known vulnerabilities
-        # For the backend the restore reports them and the build fails.
-        run: npm audit --omit=dev --audit-level=high
       - name: Lint
         run: npm run lint
       - name: Ride time test
@@ -98,8 +95,28 @@ jobs:
       - name: Build
         run: npm run build
 
+  audit:
+    # Own job, so a newly published vulnerability is reported but does not block every merge.
+    # For the backend the restore reports them and the build fails.
+    name: audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Known vulnerabilities
+        # Reads package-lock.json, so it needs no npm ci.
+        run: npm audit --omit=dev --audit-level=high
+
   container:
-    # Same images as on the server, only built and not published.
+    # Same images as on the server, built and started once but not published.
     name: container
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -108,9 +125,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Backend image
-        run: docker build backend
+        run: docker build --tag buergerbus-backend backend
       - name: Frontend image
-        run: docker build --file frontend/Dockerfile.prod --build-arg VITE_API_BASE_URL=https://example.invalid frontend
+        run: docker build --tag buergerbus-frontend --file frontend/Dockerfile.prod --build-arg VITE_API_BASE_URL=https://example.invalid frontend
+      - name: Start the images
+        # With docker-compose.yml and a throwaway database, only synthetic data.
+        run: tests/start-images.sh buergerbus-backend buergerbus-frontend
       - name: Restore a backup
         # Backs up a throwaway database with start.sh and restores it, only synthetic data.
         run: tests/start-restore.sh

@@ -116,6 +116,9 @@ valid_public_authority() {
 
 readonly env_file=.env
 readonly lock_dir=.buergerbus-start.lock
+# Gibt es diese Datei, ist ein Einspielen nicht fertig geworden. Darin steht, welche Sicherung zuerst einzuspielen ist.
+readonly restore_marker=backups/.unvollstaendig
+readonly incomplete_hint='Die Datenbank ist unvollständig. Starte noch nichts, sondern spiele zuerst mit ./start.sh --restore diese Sicherung ein:'
 readonly -a db_keys=(DB_NAME DB_USER DB_PASSWORD DB_ROOT_PASSWORD)
 readonly -a managed_keys=(
   COMPOSE_PROJECT_NAME COMPOSE_PROFILES ASPNETCORE_ENVIRONMENT REVERSE_PROXY_MODE
@@ -136,7 +139,7 @@ approved=false
 locked=false
 candidate=''
 dump_candidate=''
-backend_stopped=false
+closing_hint=''
 
 compose() (
   # Only the installer fields are taken from the chosen dotenv file.
@@ -184,7 +187,7 @@ read_existing_config() {
     [[ "$line" =~ $property_pattern ]] || continue
     key="${BASH_REMATCH[1]}"
     [[ -n "${allowed[$key]-}" ]] || continue
-    [[ ! -v 'settings[$key]' ]] || fail "Docker Compose liefert den Wert $key mehrfach."
+    [[ -z "${settings[$key]+x}" ]] || fail "Docker Compose liefert den Wert $key mehrfach."
     decode_json_string "${BASH_REMATCH[2]}" || fail "Der Compose-Wert $key kann nicht gelesen werden."
     # Compose escapes literal dollar signs in its rendered model.
     settings[$key]="${REPLY//\$\$/\$}"
@@ -274,6 +277,7 @@ find_db_container() {
   [[ "$REPLY" =~ ^[0-9a-f]{64}$ ]] || fail "Für $project muss genau ein Datenbank-Container laufen."
 }
 
+# Der Pfad der Sicherung steht danach in REPLY. Liefert die Datenbank keinen Dump, entscheidet der Aufrufer.
 backup_database() {
   local db_container name archive
   find_db_container
@@ -290,18 +294,26 @@ backup_database() {
     exec mariadb-dump --user=root --protocol=socket --single-transaction --quick --hex-blob \
       --routines --events --databases -- "${MYSQL_DATABASE:?MYSQL_DATABASE fehlt}"
   ' | gzip -c > "$dump_candidate"; then
-    fail "Der MariaDB-Dump ist fehlgeschlagen."
+    printf 'Fehler: Der MariaDB-Dump ist fehlgeschlagen.\n' >&2
+    return 1
   fi
   gzip -t -- "$dump_candidate" || fail "Die komprimierte Sicherung konnte nicht geprüft werden."
-  mv -- "$dump_candidate" "$archive"
+  mv -- "$dump_candidate" "$archive" || fail "Die Sicherung konnte nicht gespeichert werden."
   dump_candidate=''
-  info "Datenbank-Backup erstellt. Datei $PWD/$archive"
+  REPLY="$PWD/$archive"
+  info "Datenbank-Backup erstellt. Datei $REPLY"
 }
 
 # Geprüft wird alles, bevor etwas geändert ist. Danach steht das Backend, bis jemand die Version startet, zu der die
 # Sicherung gehört: Eine neuere würde die Datenbank sonst gleich wieder aktualisieren.
 restore_database() {
-  local archive=$1 db_container name="${settings[DB_NAME]-}" dumped service backend
+  local archive=$1 db_container name="${settings[DB_NAME]-}" dumped service backend restore_first=''
+  local start_hint='Das Backend steht. Wechsle zu der Version, zu der die Datenbank gehört, und starte sie mit ./start.sh --start'
+  if [[ -s "$restore_marker" ]]; then
+    # Es bleibt bei der Sicherung von damals: Die nächste enthält nur noch den unvollständigen Stand.
+    restore_first="$(<"$restore_marker")"
+    closing_hint="$incomplete_hint $restore_first"
+  fi
   [[ -f "$archive" ]] || fail "Die Sicherung $archive gibt es nicht."
   [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || fail "DB_NAME ist ungültig."
   find_db_container
@@ -310,9 +322,19 @@ restore_database() {
   [[ "$(gzip -dc -- "$archive" | tail -n 1)" == '-- Dump completed'* ]] || fail "Die Sicherung $archive ist unvollständig."
   dumped="$(gzip -dc -- "$archive" | sed -n 's/^USE `\(.*\)`;$/\1/p')"
   [[ "$dumped" == "$name" ]] || fail "Die Sicherung gehört nicht zur Datenbank $name, sondern zu ${dumped:-einer unbekannten}."
+  docker exec "$db_container" sh -ec '
+    export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD fehlt}"
+    exec mariadb --user=root --protocol=socket --execute="SELECT 1"
+  ' >/dev/null || fail "Die Anmeldung an der Datenbank als root geht nicht, den Grund nennt die Meldung darüber. DB_ROOT_PASSWORD in .env muss das Passwort sein, mit dem die Datenbank angelegt wurde. Lege den Container nach dem Berichtigen mit docker compose up -d db neu an. Nichts geändert."
 
   info "Die Sicherung $archive ersetzt die Datenbank des Docker-Projekts $project."
   info "Alles, was seit der Sicherung eingegeben wurde, ist danach nur noch in der Sicherung, die jetzt zuerst entsteht."
+  if [[ ! "${archive##*/}" =~ ^"${project}"_[0-9]{8}T ]]; then
+    info "Achtung: Der Dateiname beginnt nicht mit ${project}_ und einem Datum. Die Sicherung stammt vielleicht aus einer anderen Installation."
+  fi
+  if [[ -n "$restore_first" && ! "$archive" -ef "$restore_first" ]]; then
+    info "Achtung: Ein früheres Einspielen ist nicht gelungen. $incomplete_hint $restore_first"
+  fi
   if ! ask_yes_no 'Einspielen? (j/N)' n; then
     info "Nichts geändert."
     return 0
@@ -322,21 +344,47 @@ restore_database() {
     backend="$(docker ps --quiet --filter "label=com.docker.compose.project=$project" \
       --filter "label=com.docker.compose.service=$service")" || fail "Das Backend konnte nicht geprüft werden."
     if [[ -n "$backend" ]]; then
-      docker stop "$backend" >/dev/null || fail "Das Backend konnte nicht gestoppt werden."
+      # Schon vorher: Nach einem Abbruch hält Docker den Container trotzdem an.
+      closing_hint=${closing_hint:-$start_hint}
+      docker stop "$backend" >/dev/null || {
+        [[ -n "$restore_first" ]] || closing_hint=''
+        fail "Das Backend konnte nicht gestoppt werden."
+      }
     fi
   done
-  backend_stopped=true
-  backup_database
+  closing_hint=${closing_hint:-$start_hint}
+  if backup_database; then
+    restore_first=${restore_first:-$REPLY}
+  else
+    [[ -n "$restore_first" ]] || closing_hint='Das Backend steht. Starte es erst, wenn die Datenbank wieder in Ordnung ist.'
+    info "Achtung: Der jetzige Stand lässt sich nicht sichern, den Grund nennt die Meldung darüber. Vielleicht fehlt die Datenbank, oder sie ist beschädigt."
+    info "Was jetzt noch darin steht, aber nicht in $archive, wäre danach endgültig weg."
+    ask_yes_no 'Ohne Sicherung des jetzigen Stands einspielen? (j/N)' n || fail "Nichts eingespielt."
+    restore_first=${restore_first:-$archive}
+  fi
 
+  [[ -s "$restore_marker" ]] || printf '%s\n' "$restore_first" > "$restore_marker" ||
+    fail "Der Merker $restore_marker konnte nicht geschrieben werden. Nichts eingespielt."
+  closing_hint="$incomplete_hint $restore_first"
   # Zuerst die ganze Datenbank weg: Eine Tabelle, die erst ein späteres Update angelegt hat, steht nicht in der Sicherung
   # und würde bleiben. Beim nächsten Update käme sie dann ein zweites Mal.
   if ! { printf 'DROP DATABASE IF EXISTS `%s`;\n' "$name"; gzip -dc -- "$archive"; } | docker exec -i "$db_container" sh -ec '
     export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD fehlt}"
     exec mariadb --user=root --protocol=socket --binary-mode --default-character-set=utf8mb4
   '; then
-    fail "Das Einspielen ist fehlgeschlagen. Der Stand von vorhin liegt in der eben erstellten Sicherung."
+    fail "Das Einspielen ist fehlgeschlagen."
   fi
+  rm -f -- "$restore_marker"
+  closing_hint=$start_hint
   info "Datenbank wiederhergestellt aus $archive"
+}
+
+confirm_incomplete_start() {
+  [[ -s "$restore_marker" ]] || return 0
+  info "$incomplete_hint $(<"$restore_marker")"
+  ask_yes_no 'Ist die Datenbank wieder in Ordnung? Trotzdem starten? (j/N)' n || fail "Nichts gestartet."
+  # Ab jetzt kommen neue Daten dazu, und die Sicherung von damals ist nicht mehr die richtige.
+  rm -f -- "$restore_marker"
 }
 
 check_legacy_proxy() {
@@ -590,12 +638,11 @@ append_settings() {
 }
 
 cleanup() {
-  if $backend_stopped; then
-    info "Das Backend steht. Wechsle zu der Version, zu der die Datenbank gehört, und starte sie mit ./start.sh --start"
-  fi
   if [[ -n "$candidate" ]]; then rm -f -- "$candidate"; fi
   if [[ -n "$dump_candidate" ]]; then rm -f -- "$dump_candidate"; fi
   if $locked; then rmdir -- "$lock_dir"; fi
+  # Zuletzt: Ist die Verbindung zum Server abgerissen, scheitert schon die Ausgabe.
+  if [[ -n "$closing_hint" ]]; then info "$closing_hint"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -659,7 +706,7 @@ if [[ -f "$env_file" ]]; then
   if [[ "$action" == --backup ]]; then backup_database; exit 0; fi
   if [[ "$action" == --restore ]]; then restore_database "$archive"; exit 0; fi
   check_db_credentials "$project"
-  if [[ "$action" == --configure ]]; then edit_existing_config; fi
+  if [[ "$action" == --configure ]]; then edit_existing_config; else confirm_incomplete_start; fi
 else
   [[ "$action" != --configure && "$action" != --backup && "$action" != --restore ]] || fail "Richte zuerst eine Installation mit ./start.sh ein."
   check_db_credentials "$legacy_project"
@@ -768,8 +815,9 @@ if [[ -n "$candidate" ]]; then
   if ! $existing; then info "Das initiale Admin-Passwort steht in .env unter SEED_ADMIN_PASSWORD."; fi
 fi
 
-if [[ "$action" == --configure ]] && ! ask_yes_no 'Dienste jetzt mit der neuen Konfiguration starten? (j/N)' n; then
-  exit 0
+if [[ "$action" == --configure ]]; then
+  ask_yes_no 'Dienste jetzt mit der neuen Konfiguration starten? (j/N)' n || exit 0
+  confirm_incomplete_start
 fi
 command -v curl >/dev/null 2>&1 || fail "curl fehlt. Installiere curl für die Erreichbarkeitsprüfung."
 if [[ "$profile" != dev ]]; then

@@ -10,17 +10,25 @@ Für die Person, die Bürgerbus Digital auf dem Server aktualisiert. Installatio
    git describe --tags --always
    ```
 
-2. **Änderungen lesen.** [CHANGELOG.md](../CHANGELOG.md) nennt, was neu ist und worauf beim Aktualisieren zu achten ist.
-3. **Datenbank sichern.** Die Ausgabe nennt die Datei. Lege sie zusammen mit `.env` an einen geschützten Ort außerhalb des Servers.
+2. **Neue Version holen.** Die Container laufen bis Schritt 5 unverändert mit der alten Version weiter.
+
+   Nur wenn bisher 1.1.0 läuft: Unter Linux gehört der Ordner `docker` dort root, weil Docker ihn angelegt hat, und `git` würde mitten im Wechsel abbrechen. Mach ihn vorher zu deinem:
 
    ```bash
-   ./start.sh --backup
+   sudo chown "$USER" docker
    ```
 
-4. **Neue Version holen.** Für einen bestimmten Stand statt `git pull` erst `git fetch --tags` und dann `git switch --detach <Version>`.
+   Für einen bestimmten Stand statt `git pull` erst `git fetch --tags` und dann `git switch --detach <Version>`.
 
    ```bash
    git pull --ff-only
+   ```
+
+3. **Änderungen lesen.** [CHANGELOG.md](../CHANGELOG.md) nennt, was neu ist und worauf beim Aktualisieren zu achten ist.
+4. **Datenbank sichern.** Das geht erst jetzt, mit dem `start.sh` der neuen Version: Das von 1.1.0 kennt `--backup` nicht und öffnet stattdessen den Einrichtungsassistenten. Die Ausgabe nennt die Datei. Lege sie zusammen mit `.env` an einen geschützten Ort außerhalb des Servers.
+
+   ```bash
+   ./start.sh --backup
    ```
 
 5. **Starten.** Der Assistent baut die Container neu. Das Backend bringt die Datenbank beim Start selbst auf den neuen Stand. Während des Wechsels ist die Anwendung kurz nicht erreichbar.
@@ -46,7 +54,7 @@ git diff --stat <alte Version> <neue Version> -- backend/Migrations
 **Es erscheinen Dateien:** Die Datenbank muss mit zurück. Was seit der Sicherung eingegeben wurde, fehlt danach.
 
 1. Sicherung von vor dem Update einspielen, siehe [unten](#sicherung-einspielen). Noch mit dem `start.sh` der neuen Version, denn ältere können das nicht.
-2. Zur alten Version wechseln und starten:
+2. Zur alten Version wechseln und starten, für 1.1.0 [anders](#zurück-auf-110):
 
    ```bash
    git switch --detach <alte Version>
@@ -55,13 +63,32 @@ git diff --stat <alte Version> <neue Version> -- backend/Migrations
 
 3. [Kurzprüfung](#kurzprüfung) machen. Um später wieder zu aktualisieren, zuerst `git switch main`.
 
+### Zurück auf 1.1.0
+
+Rufe das `start.sh` von 1.1.0 nicht auf, auch wenn der Assistent nach dem Einspielen dazu rät. Es kennt `--start` nicht und öffnet immer den Einrichtungsassistenten. Der startet in der Voreinstellung wieder die neue Version, und die aktualisiert die eben eingespielte Datenbank sofort. Statt Schritt 2 gelten diese Befehle. Lass diese Seite dabei offen, in 1.1.0 gibt es sie nicht.
+
+```bash
+git switch --detach v1.1.0
+docker compose up -d --build --force-recreate --remove-orphans
+```
+
+Sie bauen die alte Version neu, entfernen den Container von Caddy und starten den Nginx Proxy Manager wieder, künftig auch nach einem Neustart des Servers. Datenbank und Zertifikate bleiben erhalten. Was in `.env` dazugekommen ist, stört nicht.
+
+**Mit externem Proxy** müssen die Ports 80 und 443 auf dem Server vorher frei sein, weil 1.1.0 dort immer den Nginx Proxy Manager startet. Der externe Proxy muss danach dorthin weiterleiten statt an `EXTERNAL_PORT`.
+
+**Die Kurzprüfung ist hier kürzer:** `/health/ready` und die Versionsanzeige gibt es in 1.1.0 nicht. Die Adresse antwortet dort auch dann mit HTTP 200, wenn das Backend steht. Prüfe stattdessen mit `docker compose ps`, ob das Backend läuft, und melde dich an.
+
 ## Sicherung einspielen
 
 ```bash
 ./start.sh --restore backups/<Datei>.sql.gz
 ```
 
-Der Assistent prüft zuerst, ob die Datei vollständig ist und zur Datenbank dieser Installation gehört, und fragt dann nach. Danach stoppt er das Backend, sichert den jetzigen Stand und ersetzt die ganze Datenbank. Schlägt etwas fehl, lässt sich diese letzte Sicherung genauso einspielen.
+Der Assistent prüft zuerst, ob die Datei vollständig ist und der Name der Datenbank darin mit `DB_NAME` in `.env` übereinstimmt. Dieser Name ist überall gleich voreingestellt. Aus welcher Installation die Sicherung stammt, erkennt die Prüfung daran nicht. Beginnt der Dateiname nicht mit dem Projektnamen dieser Installation, warnt der Assistent. Zum Probieren auf einer Testumgebung ist das in Ordnung. Kann er sich nicht als root an der Datenbank anmelden, bricht er ab und ändert nichts.
+
+Nach deinem Ja stoppt er das Backend, sichert den jetzigen Stand und ersetzt die ganze Datenbank. Lässt sich der jetzige Stand nicht sichern, weil die Datenbank fehlt oder beschädigt ist, fragt er noch einmal, ob er trotzdem weitermachen soll.
+
+**Bricht das Einspielen ab oder schlägt es fehl,** ist die Datenbank unvollständig. Starte dann noch nichts, sondern spiele zuerst die Sicherung ein, die der Assistent nennt. Bis ein Einspielen gelingt, merkt er sie sich in `backups/.unvollstaendig`, nennt sie auch bei weiteren Versuchen und fragt vor jedem Start nach. Ist die Verbindung zum Server abgerissen, steht in dieser Datei, welche Sicherung es ist. Ist die Datenbank auf anderem Weg wieder in Ordnung, starte trotzdem, dann vergisst er sie.
 
 Das Backend bleibt danach gestoppt. Wechsle zu der Version, zu der die Sicherung gehört, und starte mit `./start.sh --start`. Eine neuere Version geht auch, sie bringt die Datenbank beim Start auf ihren Stand.
 
@@ -98,6 +125,6 @@ Für eine Testumgebung legt ein Skript drei erfundene Initiativen an, jede mit v
 node tests/testdaten.mjs https://<Testumgebung>
 ```
 
-Passwörter vergibt es nicht. Jedes Konto bekommt eine Einladung an eine Adresse unter `example.invalid`, die es nicht gibt. Mit Mailpit liegen die Einladungen im [Testpostfach](../README.md#e-mail--und-smtp-konfiguration), dort öffnest du den Link und vergibst das Passwort. Der Link gilt sieben Tage. Einen weiteren Satz gibt es mit `--zusatz=<Kürzel>`. Zum Aufräumen löscht ein Admin zuerst die Konten und dann die drei Initiativen, sonst kommen die Konten zur Initiative „Default“.
+Passwörter vergibt es nicht. Jedes Konto bekommt eine Einladung an eine Adresse unter `example.invalid`, die es nicht gibt. Mit Mailpit liegen die Einladungen im [Testpostfach](../README.md#e-mail--und-smtp-konfiguration), dort öffnest du den Link und vergibst das Passwort. Der Link gilt sieben Tage. Einen weiteren Satz gibt es mit `--zusatz=<Kürzel>`. Zum Aufräumen löscht ein Admin zuerst die Konten und dann die drei Initiativen. Solange noch Konten dazugehören, lässt sich eine Initiative nicht löschen, ebenso wenig, wenn es keine Initiative mit dem Namen „Default“ gibt.
 
 In Production gehören keine Testdaten.
