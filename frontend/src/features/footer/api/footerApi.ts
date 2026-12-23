@@ -3,9 +3,9 @@ import { apiFetch } from '../../../services/httpClient'
 import type { AdminFooterLink, CreateFooterLinkRequest, PublicFooterResponse, UpdateFooterLinkRequest } from '../types'
 import { readErrorMessage } from '../../../services/errorMessage'
 
-let knownFooter: PublicFooterResponse | null = null
+let knownFooter: Promise<PublicFooterResponse> | null = null
 
-export async function getPublicFooter(): Promise<PublicFooterResponse> {
+async function loadPublicFooter(): Promise<PublicFooterResponse> {
   const response = await apiFetch(`${API_BASE_URL}/api/v1/public/footer`, {
     auth: false,
   })
@@ -14,13 +14,20 @@ export async function getPublicFooter(): Promise<PublicFooterResponse> {
     throw new Error(await readErrorMessage(response, 'Footer konnte nicht geladen werden.'))
   }
 
-  const footer = await response.json() as PublicFooterResponse
+  return response.json()
+}
+
+export function getPublicFooter(): Promise<PublicFooterResponse> {
+  const footer = loadPublicFooter()
   knownFooter = footer
+  footer.catch(() => {
+    if (knownFooter === footer) knownFooter = null
+  })
   return footer
 }
 
 // For the menu, which is on every page and opens again and again. The login page asks for the links anew.
-export async function getKnownPublicFooter(): Promise<PublicFooterResponse> {
+export function getKnownPublicFooter(): Promise<PublicFooterResponse> {
   return knownFooter ?? getPublicFooter()
 }
 

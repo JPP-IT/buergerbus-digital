@@ -78,6 +78,43 @@ test('opening the menu again does not ask for the links again', { tag: '@F14' },
   expect(asked).toBe(first)
 })
 
+// A phone held sideways: the whole menu scrolls instead of squeezing the list between its head and the links.
+test('every entry and every link can be reached on a low screen', { tag: ['@F14', '@F15'] }, async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 280 })
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const labels = ['Impressum', 'Datenschutz', 'Barrierefreiheit', 'Nutzungsbedingungen', 'Kontakt']
+  await page.route(isFooter, route => route.fulfill({
+    json: { links: labels.map((label, sortOrder) => ({ label, url: `/pages/${label.toLowerCase()}`, isExternal: false, openInNewTab: false, sortOrder })) },
+  }))
+  await page.goto('/zieladressen')
+  const menu = await openMenu(page)
+  await expect(menu.getByRole('link')).toHaveText(labels)
+
+  for (const entry of [menu.getByRole('link', { name: 'Kontakt' }), menu.getByRole('button', { name: 'Einstellungen' }), menu.getByRole('button', { name: 'Zieladressen' })]) {
+    await entry.scrollIntoViewIfNeeded()
+    await expect(entry).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('a menu opened before the links are there waits for the answer it already asked for', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true })
+  let asked = 0
+  let goOn = () => {}
+  const allowed = new Promise<void>(resolve => { goOn = resolve })
+  await page.route(isFooter, async route => {
+    asked += 1
+    await allowed
+    return route.fallback()
+  })
+  await page.goto('/dashboard')
+  const menu = await openMenu(page)
+  await expect(menu.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+  goOn()
+
+  await expect(menu.getByRole('link', { name: 'Impressum' })).toBeVisible()
+  expect(asked).toBe(1)
+})
+
 test('the menu works without the links and shows them once they can be loaded', { tag: '@F14' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true })
   let isDown = true
