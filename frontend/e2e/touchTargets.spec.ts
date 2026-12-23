@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { findSmallTargets } from './layout'
-import { dayFromToday, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
+import { dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
 
 // F15: every control of the master data and administration pages and of their dialogs is at least 44 x 44 px, on a
 // phone and in the tables of a tablet held sideways. None of them has a link inside running text, which could stay
@@ -18,6 +18,8 @@ test.afterEach(() => {
   expect(api.unhandled, 'every request of the page is answered by the mock').toEqual([])
 })
 
+const admin = { ...driver, id: 8, username: 'verwaltung.test', email: 'verwaltung@example.test', vorname: 'Vera', activeRole: 'admin', roles: ['admin', 'disponent'], fahrer: null }
+const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'eingeladen@example.test', isActive: true, accountStatus: 'invited' }
 const passenger = {
   id: 1, vorname: 'Anna', nachname: 'Musterfrau', adresse: 'Testweg 1, 12345 Musterstadt', telefonnummer: '01234 567890', festnetznummer: '01234 567891',
   handynummer: '0170 1234567', email: 'anna@example.test', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
@@ -106,4 +108,29 @@ test('initiatives', { tag: '@F15' }, async ({ page }) => {
 
   await inList(page.getByRole('button', { name: 'Löschen' })).click()
   await measure(page.getByRole('dialog', { name: 'Initiative löschen' }))
+})
+
+test('users and their roles', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/rollenverteilung', {
+    '/api/v1/initiatives/options': initiatives,
+    '/api/v1/roles': ['admin', 'disponent', 'fahrer', 'gast'].map((name, index) => ({ id: index + 1, name })),
+    '/api/v1/users': { items: [{ ...admin, isActive: true }, invited], page: 1, pageSize: 25, totalItems: 2, totalPages: 1 },
+  })
+  await measure(inList(page.getByRole('button', { name: 'Einladung erneut senden' })))
+
+  await page.getByRole('button', { name: '+ Benutzer anlegen' }).click()
+  await measure(page.getByRole('region', { name: 'Benutzer anlegen' }))
+  await page.getByRole('button', { name: 'Benutzer anlegen schließen' }).click()
+
+  // The second one is the invited user, who is not an admin yet.
+  await page.getByRole('button', { name: 'admin', exact: true }).filter({ visible: true }).last().click()
+  await measure(page.getByRole('region', { name: 'Admin-Rolle bestätigen' }))
+})
+
+test('profile of a user', { tag: '@F15' }, async ({ page }) => {
+  await open(page, `/users/${invited.id}/profile`, { [`/api/v1/users/${invited.id}`]: invited })
+  await measure(page.getByRole('button', { name: 'Profil bearbeiten' }))
+
+  await page.getByRole('button', { name: 'Profil bearbeiten' }).click()
+  await measure(page.getByRole('button', { name: 'Profil speichern' }))
 })
