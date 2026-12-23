@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { getVisiblePeriod } from './calendarViewUtils.ts'
+import { formatCalendarDayLabel, getVisiblePeriod } from './calendarViewUtils.ts'
 import { addMonths, toDateKey } from './dateUtils.ts'
 
 // F10: the calendar asks the server only for the days it shows.
@@ -32,4 +32,11 @@ test('a month after its last day comes the last day of the next month', () => {
   assert.equal(later('2027-03-31', -1), '2027-02-28')
   assert.equal(later('2027-01-15', -1), '2026-12-15')
   assert.equal(later('2026-12-31', 2), '2027-02-28')
+})
+
+test('the name of a day says when its rides are not known yet', () => {
+  const name = (count: number | null, rides?: string[]) => formatCalendarDayLabel(day('2026-12-15'), count, rides)
+  assert.equal(name(0), 'Dienstag, 15. Dezember 2026, keine Fahrten')
+  assert.equal(name(1, ['09:00 – 10:00 Uhr Arztfahrt']), 'Dienstag, 15. Dezember 2026, 1 Fahrt: 09:00 – 10:00 Uhr Arztfahrt')
+  assert.equal(name(null), 'Dienstag, 15. Dezember 2026, noch nicht geladen')
 })

@@ -56,7 +56,8 @@ const RIDE_TYPE_LABELS: Record<RideType, string> = {
   rental: 'Vermietung',
 }
 
-const DRIVER_REGISTERED = 'eingetragen'
+// There is one, but which one is not known here.
+const REGISTERED = 'eingetragen'
 
 const shortDate = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
@@ -131,8 +132,8 @@ export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], day: D
       status: ride.status,
       timeRange: getRideCalendarDisplayTime(ride, day) ? formatTripTimeRange(ride, day) : 'Ohne Uhrzeit',
       timeNote: describeTime(ride),
-      vehicle: vehicle ? `${vehicle.bezeichnung} (${vehicle.kennzeichen})` : 'Kein Fahrzeug',
-      driver: ride.driverName || (ride.hasDriver ? DRIVER_REGISTERED : isRental ? '' : 'noch keiner'),
+      vehicle: vehicle ? `${vehicle.bezeichnung} (${vehicle.kennzeichen})` : ride.fahrzeugId === null ? 'Kein Fahrzeug' : REGISTERED,
+      driver: ride.driverName || (ride.hasDriver ? REGISTERED : isRental ? '' : 'noch keiner'),
       isWithoutDriver: !ride.hasDriver && !isRental,
       tour: ride.tour?.trim() ?? '',
       seats: describeSeats(ride),
@@ -169,9 +170,14 @@ export function getPrintChoices(dayRides: CalendarRide[], isPlanner: boolean): P
   }
 
   const driverIds = [...new Set(rides.flatMap(ride => ride.fahrerId ?? []))]
+  const nameOf = (id: number) => rides.find(ride => ride.fahrerId === id)?.driverName || 'ohne Namen'
+  const names = driverIds.map(nameOf)
   const drivers = driverIds.map(id => {
     const own = rides.filter(ride => ride.fahrerId === id)
-    return { value: `driver-${id}`, label: `Fahrer: ${own[0].driverName || 'ohne Namen'}`, rides: own, isDriver: true }
+    const name = nameOf(id)
+    // Two people of the same name are told apart by when they start.
+    const start = names.filter(other => other === name).length > 1 && own[0].time.trim()
+    return { value: `driver-${id}`, label: `Fahrer: ${name}${start ? `, ab ${start} Uhr` : ''}`, rides: own, isDriver: true }
   }).sort((left, right) => left.label.localeCompare(right.label, 'de'))
   const withoutDriver = rides.filter(ride => !ride.hasDriver && ride.type !== 'rental')
   return [all, ...drivers, ...(withoutDriver.length > 0 ? [{ value: 'without-driver', label: 'Ohne Fahrer', rides: withoutDriver }] : [])]
@@ -186,7 +192,7 @@ export function withoutPersonalData(ride: DayPlanRide): DayPlanRide {
   return {
     ...ride,
     title: ride.typeLabel === RIDE_TYPE_LABELS.theme ? ride.title : ride.typeLabel,
-    driver: ride.driver && !ride.isWithoutDriver ? DRIVER_REGISTERED : ride.driver,
+    driver: ride.driver && !ride.isWithoutDriver ? REGISTERED : ride.driver,
     seats: '',
     passengers: [],
     remarks: '',

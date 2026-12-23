@@ -88,7 +88,7 @@ html.dark .text-blue-900 { color: #bfdbfe; }
    because the paper is white in dark mode too. */
 .print-sheet { display: none; }
 @media print {
-  @page { margin: 12mm; }
+  @page { margin: 12mm; background: #fff; }
   body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
   html:has(.print-sheet), html:has(.print-sheet) body { background: #fff !important; color-scheme: light; }
   .print-sheet { display: block; color: #000; font-size: 10pt; line-height: 1.35; overflow-wrap: break-word; hyphens: auto; }

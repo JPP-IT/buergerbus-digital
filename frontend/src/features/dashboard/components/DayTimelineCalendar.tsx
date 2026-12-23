@@ -16,7 +16,7 @@ import {
 type DayTimelineCalendarProps = {
   selectedDate: Date;
   selectedDayRides: CalendarRide[];
-  openDayDialog: (date: Date) => void;
+  openDayDialog: (date: Date, rideId?: number) => void;
   // The plan of the day follows: beside the timeline on a wide screen, otherwise below it, where a lower timeline
   // lets the plan begin sooner.
   isBesidePlan?: boolean;
@@ -197,7 +197,7 @@ export function DayTimelineCalendar({
                     <button
                       key={ride.id}
                       type="button"
-                      onClick={() => openDayDialog(ride.date)}
+                      onClick={() => openDayDialog(selectedDate, ride.id)}
                       className={`absolute overflow-hidden rounded-xl border border-black/5 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${columnCount > 3 ? "px-0.5" : "px-2"} ${getRideColor(ride)}`}
                       style={{
                         top: `${top}px`,
@@ -273,7 +273,7 @@ export function DayTimelineCalendar({
               <button
                 key={ride.id}
                 type="button"
-                onClick={() => openDayDialog(ride.date)}
+                onClick={() => openDayDialog(selectedDate, ride.id)}
                 className={`w-full rounded-xl border border-black/5 px-3 py-2 text-left text-sm font-semibold text-white shadow-sm transition hover:brightness-95 ${getRideColor(ride)}`}
                 title={getRideCalendarTitle(ride)}
               >

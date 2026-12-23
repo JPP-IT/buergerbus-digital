@@ -79,6 +79,8 @@ function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [isDayDialogOpen, setIsDayDialogOpen] = useState(false);
+  // Die Fahrt, für die der Tagesdialog geöffnet wurde
+  const [dayDialogRideId, setDayDialogRideId] = useState<number | null>(null);
   const [isRentalRequestOpen, setIsRentalRequestOpen] = useState(false);
   const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [dayRole, setDayRole] = useState<DayRole>("dispo");
@@ -292,7 +294,7 @@ function DashboardPage() {
   }, [canManageInitiatives, initiativeListe, selectedInitiativeId, setSelectedInitiativeId]);
 
   // Tagesdialog öffnen/schließen. Gäste kommen stattdessen in die Tagesansicht.
-  function openDayDialog(date: Date) {
+  function openDayDialog(date: Date, rideId: number | null = null) {
     if (!canViewRides) {
       setSelectedDate(normalizeDate(date));
       setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
@@ -301,6 +303,7 @@ function DashboardPage() {
     }
 
     setSelectedDate(normalizeDate(date));
+    setDayDialogRideId(rideId);
     setIsDayDialogOpen(true);
   }
 
@@ -308,7 +311,7 @@ function DashboardPage() {
   function openRideInDayDialog(rideId: number) {
     setExpandedRideIds([rideId]);
     setCollapsedDriverRideIds([rideId]);
-    openDayDialog(selectedDate);
+    openDayDialog(selectedDate, rideId);
   }
 
   function closeDayDialog() {
@@ -351,7 +354,7 @@ function DashboardPage() {
   }
 
   // Fahrt bearbeiten oder löschen. Formular und Rückfrage starten mit dem aktuellen Stand der Fahrt. Bis er
-  // geladen ist, bleibt der Tagesplan offen; eine überholte Antwort wird verworfen.
+  // geladen ist, bleibt der Tagesdialog offen; eine überholte Antwort wird verworfen.
   async function loadLatest(ride: CalendarRide): Promise<CalendarRide | null> {
     const opening = ++rideFormOpenings.current;
     const isOutdated = () => opening !== rideFormOpenings.current;
@@ -456,6 +459,12 @@ function DashboardPage() {
   });
 
   const isLoadingCalendar = isLoadingRides || isLoadingOccupancy;
+  // Ein Tag, dessen Fahrten noch fehlen, ist nicht frei
+  const ridesNotice = isLoadingRides
+    ? "Die Fahrten werden geladen …"
+    : ridesError
+      ? "Die Fahrten konnten nicht geladen werden."
+      : null;
 
   // Tagesplan: alle Angaben zu den Fahrten des Tages, ohne sie zu öffnen. Gäste sehen nur die Belegung.
   const hasDayPlan = selectedView === "Tag" && canViewRides && ridesError === null;
@@ -463,11 +472,14 @@ function DashboardPage() {
     () => (hasDayPlan ? buildDayPlan(selectedDayRides, fahrzeugListe, selectedDate) : []),
     [fahrzeugListe, hasDayPlan, selectedDate, selectedDayRides],
   );
-  const dayPlanEmptyText = isLoadingRides
-    ? "Die Fahrten werden geladen …"
-    : selectedFilter === "Alle Fahrten"
+  const dayPlanEmptyText = ridesNotice
+    ?? (selectedFilter === "Alle Fahrten"
       ? "An diesem Tag ist keine Fahrt geplant."
-      : `Unter „${selectedFilter}“ gibt es an diesem Tag keine Fahrt.`;
+      : `Unter „${selectedFilter}“ gibt es an diesem Tag keine Fahrt.`);
+  // Sonst stünde der Druckdialog nach einem Ladefehler beim nächsten Tag von selbst wieder da
+  if (isPrintOpen && !hasDayPlan) {
+    setIsPrintOpen(false);
+  }
 
   // Aktuelles Fahrzeug für den Fahrt-Dialog
   const selectedRideVehicle = useMemo(
@@ -492,9 +504,10 @@ function DashboardPage() {
     }
   }, [canViewRides, isDisponent, selectedFilter]);
 
-  // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren
+  // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren. Beim Laden ist ein Tag kurz leer,
+  // die gewählte Ansicht bleibt.
   useEffect(() => {
-    if (!hasDriverDayView && dayRole === "fahrer") {
+    if (!hasDriverDayView && !isLoadingRides && dayRole === "fahrer") {
       setDayRole("dispo");
       return;
     }
@@ -502,7 +515,7 @@ function DashboardPage() {
     if (isFahrer && hasDriverDayView && dayRole !== "fahrer") {
       setDayRole("fahrer");
     }
-  }, [dayRole, hasDriverDayView, isFahrer]);
+  }, [dayRole, hasDriverDayView, isFahrer, isLoadingRides]);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-slate-100 text-slate-900">
@@ -598,6 +611,7 @@ function DashboardPage() {
                 selectedView={selectedView}
                 selectedDate={selectedDate}
                 ridesByDay={ridesByDay}
+                isIncomplete={isLoadingCalendar || ridesError !== null || hasOccupancyError}
                 openDayDialog={openDayDialog}
               />
             )}
@@ -620,6 +634,8 @@ function DashboardPage() {
         <DayDialog
           dialogHeading={dialogHeading}
           selectedDayRides={selectedDayRides}
+          ridesNotice={ridesNotice}
+          initialRideId={dayDialogRideId}
           hasDriverDayView={hasDriverDayView}
           dayRole={dayRole}
           setDayRole={setDayRole}

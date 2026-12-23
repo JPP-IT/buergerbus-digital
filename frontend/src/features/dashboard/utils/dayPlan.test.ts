@@ -38,6 +38,8 @@ test('a ride tells time, type, driver, vehicle, tour, seats and remarks', () => 
 test('what is missing is said', () => {
   const plan = planOf({ driverName: '', fahrerId: null, hasDriver: false, status: 'open', fahrzeugId: null, time: '', endTime: null, plannedEnd: null })
   assert.deepEqual([plan.driver, plan.isWithoutDriver, plan.vehicle, plan.timeRange, plan.seats], ['noch keiner', true, 'Kein Fahrzeug', 'Ohne Uhrzeit', ''])
+  // A vehicle that is not in the list, for example because that could not be loaded, is not a missing one.
+  assert.equal(planOf({ fahrzeugId: 99 }).vehicle, 'eingetragen')
   // Of the ride of another driver only that there is one.
   assert.deepEqual([planOf({ driverName: '', fahrerId: null, isOverview: true }).driver, planOf({ driverName: '', fahrerId: null, isOverview: true }).isWithoutDriver], ['eingetragen', false])
 })
@@ -104,6 +106,13 @@ test('the disposition prints the whole day, the rides of one driver or those wit
   ])
   assert.equal(countDrafts(day), 1)
   assert.deepEqual(outline(getPrintChoices([], true)), [['all', 'Alle Fahrten', []]])
+})
+
+test('two drivers of the same name are told apart by when they start', () => {
+  const day = [ride(1, { time: '06:30' }), ride(2, { fahrerId: 8, time: '12:15' }), ride(3, { time: '14:00' }), ride(4, { fahrerId: 9, driverName: 'Anton Muster' })]
+  assert.deepEqual(getPrintChoices(day, true).slice(1).map(({ label, rides }) => [label, rides.length]), [
+    ['Fahrer: Anton Muster', 1], ['Fahrer: Erika Beispiel, ab 06:30 Uhr', 2], ['Fahrer: Erika Beispiel, ab 12:15 Uhr', 1],
+  ])
 })
 
 test('a driver prints the own rides, and all of them only when asked to', () => {

@@ -143,6 +143,59 @@ test.describe('F10 loading only what is shown', () => {
     await expect(card(page, OWN_RIDE)).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
+
+  // On a phone the open day covers the message of the calendar.
+  test('a day that is opened before its rides are there does not look free', { tag: '@F10' }, async ({ page }) => {
+    // The next month does not reach back to today.
+    await page.clock.setFixedTime(new Date('2027-03-10T10:00:00+01:00'))
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer!: (status: number) => void
+    await page.route(url => isRides(url) && url.searchParams.get('from') === '2027-03-29', async route => {
+      const status = await new Promise<number>(resolve => { answer = resolve })
+      return status === 200
+        ? route.fulfill({ json: [ride(50, '2027-04-20', '09:00', { titel: 'Fahrt im April' })] })
+        : route.fulfill({ status })
+    })
+    const april = page.getByRole('button', { name: /20\. April 2027/ })
+    const day = page.getByRole('dialog', { name: /20\. April 2027/ })
+    await page.goto('/dashboard')
+    await expect(page.getByRole('button', { name: /10\. März 2027, keine Fahrten/ })).toBeVisible()
+
+    await next(page)
+    await expect(april).toHaveAccessibleName('Dienstag, 20. April 2027, noch nicht geladen')
+    await april.click()
+    await expect(day.getByText('Die Fahrten werden geladen …')).toHaveCount(2)
+    await expect(day).not.toContainText('Keine Fahrten')
+    await expect(day).not.toContainText('0 Fahrten')
+
+    answer(500)
+    await expect(day.getByText('Die Fahrten konnten nicht geladen werden.')).toHaveCount(2)
+    await expect(day).not.toContainText('Keine Fahrten')
+    await expectMobileLayout(page)
+    await page.keyboard.press('Escape')
+    await expect(april).toHaveAccessibleName('Dienstag, 20. April 2027, noch nicht geladen')
+
+    await page.getByRole('button', { name: 'Vorheriger Zeitraum' }).click()
+    await next(page)
+    await april.click()
+    await expect(day.getByText('Die Fahrten werden geladen …')).toHaveCount(2)
+    answer(200)
+    await expect(day.getByRole('heading', { name: 'Fahrt im April' })).toBeVisible()
+    await expect(day).toContainText('1 Fahrten')
+  })
+
+  for (const role of ['disponent', 'gast'] as const) {
+    test(`a week that could not be loaded does not look free, as ${role}`, { tag: '@F10' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role })
+      await page.route(url => isRides(url) || url.pathname === '/api/v1/vehicles/occupancy', route => route.fulfill({ status: 500 }))
+      await page.goto('/dashboard')
+      await show(page, 'Woche')
+
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(page.getByRole('button', { name: /, noch nicht geladen$/ })).toHaveCount(7)
+      await expect(page.getByText('Keine Fahrten')).toHaveCount(0)
+    })
+  }
 })
 
 test.describe('F10 plan of the day', () => {
@@ -185,6 +238,47 @@ test.describe('F10 plan of the day', () => {
     await expect(day).toHaveCount(0)
   })
 
+  test('the day opens at the chosen ride, and otherwise at the first one', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    const day = page.getByRole('dialog')
+    const heading = (title: string) => day.getByRole('heading', { name: title })
+
+    const last = 'Fahrt zur Tagespflege'
+    await card(page, last).getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    await expect(heading(last)).toBeInViewport({ ratio: 1 })
+    await expect(heading(OWN_RIDE)).not.toBeInViewport()
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: new RegExp(last) }).click()
+    await expect(heading(last)).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+
+    await show(page, 'Woche')
+    await page.getByRole('button', { name: new RegExp(OWN_RIDE) }).click()
+    await expect(heading(OWN_RIDE)).toBeInViewport({ ratio: 1 })
+  })
+
+  test('the view of the drivers stays while another day loads', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const tomorrow = dayFromToday(1)
+    await page.route(url => isRides(url) && url.searchParams.get('from') === tomorrow, route =>
+      route.fulfill({ json: [ride(50, tomorrow, '09:00', { titel: 'Fahrt von morgen' })] }))
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    const open = (title: string) => card(page, title).getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    const day = page.getByRole('dialog')
+
+    await open(OWN_RIDE)
+    await day.getByRole('button', { name: 'Fahrer', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await next(page)
+    await open('Fahrt von morgen')
+    // Only the drivers have this button.
+    await expect(day.getByRole('button', { name: /^(Details|Fahrgäste) (anzeigen|ausblenden)/ })).toBeVisible()
+  })
+
   test('month, week and day show the same rides', { tag: '@F10' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     const date = today()
@@ -208,6 +302,11 @@ test.describe('F10 plan of the day', () => {
     await next(page)
     await expect(plan(page).getByRole('article')).toHaveCount(1)
     await expect(card(page, 'Vermietung an den Sportverein')).toContainText(/^00:00 – 18:00 Uhr/)
+
+    // Its bar opens the day it stands on, not the first day of the rental.
+    await page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: /Vermietung an den Sportverein/ }).click()
+    const last = dayFromToday(1).split('-').map(Number)
+    await expect(page.getByRole('dialog')).toHaveAccessibleName(new RegExp(` ${last[2]}\\. `))
   })
 
   for (const theme of ['light', 'dark'] as const) {
@@ -237,7 +336,7 @@ test.describe('F10 printing the plan of a day', () => {
 
     const dialog = await openPrintDialog(page)
     const all = await readPaper(page)
-    for (const text of ['Testinitiative', '7 Fahrten', 'Stand: ', OWN_RIDE, 'Fahrer: Erika Beispiel', '1. Anna Testperson',
+    for (const text of ['Testinitiative', '7 Fahrten', 'Stand: ', OWN_RIDE, 'Fahrer: Erika Beispiel', '1. Anna Testperson', `Fahrgäste 08:45 – 09:45 Uhr · ${OWN_RIDE}`,
       'Handy: 0151 2345678', 'Abholung 11:30 Uhr', 'Fahrt zur Tagespflege', '1 Entwurf ist nicht enthalten.', 'Enthält personenbezogene Daten.']) {
       expect(all).toContain(text)
     }
@@ -312,6 +411,30 @@ test.describe('F10 printing the plan of a day', () => {
     await openPrintDialog(page)
     await expect(dialog.getByRole('alert')).toContainText('konnten nicht aktualisiert werden')
     expect(await readPaper(page)).toMatch(/Stand: \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2} Uhr/)
+  })
+
+  test('the print dialog does not come back by itself', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let fail!: () => void
+    const held = new Promise<void>(resolve => { fail = resolve })
+    await page.route(url => isRides(url) && url.searchParams.get('from') === dayFromToday(1), async route => {
+      await held
+      return route.fulfill({ status: 500 })
+    })
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await expect(card(page, OWN_RIDE)).toBeVisible()
+    await next(page)
+    await plan(page).getByRole('button', { name: 'Drucken' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Tagesplan drucken' })
+    await expect(dialog).toBeVisible()
+
+    fail()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('button', { name: 'Vorheriger Zeitraum' }).click()
+    await expect(card(page, OWN_RIDE)).toBeVisible()
+    await expect(dialog).toHaveCount(0)
   })
 
   test('outside of the dialog the page prints as before', { tag: '@F10' }, async ({ page }) => {

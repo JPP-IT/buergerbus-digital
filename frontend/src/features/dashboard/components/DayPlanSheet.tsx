@@ -89,14 +89,24 @@ function RideBlock({ ride }: { ride: DayPlanRide }) {
       </div>
       {ride.passengers.length > 0 ? (
         <table>
+          {/* The widths, because the first row of the table goes over all columns. */}
+          <colgroup>
+            <col className="print-sheet__done" />
+            <col className="print-sheet__passenger" />
+            <col span={3} />
+          </colgroup>
+          {/* It comes again on every page, where it says which ride the passengers belong to. */}
           <thead>
+            <tr>
+              <th scope="colgroup" colSpan={5}>
+                Fahrgäste {ride.timeRange} · {ride.title}
+              </th>
+            </tr>
             <tr>
               <th scope="col" className="print-sheet__done">
                 <span className="sr-only">Erledigt</span>
               </th>
-              <th scope="col" className="print-sheet__passenger">
-                Fahrgast
-              </th>
+              <th scope="col">Fahrgast</th>
               <th scope="col">Einstieg</th>
               <th scope="col">Ausstieg</th>
               <th scope="col">Rückfahrt</th>

@@ -83,11 +83,13 @@ export function formatDialogHeading(date: Date) {
   return heading.charAt(0).toUpperCase() + heading.slice(1);
 }
 
-// The name of a day in the calendar for screen readers and tests: "Dienstag, 15. Dezember 2026, 2 Fahrten".
 // The name of a day in the calendar for a screen reader. The week also names each ride, as "09:00 – 10:00 Uhr
-// Arztfahrt", because the label takes the place of what the day shows (F15).
-export function formatCalendarDayLabel(date: Date, rideCount: number, rideNames: string[] = []) {
-  const rides = rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
+// Arztfahrt", because the label takes the place of what the day shows (F15). Without a count (null) it is not known
+// yet how many rides there are.
+export function formatCalendarDayLabel(date: Date, rideCount: number | null, rideNames: string[] = []) {
+  const rides = rideCount === null
+    ? "noch nicht geladen"
+    : rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
   const names = rideNames.length > 0 ? `: ${rideNames.join("; ")}` : "";
   return `${dayDialogFormatter.format(date)}, ${rides}${names}`;
 }
