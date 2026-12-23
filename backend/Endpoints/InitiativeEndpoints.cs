@@ -137,7 +137,7 @@ public static class InitiativeEndpoints
             var (ok, error) = await initiativeDeletionService.DeleteAsync(id, AuthUtils.GetUserId(httpContext.User));
             if (!ok)
             {
-                return Results.Conflict(error ?? "Die Initiative konnte nicht gelöscht werden.");
+                return error is null ? Results.NotFound("Initiative wurde nicht gefunden.") : Results.Conflict(error);
             }
 
             return Results.NoContent();
@@ -218,6 +218,11 @@ public static class InitiativeEndpoints
             // Waits for a ride that is being planned with this driver, see RideOccupancyService.LockDriverAsync.
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             await UserEndpoints.LockAccountRulesAsync(db);
+            if (!await UserEndpoints.IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
@@ -257,6 +262,17 @@ public static class InitiativeEndpoints
             if (previousInitiativeId != initiative.Id && id != AuthUtils.GetUserId(principal))
             {
                 user.AuthVersion++;
+            }
+
+            // Absences and duty times belong to the driver and move with the account.
+            foreach (var absence in await db.Abwesenheiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
+            {
+                absence.InitiativeId = initiative.Id;
+            }
+
+            foreach (var time in await db.Dienstzeiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
+            {
+                time.InitiativeId = initiative.Id;
             }
 
             if (previousInitiativeId != initiative.Id)

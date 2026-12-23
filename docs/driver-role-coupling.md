@@ -13,7 +13,7 @@ Ein Fahrer ist für neue Zuweisungen und normale Listen nur verfügbar, wenn all
 - Der Benutzer besitzt die Rolle `Fahrer`.
 - Benutzer und Fahrt gehören zur selben Initiative.
 
-`GET /api/v1/drivers` sowie Fahrer-Dropdowns verwenden diese Regel. Fahrer erhalten dort nur den eigenen Eintrag, Gäste keinen (siehe [role-permissions.md](role-permissions.md)). Bereits vorhandene `FahrerId`-Verweise in Fahrten bleiben erhalten. Einen Namen zeigt die Oberfläche nur für Personen aus dieser Liste; der Verlauf einer Fahrt nennt auch frühere Fahrer, bei gelöschten Konten „gelöschtes Konto“.
+`GET /api/v1/drivers` sowie Fahrer-Dropdowns verwenden diese Regel. Nur „Fahrerinfos“ fragt mit `?includeInactive=true` auch nach den übrigen Fahrer-Datensätzen der Initiative (F04), also auch nach Konten ohne die Rolle Fahrer; sie stehen dort als „Inaktiv“ und lassen sich nur ansehen. Der Parameter wirkt nur für Admins und Disponenten. Fahrer erhalten dort nur den eigenen Eintrag, Gäste keinen (siehe [role-permissions.md](role-permissions.md)). Bereits vorhandene `FahrerId`-Verweise in Fahrten bleiben erhalten. Einen Namen zeigt die Oberfläche nur für Personen aus dieser Liste; der Verlauf einer Fahrt nennt auch frühere Fahrer, bei gelöschten Konten „gelöschtes Konto“.
 
 ## Rollen- und Benutzerstatus
 
@@ -25,7 +25,9 @@ Ein Fahrer ist für neue Zuweisungen und normale Listen nur verfügbar, wenn all
 
 ## Serverseitige Absicherung
 
-Neue Fahrerzuweisungen prüfen die Verfügbarkeitsregel und antworten bei nicht mehr verfügbaren Fahrern mit `409 Conflict`. Die Selbstanmeldung prüft dieselbe Regel und antwortet bei fehlender aktiver Fahrerberechtigung mit `403 Forbidden`.
+Neue Fahrerzuweisungen prüfen die Verfügbarkeitsregel und antworten bei nicht mehr verfügbaren Fahrern mit `409 Conflict`. Die Selbstanmeldung prüft dieselbe Regel und antwortet bei fehlender aktiver Fahrerberechtigung mit `403 Forbidden`. Beim Anlegen und Ändern einer Fahrt gilt die Regel ebenso, auch in Entwürfen, hier mit `400 Bad Request`.
+
+Eine veröffentlichte Fahrt behält beim Speichern ihren Fahrer und ihr Fahrzeug, auch wenn beide inzwischen nicht mehr verfügbar sind. Das gilt nicht, wenn die Fahrt schon vorbei ist und auf einen späteren Zeitpunkt in der Zukunft verschoben wird: Dann werden beide geprüft wie bei einer neuen Fahrt.
 
 ## Datenprüfung
 

@@ -17,7 +17,9 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Verlauf einer Fahrt, `GET /api/v1/rides/{id}/history` | ja | nein (403) | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
 | Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
-| `GET /api/v1/drivers` | alle Fahrer der Initiative | nur der eigene Eintrag | nein (403) |
+| `GET /api/v1/drivers` | alle Fahrer der Initiative, mit `?includeInactive=true` auch inaktive | nur der eigene Eintrag | nein (403) |
+| Abwesenheiten der Fahrer mit der Art (F04) | alle der Initiative, eintragen, ändern und löschen | nur die eigenen, eintragen, ändern und löschen | nein (403) |
+| Dienstzeiten der Fahrer (F04) | alle der Initiative, eintragen und löschen | nur die eigenen, eintragen und löschen | nein (403) |
 | `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
 | Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
 | Sperrzeiten der Fahrzeuge (F19), `GET /api/v1/blocked-periods` | ja, eintragen, ändern und löschen | nur lesen, ohne Grund | nein (403), als belegte Zeit im Kalender |
@@ -25,7 +27,8 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
 | Zieladressen (F03) | ja, die Initiative wählt nur ein Admin | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
-| Fremde Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |
+| Telefonnummer, Anschrift und Bemerkung eines Fahrers ändern, `PUT /api/v1/drivers/{id}` (F04) | alle Fahrer der Initiative | nein (403), im eigenen Profil ja | nein (403) |
+| Alle anderen Angaben fremder Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |
 
 Disponenten, Fahrer und Gäste sehen nur Daten ihrer Initiative, siehe [initiative-filtering.md](initiative-filtering.md).
 
@@ -113,7 +116,7 @@ Nach jedem abgelehnten Aufruf vergleichen die Tests die ganze Datenbank mit dem 
 ## Änderungen an Rollen
 
 - Rollen werden nur zusammen mit dem Eintrag im Audit-Log gespeichert. Scheitert der Eintrag, bleibt die Rolle, wie sie war. Dasselbe gilt für neue Konten.
-- Eine geänderte Rolle gilt sofort: Die betroffene Person muss sich neu anmelden. Bei der eigenen Rolle bleibt die Anmeldung bestehen, die Oberfläche lädt das Profil neu.
+- Eine geänderte Rolle gilt sofort: Die betroffene Person muss sich neu anmelden. Das gilt auch für jede Änderung an Konten (anlegen, einladen, bearbeiten, löschen, Rollen, Initiative), wenn die Anfrage schon unterwegs war und nur gewartet hat (`IsStillLoggedInAsync`). Bei der eigenen Rolle bleibt die Anmeldung bestehen, die Oberfläche lädt das Profil neu.
 - Über das eigene Profil lässt sich ein deaktiviertes Fahrerprofil nicht wieder einschalten. Es wird wieder aktiv, wenn ein Admin das Konto reaktiviert oder wenn ein Admin oder Disponent die Rolle Fahrer neu vergibt (siehe [driver-role-coupling.md](driver-role-coupling.md)). Über die Schnittstelle kann ein Admin es auch einzeln einschalten, sofern das Konto aktiv ist.
 
 ## Erster Admin

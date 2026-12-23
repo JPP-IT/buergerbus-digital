@@ -342,7 +342,7 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         var initiative = await api.AddDeletableInitiativeAsync();
         var (first, _) = await AddAdminAsync(initiative);
 
-        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.Conflict], await DuringAsync(
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NotFound], await DuringAsync(
             db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {first} FOR UPDATE"),
             admin => [admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}"), admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")]));
     }

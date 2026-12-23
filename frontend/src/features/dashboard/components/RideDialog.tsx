@@ -5,6 +5,7 @@ import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { Fahrgast } from "../../../types/Fahrgast";
+import type { Absence } from "../../../types/Absence";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { Zieladresse } from "../../../types/Zieladresse";
@@ -39,6 +40,8 @@ type RideDialogProps = {
   // To mark the vehicles that are not available.
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
+  absences: Absence[];
+  hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
   targetAddresses: Zieladresse[];
 
@@ -115,6 +118,8 @@ function OpenRideDialog({
   visibleFahrzeuge,
   blockedPeriods,
   fahrerListe,
+  absences,
+  hasAbsenceError,
   knownGuests,
   targetAddresses,
   rentalName,
@@ -293,6 +298,8 @@ function OpenRideDialog({
               visibleFahrzeuge={visibleFahrzeuge}
               blockedPeriods={blockedPeriods}
               fahrerListe={fahrerListe}
+              absences={absences}
+              hasAbsenceError={hasAbsenceError}
               knownGuests={knownGuests}
               targetAddresses={targetAddresses}
               selectedRideVehicle={selectedRideVehicle}

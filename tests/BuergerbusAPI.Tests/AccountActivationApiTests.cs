@@ -73,6 +73,49 @@ public sealed class AccountActivationApiTests(SeededApiFixture api) : IClassFixt
         Assert.Equal("active", await ReadStatusAsync(email));
     }
 
+    // The address may belong to somebody who never asked for the account.
+    [MariaDbFact]
+    public async Task OneAccountGetsOnlyAFewInvitationsInARow()
+    {
+        var (id, email, _) = await api.InviteAsync();
+        for (var round = 0; round < 3; round++)
+            await SendInvitationAgainAsync(id);
+        var latest = await api.ReadLatestLinkTokenAsync(email);
+
+        using var refused = await (await api.ClientAsync(TestAccounts.AdminA)).PostAsync(InvitationPath(id), null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.TooManyRequests, refused);
+        Assert.StartsWith("Zu viele Versuche. Bitte warte", await refused.Content.ReadFromJsonAsync<string>());
+        Assert.Equal(latest, await api.ReadLatestLinkTokenAsync(email));
+        await SendInvitationAgainAsync((await api.InviteAsync()).Id);
+    }
+
+    // New accounts count as well. Nobody creates that many by hand, but a stolen login could.
+    [MariaDbFact]
+    public async Task OnePersonSendsOnlySoManyInvitationsInARow()
+    {
+        var (_, sender) = await api.CreateExtraAccountAsync(AuthUtils.DisponentRole);
+        using var dispatcher = await api.LoginAsync(sender, SeededApiFixture.Password);
+        Task<HttpResponseMessage> CreateAsync() => dispatcher.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest(
+            $"Test {Guid.NewGuid():N}", $"{Guid.NewGuid():N}@example.invalid", api.Data.RoleIds[AuthUtils.GastRole], api.Data.InitiativeA));
+        var invited = (await api.InviteAsync()).Id;
+        for (var count = 0; count < 60; count++)
+        {
+            using var created = await CreateAsync();
+            await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
+        }
+
+        var accounts = await api.WithDbAsync(db => db.Benutzer.CountAsync());
+        using (var refused = await CreateAsync())
+            await ApiAssert.StatusAsync(HttpStatusCode.TooManyRequests, refused);
+        using (var refused = await dispatcher.PostAsync(InvitationPath(invited), null))
+            await ApiAssert.StatusAsync(HttpStatusCode.TooManyRequests, refused);
+
+        Assert.Equal(accounts, await api.WithDbAsync(db => db.Benutzer.CountAsync()));
+        // Everybody else goes on.
+        await SendInvitationAgainAsync(invited);
+    }
+
     // Both mails may lie in the mailbox; whichever is opened first has to work, the other one ends with it.
     [MariaDbTheory]
     [InlineData(true)]

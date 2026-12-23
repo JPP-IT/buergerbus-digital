@@ -64,6 +64,11 @@ function withSaved<T extends { id: number }>(list: T[], saved: T) {
   return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...list]
 }
 
+// A list as it was when the page asked for it. What was saved here meanwhile may be missing in it.
+function withSavedMeanwhile<T extends { id: number }>(loaded: T[], saved: T[]) {
+  return [...loaded, ...saved.filter(({ id }) => !loaded.some((item) => item.id === id))]
+}
+
 function newestFirst<T>(list: T[], dateOf: (item: T) => string) {
   const timeOf = (item: T) => new Date(dateOf(item)).getTime() || 0
   return [...list].sort((first, second) => timeOf(second) - timeOf(first))
@@ -172,8 +177,8 @@ function FahrzeuginfosPage() {
         ])
 
         if (isActive) {
-          setWartungen(loadedWartungen)
-          setSchaeden(loadedSchaeden)
+          setWartungen((saved) => withSavedMeanwhile(loadedWartungen, saved))
+          setSchaeden((saved) => withSavedMeanwhile(loadedSchaeden, saved))
         }
       } catch {
         if (isActive) {
@@ -477,8 +482,12 @@ function FahrzeuginfosPage() {
     setWartungFormError('')
     setWartungSuccessMessage('')
 
-    if (!selectedVehicle || !currentUser?.id) {
-      setWartungFormError('Kein Fahrzeug oder Benutzerkontext verfügbar.')
+    if (!selectedVehicle) {
+      setWartungFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+    if (!currentUser?.id) {
+      setWartungFormError('Kein Benutzerkontext verfügbar.')
       return
     }
 
@@ -519,6 +528,12 @@ function FahrzeuginfosPage() {
       setWartungFormData(createEmptyWartungForm())
       void reloadVehicles()
     } catch (err) {
+      // Somebody else has deleted it meanwhile.
+      if (editingWartungId && err instanceof NotFoundError) {
+        setWartungen((previous) => previous.filter((item) => item.id !== editingWartungId))
+        cancelEditWartung()
+        void reloadVehicles()
+      }
       setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
@@ -535,8 +550,12 @@ function FahrzeuginfosPage() {
     setSchadenFormError('')
     setSchadenSuccessMessage('')
 
-    if (!selectedVehicle || !currentUser?.id) {
-      setSchadenFormError('Kein Fahrzeug oder Benutzerkontext verfügbar.')
+    if (!selectedVehicle) {
+      setSchadenFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+    if (!currentUser?.id) {
+      setSchadenFormError('Kein Benutzerkontext verfügbar.')
       return
     }
 
@@ -574,6 +593,12 @@ function FahrzeuginfosPage() {
       setSchadenFormData(createEmptySchadenForm())
       void reloadVehicles()
     } catch (err) {
+      // Somebody else has deleted it meanwhile.
+      if (editingSchadenId && err instanceof NotFoundError) {
+        setSchaeden((previous) => previous.filter((item) => item.id !== editingSchadenId))
+        cancelEditSchaden()
+        void reloadVehicles()
+      }
       setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)

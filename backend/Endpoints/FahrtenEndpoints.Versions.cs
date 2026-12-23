@@ -156,25 +156,27 @@ public static partial class FahrtenEndpoints
                 && (ride.Endzeit > localNow
                     || ((ride.Endzeit == null || ride.Endzeit <= ride.Startzeit) && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
             .ToListAsync();
-        DateTime EndOf(Fahrten ride)
-        {
-            // Older rides can have an end before the start. It counts as missing, as in the occupancy of the vehicles.
-            if (ride.Endzeit <= ride.Startzeit)
-                ride.Endzeit = null;
-            var end = FahrtenMapper.PlannedEnd(ride, defaultDuration);
-            // A draft without a time is stored with the beginning of its day. It counts until the end of the day.
-            var endOfDay = RideTimes.EndOfDay(ride.DatumBis ?? ride.Datum);
-            return end is null || (IsDraft(ride.Status) && ride.Endzeit is null && end < endOfDay) ? endOfDay : end.Value;
-        }
 
         // Completed rides count as well: as long as they are not over, ticking off can be taken back.
-        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && EndOf(ride) > localNow);
+        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && EndOf(ride, defaultDuration) > localNow);
         return planned switch
         {
             0 => null,
             1 => Results.Conflict($"{who} ist noch für 1 Fahrt der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrt, dann ist der Wechsel der Initiative möglich."),
             _ => Results.Conflict($"{who} ist noch für {planned} Fahrten der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrten, dann ist der Wechsel der Initiative möglich.")
         };
+    }
+
+    // From when on a stored ride is over.
+    private static DateTime EndOf(Fahrten ride, int defaultDurationMinutes)
+    {
+        // Older rides can have an end before the start. It counts as missing, as in the occupancy of the vehicles.
+        var hasEnd = ride.Endzeit > ride.Startzeit;
+        var end = FahrtenMapper.PlannedEnd(hasEnd ? ride
+            : new Fahrten { Fahrttyp = ride.Fahrttyp, Startzeit = ride.Startzeit, DatumBis = ride.DatumBis, Teilnehmer = ride.Teilnehmer }, defaultDurationMinutes);
+        // A draft without a time is stored with the beginning of its day. It counts until the end of the day.
+        var endOfDay = RideTimes.EndOfDay(ride.DatumBis ?? ride.Datum);
+        return end is null || (IsDraft(ride.Status) && !hasEnd && end < endOfDay) ? endOfDay : end.Value;
     }
 
     /// <summary>
