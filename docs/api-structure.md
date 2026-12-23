@@ -9,7 +9,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
-| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
+| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Dienstzeiten | `/api/v1/drivers/{driverId}/duty-times`, `/api/v1/duty-times/{id}` | `DienstzeitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
@@ -37,6 +37,22 @@ Der Kalender lädt nur die Tage, die er zeigt. Wie viel der Server liest und ant
 - Die Belegung enthält jede Zeit, die in den Zeitraum hineinreicht, auch die einer Fahrt vom Vorabend und eine Sperrzeit.
 - Einen Aufruf ohne Zeitraum gibt es nicht. Wer Fahrten auswerten will, braucht dafür einen eigenen Endpunkt, der zählt statt alles zu laden.
 - Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`).
+
+## Kalenderdatei (F11)
+
+Fahrten lassen sich als iCalendar-Datei (RFC 5545, `text/calendar`) in den Kalender auf dem Handy oder Computer übernehmen.
+
+| Aufruf | Inhalt |
+| --- | --- |
+| `GET /api/v1/rides/{id}/calendar` | eine Fahrt. Admins und Disponenten bekommen jede, die sie sehen, Fahrer nur die eigenen, sonst `403`. Entwürfe und abgesagte Fahrten: `400`. Einen Entwurf gibt es für Fahrer hier nicht: `404` |
+| `GET /api/v1/rides/mine/calendar` | alle Fahrten ab heute, bei denen das eigene Konto als Fahrer eingetragen ist, ohne Entwürfe und abgesagte Fahrten. Gibt es keine: `204` |
+
+- Kalender liegen oft bei Google, Apple oder Microsoft. Die Datei enthält deshalb für alle Rollen nur, was Fahrer von fremden Fahrten sehen (`ToOverview`): Zeiten, Fahrzeug, Tour, Zahl der Fahrgäste und bei Themenfahrten den Titel. Namen, Telefonnummern, Hinweise, Adressen, Ziel und Bemerkungen fehlen.
+- Alle Zeiten sind Ortszeiten in Europe/Berlin (`TZID`). Die Regeln zur Zeitumstellung stehen in der Datei. Ohne Endzeit gilt das geplante Ende, und der Termin sagt, dass es geschätzt ist. Eine Endzeit vor der Abfahrt, die ältere Fahrten haben können, zählt wie eine fehlende.
+- Die Datei ist eine Momentaufnahme. Spätere Änderungen kommen nicht im Kalender an, darauf weist jeder Termin hin. `UID` bleibt je Fahrt gleich, `SEQUENCE` steigt mit jeder Änderung. Ob ein Kalender beim erneuten Import den alten Termin ersetzt, entscheidet er selbst.
+- Lehnt der Server eine einzelne Fahrt ab, zeigt die Oberfläche den Grund und lädt die Fahrten neu, denn dann haben sie sich inzwischen geändert.
+- In der `UID` steht der Rechnername aus `FRONTEND_URL`, damit sich zwei Installationen nicht in die Quere kommen.
+- Die Datei schreibt `CalendarFile` (`backend/Services`), was darin steht, legt `FahrtenEndpoints.Calendar.cs` fest.
 
 ## Fahrgäste einer Fahrt
 
@@ -149,6 +165,7 @@ Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle
 - Wer im Fahrtformular als Stammgast gespeichert wird, hat denselben Eintrag `Created` wie unter `/api/v1/passengers`, bei einer Serie nur einmal.
 - Was zusammen mit einem Fahrzeug oder einer Initiative gelöscht wird, hat keinen eigenen Eintrag, zum Beispiel Wartungen und Schäden. Das gilt auch für Admin-Konten, die dabei zur Initiative „Default“ wechseln. Abwesenheiten und Dienstzeiten haben auch dann keinen eigenen Eintrag, wenn das Konto des Fahrers gelöscht wird oder die Initiative wechselt.
 - Ein neues Feld erscheint von selbst, zunächst unter seinem technischen Namen. Die Bezeichnung dafür steht in `FieldNames` (`AuditService`). `ChangeLogApiTests` geht alle Arten durch.
+- `result` ist bei Erfolg `success`, bei einem Fehler `failed` oder `failure`, jeweils ohne feste Großschreibung. Die Oberfläche zeigt Erfolg grün, Fehler rot und alles andere gelb, zum Beispiel `retry` (Mail wird noch einmal versucht) oder `cancelled` (Löschlauf abgebrochen).
 - Fahrten haben zusätzlich einen Verlauf mit Werten, siehe nächster Abschnitt.
 
 ## Mehrere Personen gleichzeitig (F13)
