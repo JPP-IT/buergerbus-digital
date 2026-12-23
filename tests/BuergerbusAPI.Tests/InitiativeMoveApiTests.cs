@@ -271,15 +271,16 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
                 ? db.Database.ExecuteSqlAsync($"SELECT Id FROM AdminNotifications WHERE InitiativeId = {initiative} FOR UPDATE")
                 : db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {first} FOR UPDATE"),
             deleting => [deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
-            _ =>
+            async db =>
             {
+                await SeededApiFixture.SomebodyWaitsAsync(db);
                 other = what switch
                 {
                     "rename" => RenameAsync(admin, initiative),
                     "password" => admin.PostAsJsonAsync("/api/v1/auth/change-password", new ChangePasswordRequest(SeededApiFixture.Password, "Own new password 1!")),
                     _ => RejectAsync(admin, request)
                 };
-                return Task.WhenAny(other, Task.Delay(expected == HttpStatusCode.OK ? 10_000 : 500));
+                await Task.WhenAny(other, Task.Delay(expected == HttpStatusCode.OK ? 10_000 : 500));
             }));
 
         using var answer = await other!;
@@ -395,7 +396,11 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
             db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {last} FOR UPDATE"),
             deleting => [deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
-            _ => Task.WhenAny(invitation = admin.PostAsync($"/api/v1/users/{invited}/invitation", null), Task.Delay(500))));
+            async db =>
+            {
+                await SeededApiFixture.SomebodyWaitsAsync(db);
+                await Task.WhenAny(invitation = admin.PostAsync($"/api/v1/users/{invited}/invitation", null), Task.Delay(500));
+            }));
 
         using var answer = await invitation!;
         await ApiAssert.StatusAsync(HttpStatusCode.NoContent, answer);
@@ -428,8 +433,9 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
                     _ => RejectAsync(admin, request)
                 }
             ],
-            async _ =>
+            async db =>
             {
+                await SeededApiFixture.SomebodyWaitsAsync(db);
                 using var deleted = await deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}");
                 await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
             }));
