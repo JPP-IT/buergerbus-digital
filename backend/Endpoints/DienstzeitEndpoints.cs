@@ -79,14 +79,14 @@ public static class DienstzeitEndpoints
             }
 
             var drivers = AbwesenheitEndpoints.DriversFor(principal, db);
-            var time = await db.Dienstzeiten.AsNoTracking()
-                .FirstOrDefaultAsync(item => item.Id == id && drivers.Any(driver => driver.Id == item.FahrerId));
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            if (time is null || await db.Dienstzeiten.Where(item => item.Id == id).ExecuteDeleteAsync() == 0)
+            var times = db.Dienstzeiten.Where(item => item.Id == id && drivers.Any(driver => driver.Id == item.FahrerId));
+            await using var transaction = await AbwesenheitEndpoints.LockAsync(db, await times.Select(item => item.Fahrer!.BenutzerId).FirstOrDefaultAsync());
+            if (await times.FirstOrDefaultAsync() is not { } time)
             {
                 return Results.NotFound("Diese Dienstzeit gibt es nicht mehr.");
             }
 
+            db.Dienstzeiten.Remove(time);
             await audit.WriteAsync("Deleted", DutyTimeEntity, "Success", AuthUtils.GetUserId(principal), time.FahrerId.ToString(), time.InitiativeId,
                 new { driverId = time.FahrerId, days = new[] { time.Wochentag }, from = time.Von, to = time.Bis });
             await transaction.CommitAsync();

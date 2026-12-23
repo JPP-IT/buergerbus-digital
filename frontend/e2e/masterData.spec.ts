@@ -411,6 +411,7 @@ test('the change log can be narrowed to each kind of master data', { tag: '@F14'
   for (const [label, entityType] of [
     ['Stammgäste', 'Passenger'], ['Zieladressen', 'TargetAddress'], ['Fahrzeuge', 'Vehicle'], ['Wartungen', 'Maintenance'], ['Schäden', 'Damage'],
     ['Seiten', 'SitePage'], ['Footer-Links', 'FooterLink'], ['Serien', 'RideSeries'], ['Einstellungen', 'SystemSettings'], ['Löschläufe', 'Retention'],
+    ['Abwesenheiten', 'DriverAbsence'], ['Dienstzeiten', 'DriverDutyTime'],
   ]) {
     await page.getByLabel('Bereich').selectOption({ label })
     await expect.poll(() => asked.at(-1)).toBe(entityType)

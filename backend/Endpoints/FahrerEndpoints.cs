@@ -80,6 +80,8 @@ public static class FahrerEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await UserEndpoints.LockAccountRulesAsync(db);
             var driver = await ActiveDrivers(db).FirstOrDefaultAsync(f => f.Id == driverId);
             if (driver is null)
             {
@@ -107,18 +109,14 @@ public static class FahrerEndpoints
                 user.Bemerkung = remark;
             }
 
-            // Only the names of the fields: phone number and address have no place in the log.
-            var changes = db.Entry(user).Properties.Concat(db.Entry(driver).Properties)
-                .Where(property => property.IsModified && property.Metadata.Name != nameof(Fahrer.GeaendertAm))
-                .Select(property => property.Metadata.Name)
-                .Distinct()
-                .ToList();
-            if (changes.Count > 0)
+            var changes = audit.ChangedFields(user, driver);
+            if (changes.Length > 0)
             {
                 user.GeaendertAm = DateTime.UtcNow;
                 audit.Add("DriverUpdated", "Driver", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId,
                     new { username = user.Nutzername, changes });
                 await db.SaveChangesAsync();
+                await transaction.CommitAsync();
             }
 
             return Results.Ok(ToListItem(driver, isActive: true));

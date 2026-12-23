@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
@@ -311,9 +312,9 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         var entry = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
             .SingleAsync(item => item.Action == "DriverUpdated" && item.EntityId == driver.UserId.ToString()));
         Assert.Equal((senderId, api.Data.InitiativeA), (entry.UserId, entry.InitiativeId));
-        foreach (var field in new[] { "Telefonnummer", "Strasse", "Postleitzahl", "Bemerkung" })
-            Assert.Contains($"\"{field}\"", entry.MetadataJson);
-        Assert.DoesNotContain("\"Ort\"", entry.MetadataJson);
+        using var metadata = JsonDocument.Parse(entry.MetadataJson!);
+        Assert.Equal(["Bemerkung", "Bemerkung zum Fahrerprofil", "Postleitzahl", "Straße", "Telefonnummer"],
+            metadata.RootElement.GetProperty("changes").EnumerateArray().Select(field => field.GetString()));
         foreach (var content in new[] { Request.Telefonnummer!, "Teststra", Request.Postleitzahl!, Request.Bemerkung! })
             Assert.DoesNotContain(content, entry.MetadataJson);
     }
