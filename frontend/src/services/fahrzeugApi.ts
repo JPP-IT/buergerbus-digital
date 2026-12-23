@@ -3,6 +3,7 @@ import { apiFetch } from './httpClient'
 import type { Fahrzeug } from '../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../types/FahrzeugBelegung'
 import { readErrorMessage } from './errorMessage'
+import { NotFoundError } from './fahrtApi'
 
 export type CreateFahrzeugRequest = {
   kennzeichen: string
@@ -95,6 +96,7 @@ export async function deleteFahrzeug(vehicleId: number, userId?: number): Promis
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error(await readErrorMessage(response, 'Das Fahrzeug konnte nicht gelöscht werden.'))
+    const message = await readErrorMessage(response, 'Das Fahrzeug konnte nicht gelöscht werden.')
+    throw response.status === 404 ? new NotFoundError(message) : new Error(message)
   }
 }
