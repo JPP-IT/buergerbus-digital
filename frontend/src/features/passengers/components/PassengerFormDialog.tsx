@@ -175,7 +175,7 @@ export function PassengerFormDialog({
               <select
                 value={form.aktiv ?? 'true'}
                 onChange={(event) => onFieldChange('aktiv', event.target.value as 'true' | 'false')}
-                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                className="mt-1 h-12.5 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:h-11 sm:py-2"
               >
                 <option value="true">Ja</option>
                 <option value="false">Nein</option>
@@ -188,7 +188,7 @@ export function PassengerFormDialog({
                 <select
                   value={form.initiativeId ?? ''}
                   onChange={(event) => onFieldChange('initiativeId', event.target.value)}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
+                  className="mt-1 h-12.5 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:h-11 sm:py-2"
                 >
                   <option value="" disabled>
                     {'Bitte w\u00e4hlen'}

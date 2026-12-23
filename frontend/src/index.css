@@ -12,6 +12,12 @@
   --text-sm--line-height: calc(1.5 / 1);
 }
 
+/* F15: Safari on a Mac ignores min-height and padding of a select with a border and makes it 23 px high. It keeps to
+   height, so every select has one. Those with more padding set a larger one. */
+@layer base {
+  select { height: 2.75rem; }
+}
+
 /* Adminseiten nutzen dieselben Abstände wie der Dashboard-Header. */
 body[data-admin-page="true"] main > header {
   padding: 0.375rem 0.75rem;

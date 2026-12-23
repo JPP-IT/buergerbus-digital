@@ -293,7 +293,7 @@ function AdminFooterLinksPage() {
                     id="footer-type"
                     value={form.linkType}
                     onChange={(event) => setForm((current) => ({ ...current, linkType: event.target.value as FooterLinkType }))}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
+                    className="h-12.5 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
                   >
                     <option value="InternalPage">Interne Seite</option>
                     <option value="ExternalUrl">Externe URL</option>
@@ -307,7 +307,7 @@ function AdminFooterLinksPage() {
                       id="footer-page"
                       value={form.sitePageId ?? ''}
                       onChange={(event) => setForm((current) => ({ ...current, sitePageId: event.target.value || null }))}
-                      className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
+                      className="h-12.5 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/10"
                     >
                       <option value="">Seite auswählen</option>
                       {pages.map((page) => (
