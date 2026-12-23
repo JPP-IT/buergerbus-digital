@@ -105,6 +105,30 @@ public sealed class PasswordApiTests(SeededApiFixture api) : IClassFixture<Seede
             .ExecuteUpdateAsync(set => set.SetProperty(user => user.PasswortHash, hash)));
     }
 
+    // Somebody else still knows the former password while it is being reset.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task AReplacedPasswordDoesNotChangeTheNewOne()
+    {
+        const string resetPassword = "Own reset password 1!";
+        var (id, email) = await api.CreateExtraAccountAsync();
+        using var loggedIn = await api.LoginAsync(email, SeededApiFixture.Password);
+        await using var host = api.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IPasswordHasher<Benutzer>>(new HasherWithADelay(() => api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id)
+                .ExecuteUpdateAsync(set => set.SetProperty(user => user.PasswortHash, new PasswordHasher<Benutzer>().HashPassword(null!, resetPassword))))))));
+        using var client = host.CreateClient();
+        client.BaseAddress = new Uri("https://localhost");
+        client.DefaultRequestHeaders.Authorization = loggedIn.DefaultRequestHeaders.Authorization;
+
+        using var rejected = await client.PostAsJsonAsync(ChangePasswordPath, new ChangePasswordRequest(SeededApiFixture.Password, "Own new password 1!"));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, rejected);
+        Assert.Equal("Aktuelles Passwort ist falsch.", await rejected.Content.ReadFromJsonAsync<string>());
+        (await api.LoginAsync(email, resetPassword)).Dispose();
+        var entry = Assert.Single(await api.WithDbAsync(db => db.AuditLogs.AsNoTracking().Where(item => item.Action == "password_changed" && item.UserId == id).ToListAsync()));
+        Assert.Equal(("failed", "{\"reason\":\"wrong_password\"}"), (entry.Result, entry.MetadataJson));
+    }
+
     // The account changes after its password was checked.
     private sealed class HasherWithADelay(Func<Task> meanwhile) : IPasswordHasher<Benutzer>
     {

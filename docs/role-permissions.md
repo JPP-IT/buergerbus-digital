@@ -118,7 +118,7 @@ Nach jedem abgelehnten Aufruf vergleichen die Tests die ganze Datenbank mit dem 
 
 ## Erster Admin
 
-Beim Start legt `SeedData` das Konto aus `SEED_ADMIN_EMAIL` nur an, wenn es noch keinen aktiven Admin gibt. Besteht das Konto schon, bekommt es in diesem Fall die Rolle Admin. Beides steht im Audit-Log mit „System“ als Benutzer.
+Beim Start legt `SeedData` das Konto aus `SEED_ADMIN_EMAIL` nur an, wenn es noch keinen aktiven Admin gibt. Besteht das Konto schon, bekommt es in diesem Fall die Rolle Admin. Beides steht im Audit-Log mit „Ohne Konto“ als Benutzer.
 
 Gibt es einen aktiven Admin, ändert ein Neustart nichts an Konten und Rollen. Weitere Admins werden dann in der Anwendung angelegt, nicht über `SEED_ADMIN_EMAIL`. Eine nur eingeladene Person zählt erst, wenn sie ihr Passwort gesetzt hat.
 

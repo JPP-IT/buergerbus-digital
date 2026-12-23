@@ -120,6 +120,33 @@ Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammer
 
 Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle Rollen. Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
 
+## Änderungsprotokoll
+
+`GET /api/v1/admin/audit-logs` nennt zu jeder Änderung Zeitpunkt, Konto, Aktion, Art und Nummer des Eintrags und die Initiative. Bei manchen Einträgen fehlt das Konto, die Oberfläche zeigt dann „Ohne Konto“. Dafür gibt es drei Gründe:
+
+- **System:** Die Anwendung hat selbst gehandelt, zum Beispiel bei einem Löschlauf.
+- **Gelöschtes Konto:** Das Konto wurde später gelöscht. Das gilt für alle seine Einträge.
+- **Unbekannter Name:** Jemand wollte sich mit einem Namen oder einer E-Mail-Adresse anmelden, zu der es kein Konto gibt (`login`, `failed`).
+
+| Art (`entityType`) | Aktionen | Zusätzlich |
+| --- | --- | --- |
+| `Passenger` | `Created`, `Updated`, `Deleted` | geänderte Felder; `reason: period_without_ride`, wenn die Anwendung den Stammgast inaktiv gesetzt hat |
+| `TargetAddress` | `Created`, `Updated`, `Deleted` | geänderte Felder |
+| `Vehicle` | `Created`, `Updated`, `Deleted` | Bezeichnung, beim Anlegen und Löschen auch das Kennzeichen, geänderte Felder |
+| `Maintenance`, `Damage` | `Created`, `Updated`, `Deleted` | Nummer des Fahrzeugs, geänderte Felder |
+| `Initiative` | `Created`, `Updated`, `Deleted` | Name, geänderte Felder |
+| `User`, `Driver` | `Created`, `InvitationSentAgain`, `Updated`, `DriverUpdated`, `RolesChanged`, `InitiativeAssigned`, `Deleted` | Benutzername, geänderte Felder, Rollen, Status |
+| `SitePage`, `FooterLink` | `Created`, `Updated`, `Deleted` | Titel oder Label, geänderte Felder |
+| `Retention` | `RETENTION_CLEANUP` | Anzahl je Datenart, siehe [data-retention.md](data-retention.md#ablauf) |
+
+- `changes` nennt bei diesen Arten nur die Namen der Felder, nie den alten oder neuen Inhalt, denn das Protokoll bleibt länger als manche Daten. Stammgäste und Zieladressen stehen deshalb nur mit ihrer Nummer da.
+- Bei Konten steht der Benutzername im Eintrag. Er bleibt bis zum Ende der Protokollfrist, auch wenn das Konto vorher gelöscht wird.
+- Bei diesen Arten wird ein Eintrag zusammen mit der Änderung gespeichert. Scheitert er, bleibt alles, wie es war. Speichern ohne Änderung schreibt keinen. Die Ausnahme sind Löschläufe (`Retention`): Ihr Nachweis entsteht am Ende des Laufs und nicht zusammen mit der einzelnen Löschung.
+- Wer im Fahrtformular als Stammgast gespeichert wird, hat denselben Eintrag `Created` wie unter `/api/v1/passengers`, bei einer Serie nur einmal.
+- Was zusammen mit einem Fahrzeug oder einer Initiative gelöscht wird, hat keinen eigenen Eintrag, zum Beispiel Wartungen und Schäden. Das gilt auch für Admin-Konten, die dabei zur Initiative „Default“ wechseln.
+- Ein neues Feld erscheint von selbst, zunächst unter seinem technischen Namen. Die Bezeichnung dafür steht in `FieldNames` (`AuditService`). `ChangeLogApiTests` geht alle Arten durch.
+- Fahrten haben zusätzlich einen Verlauf mit Werten, siehe nächster Abschnitt.
+
 ## Mehrere Personen gleichzeitig (F13)
 
 Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, den er gesehen hat. Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben, sondern abgelehnt.
@@ -140,7 +167,8 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Wird ein Fahrzeug, ein Fahrerkonto oder ein Stammgast gelöscht, zählt das als Änderung jeder betroffenen Fahrt. Verliert eine Fahrt dabei ihren Fahrer, ist sie wieder offen. Das gilt auch für Fahrten einer anderen Initiative, aus der das Fahrzeug oder der Stammgast stammt. Ihr Eintrag im Protokoll gehört zur Initiative der Fahrt.
 - Das Löschen eines Stammgasts steht immer auch selbst im Änderungsprotokoll (`Deleted`, `Passenger`), mit seiner Nummer und ohne Namen, auch wenn er in keiner Fahrt war.
 - Ohne neuen Stand bleibt die nächtliche Anonymisierung. Ältere Formulare lehnt der Server hier am Fahrgast ab.
-- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer einen Fahrer einplant, sperrt vor der Serie dessen Konto gegen Änderungen, damit es nicht gleichzeitig die Initiative wechselt. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
+- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer einen Fahrer einplant, sperrt vor der Serie dessen Konto gegen Änderungen, damit es nicht gleichzeitig die Initiative wechselt. Wer ein Konto löscht, sperrt nach den Fahrten Rollen, Benutzer und Fahrer. Wer eine Mietanfrage annimmt, sperrt zuerst das Fahrzeug und dann die Anfrage. Wer eine Initiative löscht, sperrt nach den Fahrzeugen ihre Zieladressen, die Rollen, ihre Mietanfragen, ihre Konten und zuletzt die Initiative, alles einzeln nach `id`. Ist die Initiative gerade belegt, wartet das Löschen nicht, sondern gibt alles frei und beginnt von vorn, denn wer etwas Neues anlegt, braucht erst die Initiative und dann das eigene Konto. Nach zehn Sekunden gibt es auf und antwortet mit `409`. Sonst können zwei Anfragen aufeinander warten.
+- Jeder Eintrag im Protokoll braucht auch das eigene Konto und die Initiative. Wer Profil, Rollen oder Initiative eines Kontos ändert, sperrt deshalb zuerst die Rollen. Wer eine Initiative ändert, sperrt zuerst das eigene Konto und dann die Initiative. Wer sein Passwort ändert, sperrt zuerst das eigene Konto und vergleicht dann noch einmal: Wurde das Passwort inzwischen ersetzt, gilt das alte als falsch. Ist die Anmeldung inzwischen ungültig, antwortet der Server mit `401`.
 
 **Verlauf.** `GET /api/v1/rides/{id}/history` zeigt Admins und Disponenten die letzten 200 Änderungen, neueste zuerst: `zeitpunkt`, `person`, `art` (`Angelegt`, `Geaendert`) und je Angabe `feld`, `alt`, `neu` und `fahrgast`. Mit `?since=<version>` kommt nur, was seit diesem Stand geschehen ist. `geaendertAm` und `geaendertVon` an der Fahrt nennen die letzte Änderung ohne Haken.
 

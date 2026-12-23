@@ -220,8 +220,8 @@ public static partial class FahrtenEndpoints
                 await FollowRentalAsync(db, ride);
             }
 
-            await db.SaveChangesAsync();
             var userId = AuthUtils.GetUserId(httpContext.User);
+            await SaveWithNewRegularsAsync(db, audit, userId);
             if (isNew)
             {
                 AddRideEntry(audit, action, userId, ride, details(ride));
@@ -445,6 +445,17 @@ public static partial class FahrtenEndpoints
         Aktiv = true,
         InitiativeId = ride.InitiativeId
     };
+
+    // With the same entry as for somebody added under /api/v1/passengers. It names the id, so it is written with the next save.
+    private static async Task SaveWithNewRegularsAsync(AppDbContext db, AuditService audit, int? userId)
+    {
+        var added = db.ChangeTracker.Entries<Fahrgast>().Where(entry => entry.State == EntityState.Added).Select(entry => entry.Entity).ToList();
+        await db.SaveChangesAsync();
+        foreach (var regular in added)
+        {
+            audit.Add("Created", "Passenger", "Success", userId, regular.Id.ToString(), regular.InitiativeId);
+        }
+    }
 
     // It can be missing in a draft.
     private static bool HasName(CreateFahrtTeilnehmerDto request)

@@ -48,7 +48,7 @@ public class TemporaryParticipantCleanupBackgroundService : BackgroundService
             using var scope = _serviceScopeFactory.CreateScope();
             var cleanupService = scope.ServiceProvider.GetRequiredService<ITemporaryParticipantCleanupService>();
 
-            await cleanupService.CleanupAsync(stoppingToken);
+            await cleanupService.CleanupAsync(cancellationToken: stoppingToken);
             return true;
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

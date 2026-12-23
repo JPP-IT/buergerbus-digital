@@ -8,6 +8,7 @@ namespace BuergerbusAPI.Services;
 
 public class PageService
 {
+    private const string LogEntity = "SitePage";
     private static readonly Regex SlugRegex = new("^[a-z0-9]+(?:-[a-z0-9]+)*$", RegexOptions.Compiled);
     private static readonly HashSet<string> ReservedSlugs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -32,10 +33,12 @@ public class PageService
     };
 
     private readonly AppDbContext db;
+    private readonly AuditService audit;
 
-    public PageService(AppDbContext db)
+    public PageService(AppDbContext db, AuditService audit)
     {
         this.db = db;
+        this.audit = audit;
     }
 
     public async Task<List<AdminPageDto>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -72,7 +75,7 @@ public class PageService
         return page is null ? null : new PublicPageDto(page.Slug, page.Title, page.Content);
     }
 
-    public async Task<(bool Ok, string? Error, AdminPageDto? Page)> CreateAsync(CreatePageRequest request, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error, AdminPageDto? Page)> CreateAsync(CreatePageRequest request, int? userId, CancellationToken cancellationToken = default)
     {
         var validationError = await ValidateAsync(request.Slug, request.Title, request.Content, null, cancellationToken);
         if (validationError is not null)
@@ -94,12 +97,13 @@ public class PageService
         };
 
         db.SitePages.Add(entity);
+        audit.Add("Created", LogEntity, "Success", userId, entity.Id.ToString(), metadata: new { title = entity.Title });
         await db.SaveChangesAsync(cancellationToken);
 
         return (true, null, ToAdminDto(entity));
     }
 
-    public async Task<(bool Ok, string? Error, AdminPageDto? Page)> UpdateAsync(Guid id, UpdatePageRequest request, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error, AdminPageDto? Page)> UpdateAsync(Guid id, UpdatePageRequest request, int? userId, CancellationToken cancellationToken = default)
     {
         var entity = await db.SitePages.FirstOrDefaultAsync(page => page.Id == id, cancellationToken);
         if (entity is null)
@@ -120,13 +124,17 @@ public class PageService
         entity.ShowInFooter = request.ShowInFooter;
         entity.FooterSortOrder = request.FooterSortOrder;
         entity.UpdatedAt = DateTime.UtcNow;
+        if (audit.ChangedFields(entity) is { Length: > 0 } changes)
+        {
+            audit.Add("Updated", LogEntity, "Success", userId, id.ToString(), metadata: new { title = entity.Title, changes });
+        }
 
         await db.SaveChangesAsync(cancellationToken);
 
         return (true, null, ToAdminDto(entity));
     }
 
-    public async Task<(bool Ok, string? Error)> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error)> DeleteAsync(Guid id, int? userId, CancellationToken cancellationToken = default)
     {
         var entity = await db.SitePages.FirstOrDefaultAsync(page => page.Id == id, cancellationToken);
         if (entity is null)
@@ -141,6 +149,7 @@ public class PageService
         }
 
         db.SitePages.Remove(entity);
+        audit.Add("Deleted", LogEntity, "Success", userId, id.ToString(), metadata: new { title = entity.Title });
         await db.SaveChangesAsync(cancellationToken);
 
         return (true, null);

@@ -28,10 +28,11 @@ public static class AdminFooterEndpoints
 
         app.MapPost("/api/v1/admin/footer-links", async (
             CreateFooterLinkRequest request,
+            HttpContext httpContext,
             FooterService footerService,
             CancellationToken cancellationToken) =>
         {
-            var result = await footerService.CreateAsync(request, cancellationToken);
+            var result = await footerService.CreateAsync(request, AuthUtils.GetUserId(httpContext.User), cancellationToken);
             return result.Ok ? Results.Ok(result.Link) : Results.BadRequest(result.Error);
         })
         .RequireAuthorization("AdminOnly");
@@ -39,20 +40,22 @@ public static class AdminFooterEndpoints
         app.MapPut("/api/v1/admin/footer-links/{id:guid}", async (
             Guid id,
             UpdateFooterLinkRequest request,
+            HttpContext httpContext,
             FooterService footerService,
             CancellationToken cancellationToken) =>
         {
-            var result = await footerService.UpdateAsync(id, request, cancellationToken);
+            var result = await footerService.UpdateAsync(id, request, AuthUtils.GetUserId(httpContext.User), cancellationToken);
             return result.Ok ? Results.Ok(result.Link) : (result.Error == "Footer-Link nicht gefunden." ? Results.NotFound(result.Error) : Results.BadRequest(result.Error));
         })
         .RequireAuthorization("AdminOnly");
 
         app.MapDelete("/api/v1/admin/footer-links/{id:guid}", async (
             Guid id,
+            HttpContext httpContext,
             FooterService footerService,
             CancellationToken cancellationToken) =>
         {
-            var result = await footerService.DeleteAsync(id, cancellationToken);
+            var result = await footerService.DeleteAsync(id, AuthUtils.GetUserId(httpContext.User), cancellationToken);
             return result.Ok ? Results.NoContent() : Results.NotFound(result.Error);
         })
         .RequireAuthorization("AdminOnly");

@@ -52,7 +52,7 @@ public sealed class PassengerApiTests(SeededApiFixture api) : IClassFixture<Seed
         using var response = await dispatcher.DeleteAsync($"/api/v1/passengers/{created.Id}");
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-        var entry = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking().SingleAsync(item => item.EntityType == "Passenger" && item.EntityId == created.Id.ToString()));
+        var entry = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking().SingleAsync(item => item.EntityType == "Passenger" && item.EntityId == created.Id.ToString() && item.Action != "Created"));
         var userId = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == TestAccounts.DisponentA.Email).Select(user => user.Id).SingleAsync());
         Assert.Equal(("Deleted", "Success", (int?)userId, (int?)api.Data.InitiativeA), (entry.Action, entry.Result, entry.UserId, entry.InitiativeId));
         Assert.Null(entry.MetadataJson);
