@@ -12,18 +12,22 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
     private readonly AppDbContext _context;
     private readonly ILogger<TemporaryParticipantCleanupService> _logger;
     private readonly SystemSettingsService _settingsService;
+    private readonly AuditService _audit;
 
     public TemporaryParticipantCleanupService(
         AppDbContext context,
         ILogger<TemporaryParticipantCleanupService> logger,
-        SystemSettingsService settingsService)
+        SystemSettingsService settingsService,
+        AuditService audit)
     {
         _context = context;
         _logger = logger;
         _settingsService = settingsService;
+        _audit = audit;
     }
 
-    public async Task<int> CleanupAsync(CancellationToken cancellationToken = default)
+    /// <param name="userId">Who started it by hand. Nobody for the daily run.</param>
+    public async Task<int> CleanupAsync(int? userId = null, CancellationToken cancellationToken = default)
     {
         var settings = await _settingsService.GetAsync(cancellationToken);
         var grenze = DateTime.UtcNow.AddDays(-settings.TemporaryParticipantRetentionDays);
@@ -34,6 +38,7 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
 
         var fahrtIds = await FindExpired(grenze).Select(t => t.FahrtId).Distinct().Order().ToListAsync(cancellationToken);
         var anonymisiert = 0;
+        var gescheitert = 0;
 
         foreach (var fahrtId in fahrtIds)
         {
@@ -41,18 +46,40 @@ public class TemporaryParticipantCleanupService : ITemporaryParticipantCleanupSe
             {
                 anonymisiert += await AnonymizeAsync(fahrtId, grenze, settings.DefaultRideDurationMinutes, cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
             {
+                // The application is stopping. What is gone already still needs its proof.
+                await WriteProofAsync(anonymisiert, gescheitert, "cancelled", userId);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                gescheitert++;
                 // The next run tries this ride again.
                 _logger.LogError(ex, "Die Fahrgastdaten der Fahrt {FahrtId} konnten nicht anonymisiert werden.", fahrtId);
             }
         }
+
+        await WriteProofAsync(anonymisiert, gescheitert, gescheitert == 0 ? "success" : "failure", userId);
 
         _logger.LogInformation(
             "Cleanup abgeschlossen. {Anzahl} Fahrtteilnehmer anonymisiert.",
             anonymisiert);
 
         return anonymisiert;
+    }
+
+    // The same entry as for everything else that is deleted after its period, see RetentionCleanupService.
+    private async Task WriteProofAsync(int anonymisiert, int gescheitert, string result, int? userId)
+    {
+        if (anonymisiert == 0 && gescheitert == 0)
+        {
+            return;
+        }
+
+        // What could not be stored must not be tried again together with the entry.
+        _context.ChangeTracker.Clear();
+        await _audit.WriteAsync("RETENTION_CLEANUP", "Retention", result, userId, metadata: new { temporaryParticipants = anonymisiert, failedRides = gescheitert });
     }
 
     // Like every other change of a ride: locked first, then looked at. Otherwise the cleanup could overwrite what

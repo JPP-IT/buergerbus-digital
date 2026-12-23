@@ -97,6 +97,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Vollbelegung bearbeiten | Volle Abschnitte lassen sich speichern, bei Überbelegung oder widersprüchlichen Zeiten bleibt die gespeicherte Fahrt unverändert | ⬜ | F05.2 |
 | Begleitperson und Hilfsmittel | Eine Begleitperson belegt einen weiteren Sitz, ein Hilfsmittel ist in der Disposition sichtbar | ⬜ | F05.3 |
 | Fahrt und Tagesansicht | Beginn, Ende, belegte und freie Sitzplätze sind für jeden Abschnitt sichtbar | ⬜ | F05.4 |
+| Reihenfolge der Fahrgäste | Im Fahrtformular lassen sich Fahrgäste mit den Pfeilen verschieben, am Rechner auch mit der Maus ziehen; nach dem Speichern steht die Reihenfolge so im Formular, in der Tagesansicht und auf dem Ausdruck, auch beim Fahrer; ohne eigene Reihenfolge gilt die Abholzeit | ⬜ | F07.3, automatisiert getestet |
 | Abfahrt, Abholung und Termin getrennt | Formular und Tagesansicht zeigen Abfahrt, Abholung, Termin/Ankunft und Ausstieg mit eigener Bezeichnung | ✅ | F08.2, F08.5, lokal am 14.12.2026 |
 | Fahrt ohne Endzeit | Die Fahrt lässt sich ohne Endzeit speichern; Fahrzeug und Fahrer sind bis zum geplanten Ende verplant, die Tagesansicht zeigt „Ende ca. …, geplant“ | ✅ | F08.4, lokal am 14.12.2026 |
 | Widersprüchliche Zeiten | Abholung vor der Abfahrt, Termin vor der Abholung oder eine Rückfahrt vor der Ankunft werden mit verständlicher Meldung abgelehnt | ⬜ | F08.3, automatisiert getestet |
@@ -281,7 +282,8 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |
 | Öffentliche Seiten              | Seiten sind ohne Login erreichbar  | ⬜       |           |
 | Löschfrist verkürzen            | Rückfrage nennt alten und neuen Wert, gespeichert wird erst nach dem Bestätigen | ⬜ | |
-| Löschfrist im Änderungsprotokoll | Eintrag `SETTINGS_CHANGED` zeigt das Feld mit altem und neuem Wert | ⬜ | |
+| Stammgast, Zieladresse, Wartung oder Schaden ändern | Im Änderungsprotokoll stehen Konto, Zeitpunkt und die geänderten Felder, aber nicht ihr Inhalt | ⬜ | |
+| Löschfrist im Änderungsprotokoll | Im Bereich „Einstellungen“ zeigt der Eintrag `SETTINGS_CHANGED` das Feld mit altem und neuem Wert | ⬜ | |
 
 ---
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { DialogFrame } from '../../../components/dialogs/DialogFrame'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { ui } from '../../../design/ui'
@@ -11,7 +11,7 @@ import { Field } from '../../rentals/components/PeriodFields'
 type DriverEditDialogProps = {
   driver: FahrerListItem
   onClose: () => void
-  onSaved: (driver: FahrerListItem) => void
+  onSaved: (driver: FahrerListItem, isOpen: boolean) => void
 }
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Es ist ein Fehler aufgetreten.'
@@ -22,13 +22,19 @@ export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogP
   const [email, setEmail] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const isOpen = useRef(true)
+
+  useEffect(() => {
+    isOpen.current = true
+    return () => { isOpen.current = false }
+  }, [])
 
   // The list has no address, and the driver may have changed something since it was loaded.
   useEffect(() => {
-    let isOpen = true
+    let isCurrent = true
     getUserProfileById(driver.benutzerId)
       .then((profile) => {
-        if (!isOpen) return
+        if (!isCurrent) return
         setEmail(profile.email)
         setForm({
           telefonnummer: profile.telefonnummer ?? '',
@@ -39,8 +45,8 @@ export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogP
           bemerkung: profile.fahrer?.bemerkung ?? profile.bemerkung ?? '',
         })
       })
-      .catch((caught) => { if (isOpen) setError(messageOf(caught)) })
-    return () => { isOpen = false }
+      .catch((caught) => { if (isCurrent) setError(messageOf(caught)) })
+    return () => { isCurrent = false }
   }, [driver.benutzerId])
 
   function change(changes: Partial<DriverInput>) {
@@ -53,14 +59,14 @@ export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogP
     setIsSaving(true)
     setError(null)
     try {
-      onSaved(await updateDriver(driver.fahrerId, form))
+      onSaved(await updateDriver(driver.fahrerId, form), isOpen.current)
     } catch (caught) {
       setError(messageOf(caught))
       setIsSaving(false)
     }
   }
 
-  const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm sm:col-span-2 ${ui.danger}`}>{error}</p> : null
+  const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</p> : null
 
   return (
     <DialogFrame title={`Profil von ${driver.name} bearbeiten`} onClose={onClose}>
@@ -89,14 +95,17 @@ export function DriverEditDialog({ driver, onClose, onSaved }: DriverEditDialogP
             <Field label="Bemerkung" isWide>
               <textarea value={form.bemerkung} rows={3} maxLength={INPUT_LIMITS.remark} placeholder="Zum Beispiel: fährt nicht bei Dunkelheit" onChange={(event) => change({ bemerkung: event.target.value })} className={ui.field} />
             </Field>
-            {errorMessage}
           </div>
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:flex-row sm:justify-end sm:gap-3 sm:px-6">
-            <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>
-            {/* While saving only marked, so that the focus stays on it. */}
-            <button type="submit" aria-disabled={isSaving || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
-              {isSaving ? 'Wird gespeichert …' : 'Speichern'}
-            </button>
+          {/* Next to the buttons, so that the message is in sight when the button was just pressed. */}
+          <div className="max-h-[60dvh] shrink-0 space-y-3 overflow-y-auto border-t border-slate-200 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
+            {errorMessage}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+              <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>
+              {/* While saving only marked, so that the focus stays on it. */}
+              <button type="submit" aria-disabled={isSaving || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
+                {isSaving ? 'Wird gespeichert …' : 'Speichern'}
+              </button>
+            </div>
           </div>
         </form>
       ) : (

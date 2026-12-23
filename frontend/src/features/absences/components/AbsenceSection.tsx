@@ -28,6 +28,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState('')
   const addButton = useRef<HTMLButtonElement>(null)
+  const submitButton = useRef<HTMLButtonElement>(null)
   const isDone = useRef(false)
 
   const load = useCallback(async () => {
@@ -86,6 +87,8 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
       setError(missing)
       return
     }
+    // Sent with Enter from a field, which is locked now and would lose the focus.
+    submitButton.current?.focus()
     const input = toAbsenceInput(form)
     const isSaved = id === null
       ? await send(() => createAbsence(driverId, input), 'Die Abwesenheit wurde eingetragen.')
@@ -112,12 +115,15 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
           onSubmit={(event) => { event.preventDefault(); if (!isSending) void save(draft) }}
           className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
         >
-          <AbsenceFormFields form={draft.form} onChange={(changes) => setDraft({ ...draft, form: { ...draft.form, ...changes } })} />
+          {/* The answer belongs to what was sent, so nothing changes until it is there. */}
+          <fieldset disabled={isSending} className="min-w-0">
+            <AbsenceFormFields form={draft.form} onChange={(changes) => setDraft({ ...draft, form: { ...draft.form, ...changes } })} />
+          </fieldset>
           {errorMessage}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <button type="button" onClick={close} className={ui.secondaryButton}>Abbrechen</button>
+            <button type="button" disabled={isSending} onClick={close} className={ui.secondaryButton}>Abbrechen</button>
             {/* While sending only marked, so that the focus stays on it. */}
-            <button type="submit" aria-disabled={isSending || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
+            <button ref={submitButton} type="submit" aria-disabled={isSending || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
               {isSending ? 'Wird gespeichert …' : 'Abwesenheit speichern'}
             </button>
           </div>

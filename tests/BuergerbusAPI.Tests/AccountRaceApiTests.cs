@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
@@ -134,6 +135,89 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
         Task<HttpResponseMessage> RemoveAsync(HttpClient client, int id)
             => delete ? client.DeleteAsync($"/api/v1/users/{id}") : client.PutAsJsonAsync(
                 $"/api/v1/users/{id}", new Dictionary<string, object?> { ["username"] = $"Test {id}", ["aktiv"] = false });
+    }
+
+    // The entry in the log needs the own account too, which the other one is just changing.
+    [MariaDbTheory]
+    [InlineData("")]
+    [InlineData("/initiative")]
+    public async Task TwoAdminsCanChangeEachOtherAtOnce(string what)
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var first = await LoginWithRolesAsync(AuthUtils.AdminRole);
+            var second = await LoginWithRolesAsync(AuthUtils.AdminRole);
+
+            var statuses = await AtOnceAsync(2, index => index == 0 ? ChangeAsync(first.Client, second.Id) : ChangeAsync(second.Client, first.Id));
+
+            // Moved to another initiative, the slower one can already have to log in again.
+            Assert.All(statuses, status => Assert.True(status == HttpStatusCode.OK || (what != "" && status == HttpStatusCode.Unauthorized), $"unexpected answer {status}"));
+        }
+
+        async Task<HttpResponseMessage> ChangeAsync(HttpClient client, int id)
+        {
+            var name = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.Nutzername).SingleAsync());
+            return await client.PutAsJsonAsync($"/api/v1/users/{id}{what}", what == ""
+                ? new Dictionary<string, object?> { ["username"] = name, ["ort"] = "Musterstadt" }
+                : new Dictionary<string, object?> { ["initiativeId"] = api.Data.InitiativeB });
+        }
+    }
+
+    // Somebody of the disposition can be a driver as well.
+    [MariaDbTheory]
+    [InlineData("")]
+    [InlineData("/absences")]
+    [InlineData("/duty-times")]
+    [Trait("Anforderung", "F04")]
+    public async Task TwoDriversOfTheDispositionCanChangeEachOtherAtOnce(string what)
+    {
+        var first = await LoginWithRolesAsync(AuthUtils.DisponentRole, AuthUtils.FahrerRole);
+        var second = await LoginWithRolesAsync(AuthUtils.DisponentRole, AuthUtils.FahrerRole);
+        var drivers = await api.WithDbAsync(db => db.Fahrer.Where(driver => driver.BenutzerId == first.Id || driver.BenutzerId == second.Id)
+            .ToDictionaryAsync(driver => driver.BenutzerId, driver => driver.Id));
+
+        for (var round = 0; round < 5; round++)
+        {
+            var statuses = await AtOnceAsync(2, index => index == 0
+                ? ChangeAsync(first.Client, drivers[second.Id], round) : ChangeAsync(second.Client, drivers[first.Id], round));
+
+            Assert.All(statuses, status => Assert.Equal(HttpStatusCode.OK, status));
+        }
+
+        Task<HttpResponseMessage> ChangeAsync(HttpClient client, int driver, int round)
+        {
+            var day = DateTime.Today.AddDays(round + 1);
+            return what switch
+            {
+                "/absences" => client.PostAsJsonAsync($"/api/v1/drivers/{driver}{what}", new SaveAbwesenheitRequest(day, day.AddDays(1), AbwesenheitsArt.Urlaub)),
+                "/duty-times" => client.PostAsJsonAsync($"/api/v1/drivers/{driver}{what}", new { wochentage = new[] { round + 1 }, von = "08:00", bis = "12:00" }),
+                _ => client.PutAsJsonAsync($"/api/v1/drivers/{driver}", new { Telefonnummer = $"{round}" })
+            };
+        }
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "F04")]
+    public async Task AnAbsenceCanBeChangedWhileItIsBeingDeleted()
+    {
+        var disposition = await LoginWithRolesAsync(AuthUtils.DisponentRole);
+        var driver = await LoginWithRolesAsync(AuthUtils.FahrerRole);
+        var driverId = await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == driver.Id).Select(item => item.Id).SingleAsync());
+        var day = DateTime.Today.AddDays(1);
+
+        for (var round = 0; round < 15; round++)
+        {
+            using var added = await driver.Client.PostAsJsonAsync($"/api/v1/drivers/{driverId}/absences", new SaveAbwesenheitRequest(day, day.AddDays(1), AbwesenheitsArt.Urlaub));
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, added);
+            var url = $"/api/v1/absences/{(await added.Content.ReadFromJsonAsync<AbwesenheitDto>())!.Id}";
+
+            var statuses = await AtOnceAsync(2, index => index == 0
+                ? disposition.Client.DeleteAsync(url)
+                : driver.Client.PutAsJsonAsync(url, new SaveAbwesenheitRequest(day, day.AddDays(2), AbwesenheitsArt.Urlaub)));
+
+            Assert.Equal(HttpStatusCode.NoContent, statuses[0]);
+            Assert.True(statuses[1] is HttpStatusCode.OK or HttpStatusCode.NotFound, $"unexpected answer {statuses[1]}");
+        }
     }
 
     private static async Task<List<HttpStatusCode>> AtOnceAsync(int count, Func<int, Task<HttpResponseMessage>> send)

@@ -2,6 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import { mapDtoToFahrgast, type Fahrgast, type FahrgastBackendDto } from '../types/Fahrgast'
 import { readErrorMessage } from './errorMessage'
+import { NotFoundError } from './fahrtApi'
 
 export type FahrgastUpsertRequest = {
   vorname: string
@@ -88,7 +89,8 @@ export async function deletePassenger(fahrgastId: number): Promise<void> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error(await readErrorMessage(response, 'Der Fahrgast konnte nicht gelöscht werden.'))
+    const message = await readErrorMessage(response, 'Der Fahrgast konnte nicht gelöscht werden.')
+    throw response.status === 404 ? new NotFoundError(message) : new Error(message)
   }
 }
 

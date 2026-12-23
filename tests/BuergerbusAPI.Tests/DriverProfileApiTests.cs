@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
@@ -172,6 +173,20 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         Assert.All(new[] { user.Telefonnummer, user.Strasse, user.Postleitzahl, user.Ort, user.Bemerkung, user.Fahrer!.Bemerkung }, Assert.Null);
     }
 
+    // From before the person became a driver. The dialog shows it, because the driver has none.
+    [MariaDbFact]
+    public async Task RemarkThatOnlyTheAccountHasCanBeCleared()
+    {
+        var sender = await api.ClientAsync(TestAccounts.DisponentA);
+        var driver = await CreateDriverAsync(user => user.Bemerkung = "Alt");
+
+        using var response = await sender.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", Request with { Bemerkung = "" });
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var user = await ReadAsync(driver.UserId);
+        Assert.Equal((Request.Telefonnummer, null, null), (user.Telefonnummer, user.Bemerkung, user.Fahrer!.Bemerkung));
+    }
+
     // The remark of the account and the one of the driver can differ, for example when the role was added later.
     [MariaDbFact]
     public async Task UnchangedRemarkLeavesTheOneOfTheAccountAlone()
@@ -311,9 +326,9 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         var entry = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
             .SingleAsync(item => item.Action == "DriverUpdated" && item.EntityId == driver.UserId.ToString()));
         Assert.Equal((senderId, api.Data.InitiativeA), (entry.UserId, entry.InitiativeId));
-        foreach (var field in new[] { "Telefonnummer", "Strasse", "Postleitzahl", "Bemerkung" })
-            Assert.Contains($"\"{field}\"", entry.MetadataJson);
-        Assert.DoesNotContain("\"Ort\"", entry.MetadataJson);
+        using var metadata = JsonDocument.Parse(entry.MetadataJson!);
+        Assert.Equal(["Bemerkung", "Bemerkung zum Fahrerprofil", "Postleitzahl", "Straße", "Telefonnummer"],
+            metadata.RootElement.GetProperty("changes").EnumerateArray().Select(field => field.GetString()));
         foreach (var content in new[] { Request.Telefonnummer!, "Teststra", Request.Postleitzahl!, Request.Bemerkung! })
             Assert.DoesNotContain(content, entry.MetadataJson);
     }

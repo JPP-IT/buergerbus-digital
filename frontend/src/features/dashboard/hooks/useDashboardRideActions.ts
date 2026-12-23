@@ -589,7 +589,7 @@ export function useDashboardRideActions({
         return;
       }
 
-      const { loadedRide, passengers } = activeRideForm;
+      const { loadedRide, passengers, passengerOrder } = activeRideForm;
       const driverName = normalizePassengerText(
         activeRideForm.driverName,
       ).trim();
@@ -658,6 +658,7 @@ export function useDashboardRideActions({
           fahrerId: selectedFahrerId,
           fahrzeugId: activeRideForm.fahrzeugId,
           passengers,
+          savesPassengerOrder: passengerOrder === "changed",
           destination,
           remarks: normalizePassengerText(activeRideForm.remarks).trim(),
           tour: activeRideForm.tour,
@@ -735,6 +736,7 @@ export function useDashboardRideActions({
         fahrerId: selectedFahrerId,
         fahrzeugId: activeRideForm.fahrzeugId,
         passengers,
+        savesPassengerOrder: passengerOrder === "changed",
         destination,
         remarks: normalizePassengerText(activeRideForm.remarks).trim(),
         tour: activeRideForm.tour,

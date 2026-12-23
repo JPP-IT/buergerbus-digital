@@ -52,6 +52,7 @@ function passenger(
     startzeit: `${date}T${pickup}:00`,
     terminzeit: null,
     endzeit: null,
+    reihenfolge: null as number | null,
     art: 'Hinfahrt',
   }]
   if (extra.rueckfahrt) {
@@ -63,6 +64,7 @@ function passenger(
       startzeit: `${date}T${extra.rueckfahrt}:00`,
       terminzeit: null,
       endzeit: null,
+      reihenfolge: null,
       art: 'Rueckfahrt',
     })
   }
@@ -576,10 +578,16 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
         return json(route, 'Fahrt wurde gelöscht.')
       }
 
-      // The passengers stay as they are, apart from the number to call.
-      const { fahrt, teilnehmer } = request.postDataJSON() as { fahrt: Partial<Ride>; teilnehmer: Array<{ id: number | null; telefonnummer: string }> }
+      // The passengers stay as they are, apart from the number to call and their order (F07).
+      const { fahrt, teilnehmer } = request.postDataJSON() as { fahrt: Partial<Ride>; teilnehmer: Array<{ id: number | null; telefonnummer: string; reihenfolge: number | null }> }
       Object.assign(target, { ...fahrt, datum: `${fahrt.datum}T00:00:00` })
-      for (const item of target.teilnehmer) Object.assign(item, { telefonnummer: teilnehmer.find(({ id }) => id === item.id)?.telefonnummer })
+      for (const item of target.teilnehmer) {
+        const changed = teilnehmer.find(({ id }) => id === item.id)
+        Object.assign(item, { telefonnummer: changed?.telefonnummer })
+        for (const segment of item.teilstrecken) segment.reihenfolge = changed?.reihenfolge ?? segment.reihenfolge
+      }
+      const placeOf = (item: Passenger) => item.teilstrecken[0].reihenfolge ?? Infinity
+      target.teilnehmer.sort((left, right) => placeOf(left) < placeOf(right) ? -1 : placeOf(left) > placeOf(right) ? 1 : 0)
       countChange(target, 'Disposition Test', [{ feld: 'Bemerkungen', alt: null, neu: null, fahrgast: null }])
       return json(route, target)
     }
@@ -617,6 +625,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       owner.version = `${countOf(owner.version)}.${Number(owner.version.split('.')[1]) + 1}`
       return json(route, owner)
     }
+
+    // At the end of the settings page.
+    if (key === 'GET /api/v1/admin/version') return json(route, { version: null })
 
     state.unhandled.push(key)
     return json(route, { message: `Nicht nachgebildet: ${key}` }, 404)

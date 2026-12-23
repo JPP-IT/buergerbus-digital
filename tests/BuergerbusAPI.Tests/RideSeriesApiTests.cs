@@ -111,6 +111,13 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         var regulars = await api.WithDbAsync(db => db.Fahrgaeste.Where(passenger => passenger.Nachname == name).Select(passenger => passenger.Id).ToListAsync());
         var regular = Assert.Single(regulars);
         Assert.All(series.Fahrten, ride => Assert.Equal(regular, Assert.Single(ride.Teilnehmer).FahrgastId));
+        await AssertAddedInTheLogAsync([regular]);
+
+        // The same with somebody who comes along from the second date on.
+        var form = SeriesEdit(series.Fahrten[1]);
+        var changed = await ChangedSeriesAsync(series.Fahrten[1].Id, form with { Teilnehmer = [.. form.Teilnehmer, Guest("Bert", departure.AddDays(1).AddMinutes(5)) with { AlsStammgastSpeichern = true }] });
+        var added = Assert.Single(changed.Fahrten.Select(ride => ride.Teilnehmer.Single(passenger => passenger.Vorname == "Bert").FahrgastId).Distinct());
+        await AssertAddedInTheLogAsync([regular, added]);
     }
 
     [MariaDbFact]

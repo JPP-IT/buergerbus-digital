@@ -30,22 +30,32 @@ public class FahrgastCleanupService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
         var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().ReadAsync();
 
         var cutoff = DateTime.UtcNow.AddDays(-settings.InactivePassengerRetentionDays);
 
         var oldFahrgaeste = await db.Fahrgaeste
             .Where(f => f.Aktiv && f.LetzteNutzung < cutoff)
-            .Select(f => f.Id)
+            .Select(f => new { f.Id, f.InitiativeId })
             .ToListAsync();
 
         // One at a time, because a single update would lock all regular passengers and could block rides that are being
         // saved. The date is checked again: one of these rides may be the next one of the passenger.
-        foreach (var id in oldFahrgaeste)
+        foreach (var old in oldFahrgaeste)
         {
-            await db.Fahrgaeste
-                .Where(f => f.Id == id && f.LetzteNutzung < cutoff)
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var deactivated = await db.Fahrgaeste
+                .Where(f => f.Id == old.Id && f.Aktiv && f.LetzteNutzung < cutoff)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(f => f.Aktiv, false));
+            if (deactivated == 0)
+            {
+                continue;
+            }
+
+            await audit.WriteAsync("Updated", "Passenger", "Success", entityId: old.Id.ToString(), initiativeId: old.InitiativeId,
+                metadata: new { changes = new[] { "Aktivstatus" }, reason = "period_without_ride" });
+            await transaction.CommitAsync();
         }
     }
 }

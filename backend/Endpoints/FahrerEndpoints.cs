@@ -80,6 +80,8 @@ public static class FahrerEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await UserEndpoints.LockAccountRulesAsync(db);
             var driver = await ActiveDrivers(db).FirstOrDefaultAsync(f => f.Id == driverId);
             if (driver is null)
             {
@@ -98,27 +100,24 @@ public static class FahrerEndpoints
             user.Ort = DriverProfileRules.Clean(request.Ort);
 
             // The own profile shows the remark of the account and writes it to both when saved. So a new remark goes to
-            // both here as well, and an unchanged one leaves the account alone.
+            // both here as well, and an unchanged one leaves the account alone. One from before the person became a driver
+            // is only in the account, and the dialog shows it, so it can be cleared too.
             var remark = DriverProfileRules.Clean(request.Bemerkung);
-            if (remark != driver.Bemerkung)
+            if (remark != driver.Bemerkung || (driver.Bemerkung is null && remark != user.Bemerkung))
             {
                 driver.Bemerkung = remark;
                 driver.GeaendertAm = DateTime.UtcNow;
                 user.Bemerkung = remark;
             }
 
-            // Only the names of the fields: phone number and address have no place in the log.
-            var changes = db.Entry(user).Properties.Concat(db.Entry(driver).Properties)
-                .Where(property => property.IsModified && property.Metadata.Name != nameof(Fahrer.GeaendertAm))
-                .Select(property => property.Metadata.Name)
-                .Distinct()
-                .ToList();
-            if (changes.Count > 0)
+            var changes = audit.ChangedFields(user, driver);
+            if (changes.Length > 0)
             {
                 user.GeaendertAm = DateTime.UtcNow;
                 audit.Add("DriverUpdated", "Driver", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId,
                     new { username = user.Nutzername, changes });
                 await db.SaveChangesAsync();
+                await transaction.CommitAsync();
             }
 
             return Results.Ok(ToListItem(driver, isActive: true));

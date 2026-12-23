@@ -26,8 +26,6 @@ interface VehicleFormDialogProps {
   initativen: InitiativeSummary[]
   isCrudRestricted: boolean
   isSaving: boolean
-  isSchadenSaving: boolean
-  isWartungSaving: boolean
   mode: FahrzeugFormMode
   schadenFormData: SchadenFormData
   schadenFormError: string
@@ -68,8 +66,6 @@ function VehicleFormDialog({
   initativen,
   isCrudRestricted,
   isSaving,
-  isSchadenSaving,
-  isWartungSaving,
   mode,
   schadenFormData,
   schadenFormError,
@@ -136,7 +132,8 @@ function VehicleFormDialog({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+            disabled={isSaving}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
             aria-label="Dialog schließen"
           >
             <X className="h-5 w-5" />
@@ -263,7 +260,7 @@ function VehicleFormDialog({
                     formData={wartungFormData}
                     formError={wartungFormError}
                     isCrudRestricted={isCrudRestricted}
-                    isSaving={isWartungSaving}
+                    isSaving={isSaving}
                     successMessage={wartungSuccessMessage}
                     wartungen={wartungen}
                     onCancelEdit={onCancelEditWartung}
@@ -289,7 +286,7 @@ function VehicleFormDialog({
                     formData={schadenFormData}
                     formError={schadenFormError}
                     isCrudRestricted={isCrudRestricted}
-                    isSaving={isSchadenSaving}
+                    isSaving={isSaving}
                     schaeden={schaeden}
                     schadenStatusOptions={schadenStatusOptions}
                     successMessage={schadenSuccessMessage}
@@ -322,6 +319,7 @@ function VehicleFormDialog({
             <button
               type="button"
               onClick={onClose}
+              disabled={isSaving}
               className={ui.secondaryButton}
             >
               Abbrechen

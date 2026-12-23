@@ -2,5 +2,5 @@ namespace BuergerbusAPI.Services;
 
 public interface ITemporaryParticipantCleanupService
 {
-    Task<int> CleanupAsync(CancellationToken cancellationToken = default);
+    Task<int> CleanupAsync(int? userId = null, CancellationToken cancellationToken = default);
 }

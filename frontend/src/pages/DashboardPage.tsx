@@ -191,6 +191,7 @@ function DashboardPage() {
     loadRideIntoDialog,
     addPassengerField,
     removePassengerField,
+    movePassenger,
     updateRideField,
     updatePassengerField,
     autofillPassengerFromKnownGuest,
@@ -781,6 +782,7 @@ function DashboardPage() {
         autofillFahrzeug={autofillFahrzeug}
         addPassengerField={addPassengerField}
         removePassengerField={removePassengerField}
+        movePassenger={movePassenger}
         saveRide={saveRide}
         loadCurrentState={loadCurrentState}
       />

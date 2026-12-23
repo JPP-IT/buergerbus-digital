@@ -47,7 +47,7 @@ export type DayPlanRide = {
   tour: string
   seats: string
   passengerCount: number
-  // In the order in which they are picked up.
+  // In the order of the ride: as it was set, otherwise by pickup time.
   passengers: DayPlanPassenger[]
   remarks: string
   // The server left out all personal data, or the printout does.

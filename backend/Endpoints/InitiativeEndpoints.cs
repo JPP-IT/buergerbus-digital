@@ -60,9 +60,11 @@ public static class InitiativeEndpoints
                 GeaendertAm = null,
             };
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
             db.Initiativen.Add(entity);
             await db.SaveChangesAsync();
             await audit.WriteAsync("Created", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), entity.Id.ToString(), entity.Id, new { name = entity.Name });
+            await transaction.CommitAsync();
 
             var dto = new InitiativeDetailsDto(
                 entity.Id,
@@ -77,6 +79,11 @@ public static class InitiativeEndpoints
 
         static async Task<IResult> UpdateInitiative(int id, UpdateInitiativeDetailsRequest request, HttpContext httpContext, AppDbContext db, AuditService audit)
         {
+            // The entry in the log needs both. In this order neither two admins who save the same initiative wait for each
+            // other nor somebody who is just changing this account.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {AuthUtils.GetUserId(httpContext.User)} LOCK IN SHARE MODE");
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {id} FOR UPDATE");
             var entity = await db.Initiativen.FirstOrDefaultAsync(i => i.Id == id);
             if (entity is null)
             {
@@ -99,13 +106,17 @@ public static class InitiativeEndpoints
                 ? null
                 : request.Beschreibung!.Trim();
 
-            var previousName = entity.Name;
             entity.Name = name;
             entity.Beschreibung = beschreibung;
             entity.GeaendertAm = DateTime.UtcNow;
 
+            if (audit.ChangedFields(entity) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), entity.Id.ToString(), entity.Id, new { name = entity.Name, changes });
+            }
+
             await db.SaveChangesAsync();
-            await audit.WriteAsync("Updated", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), entity.Id.ToString(), entity.Id, new { name = entity.Name, nameChanged = !string.Equals(previousName, entity.Name, StringComparison.Ordinal) });
+            await transaction.CommitAsync();
 
             return Results.Ok(new InitiativeDetailsDto(
                 entity.Id,
@@ -116,7 +127,7 @@ public static class InitiativeEndpoints
             ));
         }
 
-        static async Task<IResult> DeleteInitiative(int id, HttpContext httpContext, AppDbContext db, InitiativeDeletionService initiativeDeletionService, AuditService audit)
+        static async Task<IResult> DeleteInitiative(int id, HttpContext httpContext, AppDbContext db, InitiativeDeletionService initiativeDeletionService)
         {
             var initiative = await db.Initiativen.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
             if (initiative is null)
@@ -128,8 +139,6 @@ public static class InitiativeEndpoints
             {
                 return Results.Conflict(error ?? "Die Initiative konnte nicht gelöscht werden.");
             }
-
-            await audit.WriteAsync("Deleted", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), null, new { name = initiative.Name });
 
             return Results.NoContent();
         }
@@ -208,6 +217,7 @@ public static class InitiativeEndpoints
 
             // Waits for a ride that is being planned with this driver, see RideOccupancyService.LockDriverAsync.
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            await UserEndpoints.LockAccountRulesAsync(db);
             await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
@@ -260,9 +270,13 @@ public static class InitiativeEndpoints
                 time.InitiativeId = initiative.Id;
             }
 
+            if (previousInitiativeId != initiative.Id)
+            {
+                audit.Add("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
+            }
+
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
-            await audit.WriteAsync("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
 
             return Results.Ok(new InitiativeDto(initiative.Id, initiative.Name));
         })

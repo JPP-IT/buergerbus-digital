@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { InitiativeDeleteDialog } from '../features/initiatives/components/InitiativeDeleteDialog'
 import { InitiativeFormDialog } from '../features/initiatives/components/InitiativeFormDialog'
@@ -46,6 +46,8 @@ function InitiativenPage() {
   const [deletePreview, setDeletePreview] = useState<InitiativeDeletePreview | null>(null)
   const [isDeletePreviewLoading, setIsDeletePreviewLoading] = useState(false)
   const [deletePreviewError, setDeletePreviewError] = useState<string | null>(null)
+  // The initiative the dialog asks about: the preview of another one may arrive late.
+  const previewedId = useRef<number | null>(null)
 
   const loadInitiatives = useCallback(async () => {
     setIsLoading(true)
@@ -202,7 +204,9 @@ function InitiativenPage() {
     setSuccessMessage(null)
     setDeletePreview(null)
     setDeletePreviewError(null)
+    setIsDeletePreviewLoading(false)
     setIsDeleteModalOpen(true)
+    previewedId.current = initiative.id
 
     if (isDefaultInitiative(initiative)) {
       return
@@ -212,13 +216,15 @@ function InitiativenPage() {
     void (async () => {
       try {
         const preview = await getInitiativeDeletePreview(initiative.id)
-        setDeletePreview(preview)
+        if (previewedId.current === initiative.id) setDeletePreview(preview)
       } catch (err) {
-        setDeletePreviewError(
-          err instanceof Error ? err.message : 'Vorschau zum Löschen konnte nicht geladen werden.',
-        )
+        if (previewedId.current === initiative.id) {
+          setDeletePreviewError(
+            err instanceof Error ? err.message : 'Vorschau zum Löschen konnte nicht geladen werden.',
+          )
+        }
       } finally {
-        setIsDeletePreviewLoading(false)
+        if (previewedId.current === initiative.id) setIsDeletePreviewLoading(false)
       }
     })()
   }

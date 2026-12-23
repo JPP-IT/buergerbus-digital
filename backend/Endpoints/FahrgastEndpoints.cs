@@ -104,7 +104,8 @@ public static class FahrgastEndpoints
         app.MapPost("/api/v1/passengers", async (
             CreateFahrgastDto request,
             HttpContext httpContext,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             var principal = httpContext.User;
@@ -173,9 +174,11 @@ public static class FahrgastEndpoints
                 InitiativeId = targetInitiativeId
             };
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
             db.Fahrgaeste.Add(fahrgast);
-
             await db.SaveChangesAsync();
+            await audit.WriteAsync("Created", "Passenger", "Success", AuthUtils.GetUserId(principal), fahrgast.Id.ToString(), fahrgast.InitiativeId);
+            await transaction.CommitAsync();
 
             fahrgast.Initiative = initiative;
 
@@ -191,6 +194,7 @@ public static class FahrgastEndpoints
             CreateFahrgastDto request,
             HttpContext httpContext,
             AppDbContext db,
+            AuditService audit,
             SystemSettingsService settings
         ) =>
         {
@@ -290,6 +294,11 @@ public static class FahrgastEndpoints
                 fahrgast.LetzteNutzung = DateTime.UtcNow;
             }
             fahrgast.Aktiv = request.Aktiv;
+
+            if (audit.ChangedFields(fahrgast) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", "Passenger", "Success", AuthUtils.GetUserId(principal), id.ToString(), fahrgast.InitiativeId, new { changes });
+            }
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();

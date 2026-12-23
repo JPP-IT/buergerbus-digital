@@ -50,8 +50,20 @@ export function renamePassenger(passenger: PassengerForm, name: string): Passeng
   return { ...passenger, name, sourceGuestId: isStoredName ? passenger.stored!.fahrgastId : null }
 }
 
-/** Passengers keep their id, so the server leaves everything else about them as it is. */
-export function toPassengerWriteDto(passenger: PassengerForm, rideDate: string, departureTime: string) {
+/** Puts a passenger in the place with this index. The others keep their order. Out of the list nothing moves. */
+export function movePassenger(passengers: PassengerForm[], passengerId: number, toIndex: number) {
+  const from = passengers.findIndex(({ id }) => id === passengerId)
+  if (from === -1 || from === toIndex || toIndex < 0 || toIndex >= passengers.length) return passengers
+
+  const others = passengers.filter(({ id }) => id !== passengerId)
+  return [...others.slice(0, toIndex), passengers[from], ...others.slice(toIndex)]
+}
+
+/**
+ * Passengers keep their id, so the server leaves everything else about them as it is. The place counts from 1 and is
+ * only sent for all passengers of a ride at once, after somebody was moved.
+ */
+export function toPassengerWriteDto(passenger: PassengerForm, rideDate: string, departureTime: string, place: number | null = null) {
   const times = getPassengerTimestamps(passenger, rideDate, departureTime)
   return {
     id: passenger.stored?.id ?? null,
@@ -79,8 +91,8 @@ export function toPassengerWriteDto(passenger: PassengerForm, rideDate: string, 
           endzeit: times.returnArrival,
         }
       : null,
-    // Empty means unchanged, and for a new passenger the last place.
-    reihenfolge: null,
+    // Empty means unchanged. A new passenger then comes last, or is sorted by pickup like the others.
+    reihenfolge: place,
     status: null,
   }
 }

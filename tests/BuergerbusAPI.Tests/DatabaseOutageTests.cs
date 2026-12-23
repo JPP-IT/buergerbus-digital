@@ -211,7 +211,7 @@ public sealed class DatabaseOutageTests : IAsyncLifetime
 
         public int Succeeded { get; private set; }
 
-        public Task<int> CleanupAsync(CancellationToken cancellationToken = default)
+        public Task<int> CleanupAsync(int? userId = null, CancellationToken cancellationToken = default)
         {
             if (++runs <= 2) throw new InvalidOperationException("Test");
             return Task.FromResult(++Succeeded);

@@ -94,18 +94,9 @@ public static class AbwesenheitEndpoints
                 return Results.BadRequest(error);
             }
 
-            var accountId = await AbsencesFor(principal, db)
-                .Where(item => item.Id == id)
-                .Select(item => (int?)item.Fahrer!.BenutzerId)
-                .FirstOrDefaultAsync();
-            if (accountId is null)
-            {
-                return Results.NotFound(NotFoundMessage);
-            }
-
-            await using var transaction = await LockAsync(db, accountId.Value);
-            var absence = await db.Abwesenheiten.FirstOrDefaultAsync(item => item.Id == id);
-            if (absence is null)
+            var absences = AbsencesFor(principal, db).Where(item => item.Id == id);
+            await using var transaction = await LockAsync(db, await absences.Select(item => item.Fahrer!.BenutzerId).FirstOrDefaultAsync());
+            if (await absences.FirstOrDefaultAsync() is not { } absence)
             {
                 return Results.NotFound(NotFoundMessage);
             }
@@ -116,8 +107,12 @@ public static class AbwesenheitEndpoints
             }
 
             Apply(request, absence);
-            await WriteEntryAsync(audit, "Updated", AuthUtils.GetUserId(principal), absence);
-            await transaction.CommitAsync();
+            var changes = audit.ChangedFields(absence);
+            if (changes.Length > 0)
+            {
+                await WriteEntryAsync(audit, "Updated", AuthUtils.GetUserId(principal), absence, changes);
+                await transaction.CommitAsync();
+            }
 
             return Results.Ok(ToDto(absence));
         })
@@ -131,13 +126,14 @@ public static class AbwesenheitEndpoints
                 return Results.Forbid();
             }
 
-            var absence = await AbsencesFor(principal, db).AsNoTracking().FirstOrDefaultAsync(item => item.Id == id);
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-            if (absence is null || await db.Abwesenheiten.Where(item => item.Id == id).ExecuteDeleteAsync() == 0)
+            var absences = AbsencesFor(principal, db).Where(item => item.Id == id);
+            await using var transaction = await LockAsync(db, await absences.Select(item => item.Fahrer!.BenutzerId).FirstOrDefaultAsync());
+            if (await absences.FirstOrDefaultAsync() is not { } absence)
             {
                 return Results.NotFound(NotFoundMessage);
             }
 
+            db.Abwesenheiten.Remove(absence);
             await WriteEntryAsync(audit, "Deleted", AuthUtils.GetUserId(principal), absence);
             await transaction.CommitAsync();
 
@@ -176,10 +172,12 @@ public static class AbwesenheitEndpoints
         => drivers.Select(item => (int?)item.Benutzer!.InitiativeId).FirstOrDefaultAsync();
 
     // The driver and the disposition may enter the same holiday at the same moment. The account is locked, because
-    // whoever deletes it locks it before the driver.
+    // whoever deletes it locks it before the driver. The rules come first, because the entry in the log needs the own
+    // account too, see UserEndpoints.LockAccountRulesAsync.
     internal static async Task<IDbContextTransaction> LockAsync(AppDbContext db, int accountId)
     {
         var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await UserEndpoints.LockAccountRulesAsync(db);
         await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {accountId} FOR UPDATE");
         return transaction;
     }
@@ -203,9 +201,11 @@ public static class AbwesenheitEndpoints
     }
 
     // Without the kind: the log is kept for its own time, and an illness has no place there.
-    private static Task WriteEntryAsync(AuditService audit, string action, int? userId, Abwesenheit absence)
+    private static Task WriteEntryAsync(AuditService audit, string action, int? userId, Abwesenheit absence, string[]? changes = null)
         => audit.WriteAsync(action, AbsenceEntity, "Success", userId, absence.Id.ToString(), absence.InitiativeId,
-            new { driverId = absence.FahrerId, from = absence.Von, to = absence.Bis });
+            changes is null
+                ? new { driverId = absence.FahrerId, from = absence.Von, to = absence.Bis }
+                : new { driverId = absence.FahrerId, from = absence.Von, to = absence.Bis, changes });
 
     private static AbwesenheitDto ToDto(Abwesenheit absence)
         => new(absence.Id, absence.FahrerId, absence.Von, absence.Bis, absence.Art);

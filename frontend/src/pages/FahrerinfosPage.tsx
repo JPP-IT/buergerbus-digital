@@ -51,6 +51,7 @@ function FahrerinfosPage() {
   const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null)
   const [openDialog, setOpenDialog] = useState<DriverDialog | null>(null)
   const [success, setSuccess] = useState('')
+  const resultRef = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -106,12 +107,19 @@ function FahrerinfosPage() {
     setIsSideMenuOpen(false)
   }
 
-  function handleSaved(saved: FahrerListItem) {
+  // The dialog gives the focus back to its button. That one is disabled when an entry hides the driver it belongs to.
+  useEffect(() => {
+    if (!openDialog && document.activeElement === document.body) resultRef.current?.focus({ preventScroll: true })
+  }, [openDialog])
+
+  function handleSaved(saved: FahrerListItem, isOpen: boolean) {
     setDrivers((current) => current.map((driver) => driver.fahrerId === saved.fahrerId ? saved : driver))
-    setOpenDialog(null)
-    setSuccess(`Die Angaben zu ${saved.name} wurden gespeichert.`)
     // A planner who drives as well: the own profile would still show the old data and write them back.
     if (saved.benutzerId === currentUser?.id) void refreshProfile()
+    // Closed while it was still being saved. By now the dialog of another driver may be open, which stays as it is.
+    if (!isOpen) return
+    setOpenDialog(null)
+    setSuccess(`Die Angaben zu ${saved.name} wurden gespeichert.`)
   }
 
   function handleDutyTimesChanged(fahrerId: number, dienstzeiten: DutyTime[]) {
@@ -259,7 +267,7 @@ function FahrerinfosPage() {
             ) : (
               <>
                 {absenceError ? <p role="alert" className={`mb-4 rounded-2xl border p-4 text-sm ${ui.danger}`}>{absenceError}</p> : null}
-                <p aria-live="polite" className="mb-3 text-sm text-slate-700">
+                <p ref={resultRef} tabIndex={-1} aria-live="polite" className="mb-3 text-sm text-slate-700 outline-none">
                   {filterDay ? `${filter.availability === 'absent' ? 'Abwesend' : 'Verfügbar'} am ${formatDay(filterDay)}. ` : ''}
                   {shownDrivers.length} von {drivers.length} angezeigt
                 </p>
