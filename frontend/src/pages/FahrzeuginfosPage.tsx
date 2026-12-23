@@ -59,6 +59,16 @@ const vehicleFormFields: FahrzeugFieldConfig[] = [
 
 const schadenStatusOptions = ['Offen', 'In Bearbeitung', 'Behoben', 'Nicht reparierbar']
 
+// A list with what the server has saved: a changed entry stays where it is, a new one comes first.
+function withSaved<T extends { id: number }>(list: T[], saved: T) {
+  return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...list]
+}
+
+function newestFirst<T>(list: T[], dateOf: (item: T) => string) {
+  const timeOf = (item: T) => new Date(dateOf(item)).getTime() || 0
+  return [...list].sort((first, second) => timeOf(second) - timeOf(first))
+}
+
 function FahrzeuginfosPage() {
   const navigate = useNavigate()
   const { currentUser } = useAuth()
@@ -93,15 +103,10 @@ function FahrzeuginfosPage() {
   const [schadenFormError, setSchadenFormError] = useState('')
   const [wartungSuccessMessage, setWartungSuccessMessage] = useState('')
   const [schadenSuccessMessage, setSchadenSuccessMessage] = useState('')
-  const [isWartungSaving, setIsWartungSaving] = useState(false)
-  const [isSchadenSaving, setIsSchadenSaving] = useState(false)
   const [editingWartungId, setEditingWartungId] = useState<number | null>(null)
   const [editingSchadenId, setEditingSchadenId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
-  // Counts how often the dialog was opened or closed: a late answer only changes the form it was sent from.
-  const dialogCount = useRef(0)
-  // The vehicle whose maintenance and damages are shown.
-  const detailsVehicleId = useRef<number | null>(null)
+  const latestReload = useRef(0)
 
   const selectedVehicle = useMemo(
     () => vehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
@@ -142,13 +147,23 @@ function FahrzeuginfosPage() {
     }
   }, [canViewInitiativeOptions, currentUser?.id])
 
+  // The server works out the open damages and the next maintenance of the list. Without an answer the list keeps what
+  // was saved.
+  async function reloadVehicles() {
+    const reload = ++latestReload.current
+    const loaded = await getFahrzeuge().catch(() => null)
+    if (loaded && reload === latestReload.current) setVehicles(loaded)
+  }
+
   useEffect(() => {
     let isActive = true
-    detailsVehicleId.current = selectedVehicleId
 
     async function loadVehicleDetails(vehicleId: number, userId: number) {
       setDetailsLoading(true)
       setDetailsError('')
+      // Those of the vehicle before must not be changed from here.
+      setWartungen([])
+      setSchaeden([])
 
       try {
         const [loadedWartungen, loadedSchaeden] = await Promise.all([
@@ -198,24 +213,20 @@ function FahrzeuginfosPage() {
 
   // Nothing of the form that was open before may end up at this vehicle.
   function openDialog(mode: FahrzeugFormMode, data: FahrzeugFormData) {
-    dialogCount.current += 1
     setModalMode(mode)
     setFormData(data)
     setFormError('')
     setSuccessMessage('')
     setDeleteError('')
-    setIsSaving(false)
     setActiveTab('stammdaten')
     setEditingWartungId(null)
     setWartungFormData(createEmptyWartungForm())
     setWartungFormError('')
     setWartungSuccessMessage('')
-    setIsWartungSaving(false)
     setEditingSchadenId(null)
     setSchadenFormData(createEmptySchadenForm())
     setSchadenFormError('')
     setSchadenSuccessMessage('')
-    setIsSchadenSaving(false)
     setIsModalOpen(true)
   }
 
@@ -244,10 +255,9 @@ function FahrzeuginfosPage() {
     openDialog('edit', toVehicleFormData(selectedVehicle))
   }
 
+  // Not while something is saved: nobody would see a refusal, and opened again the form would still have the old values.
   function closeModal() {
-    dialogCount.current += 1
-    setIsModalOpen(false)
-    setFormError('')
+    if (!isSaving) setIsModalOpen(false)
   }
 
   function handleFieldChange(fieldName: keyof FahrzeugFormData, value: string) {
@@ -323,23 +333,20 @@ function FahrzeuginfosPage() {
     }
 
     setIsSaving(true)
-    const dialog = dialogCount.current
 
     try {
       const saved = isCreating || !selectedVehicle
         ? await createFahrzeug(currentUser?.id, request)
         : await updateFahrzeug(selectedVehicle.id, currentUser?.id, request)
-      setVehicles((previous) => [...previous.filter((item) => item.id !== saved.id), saved])
+      setVehicles((previous) => withSaved(previous, saved))
+      setSelectedVehicleId(saved.id)
       setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
-      if (dialog === dialogCount.current) {
-        setSelectedVehicleId(saved.id)
-        closeModal()
-      }
+      setIsModalOpen(false)
+      void reloadVehicles()
     } catch (err) {
-      if (dialog === dialogCount.current) {
-        setFormError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gespeichert werden.')
-        setIsSaving(false)
-      }
+      setFormError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gespeichert werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -362,6 +369,7 @@ function FahrzeuginfosPage() {
     const remove = () => {
       setVehicles((previous) => previous.filter((item) => item.id !== id))
       setSelectedVehicleId((current) => (current === id ? null : current))
+      void reloadVehicles()
     }
     setSuccessMessage('')
     setDeleteError('')
@@ -400,7 +408,7 @@ function FahrzeuginfosPage() {
   }
 
   function startEditWartung(wartung: Wartung) {
-    if (isCrudRestricted || isWartungSaving) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -423,7 +431,7 @@ function FahrzeuginfosPage() {
   }
 
   function startEditSchaden(schaden: Schaden) {
-    if (isCrudRestricted || isSchadenSaving) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -456,18 +464,8 @@ function FahrzeuginfosPage() {
     },
     [searchQuery, vehicles],
   )
-  const sortedSchaeden = useMemo(
-    () =>
-      [...schaeden].sort((first, second) => {
-        const firstDate = new Date(first.entstandenAm)
-        const secondDate = new Date(second.entstandenAm)
-        const firstValue = Number.isNaN(firstDate.getTime()) ? 0 : firstDate.getTime()
-        const secondValue = Number.isNaN(secondDate.getTime()) ? 0 : secondDate.getTime()
-
-        return secondValue - firstValue
-      }),
-    [schaeden],
-  )
+  const sortedWartungen = useMemo(() => newestFirst(wartungen, (wartung) => wartung.letzterTermin), [wartungen])
+  const sortedSchaeden = useMemo(() => newestFirst(schaeden, (schaden) => schaden.entstandenAm), [schaeden])
 
   async function handleSaveWartung(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -501,8 +499,7 @@ function FahrzeuginfosPage() {
       return
     }
 
-    setIsWartungSaving(true)
-    const dialog = dialogCount.current
+    setIsSaving(true)
 
     try {
       const request = {
@@ -516,22 +513,15 @@ function FahrzeuginfosPage() {
       const saved = editingWartungId
         ? await updateWartung(editingWartungId, currentUser.id, request)
         : await createWartung(selectedVehicle.id, currentUser.id, request)
-      if (saved.fahrzeugId === detailsVehicleId.current) {
-        setWartungen((previous) => [saved, ...previous.filter((item) => item.id !== saved.id)])
-      }
-      if (dialog !== dialogCount.current) {
-        return
-      }
-
+      setWartungen((previous) => withSaved(previous, saved))
       setWartungSuccessMessage(editingWartungId ? 'Wartung wurde erfolgreich aktualisiert.' : 'Wartung wurde erfolgreich angelegt.')
       setEditingWartungId(null)
       setWartungFormData(createEmptyWartungForm())
-      setIsWartungSaving(false)
+      void reloadVehicles()
     } catch (err) {
-      if (dialog === dialogCount.current) {
-        setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
-        setIsWartungSaving(false)
-      }
+      setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -565,8 +555,7 @@ function FahrzeuginfosPage() {
       return
     }
 
-    setIsSchadenSaving(true)
-    const dialog = dialogCount.current
+    setIsSaving(true)
 
     try {
       const request = {
@@ -579,22 +568,15 @@ function FahrzeuginfosPage() {
       const saved = editingSchadenId
         ? await updateSchaden(editingSchadenId, currentUser.id, request)
         : await createSchaden(selectedVehicle.id, currentUser.id, request)
-      if (saved.fahrzeugId === detailsVehicleId.current) {
-        setSchaeden((previous) => [saved, ...previous.filter((item) => item.id !== saved.id)])
-      }
-      if (dialog !== dialogCount.current) {
-        return
-      }
-
+      setSchaeden((previous) => withSaved(previous, saved))
       setSchadenSuccessMessage(editingSchadenId ? 'Schaden wurde erfolgreich aktualisiert.' : 'Schaden wurde erfolgreich angelegt.')
       setEditingSchadenId(null)
       setSchadenFormData(createEmptySchadenForm())
-      setIsSchadenSaving(false)
+      void reloadVehicles()
     } catch (err) {
-      if (dialog === dialogCount.current) {
-        setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
-        setIsSchadenSaving(false)
-      }
+      setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -714,8 +696,6 @@ function FahrzeuginfosPage() {
           initativen={initiativen}
           isCrudRestricted={isCrudRestricted}
           isSaving={isSaving}
-          isSchadenSaving={isSchadenSaving}
-          isWartungSaving={isWartungSaving}
           mode={modalMode}
           schadenFormData={schadenFormData}
           schadenFormError={schadenFormError}
@@ -728,7 +708,7 @@ function FahrzeuginfosPage() {
           vehicleFormFields={vehicleFormFields}
           wartungFormData={wartungFormData}
           wartungFormError={wartungFormError}
-          wartungen={wartungen}
+          wartungen={sortedWartungen}
           wartungSuccessMessage={wartungSuccessMessage}
           onCancelEditSchaden={cancelEditSchaden}
           onCancelEditWartung={cancelEditWartung}

@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 import { dayFromToday, mockApi, type MockApi } from './mockApi'
 
 // The pages of the vehicles, the passengers and the initiatives: whatever is saved, deleted or loaded
-// belongs to the entry it was meant for, also when the answer takes long or another one is open by then.
+// belongs to the entry it was meant for, also when the answer takes long.
 
 let api: MockApi
 
@@ -44,6 +44,11 @@ async function openVehicles(page: Page, before: (route: Route, key: string) => P
   const vehicles = structuredClone(buses)
   const entries = kinds.map(({ path, entry }) => ({ path: path as string, ...entry }) as Record<string, unknown>)
   const sent: string[] = []
+  // As the server works them out from the entries.
+  const summary = (id: number) => ({
+    naechsteWartung: entries.find(({ path, fahrzeugId, naechsterTermin }) => path === 'maintenance' && fahrzeugId === id && naechsterTermin)?.naechsterTermin ?? null,
+    offeneSchaeden: entries.filter(({ path, fahrzeugId, status }) => path === 'damages' && fahrzeugId === id && status === 'Offen').length,
+  })
   await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
   await page.route(url => /^\/api\/v1\/(vehicles(\/\d+(\/(maintenance|damages))?)?|maintenance\/\d+|damages\/\d+)$/.test(url.pathname), async route => {
     const method = route.request().method()
@@ -54,7 +59,7 @@ async function openVehicles(page: Page, before: (route: Route, key: string) => P
     const body = method === 'POST' || method === 'PUT' ? route.request().postDataJSON() as object : {}
     if (first === 'vehicles' && !third) {
       const target = vehicles.find(({ id }) => id === Number(second))
-      if (method === 'GET') return route.fulfill({ json: vehicles })
+      if (method === 'GET') return route.fulfill({ json: vehicles.map(vehicle => ({ ...vehicle, ...summary(vehicle.id) })) })
       if (method === 'DELETE') {
         vehicles.splice(vehicles.indexOf(target!), 1)
         return route.fulfill({ status: 204 })
@@ -83,6 +88,15 @@ async function editVehicle(page: Page, number: number, tab?: string) {
 }
 
 const close = (page: Page) => page.getByRole('dialog').getByRole('button', { name: /schließen/i }).first().click()
+
+// While something is saved, the dialog cannot be closed: nobody would see a refusal, and the form opened again would
+// still have the old values.
+async function expectToStayOpen(page: Page) {
+  const dialog = page.getByRole('dialog')
+  for (const button of await dialog.getByRole('button', { name: /schließen|abbrechen/i }).all()) await expect(button).toBeDisabled()
+  await dialog.getByRole('textbox').first().press('Escape')
+  await expect(dialog).toBeVisible()
+}
 
 // The fields of a new entry have no names, so by their order: the day and the text.
 async function fillEntry(page: Page, kind: typeof kinds[number], text: string) {
@@ -121,46 +135,79 @@ for (const kind of kinds) {
     expect(entries.find(({ path, id }) => path === kind.path && id === 11)).toMatchObject(kind.entry)
   })
 
-  test(`${kind.path}: an answer for a vehicle that is closed by then leaves the next one alone`, { tag: '@F13' }, async ({ page }) => {
-    const { goOn, allowed } = hold()
-    await openVehicles(page, async (_, key) => { if (key === `POST vehicles/1/${kind.path}`) await allowed })
-    await editVehicle(page, 1, kind.tab)
-    await fillEntry(page, kind, 'Neu am ersten')
-    await vehicleDialog(page).getByRole('button', { name: kind.add }).click()
+  for (const isAccepted of [true, false]) {
+    test(`${kind.path}: the dialog waits until an entry is ${isAccepted ? 'saved' : 'refused'}`, { tag: '@F13' }, async ({ page }) => {
+      const { goOn, allowed } = hold()
+      await openVehicles(page, async (route, key) => {
+        if (!key.startsWith('PUT')) return
+        await allowed
+        if (isAccepted) return
+        await route.fulfill({ status: 400, json: 'Das Datum liegt zu weit zurück.' })
+        return true
+      })
+      const dialog = await editVehicle(page, 1, kind.tab)
+      await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+      await fillEntry(page, kind, 'Geändert')
+      await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+      await expectToStayOpen(page)
+      // The answer would empty another form.
+      await expect(dialog.getByRole('button', { name: /^Neue/ })).toBeDisabled()
+      goOn()
+      if (isAccepted) await expect(dialog.getByRole('article')).toContainText('Geändert')
+      else await expect(dialog.getByText('Das Datum liegt zu weit zurück.')).toBeVisible()
+      await close(page)
+      await expect(dialog).toBeHidden()
+    })
+  }
+
+  test(`${kind.path}: an entry that was changed stays where it is by date`, { tag: '@F13' }, async ({ page }) => {
+    const { entries } = await openVehicles(page)
+    const older = entries.find(({ path }) => path === kind.path)!
+    const day = `${dayFromToday(-10)}T00:00:00`
+    entries.splice(entries.indexOf(older), 0, { ...older, id: 12, [kind.text]: 'Der neuere', [kind.path === 'maintenance' ? 'letzterTermin' : 'entstandenAm']: day })
+    const dialog = await editVehicle(page, 1, kind.tab)
+    await expect(dialog.getByRole('article')).toContainText(['Der neuere', kind.entry[kind.text as never] as string])
+
+    await dialog.getByRole('article').nth(1).getByRole('button', { name: 'Bearbeiten' }).click()
+    await fillEntry(page, kind, 'Der ältere')
+    await dialog.locator('form').filter({ visible: true }).locator('input[type=date]').first().fill(dayFromToday(-20))
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+    await expect(dialog.getByRole('article')).toContainText(['Der neuere', 'Der ältere'])
+  })
+
+  test(`${kind.path}: nothing of another vehicle is shown when it cannot be loaded`, { tag: '@F13' }, async ({ page }) => {
+    await openVehicles(page, async (route, key) => {
+      if (key !== 'GET vehicles/2/damages') return
+      await route.fulfill({ status: 503 })
+      return true
+    })
+    await expect((await editVehicle(page, 1, kind.tab)).getByRole('article')).toHaveCount(1)
     await close(page)
 
     const second = await editVehicle(page, 2, kind.tab)
-    const form = await fillEntry(page, kind, 'Neu am zweiten')
-    const answered = page.waitForResponse(response => response.request().method() === 'POST')
-    goOn()
-    await (await answered).finished()
-
-    await expect(second.getByRole('button', { name: kind.add })).toBeEnabled()
+    await expect(second.getByText('Wartungen oder Schäden konnten nicht geladen werden.')).toBeVisible()
     await expect(second.getByRole('article')).toHaveCount(0)
-    await expect(second.getByText(kind.saved)).toBeHidden()
-    await second.getByRole('button', { name: kind.add }).click()
-    await expect(second.getByRole('article')).toContainText('Neu am zweiten')
-    await expect(form.locator('input[type=date]').first()).toHaveValue('')
-
-    // At the first one it is in the list.
-    await close(page)
-    await expect(vehicleDialog(page)).toBeHidden()
-    await expect((await editVehicle(page, 1, kind.tab)).getByRole('article').filter({ hasText: 'Neu am ersten' })).toHaveCount(1)
-  })
-
-  test(`${kind.path}: an entry is there when the same vehicle was opened again meanwhile`, { tag: '@F13' }, async ({ page }) => {
-    const { goOn, allowed } = hold()
-    await openVehicles(page, async (_, key) => { if (key.startsWith('POST')) await allowed })
-    await editVehicle(page, 1, kind.tab)
-    await fillEntry(page, kind, 'Neu am ersten')
-    await vehicleDialog(page).getByRole('button', { name: kind.add }).click()
-    await close(page)
-    const again = await editVehicle(page, 1, kind.tab)
-    await expect(again.getByRole('article')).toHaveCount(1)
-    goOn()
-    await expect(again.getByRole('article').filter({ hasText: 'Neu am ersten' })).toHaveCount(1)
   })
 }
+
+test('the list shows the open damages and the next maintenance of the entries', { tag: '@F13' }, async ({ page }) => {
+  await openVehicles(page)
+  const dialog = await editVehicle(page, 2, 'Schäden')
+  await fillEntry(page, kinds[1], 'Beule')
+  await dialog.getByRole('button', { name: 'Schaden anlegen' }).click()
+  await expect(dialog.getByRole('article')).toHaveCount(1)
+  await dialog.getByRole('button', { name: 'Wartungen' }).click()
+  const form = await fillEntry(page, kinds[0], 'Werkstatt Süd')
+  await form.locator('input[type=date]').nth(1).fill('2031-02-03')
+  await dialog.getByRole('button', { name: 'Wartung anlegen' }).click()
+  await expect(dialog.getByRole('article')).toHaveCount(1)
+  await close(page)
+
+  await expect(card(page, 'Bürgerbus 2')).toContainText('3.2.2031')
+  await expect(card(page, 'Bürgerbus 2')).toContainText(/Offene Schäden\s*1/)
+})
 
 test('a vehicle is added once, also when the list cannot be loaded afterwards', { tag: '@F13' }, async ({ page }) => {
   let isAdded = false
@@ -179,33 +226,32 @@ test('a vehicle is added once, also when the list cannot be loaded afterwards', 
   expect(sent).toEqual(['POST vehicles'])
 })
 
-for (const isAccepted of [true, false]) {
-  test(`the answer to a new vehicle that is ${isAccepted ? 'added' : 'refused'} late leaves the form that is open by then`, { tag: '@F13' }, async ({ page }) => {
+for (const isNew of [true, false]) {
+  test(`the form of ${isNew ? 'a new' : 'a'} vehicle waits for the answer`, { tag: '@F13' }, async ({ page }) => {
     const { goOn, allowed } = hold()
-    await openVehicles(page, async (route, key) => {
-      if (key !== 'POST vehicles') return
+    let isRefused = true
+    const { sent } = await openVehicles(page, async (route, key) => {
+      if (!/^(POST|PUT)/.test(key)) return
+      if (!isRefused) return
       await allowed
-      if (isAccepted) return
       await route.fulfill({ status: 400, json: 'Kennzeichen ist schon vergeben.' })
       return true
     })
-    const dialog = await fillNewVehicle(page)
-    await dialog.getByRole('button', { name: 'Fahrzeug hinzufügen' }).click()
-    await close(page)
+    const dialog = isNew ? await fillNewVehicle(page) : await editVehicle(page, 2)
+    const submit = dialog.getByRole('button', { name: isNew ? 'Fahrzeug hinzufügen' : 'Änderungen speichern' })
+    await dialog.getByRole('textbox').nth(1).fill('Neuer Name')
+    await submit.click()
 
-    const other = await editVehicle(page, 2)
-    await other.getByRole('textbox').nth(1).fill('Umbenannt')
-    const answered = page.waitForResponse(response => response.request().method() === 'POST')
+    await expectToStayOpen(page)
     goOn()
-    await (await answered).finished()
+    await expect(dialog.getByRole('alert')).toHaveText('Kennzeichen ist schon vergeben.')
+    await expect(dialog.getByRole('textbox').nth(1)).toHaveValue('Neuer Name')
 
-    if (isAccepted) await expect(page.getByRole('article', { includeHidden: true }).filter({ hasText: 'Bürgerbus 3' })).toHaveCount(1)
-    await expect(other.getByRole('button', { name: 'Änderungen speichern' })).toBeEnabled()
-    await expect(other.getByRole('textbox').nth(1)).toHaveValue('Umbenannt')
-    await expect(other.getByRole('alert')).toBeHidden()
-    await other.getByRole('button', { name: 'Änderungen speichern' }).click()
-    await expect(other).toBeHidden()
-    await expect(card(page, 'Umbenannt')).toContainText('XX-BB 102')
+    isRefused = false
+    await submit.click()
+    await expect(dialog).toBeHidden()
+    await expect(card(page, 'Neuer Name')).toHaveCount(1)
+    expect(sent).toEqual(Array(2).fill(isNew ? 'POST vehicles' : 'PUT vehicles/2'))
   })
 }
 
@@ -235,65 +281,60 @@ async function openPassengers(page: Page, answer: (route: Route, method: string)
   await page.goto('/fahrgastinfos')
 }
 
-for (const isAccepted of [true, false]) {
-  test(`the answer to a passenger that is ${isAccepted ? 'added' : 'refused'} late leaves the form that is open by then`, { tag: '@F13' }, async ({ page }) => {
+async function editPassenger(page: Page, name: string) {
+  await card(page, name).getByRole('button', { name: 'Details' }).click()
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  return page.getByRole('dialog', { name: 'Fahrgast bearbeiten' })
+}
+
+for (const isNew of [true, false]) {
+  test(`the form of ${isNew ? 'a new' : 'a'} passenger waits for the answer`, { tag: '@F13' }, async ({ page }) => {
     const { goOn, allowed } = hold()
-    const changed: string[] = []
-    await openPassengers(page, async (route, method) => {
-      const body = route.request().postDataJSON() as object
-      if (method === 'PUT') {
-        changed.push(new URL(route.request().url()).pathname)
-        return route.fulfill({ json: { ...people[1], ...body } })
-      }
+    let isRefused = true
+    await openPassengers(page, async route => {
+      if (!isRefused) return route.fulfill({ json: { ...people[1], ...route.request().postDataJSON() as object, id: isNew ? 3 : 2 } })
       await allowed
-      return route.fulfill(isAccepted ? { json: { ...people[0], ...body, id: 3 } } : { status: 400, json: 'Bitte gib eine gültige E-Mail-Adresse an.' })
+      return route.fulfill({ status: 400, json: 'Bitte gib eine gültige E-Mail-Adresse an.' })
     })
-    await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
-    const adding = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
-    await adding.getByRole('textbox').nth(0).fill('Clara')
-    await adding.getByRole('textbox').nth(1).fill('Neumann')
-    await adding.getByRole('button', { name: 'Gast anlegen' }).click()
-    await close(page)
+    if (isNew) await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
+    const dialog = isNew ? page.getByRole('dialog', { name: 'Fahrgast hinzufügen' }) : await editPassenger(page, 'Beispiel')
+    const submit = dialog.getByRole('button', { name: isNew ? 'Gast anlegen' : 'Änderungen speichern' })
+    await dialog.getByRole('textbox').nth(0).fill('Clara')
+    await dialog.getByRole('textbox').nth(1).fill('Neumann')
+    await submit.click()
 
-    await card(page, 'Beispiel').getByRole('button', { name: 'Details' }).click()
-    await page.getByRole('button', { name: 'Bearbeiten' }).click()
-    const editing = page.getByRole('dialog', { name: 'Fahrgast bearbeiten' })
-    await editing.getByRole('textbox').nth(1).fill('Umbenannt')
-    const answered = page.waitForResponse(response => response.request().method() === 'POST')
+    await expectToStayOpen(page)
     goOn()
-    await (await answered).finished()
+    await expect(dialog.getByRole('alert')).toHaveText('Bitte gib eine gültige E-Mail-Adresse an.')
+    await expect(dialog.getByRole('textbox').nth(1)).toHaveValue('Neumann')
 
-    if (isAccepted) await expect(page.getByRole('article', { includeHidden: true }).filter({ hasText: 'Neumann' })).toHaveCount(1)
-    await expect(editing.getByRole('button', { name: 'Änderungen speichern' })).toBeEnabled()
-    await expect(editing.getByRole('textbox').nth(1)).toHaveValue('Umbenannt')
-    await expect(editing.getByRole('alert')).toBeHidden()
-    await editing.getByRole('button', { name: 'Änderungen speichern' }).click()
-    await expect(editing).toBeHidden()
-    await expect(card(page, 'Umbenannt')).toContainText('Bernd')
-    expect(changed).toEqual(['/api/v1/passengers/2'])
+    isRefused = false
+    await submit.click()
+    await expect(dialog).toBeHidden()
+    await expect(card(page, 'Neumann')).toContainText('Clara')
+    await expect(page.getByRole('article').filter({ hasText: 'Beispiel' })).toHaveCount(isNew ? 1 : 0)
   })
 }
 
-test('a passenger that is saved late leaves the next one open', { tag: '@F13' }, async ({ page }) => {
+test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ page }) => {
   const { goOn, allowed } = hold()
-  await openPassengers(page, async route => {
+  const sent: string[] = []
+  await openPassengers(page, async (route, method) => {
+    sent.push(method)
     await allowed
-    return route.fulfill({ json: { ...people[0], ...route.request().postDataJSON() as object } })
+    return route.fulfill({ status: 204 })
   })
-  const editing = page.getByRole('dialog', { name: 'Fahrgast bearbeiten' })
   await card(page, 'Musterfrau').getByRole('button', { name: 'Details' }).click()
+  await page.getByRole('button', { name: 'Gast löschen' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Fahrgast löschen' }).click()
   await page.getByRole('button', { name: 'Bearbeiten' }).click()
-  await editing.getByRole('textbox').nth(1).fill('Umbenannt')
-  await editing.getByRole('button', { name: 'Änderungen speichern' }).click()
-  await close(page)
-  await card(page, 'Beispiel').getByRole('button', { name: 'Details' }).click()
-  await page.getByRole('button', { name: 'Bearbeiten' }).click()
-  await editing.getByRole('textbox').nth(1).fill('Noch offen')
+  const dialog = page.getByRole('dialog', { name: 'Fahrgast bearbeiten' })
   goOn()
+  await expect(page.getByRole('article', { includeHidden: true }).filter({ hasText: 'Musterfrau' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
 
-  await expect(page.getByRole('article', { includeHidden: true }).filter({ hasText: 'Umbenannt' })).toHaveCount(1)
-  await expect(editing.getByRole('textbox').nth(1)).toHaveValue('Noch offen')
-  await expect(editing.getByRole('button', { name: 'Änderungen speichern' })).toBeEnabled()
+  await expect(dialog.getByRole('alert')).toHaveText('Diesen Fahrgast gibt es nicht mehr.')
+  expect(sent).toEqual(['DELETE'])
 })
 
 // Of the vehicles and the passengers: why it cannot be deleted, and somebody else was faster.
@@ -304,8 +345,14 @@ for (const [page_, path, button, open] of [
   for (const status of [409, 404]) {
     const reason = status === 409 ? 'Das geht gerade nicht. Bitte versuche es später noch einmal.' : 'Diesen Eintrag gibt es nicht mehr.'
     test(`${page_}: ${status === 409 ? 'the reason why nothing was deleted is next to the button' : 'what somebody else has deleted leaves the list'}`, { tag: '@F13' }, async ({ page }) => {
+      let isGone = false
       if (open) await open(page, async (route, key) => {
+        if (key === 'GET vehicles' && isGone) {
+          await route.fulfill({ json: [buses[1]] })
+          return true
+        }
         if (!key.startsWith('DELETE')) return
+        isGone = status === 404
         await route.fulfill({ status, json: reason })
         return true
       })

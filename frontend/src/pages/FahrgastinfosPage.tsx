@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PassengerDetailsCard } from '../features/passengers/components/PassengerDetailsCard'
 import { PassengerFormDialog } from '../features/passengers/components/PassengerFormDialog'
@@ -55,8 +55,6 @@ function FahrgastinfosPage() {
   const [initiativeFilterId, setInitiativeFilterId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
-  // Counts how often a form was opened or closed: a late answer only changes the form it was sent from.
-  const formCount = useRef(0)
 
   const selectedGuest = guests.find((entry) => entry.id === selectedGuestId) ?? null
   const filteredGuests = sortGuestsByLastName(
@@ -148,19 +146,15 @@ function FahrgastinfosPage() {
 
     setEditForm(createFormFromGuest(selectedGuest))
     setEditError('')
-    beginForm()
+    setDeleteError('')
     setIsEditModalOpen(true)
   }
 
-  function beginForm() {
-    formCount.current += 1
-    setIsSaving(false)
-    setDeleteError('')
-  }
-
-  function handleCloseEditModal() {
-    formCount.current += 1
+  // Not while something is saved: nobody would see a refusal, and opened again the form would still have the old values.
+  function closeForm() {
+    if (isSaving) return
     setIsEditModalOpen(false)
+    setIsCreateModalOpen(false)
   }
 
   function handleEditFormChange(field: keyof FahrgastFormData, value: string) {
@@ -183,12 +177,11 @@ function FahrgastinfosPage() {
     }
 
     if (!selectedGuest) {
+      setEditError('Diesen Fahrgast gibt es nicht mehr.')
       return
     }
 
     setEditError('')
-    setDeleteError('')
-    const form = formCount.current
 
     try {
       const payload = toFahrgastUpsertRequest(editForm, { isAdmin })
@@ -203,14 +196,11 @@ function FahrgastinfosPage() {
       setIsSaving(true)
       const savedGuest = await updateFahrgast(selectedGuest.id, payload)
       setGuests((prev) => prev.map((entry) => (entry.id === selectedGuest.id ? savedGuest : entry)))
-      if (form === formCount.current) {
-        handleCloseEditModal()
-      }
+      setIsEditModalOpen(false)
     } catch (err) {
-      if (form === formCount.current) {
-        setEditError(err instanceof Error ? err.message : 'Fahrgast konnte nicht gespeichert werden.')
-        setIsSaving(false)
-      }
+      setEditError(err instanceof Error ? err.message : 'Fahrgast konnte nicht gespeichert werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -262,13 +252,8 @@ function FahrgastinfosPage() {
       initiativeId: defaultInitiativeId,
     })
     setCreateError('')
-    beginForm()
+    setDeleteError('')
     setIsCreateModalOpen(true)
-  }
-
-  function handleCloseCreateModal() {
-    formCount.current += 1
-    setIsCreateModalOpen(false)
   }
 
   async function handleCreateGuest() {
@@ -277,7 +262,6 @@ function FahrgastinfosPage() {
     }
 
     setCreateError('')
-    const form = formCount.current
 
     try {
       const payload = toFahrgastUpsertRequest(createForm, { isAdmin })
@@ -293,15 +277,12 @@ function FahrgastinfosPage() {
       const savedGuest = await createFahrgast(payload)
 
       setGuests((prev) => [...prev, savedGuest])
-      if (form === formCount.current) {
-        setSelectedGuestId(savedGuest.id)
-        handleCloseCreateModal()
-      }
+      setSelectedGuestId(savedGuest.id)
+      setIsCreateModalOpen(false)
     } catch (err) {
-      if (form === formCount.current) {
-        setCreateError(err instanceof Error ? err.message : 'Fahrgast konnte nicht angelegt werden.')
-        setIsSaving(false)
-      }
+      setCreateError(err instanceof Error ? err.message : 'Fahrgast konnte nicht angelegt werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -424,7 +405,7 @@ function FahrgastinfosPage() {
           submitClassName="px-5 sm:py-2.5"
           submitLabel="Änderungen speichern"
           title="Fahrgast bearbeiten"
-          onClose={handleCloseEditModal}
+          onClose={closeForm}
           onFieldChange={handleEditFormChange}
           onSubmit={() => {
             void handleSaveGuestChanges()
@@ -445,7 +426,7 @@ function FahrgastinfosPage() {
           submitClassName="px-5 sm:py-2.5"
           submitLabel="Gast anlegen"
           title="Fahrgast hinzufügen"
-          onClose={handleCloseCreateModal}
+          onClose={closeForm}
           onFieldChange={handleCreateFormChange}
           onSubmit={() => {
             void handleCreateGuest()
