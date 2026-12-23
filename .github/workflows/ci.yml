@@ -141,7 +141,8 @@ jobs:
     # so the job needs neither backend nor database.
     name: e2e
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Usually 11 to 14 minutes, depending on the runner.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: frontend
