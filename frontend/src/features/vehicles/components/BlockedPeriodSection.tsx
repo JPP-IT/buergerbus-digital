@@ -30,6 +30,8 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
   const [isBusy, setIsBusy] = useState(false)
   // Stops a second click before the button is rendered as waiting.
   const isRunning = useRef(false)
+  // Counts what was saved or deleted here. A list the page asked for before that does not have it yet.
+  const changeCount = useRef(0)
   const listRef = useRef<HTMLElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const answerRef = useRef<HTMLDivElement>(null)
@@ -38,9 +40,12 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
 
   useEffect(() => {
     let isActive = true
+    const knownChanges = changeCount.current
     getBlockedPeriods()
       .then((loaded) => {
-        if (isActive) setBlocks(loaded.filter((block) => block.fahrzeugId === vehicleId))
+        if (!isActive) return
+        if (knownChanges === changeCount.current) setBlocks(loaded.filter((block) => block.fahrzeugId === vehicleId))
+        else setLoadAttempt((attempt) => attempt + 1)
       })
       .catch((reason: unknown) => {
         if (isActive) setLoadError(messageOf(reason, 'Die Sperrzeiten konnten nicht geladen werden.'))
@@ -57,6 +62,11 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
     setOverlap(null)
     setError('')
     setNotice(null)
+  }
+
+  function changeBlocks(change: (current: BlockedPeriod[]) => BlockedPeriod[]) {
+    changeCount.current += 1
+    setBlocks((current) => change(current ?? []))
   }
 
   // Somebody else has deleted it meanwhile.
@@ -105,7 +115,7 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
       try {
         const input = toBlockedPeriodInput(form)
         const saved = editing ? await updateBlockedPeriod(editing.id, input, options) : await createBlockedPeriod(vehicleId, input, options)
-        setBlocks((current) => [...(current ?? []).filter((block) => block.id !== saved.id), saved])
+        changeBlocks((current) => [...current.filter((block) => block.id !== saved.id), saved])
         showForm(null)
         setNotice({ text: editing ? 'Die Sperrzeit wurde geändert.' : 'Die Sperrzeit wurde eingetragen.', isError: false })
         listRef.current?.focus()
@@ -124,7 +134,7 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
       clearMessages()
       try {
         await deleteBlockedPeriod(deleting.id)
-        setBlocks((current) => (current ?? []).filter((block) => block.id !== deleting.id))
+        changeBlocks((current) => current.filter((block) => block.id !== deleting.id))
         if (editing?.id === deleting.id) showForm(null)
         setNotice({ text: 'Die Sperrzeit wurde gelöscht.', isError: false })
       } catch (reason) {

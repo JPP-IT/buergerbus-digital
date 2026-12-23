@@ -14,6 +14,9 @@ import {
 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { getKnownPublicFooter } from '../features/footer/api/footerApi'
+import FooterLinks from '../features/footer/components/FooterLinks'
+import { useFooterLinks } from '../features/footer/hooks/useFooterLinks'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 
 type ProtectedSideMenuProps = {
@@ -41,6 +44,8 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
     isFahrer,
     isGast,
   } = useRoleVisibility()
+  // Asked for while the menu is still closed, so that usually nothing moves once it is open.
+  const footerLinks = useFooterLinks(getKnownPublicFooter, isOpen)
 
   if (!isOpen) {
     return null
@@ -78,7 +83,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
       onClick={onClose}
     >
       <aside
-        className="side-menu flex h-full w-full max-w-sm flex-col bg-white shadow-2xl"
+        className="side-menu flex h-full w-full max-w-sm flex-col overflow-y-auto bg-white shadow-2xl"
         onClick={(event) => event.stopPropagation()}
         aria-label="Seitliche Navigation"
       >
@@ -94,7 +99,8 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
           </button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        {/* On a low screen the whole menu scrolls instead of leaving the list no room. */}
+        <div className="min-h-40 flex-1 space-y-3 overflow-y-auto p-4">
           {items
             .filter((item) => item.visible)
             .map((item) => {
@@ -128,6 +134,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
             <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-words">Abmelden</span>
           </button>
+          <FooterLinks links={footerLinks} className="-mb-2 mt-2" />
         </div>
       </aside>
     </div>

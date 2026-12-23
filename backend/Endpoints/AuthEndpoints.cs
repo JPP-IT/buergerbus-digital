@@ -342,7 +342,7 @@ public static class AuthEndpoints
     private static async Task SendResetLinkAsync(IServiceProvider services, string normalizedEmail)
     {
         var db = services.GetRequiredService<AppDbContext>();
-        var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+        var user = await db.Benutzer.Include(u => u.Initiative).FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
         if (user is not { Aktiv: true }
             || !services.GetRequiredService<AuthAttemptLimiter>().IsAllowed(AuthAttempt.ResetRequestAccount, $"{user.Id}"))
         {

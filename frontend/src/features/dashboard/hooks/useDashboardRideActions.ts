@@ -130,6 +130,10 @@ export function normalizeErrorMessage(error: unknown) {
 const isRideDeleted = (rideId: number) =>
   getFahrt(rideId).then(() => false, (error: unknown) => error instanceof NotFoundError);
 
+// The calendar may have loaded a new ride before the answer to saving it arrives. It then has the more recent state.
+const withNewRide = (ride: CalendarRide) => (rides: CalendarRide[]) =>
+  rides.some(({ id }) => id === ride.id) ? rides : [...rides, ride];
+
 export function useDashboardRideActions({
   isRideCrudRestricted,
   calendarRides,
@@ -563,7 +567,7 @@ export function useDashboardRideActions({
           fahrerListe,
         );
 
-        setCalendarRides((current) => [...current, backendRide]);
+        setCalendarRides(withNewRide(backendRide));
         setNextRideId((current) => current + 1);
         if (!isStillOpen()) {
           return;
@@ -781,7 +785,7 @@ export function useDashboardRideActions({
         fahrerListe,
       );
 
-      setCalendarRides((current) => [...current, backendRide]);
+      setCalendarRides(withNewRide(backendRide));
       if (!isStillOpen()) {
         return;
       }

@@ -77,12 +77,13 @@ public class InitiativeDeletionService
         );
     }
 
+    // Refused without an error: the initiative is gone, for example because somebody else was faster.
     public async Task<(bool Ok, string? Error)> DeleteAsync(int id, int? userId, CancellationToken cancellationToken = default)
     {
         var initiative = await db.Initiativen.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (initiative is null)
         {
-            return (false, "Initiative wurde nicht gefunden.");
+            return (false, null);
         }
 
         if (IsDefaultInitiative(initiative))
@@ -108,7 +109,7 @@ public class InitiativeDeletionService
         {
             if (!await db.Initiativen.AnyAsync(item => item.Id == initiativeId, cancellationToken))
             {
-                return (false, "Initiative wurde nicht gefunden.");
+                return (false, null);
             }
 
             if (waiting.Elapsed > LongestWait)
