@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
@@ -24,7 +23,7 @@ public static class DienstzeitEndpoints
                 return Results.Forbid();
             }
 
-            return await DriversFor(httpContext.User, db).AnyAsync(item => item.Id == driverId)
+            return await AbwesenheitEndpoints.DriversFor(httpContext.User, db).AnyAsync(item => item.Id == driverId)
                 ? Results.Ok(await ReadAsync(db, driverId))
                 : Results.NotFound("Fahrer wurde nicht gefunden.");
         })
@@ -45,16 +44,13 @@ public static class DienstzeitEndpoints
                 return Results.BadRequest(error);
             }
 
-            var account = await DriversFor(principal, db)
-                .Where(item => item.Id == driverId)
-                .Select(item => new { item.BenutzerId, item.Benutzer!.InitiativeId })
-                .FirstOrDefaultAsync();
-            if (account is null)
+            var drivers = AbwesenheitEndpoints.DriversFor(principal, db).Where(item => item.Id == driverId);
+            await using var transaction = await AbwesenheitEndpoints.LockAsync(db, await drivers.Select(item => item.BenutzerId).FirstOrDefaultAsync());
+            if (await AbwesenheitEndpoints.ReadInitiativeAsync(drivers) is not { } initiative)
             {
                 return Results.NotFound("Fahrer wurde nicht gefunden.");
             }
 
-            await using var transaction = await AbwesenheitEndpoints.LockAsync(db, account.BenutzerId);
             if (DutyTimeRules.FindOverlap(request, await db.Dienstzeiten.AsNoTracking().Where(item => item.FahrerId == driverId).ToListAsync()) is { } overlap)
             {
                 return Results.Conflict(overlap);
@@ -63,10 +59,10 @@ public static class DienstzeitEndpoints
             var days = request.Wochentage!.Distinct().Order().ToList();
             db.Dienstzeiten.AddRange(days.Select(day => new Dienstzeit
             {
-                FahrerId = driverId, InitiativeId = account.InitiativeId, Wochentag = day, Von = request.Von, Bis = request.Bis
+                FahrerId = driverId, InitiativeId = initiative, Wochentag = day, Von = request.Von, Bis = request.Bis
             }));
             await db.SaveChangesAsync();
-            await audit.WriteAsync("Created", DutyTimeEntity, "Success", AuthUtils.GetUserId(principal), driverId.ToString(), account.InitiativeId,
+            await audit.WriteAsync("Created", DutyTimeEntity, "Success", AuthUtils.GetUserId(principal), driverId.ToString(), initiative,
                 new { driverId, days, from = request.Von, to = request.Bis });
             await transaction.CommitAsync();
 
@@ -82,7 +78,7 @@ public static class DienstzeitEndpoints
                 return Results.Forbid();
             }
 
-            var drivers = DriversFor(principal, db);
+            var drivers = AbwesenheitEndpoints.DriversFor(principal, db);
             var time = await db.Dienstzeiten.AsNoTracking()
                 .FirstOrDefaultAsync(item => item.Id == id && drivers.Any(driver => driver.Id == item.FahrerId));
             await using var transaction = await db.Database.BeginTransactionAsync();
@@ -100,14 +96,6 @@ public static class DienstzeitEndpoints
         .RequireAuthorization();
 
         return app;
-    }
-
-    // Whose duty times somebody may see and change. The query filter limits them to the own initiative, except for admins.
-    private static IQueryable<Fahrer> DriversFor(ClaimsPrincipal principal, AppDbContext db)
-    {
-        var canManage = AuthUtils.CanManageRides(principal);
-        var userId = AuthUtils.GetUserId(principal);
-        return db.Fahrer.Where(item => canManage || item.BenutzerId == userId);
     }
 
     private static async Task<List<DienstzeitDto>> ReadAsync(AppDbContext db, int driverId)

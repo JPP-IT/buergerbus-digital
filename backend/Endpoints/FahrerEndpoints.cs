@@ -80,15 +80,15 @@ public static class FahrerEndpoints
                 return Results.Forbid();
             }
 
-            if (DriverProfileRules.Validate(request) is { } error)
-            {
-                return Results.BadRequest(error);
-            }
-
             var driver = await ActiveDrivers(db).FirstOrDefaultAsync(f => f.Id == driverId);
             if (driver is null)
             {
                 return Results.NotFound("Fahrer wurde nicht gefunden.");
+            }
+
+            if (DriverProfileRules.Validate(request, driver) is { } error)
+            {
+                return Results.BadRequest(error);
             }
 
             var user = driver.Benutzer!;

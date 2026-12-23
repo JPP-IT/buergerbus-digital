@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
@@ -83,6 +84,44 @@ public sealed class DriverAbsenceTests(SeededApiFixture api) : IClassFixture<See
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
         Assert.Equal(api.Data.InitiativeB, await InitiativeOfAsync(movedId));
         Assert.Equal(api.Data.InitiativeA, await InitiativeOfAsync(otherId));
+    }
+
+    // The entry waits for the move and belongs to the new initiative then, where the former disposition has no access.
+    [MariaDbTheory]
+    [InlineData("absences")]
+    [InlineData("duty-times")]
+    public async Task AnEntryAddedWhileTheAccountMovesTakesTheNewInitiative(string kind)
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
+        var (userId, driverId) = await CreateDriverAsync();
+        var tomorrow = RideTimes.LocalNow().Date.AddDays(1);
+        object request = kind == "absences"
+            ? new SaveAbwesenheitRequest(tomorrow, tomorrow.AddDays(1), AbwesenheitsArt.Urlaub)
+            : new CreateDienstzeitenRequest([1], new(8, 0), new(12, 0));
+
+        var statuses = await api.WithDbAsync(async db =>
+        {
+            await using var move = await db.Database.BeginTransactionAsync();
+            await db.Benutzer.Where(user => user.Id == userId).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, api.Data.InitiativeB));
+            var entries = Task.WhenAll(PostAsync(admin), PostAsync(dispatcher));
+            await Task.WhenAny(entries, Task.Delay(500));
+            Assert.False(entries.IsCompleted);
+            await move.CommitAsync();
+            return await entries;
+        });
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.NotFound], statuses);
+        var initiatives = await api.WithDbAsync(db => kind == "absences"
+            ? db.Abwesenheiten.Where(item => item.FahrerId == driverId).Select(item => item.InitiativeId).ToListAsync()
+            : db.Dienstzeiten.Where(item => item.FahrerId == driverId).Select(item => item.InitiativeId).ToListAsync());
+        Assert.Equal([api.Data.InitiativeB], initiatives);
+
+        async Task<HttpStatusCode> PostAsync(HttpClient client)
+        {
+            using var response = await client.PostAsJsonAsync($"/api/v1/drivers/{driverId}/{kind}", request);
+            return response.StatusCode;
+        }
     }
 
     [MariaDbFact]

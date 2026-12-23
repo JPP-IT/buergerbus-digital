@@ -37,13 +37,13 @@ export function toAbsenceInput(form: AbsenceForm): AbsenceInput {
 }
 
 /** What is still missing, in the order of the form. The server checks everything again. */
-export function findAbsenceFormError(form: AbsenceForm, now: Date): string | null {
+export function findAbsenceFormError(form: AbsenceForm, now: Date, isChange = false): string | null {
   if (!form.kind) return 'Bitte wähle eine Art aus.'
   if (!form.dateFrom) return 'Bitte gib an, wann die Abwesenheit beginnt.'
   if (!form.dateTo) return 'Bitte gib an, wann die Abwesenheit endet.'
   const { von, bis } = toPeriod(form)
   if (bis <= von) return 'Das Ende muss nach dem Beginn liegen.'
-  if (bis <= toLocalTime(now)) return 'Der Zeitraum ist schon vorbei.'
+  if (bis <= toLocalTime(now)) return `Der Zeitraum ist schon vorbei.${isChange ? ' Ist die Abwesenheit früher zu Ende, lösche sie.' : ''}`
   if (von < toLocalTime(now, -maxYears) || bis > toLocalTime(now, maxYears)) return 'Eine Abwesenheit darf höchstens zwei Jahre zurück und zwei Jahre voraus reichen.'
   return null
 }

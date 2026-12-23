@@ -2929,6 +2929,16 @@ test.describe('F03 no addresses or persons from the device', () => {
     expect(await deviceFields(page)).toEqual(profileFields)
   })
 
+  test('nor for a driver whose data the disposition changes', { tag: ['@F03', '@F04'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await expect(dialog.getByLabel('Straße und Hausnummer')).toBeVisible()
+    expect(await deviceFields(dialog)).toEqual(protectedFields('Telefonnummer', 'Straße und Hausnummer', 'Postleitzahl', 'Ort'))
+  })
+
   test('nor for a new user', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'admin' })
     const lists: Record<string, unknown> = {

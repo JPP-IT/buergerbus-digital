@@ -189,6 +189,7 @@ Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er
 `PUT /api/v1/drivers/{driverId}` ändert Telefonnummer, Straße, Postleitzahl, Ort und Bemerkung eines Fahrers (F04). Admins und Disponenten dürfen das, Disponenten nur in der eigenen Initiative. Die Antwort ist der Eintrag aus `GET /api/v1/drivers`.
 
 - Es zählt immer die ganze Anfrage: Ein leeres oder fehlendes Feld wird geleert.
+- Die Höchstlängen sind dieselben wie im eigenen Profil, siehe [Verwaltung](#verwaltung). Eine neue Telefonnummer besteht nur aus Ziffern, Leerzeichen und den Zeichen + ( ) / -. Was schon gespeichert ist, darf bleiben.
 - Name, Benutzername, E-Mail, Führerschein, G25, Rollen und Status gehören nicht dazu. Dafür bleibt `PUT /api/v1/users/{id}`, das nur Admins und die Person selbst dürfen.
 - Es gilt für Fahrer, die auch in der Liste stehen (siehe [driver-role-coupling.md](driver-role-coupling.md)). Für alle anderen und für Fahrer einer anderen Initiative antwortet der Server mit `404`.
 - Eine neue Bemerkung steht danach auch im Profil des Kontos, weil der Fahrer dort dasselbe Feld sieht.
@@ -207,7 +208,7 @@ Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
 | `DELETE /api/v1/absences/{id}` | löschen |
 
 - Pflicht sind `von`, `bis` und `art` (`Urlaub`, `Krank`, `Fortbildung`, `Sonstiges`).
-- **Zeitraum:** Ortszeit ohne Offset, halboffen. Ein ganzer Tag endet um 00:00 Uhr des nächsten. In der Oberfläche sind die Uhrzeiten freiwillig, ohne sie gilt der ganze Tag. Der Beginn darf vorbei sein, etwa bei einer Krankheit, das Ende nicht. Mehr als zwei Jahre zurück oder voraus geht nicht.
+- **Zeitraum:** Ortszeit ohne Offset, halboffen. Ein ganzer Tag endet um 00:00 Uhr des nächsten. In der Oberfläche sind die Uhrzeiten freiwillig, ohne sie gilt der ganze Tag. Der Beginn darf vorbei sein, etwa bei einer Krankheit, das Ende nicht. Ist eine Abwesenheit früher zu Ende, wird sie gelöscht. Mehr als zwei Jahre zurück oder voraus geht nicht.
 - **Überschneidung:** Zwei Abwesenheiten eines Fahrers überschneiden sich nicht. Sonst antwortet der Server mit `409` und nennt den eingetragenen Zeitraum. So steht derselbe Urlaub nicht doppelt da, wenn Fahrer und Disposition ihn eintragen.
 - Vergangene Abwesenheiten liefert die Liste nicht. Sie bleiben in der Datenbank, siehe [data-retention.md](data-retention.md).
 - Im Änderungsprotokoll stehen unter `DriverAbsence` die Nummer des Fahrers und der Zeitraum, aber nicht die Art. Eine Krankheit gehört dort nicht hin.

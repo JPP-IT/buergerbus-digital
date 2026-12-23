@@ -7,7 +7,7 @@ public static class AbsenceRules
 {
     public const int MaxYears = 2;
 
-    public static string? Validate(SaveAbwesenheitRequest request, DateTime localNow)
+    public static string? Validate(SaveAbwesenheitRequest request, DateTime localNow, bool isChange = false)
     {
         if (request.Art is not { } kind || !Enum.IsDefined(kind))
             return "Bitte wähle eine Art aus.";
@@ -26,7 +26,7 @@ public static class AbsenceRules
 
         // It may have started already, for example when somebody falls ill.
         if (request.Bis <= localNow)
-            return "Der Zeitraum ist schon vorbei.";
+            return "Der Zeitraum ist schon vorbei." + (isChange ? " Ist die Abwesenheit früher zu Ende, lösche sie." : "");
 
         // Mostly a mistyped year.
         return request.Von < localNow.AddYears(-MaxYears) || request.Bis > localNow.AddYears(MaxYears)
