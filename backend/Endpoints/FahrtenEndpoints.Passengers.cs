@@ -47,7 +47,7 @@ public static partial class FahrtenEndpoints
 
             var passenger = new FahrtTeilnehmer();
             return await SavePassengerAsync(db, httpContext, audit, ride, version, passenger, "PassengerAdded",
-                () => ApplyPassengerAsync(db, ride, passenger, request, []));
+                () => ApplyOnePassengerAsync(db, ride, passenger, request, []));
         })
         .RequireAuthorization();
 
@@ -85,7 +85,7 @@ public static partial class FahrtenEndpoints
             }
 
             return await SavePassengerAsync(db, httpContext, audit, ride, version, passenger, "PassengerUpdated",
-                () => ApplyPassengerAsync(db, ride, passenger, request, passenger.Fahrgast is null ? [] : [passenger.Fahrgast]));
+                () => ApplyOnePassengerAsync(db, ride, passenger, request, passenger.Fahrgast is null ? [] : [passenger.Fahrgast]));
         })
         .RequireAuthorization();
 
@@ -255,6 +255,7 @@ public static partial class FahrtenEndpoints
     // passengers in the order of the requests.
     private static async Task<List<FahrtTeilnehmer>> ApplyPassengersAsync(AppDbContext db, Fahrten ride, List<CreateFahrtTeilnehmerDto> requests)
     {
+        var pickups = PickupsOf(db, ride);
         var known = requests.Where(request => request.Id.HasValue).ToDictionary(request => request.Id!.Value);
         var former = ride.Teilnehmer.Select(passenger => passenger.Fahrgast).OfType<Fahrgast>()
             .Where(regular => requests.All(request => request.FahrgastId != regular.Id)).ToList();
@@ -285,7 +286,40 @@ public static partial class FahrtenEndpoints
             applied.Add(passenger);
         }
 
+        SortByPickupAgain(ride, pickups, requests);
         return applied;
+    }
+
+    private static async Task ApplyOnePassengerAsync(AppDbContext db, Fahrten ride, FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request, List<Fahrgast> former)
+    {
+        var pickups = PickupsOf(db, ride);
+        await ApplyPassengerAsync(db, ride, passenger, request, former);
+        SortByPickupAgain(ride, pickups, [request]);
+    }
+
+    // When each passenger was picked up before the change, as a clock time, so that another day of the ride is no change.
+    // The ride itself can have its new date already.
+    private static Dictionary<int, TimeSpan?> PickupsOf(AppDbContext db, Fahrten ride)
+    {
+        var date = db.Entry(ride).Property(item => item.Datum).OriginalValue;
+        return ride.Teilnehmer.ToDictionary(passenger => passenger.Id, passenger => SeriesChange.ClockOf(FirstSegment(passenger)?.Startzeit, date));
+    }
+
+    // The order somebody has put the passengers in counts until a pickup time changes or somebody joins. Then they are in
+    // the order of the pickup times again (F07), unless the same request puts them in order.
+    private static void SortByPickupAgain(Fahrten ride, Dictionary<int, TimeSpan?> before, List<CreateFahrtTeilnehmerDto> requests)
+    {
+        if (requests.Any(request => request.Reihenfolge.HasValue)
+            || ride.Teilnehmer.All(passenger => before.TryGetValue(passenger.Id, out var pickup)
+                && pickup == SeriesChange.ClockOf(FirstSegment(passenger)?.Startzeit, ride.Datum)))
+        {
+            return;
+        }
+
+        foreach (var segment in ride.Teilnehmer.SelectMany(passenger => passenger.Teilstrecken))
+        {
+            segment.Reihenfolge = null;
+        }
     }
 
     private static async Task ApplyPassengerAsync(AppDbContext db, Fahrten ride, FahrtTeilnehmer passenger, CreateFahrtTeilnehmerDto request, List<Fahrgast> former)

@@ -434,9 +434,21 @@ test.describe('F07 order of the passengers', () => {
     // Opened again it is still there, and saving something else leaves it alone.
     await editFromPlan(page, SAVED_RIDE)
     expect(await names(page)).toEqual(['Clara Dritte', 'Anna Testperson', 'Bernd Beispielmann-Mustermann'])
-    await expect(form(page)).toContainText('Die Reihenfolge ist festgelegt.')
+    await expect(form(page)).toContainText('Jemand hat die Reihenfolge von Hand geändert.')
     await form(page).getByPlaceholder('Telefonnummer', { exact: true }).first().fill('0170 999')
     expect(await saveForm(page)).toEqual([[103, null], [101, null], [102, null]])
+  })
+
+  test('another pickup time brings back the order of the pickup times', { tag: '@F07' }, async ({ page }) => {
+    await openForm(page)
+    await moveButton(page, 3, 'oben').click()
+    await expect(form(page)).toContainText('Die neue Reihenfolge gilt nach dem Speichern, bis sich eine Abholzeit ändert oder jemand dazukommt.')
+    await form(page).getByPlaceholder('Telefonnummer', { exact: true }).first().fill('0170 999')
+    await expect(form(page)).toContainText('Die neue Reihenfolge gilt nach dem Speichern')
+
+    await form(page).getByLabel('Abholung Fahrgast 1: Stunde').selectOption('10')
+    await expect(form(page)).toContainText('Nach dem Speichern stehen die Fahrgäste nach Abholzeit.')
+    expect((await saveForm(page)).map(([, place]) => place)).toEqual([null, null, null])
   })
 
   test('a double click moves a passenger once and hits nothing else', { tag: '@F07' }, async ({ page }) => {

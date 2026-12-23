@@ -247,6 +247,17 @@ await check('neuer Fahrgast an erster Stelle', twoDays, [...add({ name: 'Dora Ne
   teilnehmer: { 51: { reihenfolge: 2 }, 52: { reihenfolge: 3 } },
   added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${day}09:00:00`, zieladresse: 'Rathaus', reihenfolge: 1 },
 })
+// Whatever comes last counts: after a move another pickup time or somebody new brings back the order of the pickup times.
+await check('Abholzeit nach dem Verschieben', twoDays, [move(52, 0), change(52, 'time', '14:30')], { teilnehmer: { 52: { startzeit: `${day}14:30:00` } } })
+await check('neuer Fahrgast nach dem Verschieben', twoDays, [move(52, 0), ...add({ name: 'Dora Neu', time: '09:00', destinationAddress: 'Rathaus' })], {
+  added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${day}09:00:00`, zieladresse: 'Rathaus' },
+})
+await check('Folgetag der Abholung nach dem Verschieben', twoDays, [move(52, 0), (dialog) => dialog.setFollowingDay({ passengerId: 51, field: 'time' }, true)],
+  { teilnehmer: { 51: { startzeit: `${next}08:00:00` } } })
+await check('Verschieben nach einer neuen Abholzeit', twoDays, [change(52, 'time', '14:30'), move(52, 0)],
+  { teilnehmer: { 51: { reihenfolge: 2 }, 52: { reihenfolge: 1, startzeit: `${day}14:30:00` } } })
+await check('andere Angaben und dieselbe Abholzeit nach dem Verschieben', twoDays, [move(52, 0), change(52, 'time', '14:00'), change(52, 'phone', '+49 000 999')],
+  { teilnehmer: { 51: { reihenfolge: 2 }, 52: { reihenfolge: 1, telefonnummer: '+49 000 999' } } })
 const sortedNew = await save(null, [...add({ name: 'Dora Neu', time: '09:00' }), move(2, 0)])
 assertEqual(sortedNew.sent?.teilnehmer.map(({ nachname, reihenfolge }) => [nachname, reihenfolge]), [['Neu', 1], ['', 2]], 'Reihenfolge einer neuen Fahrt')
 
