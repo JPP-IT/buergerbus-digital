@@ -43,9 +43,10 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
         AssertSameContent(before with { Teilnehmer = [At(1, before.Teilnehmer[2]), At(2, before.Teilnehmer[0]), At(3, before.Teilnehmer[1])] }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
         // The driver picks them up in this order, and lists show it too.
+        var day = $"{ride.Datum:yyyy-MM-dd}";
         foreach (var account in new[] { TestAccounts.DisponentA, TestAccounts.FahrerA })
         {
-            var rides = await (await api.ClientAsync(account)).GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides");
+            var rides = await (await api.ClientAsync(account)).GetFromJsonAsync<List<FahrtenDto>>($"/api/v1/rides?from={day}&to={day}");
             Assert.Equal(["Cora", "Anna", "Bert"], Names(rides!.Single(item => item.Id == ride.Id)));
         }
     }
