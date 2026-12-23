@@ -46,7 +46,7 @@ export function InitiativeDeleteDialog({
             <div className="min-w-0">
               <h2 id="initiative-delete-dialog-title" className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">Initiative löschen</h2>
               <p className="mt-1 break-words text-sm text-white/80">
-                Möchtest du diese Initiative wirklich löschen?
+                Möchtest du die Initiative „{initiative.name}“ wirklich löschen?
               </p>
             </div>
 

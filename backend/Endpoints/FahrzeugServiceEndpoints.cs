@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using System.Data;
 using System.Security.Claims;
 
@@ -429,6 +430,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await LockVehicleAsync(db, fahrzeugId);
             var authResult = await LoadAuthorizedVehicleAsync(httpContext.User, fahrzeugId, userId, db);
             if (authResult.Error != null)
             {
@@ -454,6 +456,7 @@ public static class FahrzeugServiceEndpoints
 
             db.Wartungen.Add(wartung);
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Created($"/api/v1/maintenance/{wartung.Id}", new WartungDto(
                 wartung.Id,
@@ -483,6 +486,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await LockVehicleAsync(db, await db.Wartungen.Where(w => w.Id == id).Select(w => w.FahrzeugId).FirstOrDefaultAsync());
             var wartung = await db.Wartungen
                 .Include(w => w.Fahrzeug)
                 .FirstOrDefaultAsync(w => w.Id == id);
@@ -511,6 +515,7 @@ public static class FahrzeugServiceEndpoints
             wartung.Kosten = request.Kosten;
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Ok(new WartungDto(
                 wartung.Id,
@@ -539,6 +544,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await LockVehicleAsync(db, await db.Wartungen.Where(w => w.Id == id).Select(w => w.FahrzeugId).FirstOrDefaultAsync());
             var wartung = await db.Wartungen
                 .Include(w => w.Fahrzeug)
                 .FirstOrDefaultAsync(w => w.Id == id);
@@ -556,6 +562,7 @@ public static class FahrzeugServiceEndpoints
 
             db.Wartungen.Remove(wartung);
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.NoContent();
         })
@@ -611,6 +618,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await LockVehicleAsync(db, fahrzeugId);
             var authResult = await LoadAuthorizedVehicleAsync(httpContext.User, fahrzeugId, userId, db);
             if (authResult.Error != null)
             {
@@ -635,6 +643,7 @@ public static class FahrzeugServiceEndpoints
 
             db.Schaeden.Add(schaden);
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Created($"/api/v1/damages/{schaden.Id}", new SchadenDto(
                 schaden.Id,
@@ -663,6 +672,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await LockVehicleAsync(db, await db.Schaeden.Where(s => s.Id == id).Select(s => s.FahrzeugId).FirstOrDefaultAsync());
             var schaden = await db.Schaeden
                 .Include(s => s.Fahrzeug)
                 .FirstOrDefaultAsync(s => s.Id == id);
@@ -690,6 +700,7 @@ public static class FahrzeugServiceEndpoints
             schaden.Status = request.Status.Trim();
 
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.Ok(new SchadenDto(
                 schaden.Id,
@@ -717,6 +728,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.Forbid();
             }
 
+            await using var transaction = await LockVehicleAsync(db, await db.Schaeden.Where(s => s.Id == id).Select(s => s.FahrzeugId).FirstOrDefaultAsync());
             var schaden = await db.Schaeden
                 .Include(s => s.Fahrzeug)
                 .FirstOrDefaultAsync(s => s.Id == id);
@@ -734,12 +746,24 @@ public static class FahrzeugServiceEndpoints
 
             db.Schaeden.Remove(schaden);
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Results.NoContent();
         })
         .RequireAuthorization();
 
         return app;
+    }
+
+    /// <summary>
+    /// Waits for whoever is changing or deleting the vehicle or one of its entries at this moment. What is read after
+    /// that stays as it is, so nothing is saved for a vehicle that is gone or for the initiative it came from.
+    /// </summary>
+    private static async Task<IDbContextTransaction> LockVehicleAsync(AppDbContext db, int vehicleId)
+    {
+        var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await RideOccupancyService.LockVehicleAsync(db, vehicleId);
+        return transaction;
     }
 
     private static async Task<(Fahrzeug? Fahrzeug, IResult? Error)> LoadAuthorizedVehicleAsync(

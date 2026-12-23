@@ -64,7 +64,8 @@ export function PassengerFormDialog({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+            disabled={isSaving}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
             aria-label={closeLabel}
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -244,6 +245,7 @@ export function PassengerFormDialog({
               <button
                 type="button"
                 onClick={onClose}
+                disabled={isSaving}
                 className={ui.secondaryButton}
               >
                 Abbrechen
