@@ -11,6 +11,7 @@ import {
   getRideCalendarTitle,
   getRideColor,
   getRideDriver,
+  getTripTimeRange,
   formatTripTimeRange,
 } from "../utils/rideDisplayUtils";
 import { AbsenceSign, AbsentDriverNames } from "./CalendarAbsences";
@@ -30,6 +31,13 @@ type MonthWeekCalendarProps = {
   absences: NamedAbsence[];
   openDayDialog: (date: Date) => void;
 };
+
+// A day of the month has room for three rides, a day of the week for eight. The line for the rest takes the place of
+// a ride, so in the week it never stands for a single one.
+function countVisibleRides(count: number, isWeek: boolean) {
+  if (!isWeek) return 3;
+  return count > 8 ? 7 : 8;
+}
 
 const weekDays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
@@ -71,7 +79,7 @@ function DayName({ day, rides, blocks, absences, withRides, isIncomplete }: { da
 }
 
 // The start of the ride in a readable size; the whole range only where a day is wide enough for it.
-function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; title?: string }) {
+function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; title: string }) {
   return (
     <span
       className={`block truncate rounded-full px-1.5 py-0.5 text-center text-xs font-semibold leading-tight text-white ${getRideColor(ride)}`}
@@ -83,27 +91,51 @@ function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; tit
   );
 }
 
-// Who drives, in full, because the week is there to see who has which ride. In a narrow column the name begins on a
-// line of its own. A ride without a driver stands out as in the plan of the day.
-function RideDriver({ ride }: { ride: CalendarRide }) {
+// A ride in a column of the week, always in two lines, so that a day with many rides stays short: when it starts and
+// what it is, below that who drives. What does not fit is in the title and in the day. Only "Ohne Fahrer" is never cut
+// off, it takes a third line instead. A rental and a vehicle in use, as guests see it, have no driver: there it says
+// how long they take.
+function WeekRide({ ride, day }: { ride: CalendarRide; day: Date }) {
   const driver = getRideDriver(ride);
-  if (!driver) return null;
+  const { end } = getTripTimeRange(ride, day);
   return (
-    <span className="block min-w-0 text-sm font-normal text-slate-600">
-      Fahrer:{" "}
-      <span className={`inline-block max-w-full hyphens-auto break-words ${ride.hasDriver ? "" : "font-semibold text-amber-800"}`}>
-        {driver}
+    <span
+      className="flex min-w-0 gap-1.5 rounded-lg bg-slate-100 p-1 text-sm leading-tight text-slate-700"
+      title={`${getRideCalendarTitle(ride)}${driver ? `, Fahrer: ${driver}` : ""}`}
+    >
+      <span className={`w-1.5 shrink-0 rounded-full ${getRideColor(ride)}`} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate" data-may-truncate>
+          <span className="font-semibold">{getRideCalendarDisplayTime(ride, day) || "Ohne Zeit"}</span> {ride.title}
+        </span>
+        {driver && !ride.hasDriver ? <span className="block font-semibold text-amber-800">Ohne Fahrer</span> : null}
+        {driver && ride.hasDriver ? (
+          <span className="block truncate" data-may-truncate>{ride.driverName || "Mit Fahrer"}</span>
+        ) : null}
+        {!driver && end ? <span className="block">bis {end}</span> : null}
       </span>
     </span>
   );
 }
 
+// How many rides a day has no room for. It says so if some of them still need a driver.
+function HiddenRides({ rides, className, more = "" }: { rides: CalendarRide[]; className: string; more?: string }) {
+  if (rides.length === 0) return null;
+  const open = rides.filter((ride) => ride.status === "open").length;
+  return (
+    <span className={`block font-semibold text-slate-600 ${className}`}>
+      <span className="whitespace-nowrap">+{rides.length}{more}{open > 0 ? "," : ""}</span>
+      {open > 0 ? <> <span className="whitespace-nowrap text-amber-800">{open} offen</span></> : null}
+    </span>
+  );
+}
+
 // The name of a vehicle that is not available, in full, because names often differ only at their end. The week also
-// has room for the time. In a narrow column it uses the padding of the day, and the sign needs a wide one.
+// has room for the time. In a narrow column of the month it uses the padding of the day, and the sign needs a wide one.
 function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: boolean }) {
   return (
     <span
-      className="block rounded-md border border-amber-300 bg-amber-50 px-1 py-0.5 text-xs font-semibold leading-tight text-amber-900 sm:-mx-2 xl:mx-0"
+      className={`block rounded-md border border-amber-300 bg-amber-50 px-1 py-0.5 text-xs font-semibold leading-tight text-amber-900 ${withTime ? "" : "sm:-mx-2 xl:mx-0"}`}
       title={`${block.vehicle.bezeichnung} gesperrt: ${block.time}${block.reason ? `, ${block.reason}` : ""}`}
     >
       <span className="flex min-w-0 items-center gap-1">
@@ -111,6 +143,16 @@ function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: 
         <span className="min-w-0 hyphens-auto break-words">{block.vehicle.bezeichnung}</span>
       </span>
       {withTime ? <span className="mt-0.5 block">gesperrt {block.time}</span> : null}
+    </span>
+  );
+}
+
+function RideDriver({ ride }: { ride: CalendarRide }) {
+  const driver = getRideDriver(ride);
+  if (!driver) return null;
+  return (
+    <span className="block text-slate-600">
+      Fahrer: <span className={ride.hasDriver ? undefined : "font-semibold text-amber-800"}>{driver}</span>
     </span>
   );
 }
@@ -222,8 +264,11 @@ export function MonthWeekCalendar({
           const dayLabel = day.date.getDate().toString();
           const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
           const absencesOfDay = findAbsencesOnDay(absences, day.date);
-          const visibleMarkers = ridesForDay.slice(0, 3);
-          const hiddenMarkers = ridesForDay.length - visibleMarkers.length;
+          const visibleRides = ridesForDay.slice(0, countVisibleRides(ridesForDay.length, isWeek));
+          const hiddenRides = ridesForDay.slice(visibleRides.length);
+          // The dots have no times, so those that still need a driver come first.
+          const dots = [...ridesForDay].sort((left, right) => Number(right.status === "open") - Number(left.status === "open")).slice(0, 3);
+          const hiddenDots = ridesForDay.length - dots.length;
           const blocks = getDayBlocks(day.date);
           const visibleBlocks = blocks.slice(0, isWeek ? undefined : 2);
           const hiddenBlocks = blocks.length - visibleBlocks.length;
@@ -233,10 +278,10 @@ export function MonthWeekCalendar({
               key={day.date.toISOString()}
               type="button"
               onClick={() => openDayDialog(day.date)}
-              className={`flex min-w-0 flex-col justify-between gap-1 rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:px-3 sm:py-2 ${
+              className={`flex min-w-0 flex-col gap-1 rounded-lg border px-1 py-1.5 text-left transition sm:rounded-xl sm:py-2 ${
                 selectedView === "Monat"
-                  ? "min-h-16 sm:min-h-22 lg:min-h-24"
-                  : "min-h-24 sm:min-h-32"
+                  ? "min-h-16 sm:min-h-22 sm:px-3 lg:min-h-24"
+                  : "min-h-24 sm:min-h-32 sm:px-1.5"
               } ${dayCellClassName(day, isSelected)}`}
             >
               <DayName day={day.date} rides={ridesForDay} blocks={blocks} absences={absencesOfDay} withRides={isWeek} isIncomplete={isIncomplete} />
@@ -265,11 +310,11 @@ export function MonthWeekCalendar({
               {/* Phones: a dot per ride; the times would be too small to read. */}
               {ridesForDay.length > 0 ? (
                 <span className="flex flex-wrap items-center gap-0.5 sm:hidden" aria-hidden="true">
-                  {visibleMarkers.map((ride) => (
+                  {dots.map((ride) => (
                     <span key={ride.id} className={`h-2.5 w-2.5 rounded-full ${getRideColor(ride)}`} />
                   ))}
-                  {hiddenMarkers > 0 ? (
-                    <span className="text-xs font-semibold leading-none text-slate-600">+{hiddenMarkers}</span>
+                  {hiddenDots > 0 ? (
+                    <span className="text-xs font-semibold leading-none text-slate-600">+{hiddenDots}</span>
                   ) : null}
                 </span>
               ) : null}
@@ -281,34 +326,12 @@ export function MonthWeekCalendar({
                 {hiddenBlocks > 0 ? (
                   <span className="block text-xs font-semibold text-amber-800">+{hiddenBlocks} gesperrt</span>
                 ) : null}
-                {visibleMarkers.map((ride) => {
-                  if (selectedView === "Monat") {
-                    return (
-                      <RideTimePill key={ride.id} ride={ride} day={day.date} title={getRideCalendarTitle(ride)} />
-                    );
-                  }
-
-                  return (
-                    <span
-                      key={ride.id}
-                      className="block rounded-lg bg-slate-100 px-1 py-1 text-xs font-semibold text-slate-700 sm:px-2"
-                      title={getRideCalendarTitle(ride)}
-                    >
-                      <RideTimePill ride={ride} day={day.date} />
-
-                      <span className="mt-1 block min-w-0 truncate" data-may-truncate>
-                        {ride.title}
-                      </span>
-                      <RideDriver ride={ride} />
-                    </span>
-                  );
-                })}
-
-                {hiddenMarkers > 0 ? (
-                  <span className="block text-xs font-semibold text-slate-600">
-                    +{hiddenMarkers}
-                  </span>
-                ) : null}
+                {visibleRides.map((ride) =>
+                  isWeek
+                    ? <WeekRide key={ride.id} ride={ride} day={day.date} />
+                    : <RideTimePill key={ride.id} ride={ride} day={day.date} title={getRideCalendarTitle(ride)} />,
+                )}
+                <HiddenRides rides={hiddenRides} className={isWeek ? "px-1 text-sm" : "text-xs"} more={isWeek ? " weitere" : ""} />
               </div>
             </button>
           );

@@ -258,8 +258,9 @@ test.describe('F10 month and week', () => {
     await expect(days(page).last()).toHaveAccessibleName(/^Sonntag, 6\. Juni 2027/)
   })
 
-  // The list on a phone, the seven columns on a desktop screen.
+  // The list on a phone, the seven columns on a desktop screen. The columns are narrow: they leave out "Fahrer:".
   const week = (page: Page) => days(page).filter({ visible: true }).filter({ hasText: OWN_RIDE })
+  const isList = (page: Page) => page.viewportSize()!.width < 1024
 
   test('the week says who drives', { tag: '@F10' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
@@ -267,8 +268,8 @@ test.describe('F10 month and week', () => {
     await show(page, 'Woche')
 
     await expect(week(page)).toHaveAccessibleName(new RegExp(`${OWN_RIDE}, Fahrer: Erika Beispiel; .*Einkaufsfahrt, Fahrer: noch keiner`))
-    await expect(week(page).getByText('Fahrer: Erika Beispiel', { exact: true })).toBeVisible()
-    await expect(week(page).getByText('Fahrer: noch keiner', { exact: true }).first()).toBeVisible()
+    await expect(week(page).getByText(isList(page) ? 'Fahrer: Erika Beispiel' : 'Erika Beispiel', { exact: true })).toBeVisible()
+    await expect(week(page).getByText(isList(page) ? 'Fahrer: noch keiner' : 'Ohne Fahrer', { exact: true })).toHaveCount(6)
     await expectMobileLayout(page)
   })
 
@@ -278,8 +279,53 @@ test.describe('F10 month and week', () => {
     await page.goto('/dashboard')
     await show(page, 'Woche')
 
-    await expect(week(page).getByText('Fahrer: Erika Beispiel', { exact: true })).toHaveCount(1)
-    await expect(week(page).getByText('Fahrer: eingetragen', { exact: true })).toHaveCount(1)
+    await expect(week(page).getByText(isList(page) ? 'Fahrer: Erika Beispiel' : 'Erika Beispiel', { exact: true })).toHaveCount(1)
+    await expect(week(page).getByText(isList(page) ? 'Fahrer: eingetragen' : 'Mit Fahrer', { exact: true })).toHaveCount(1)
+  })
+
+  // Rides every hour from 7 o'clock, those at the given places without a driver.
+  const fillDay = (page: Page, count: number, open: number[]) => page.route(isRides, route => route.fulfill({
+    json: Array.from({ length: count }, (_, index) => ride(40 + index, today(), `${String(7 + index).padStart(2, '0')}:00`, {
+      titel: `Fahrt Nummer ${index + 1}`, nurUebersicht: false,
+      ...(open.includes(index + 1) ? {} : { status: 'Zugewiesen', fahrerId: 7, fahrerEingetragen: true }),
+    })),
+  }))
+  const fullDay = (page: Page, count: number) => days(page).filter({ visible: true }).and(page.getByRole('button', { name: new RegExp(`${count} Fahrten`) }))
+  const shownRides = (page: Page, count: number) => fullDay(page, count).getByText(/^\d{2}:00 .*Fahrt Nummer \d+/)
+
+  test('a day with many rides stays short and says how many of the hidden ones are open', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await fillDay(page, 10, [2, 9, 10])
+    await page.goto('/dashboard')
+
+    // The month: three rides, on a phone as dots.
+    const day = fullDay(page, 10)
+    await expect(day.getByText('+7', { exact: isList(page) }).filter({ visible: true })).toBeVisible()
+    if (!isList(page)) await expect(day.getByText('2 offen', { exact: true })).toBeVisible()
+
+    await show(page, 'Woche')
+    await expect(shownRides(page, 10)).toHaveCount(isList(page) ? 10 : 7)
+    if (!isList(page)) {
+      await expect(day.getByText('+3 weitere, 2 offen', { exact: true })).toBeVisible()
+      // Seven rides in two lines each, and the line for the rest.
+      expect((await day.boundingBox())!.height).toBeLessThan(480)
+    }
+    await expect(day).toHaveAccessibleName(/Fahrt Nummer 10, Fahrer: noch keiner/)
+    await expectMobileLayout(page)
+
+    // The day has all of them.
+    await day.click()
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Fahrt Nummer 10' })).toBeVisible()
+  })
+
+  test('eight rides on a day are all there', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await fillDay(page, 8, [8])
+    await page.goto('/dashboard')
+    await show(page, 'Woche')
+
+    await expect(shownRides(page, 8)).toHaveCount(8)
+    await expect(fullDay(page, 8).getByText(/weitere/)).toHaveCount(0)
   })
 
   test('guests learn nothing about the driver in the week', { tag: ['@F10', '@F14'] }, async ({ page }) => {
@@ -291,6 +337,8 @@ test.describe('F10 month and week', () => {
     const day = days(page).filter({ visible: true }).filter({ hasText: 'Bürgerbus 1' })
     await expect(day).toBeVisible()
     await expect(day).not.toContainText('Fahrer')
+    // Until when the vehicle is in use matters to them.
+    await expect(day.getByText(isList(page) ? '10:00 – 12:00 Uhr' : 'bis 12:00', { exact: true })).toBeVisible()
   })
 })
 
