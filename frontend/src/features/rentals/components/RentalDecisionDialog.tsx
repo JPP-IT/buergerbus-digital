@@ -23,6 +23,8 @@ type RentalDecisionDialogProps = {
 export function RentalDecisionDialog({ request, decision, onClose, onDecided, onFailed }: RentalDecisionDialogProps) {
   const isAccepting = decision === 'accept'
   const [vehicles, setVehicles] = useState<Fahrzeug[] | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [vehicleId, setVehicleId] = useState(request.fahrzeugId === null ? '' : String(request.fahrzeugId))
   const [period, setPeriod] = useState(() => toRentalPeriod(request.von, request.bis))
   const [answer, setAnswer] = useState('')
@@ -38,10 +40,15 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
         if (isActive) setVehicles(rentableVehicles(loaded).filter((vehicle) => vehicle.initiativeId === request.initiativeId))
       })
       .catch((reason: unknown) => {
-        if (isActive) setError(reason instanceof Error ? reason.message : 'Die Fahrzeuge konnten nicht geladen werden.')
+        if (isActive) setLoadError(reason instanceof Error ? reason.message : 'Die Fahrzeuge konnten nicht geladen werden.')
       })
     return () => { isActive = false }
-  }, [isAccepting, request.initiativeId])
+  }, [isAccepting, request.initiativeId, loadAttempt])
+
+  function reload() {
+    setLoadError('')
+    setLoadAttempt((attempt) => attempt + 1)
+  }
 
   // The one asked for may have been taken out of service since.
   const vehicle = vehicles?.find((entry) => String(entry.id) === vehicleId)
@@ -94,15 +101,17 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
       isSubmitDisabled={isAccepting && vehicles === null}
       onClose={onClose}
       onSubmit={() => void submit()}
-      notice={error ? <RentalError>{error}</RentalError> : overlap ? (
+      notice={loadError ? <RentalError onRetry={reload}>{loadError}</RentalError> : error ? <RentalError>{error}</RentalError> : overlap ? (
         <div role="alert" className={`mb-3 rounded-xl border px-4 py-3 text-sm ${ui.attention}`}>
           <p className="flex items-start gap-2 font-semibold">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             Mögliche Überschneidung: {overlap.message}
           </p>
-          <ul className="mt-2 max-h-[20dvh] list-disc space-y-1 overflow-y-auto pl-5">
-            {overlap.overlaps.map((entry) => <li key={`${entry.fahrtId}-${entry.art}`}>{entry.hinweis}</li>)}
-          </ul>
+          <div role="group" aria-label="Überschneidungen" tabIndex={0} className="mt-2 max-h-[20dvh] overflow-y-auto">
+            <ul className="list-disc space-y-1 pl-5">
+              {overlap.overlaps.map((entry) => <li key={`${entry.fahrtId}-${entry.art}`}>{entry.hinweis}</li>)}
+            </ul>
+          </div>
         </div>
       ) : null}
     >
@@ -118,7 +127,7 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Fahrzeug" isRequired isWide>
             <select value={vehicle ? vehicleId : ''} onChange={(event) => changePlan(() => setVehicleId(event.target.value))} required className={ui.field}>
-              <option value="">{vehicles === null && !error ? 'Fahrzeuge werden geladen …' : 'Fahrzeug auswählen'}</option>
+              <option value="">{vehicles === null && !loadError ? 'Fahrzeuge werden geladen …' : 'Fahrzeug auswählen'}</option>
               {vehicles?.map((entry) => <option key={entry.id} value={entry.id}>{entry.bezeichnung} ({entry.kennzeichen}), {entry.kapazitaet} Plätze</option>)}
             </select>
           </Field>

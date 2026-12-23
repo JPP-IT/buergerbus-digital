@@ -215,6 +215,11 @@ public static partial class FahrtenEndpoints
                 return (null, refusal);
             }
 
+            if (!isNew)
+            {
+                await FollowRentalAsync(db, ride);
+            }
+
             await db.SaveChangesAsync();
             var userId = AuthUtils.GetUserId(httpContext.User);
             if (isNew)

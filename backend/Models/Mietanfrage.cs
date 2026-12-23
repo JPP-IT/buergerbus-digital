@@ -21,6 +21,7 @@ public class Mietanfrage
     public int GastId { get; set; }
     public Benutzer? Gast { get; set; }
 
+    // Vehicle and period follow the rental in the calendar once the request is accepted.
     // Missing only when the vehicle has been deleted since.
     public int? FahrzeugId { get; set; }
     public Fahrzeug? Fahrzeug { get; set; }
@@ -62,5 +63,8 @@ public enum MietanfrageStatus
 {
     Offen,
     Angenommen,
-    Abgelehnt
+    Abgelehnt,
+
+    // Accepted, but the disposition has taken the rental out of the calendar before it was over.
+    Entfallen
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { ui } from '../design/ui'
@@ -31,6 +31,13 @@ function MietanfragenPage() {
   }, [isPlanning])
 
   useEffect(() => { void load() }, [load])
+
+  // The button that opened the dialog goes with the decision, and on a phone the page may be scrolled down to it.
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+  const isDialogOpen = isAsking || pending !== null
+  useEffect(() => {
+    if (notice && !isDialogOpen) noticeRef.current?.focus()
+  }, [notice, isDialogOpen])
 
   const open = requests?.filter((request) => request.status === 'Offen') ?? []
   const decided = requests?.filter((request) => request.status !== 'Offen') ?? []
@@ -79,7 +86,7 @@ function MietanfragenPage() {
           </div>
 
           <div className="space-y-6 p-4 sm:p-6">
-            {notice ? <p role="status" className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}
+            {notice ? <p ref={noticeRef} role="status" tabIndex={-1} className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}
             {loadError ? (
               <div role="alert" className={`flex flex-col items-start gap-3 rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>
                 <p>{loadError}</p>

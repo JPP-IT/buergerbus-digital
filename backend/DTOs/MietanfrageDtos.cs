@@ -21,7 +21,7 @@ public record RejectMietanfrageRequest(string? Antwort);
 
 /// <summary>
 /// The guest gets it without BearbeitetVon and FahrtId. Email is the address of the account; it is missing when the
-/// account has moved to another initiative.
+/// account has moved to another initiative. Once accepted, vehicle and period are those of the rental in the calendar.
 /// </summary>
 public record MietanfrageDto(
     int Id,
