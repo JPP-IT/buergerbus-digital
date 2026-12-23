@@ -548,6 +548,22 @@ test.describe('F19 blocked vehicles', () => {
     expect(api.blockedPeriods).toEqual([])
   })
 
+  test('the Tab key stays in the dialog of a vehicle, whatever tab is open', { tag: ['@F15', '@F19'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const dialog = await openBlockedPeriods(page)
+    const close = dialog.getByRole('button', { name: 'Dialog schließen' })
+
+    for (const tab of ['Stammdaten', 'Wartungen', 'Schäden', 'Sperrzeiten']) {
+      await dialog.getByRole('button', { name: tab, exact: true }).click()
+      await close.focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(close).not.toBeFocused()
+      await expect(dialog.locator(':focus')).toBeVisible()
+      await page.keyboard.press('Tab')
+      await expect(close).toBeFocused()
+    }
+  })
+
   test('rides planned with the vehicle are named before it is blocked', { tag: '@F19' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     const dialog = await openBlockedPeriods(page)
