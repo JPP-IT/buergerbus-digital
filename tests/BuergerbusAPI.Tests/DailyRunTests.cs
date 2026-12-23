@@ -5,6 +5,7 @@ namespace BuergerbusAPI.Tests;
 
 // A short outage is made up for soon. A lasting error must not fill the log with an entry every hour.
 [Trait("Bereich", "Betrieb")]
+[Trait("Anforderung", "P6")]
 public sealed class DailyRunTests
 {
     [Theory]

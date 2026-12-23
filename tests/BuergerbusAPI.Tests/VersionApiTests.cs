@@ -9,6 +9,7 @@ namespace BuergerbusAPI.Tests;
 
 // The settings page names the version that runs, so a report and a delivery can be matched to the code.
 [Trait("Bereich", "Betrieb")]
+[Trait("Anforderung", "P3")]
 public sealed class VersionApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     [MariaDbTheory]

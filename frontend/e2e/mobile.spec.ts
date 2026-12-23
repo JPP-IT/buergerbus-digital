@@ -337,7 +337,7 @@ test.describe('F15 password pages', () => {
 
   // Mails sent before the token moved behind "#" are still in the mailbox.
   for (const link of ['/konto-aktivieren#token=a_b-c', '/konto-aktivieren?token=a_b-c']) {
-    test(`the token of ${link} reaches the server only when the password is set`, async ({ page }) => {
+    test(`the token of ${link} reaches the server only when the password is set`, { tag: '@F01' }, async ({ page }) => {
       api = await mockApi(page)
       const requests: string[] = []
       page.on('request', request => requests.push(request.url()))
@@ -355,7 +355,7 @@ test.describe('F15 password pages', () => {
     })
   }
 
-  test('a new password needs eight characters and counts exactly as typed', async ({ page }) => {
+  test('a new password needs eight characters and counts exactly as typed', { tag: '@F01' }, async ({ page }) => {
     api = await mockApi(page)
     await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
       route.fulfill({ json: { message: 'ok' } }))

@@ -13,6 +13,7 @@ namespace BuergerbusAPI.Tests;
 
 // The database is unreachable for a while. The application goes on by itself as soon as it is back.
 [Trait("Bereich", "Betrieb")]
+[Trait("Anforderung", "P6")]
 public sealed class DatabaseOutageTests : IAsyncLifetime
 {
     private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(50);
