@@ -36,24 +36,27 @@ export function findHorizontalOverflow(page: Page) {
 }
 
 // Controls smaller than 44 x 44 px. A checkbox or radio button counts with its label, which takes the tap.
-export function findSmallTargets(page: Page, minimum = MIN_TARGET_PX) {
-  return page.evaluate((minimum) => {
-    const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab]'
+// Locked controls count only withDisabled, for those that are locked until something is chosen.
+export function findSmallTargets(page: Page, { minimum = MIN_TARGET_PX, withDisabled = false } = {}) {
+  return page.evaluate(({ minimum, withDisabled }) => {
+    const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch]'
     const problems: string[] = []
     for (const element of document.body.querySelectorAll<HTMLElement>(selector)) {
       if (!element.checkVisibility({ visibilityProperty: true })) continue
-      if ((element as HTMLButtonElement).disabled) continue
+      if (!withDisabled && (element as HTMLButtonElement).disabled) continue
       const isToggle = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
       const target = (isToggle ? element.closest('label') : null) ?? element
       const rect = target.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) continue
       if (rect.width < minimum - 0.5 || rect.height < minimum - 0.5) {
-        const name = element.getAttribute('aria-label') ?? (target.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40)
+        // Some fields have their label only beside them.
+        const label = (element as HTMLInputElement).labels?.[0] ?? (element.previousElementSibling instanceof HTMLLabelElement ? element.previousElementSibling : target)
+        const name = element.getAttribute('aria-label') ?? ((label.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) || (element.getAttribute('placeholder') ?? element.getAttribute('type')))
         problems.push(`<${element.tagName.toLowerCase()}> ${name}: ${Math.round(rect.width)} x ${Math.round(rect.height)} px`)
       }
     }
     return problems
-  }, minimum)
+  }, { minimum, withDisabled })
 }
 
 // Visible text below 12 px; the calendar still marks rides with coloured dots, which carry no text.
