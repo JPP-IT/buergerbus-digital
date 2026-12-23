@@ -149,6 +149,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrten erstellen
 * Fahrten veröffentlichen
 * Fahrtenkalender
+* Fahrten als Kalenderdatei (ICS) in den eigenen Kalender übernehmen
 * Fahrerregistrierung
 * Fahrtteilnahme stornieren
 * Mietanfragen von Gästen annehmen und ablehnen
@@ -519,7 +520,7 @@ npm run test:e2e
 
 In Tailwind ist `text-sm` deshalb 16 px und `text-xs` 14 px (`@theme` in `src/index.css`). Der dunkle Modus setzt die hellen Hinweisfarben in `src/index.css` auf dunkle Flächen mit heller Schrift. Die Farben der Fahrtstatus in `src/config/rideStatusConfig.ts` sind so gewählt, dass weiße Schrift darauf 4,5 : 1 erreicht.
 
-Den Kalender (F10) prüft ein dritter Satz auf dem Smartphone und am Bildschirm: welche Tage Monat, Woche und Tag laden, der Tagesplan je Rolle und was auf dem Papier steht.
+Den Kalender (F10) prüft ein dritter Satz auf dem Smartphone und am Bildschirm: welche Tage Monat, Woche und Tag laden, der Tagesplan je Rolle, was auf dem Papier steht und wer Fahrten als Kalenderdatei (F11) speichern kann.
 
 ```bash
 cd frontend

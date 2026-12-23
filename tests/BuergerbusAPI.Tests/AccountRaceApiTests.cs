@@ -103,10 +103,12 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
     [InlineData("profile")]
     [InlineData("initiative")]
     [InlineData("invitation")]
+    [InlineData("driver")]
     public async Task ARoleThatIsTakenAwayMeanwhileAllowsNothingAnymore(string request)
     {
         var (id, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole);
-        var (otherId, _) = await api.CreateExtraAccountAsync(AuthUtils.GastRole);
+        var (otherId, _) = await api.CreateExtraAccountAsync(request == "driver" ? AuthUtils.FahrerRole : AuthUtils.GastRole);
+        var driverId = await api.WithDbAsync(db => db.Fahrer.Where(driver => driver.BenutzerId == otherId).Select(driver => driver.Id).FirstOrDefaultAsync());
         var newEmail = $"{Guid.NewGuid():N}@example.invalid";
         Task<HttpResponseMessage> SendAsync() => request switch
         {
@@ -115,6 +117,7 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
             "profile" => admin.PutAsJsonAsync($"/api/v1/users/{otherId}", new Dictionary<string, object?> { ["username"] = $"Test {otherId}", ["aktiv"] = false }),
             "initiative" => admin.PutAsJsonAsync($"/api/v1/users/{otherId}/initiative", new UpdateInitiativeRequest(api.Data.InitiativeB)),
             "invitation" => admin.PostAsync($"/api/v1/users/{otherId}/invitation", null),
+            "driver" => admin.PutAsJsonAsync($"/api/v1/drivers/{driverId}", new { Telefonnummer = "0" }),
             _ => admin.DeleteAsync($"/api/v1/users/{otherId}")
         };
         if (request == "invitation")
@@ -137,10 +140,10 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
         Assert.Equal(HttpStatusCode.Unauthorized, status);
         Assert.Equal([gast], await api.WithDbAsync(db => db.BenutzerRollen.Where(role => role.BenutzerId == id).Select(role => role.RolleId).ToListAsync()));
         Assert.False(await api.WithDbAsync(async db => await db.Benutzer.AnyAsync(user => user.Email == newEmail) || await db.PasswordResetTokens.AnyAsync(token => token.UserId == otherId)));
-        Assert.Equal((true, api.Data.InitiativeA), await api.WithDbAsync(async db =>
+        Assert.Equal((true, api.Data.InitiativeA, null), await api.WithDbAsync(async db =>
         {
             var other = await db.Benutzer.SingleAsync(user => user.Id == otherId);
-            return (other.Aktiv, other.InitiativeId);
+            return (other.Aktiv, other.InitiativeId, other.Telefonnummer);
         }));
     }
 

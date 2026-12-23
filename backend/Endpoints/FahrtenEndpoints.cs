@@ -6,6 +6,7 @@ public static partial class FahrtenEndpoints
     {
         MapReadEndpoints(app);
         MapHistoryEndpoints(app);
+        MapCalendarEndpoints(app);
         MapOccupancyEndpoints(app);
         MapBlockedPeriodEndpoints(app);
         MapWriteEndpoints(app);

@@ -531,3 +531,23 @@ test('an entry without an account does not claim that the application made the c
   await page.getByRole('button', { name: 'Details öffnen' }).click()
   await expect(page.getByRole('dialog', { name: 'Deleted' })).toContainText('Ohne Konto')
 })
+
+test('a failed action does not look like a successful one in the change log', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  // The server writes the results of the different areas in more than one way.
+  const results = ['Success', 'success', 'failed', 'failure', 'retry', 'cancelled']
+  const items = results.map((result, index) => ({ id: index + 1, timestampUtc: '2026-12-01T10:00:00Z', action: 'login', entityType: 'Benutzer', entityId: `${index + 1}`, result }))
+  await page.route(url => url.pathname === '/api/v1/admin/audit-logs', route => route.fulfill({ json: { items, page: 1, pageSize: 25, totalCount: items.length } }))
+  await page.goto('/admin/audit-logs')
+
+  const colorOf = (index: number) => page.getByRole('row').filter({ hasText: `Benutzer #${index + 1}` }).getByText(results[index], { exact: true })
+    .evaluate(badge => { const { color, backgroundColor } = getComputedStyle(badge); return `${color} on ${backgroundColor}` })
+  await expect(page.getByRole('row')).toHaveCount(results.length + 1)
+  const [success, sameSuccess, failed, failure, retry, cancelled] = await Promise.all(results.map((_, index) => colorOf(index)))
+
+  expect(sameSuccess).toBe(success)
+  expect(failure).toBe(failed)
+  expect(cancelled).toBe(retry)
+  expect(new Set([success, failed, retry]).size, 'successful, failed and unfinished differ').toBe(3)
+  await expect(page.getByRole('row').filter({ hasText: 'Benutzer #3' }).getByText('failed', { exact: true })).toHaveClass(/\bbg-rose-50\b/)
+})

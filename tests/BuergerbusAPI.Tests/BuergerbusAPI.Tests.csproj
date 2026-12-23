@@ -14,4 +14,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <ProjectReference Include="../../backend/BuergerbusAPI.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The examples for the import into real calendars, see CalendarFileTests. -->
+    <None Include="../../docs/kalenderimport/*.ics" LinkBase="kalenderimport" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -82,6 +82,11 @@ public static class FahrerEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync();
             await UserEndpoints.LockAccountRulesAsync(db);
+            if (!await UserEndpoints.IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             var driver = await ActiveDrivers(db).FirstOrDefaultAsync(f => f.Id == driverId);
             if (driver is null)
             {
