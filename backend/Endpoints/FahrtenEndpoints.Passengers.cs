@@ -207,6 +207,8 @@ public static partial class FahrtenEndpoints
         Func<Task> change,
         Func<Fahrten, object> details)
     {
+        FahrtenDto saved;
+        Mietanfrage? rentalRequest = null;
         await using var transaction = db.Database.CurrentTransaction ?? await db.Database.BeginTransactionAsync();
         try
         {
@@ -223,7 +225,7 @@ public static partial class FahrtenEndpoints
 
             if (!isNew)
             {
-                await FollowRentalAsync(db, ride);
+                rentalRequest = await FollowRentalAsync(db, ride);
             }
 
             var userId = AuthUtils.GetUserId(httpContext.User);
@@ -241,11 +243,10 @@ public static partial class FahrtenEndpoints
             // The answer shows the free seats. The vehicle can be another one now.
             await db.Fahrzeuge.Where(vehicle => vehicle.Id == ride.FahrzeugId).LoadAsync();
             var settings = await httpContext.RequestServices.GetRequiredService<SystemSettingsService>().GetAsync();
-            var saved = (await ToDtosAsync(db, [ride], settings.DefaultRideDurationMinutes)).Single();
+            saved = (await ToDtosAsync(db, [ride], settings.DefaultRideDurationMinutes)).Single();
 
             // Last, because an error after it would report a ride as lost that is stored.
             await transaction.CommitAsync();
-            return (saved, null);
         }
         catch (Exception exception)
         {
@@ -255,6 +256,9 @@ public static partial class FahrtenEndpoints
                 .LogError(exception, "Fahrt {RideId} konnte nicht gespeichert werden.", ride.Id);
             return (null, Results.Problem(NotSaved));
         }
+
+        await TellGuestAsync(httpContext, rentalRequest);
+        return (saved, null);
     }
 
     // Passengers keep their id, so everything that belongs to them stays, for example the check mark. Returns the

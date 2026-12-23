@@ -53,7 +53,7 @@ export function RentalRequestCard({ request, isPlanning, showInitiative, onDecid
       {request.status === 'Entfallen' ? (
         <p className="mt-3 text-sm text-slate-700">
           {isPlanning
-            ? 'Die Vermietung war angenommen, ist im Kalender aber nicht mehr eingeplant. Der Gast bekommt dazu keine E-Mail, bitte gib ihm Bescheid.'
+            ? 'Die Vermietung war angenommen, ist im Kalender aber nicht mehr eingeplant. Der Gast bekommt dazu eine E-Mail, wenn sein Konto noch aktiv ist und zur Initiative gehört. Sonst gib ihm bitte selbst Bescheid.'
             : 'Die Vermietung war angenommen, findet aber nicht mehr statt. Bei Fragen wende dich bitte an deine Bürgerbus-Initiative.'}
         </p>
       ) : null}

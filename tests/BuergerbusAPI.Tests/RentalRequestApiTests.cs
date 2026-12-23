@@ -352,6 +352,159 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal((expected, day.AddHours(9), day.AddHours(17)), (own.Status, own.Von, own.Bis));
     }
 
+    // Every way on which a rental leaves the calendar. By then the guest counts on it.
+    [MariaDbTheory]
+    [InlineData("deleted")]
+    [InlineData("draft")]
+    [InlineData("another type of ride")]
+    public async Task TheGuestIsToldOnceThatTheRentalIsCancelled(string way)
+    {
+        var (guest, email, disposition, accepted) = await AcceptedAsync();
+        var ride = accepted.FahrtId!.Value;
+
+        if (way == "deleted")
+            await DeleteRideAsync(disposition, ride);
+        else if (way == "draft")
+            await SaveRideAsync(disposition, ride, form => form with { Status = "Gespeichert" });
+        else
+            await SaveRideAsync(disposition, ride, form => form with { Fahrttyp = "standard", Zielort = "Testziel" },
+                new CreateFahrtTeilnehmerDto(null, "Anna", "Testgast", null, "+49 000 100", false, "Abholstelle", "Testziel", Day.AddHours(9), null, null, null));
+
+        Assert.Equal(["RentalRequestAccepted", "RentalRequestCancelled"], await MailsAsync(email));
+        Assert.Equal(MietanfrageStatus.Entfallen, Assert.Single(await MineAsync(guest)).Status);
+        var mail = WebUtility.HtmlDecode(await api.ReadLatestMailAsync(email));
+        Assert.Contains("die Vermietung findet aber leider nicht mehr statt", mail);
+        Assert.Contains($"Fahrzeug: {accepted.Fahrzeug}", mail);
+        Assert.Contains($"Zeitraum: am {Day:dd.MM.yyyy} von 09:00 bis 17:00 Uhr", mail);
+        // What was written with the acceptance is out of date, and the rest stands in the application.
+        Assert.DoesNotMatch("Schlüssel|Vereinsausflug|Testverein|0170", mail);
+
+        // They know it already.
+        if (way != "deleted")
+        {
+            await SaveRideAsync(disposition, ride, form => form with { Status = "Gespeichert", Bemerkung = "Geändert" });
+            await DeleteRideAsync(disposition, ride);
+            Assert.Equal(2, (await MailsAsync(email)).Length);
+        }
+    }
+
+    // Otherwise they would stay at home although the vehicle is waiting for them.
+    [MariaDbFact]
+    public async Task TheGuestIsToldThatACancelledRentalIsPlannedAgain()
+    {
+        var (_, email, disposition, accepted) = await AcceptedAsync();
+        var (ride, next) = (accepted.FahrtId!.Value, Day.AddDays(1));
+
+        await SaveRideAsync(disposition, ride, form => form with { Status = "Gespeichert" });
+        await SaveRideAsync(disposition, ride, form => form with { Datum = next, DatumBis = next, Startzeit = next.AddHours(10), Endzeit = next.AddHours(12) });
+
+        Assert.Equal(["RentalRequestAccepted", "RentalRequestCancelled", "RentalRequestAccepted"], await MailsAsync(email));
+        var mail = WebUtility.HtmlDecode(await api.ReadLatestMailAsync(email));
+        Assert.Contains($"am {next:dd.MM.yyyy} von 10:00 bis 12:00 Uhr", mail);
+        Assert.Contains("Die Vermietung war entfallen und ist jetzt wieder eingeplant. Nachricht der Disposition: Schlüssel liegt im Rathaus.", mail);
+    }
+
+    // The guest sees the new state in the application, and the disposition tells them.
+    [MariaDbFact]
+    public async Task AnotherPeriodOrVehicleSendsNoMail()
+    {
+        var (guest, email, disposition, accepted) = await AcceptedAsync();
+        var (ride, next, other) = (accepted.FahrtId!.Value, Day.AddDays(1), await AddVehicleAsync());
+
+        await SaveRideAsync(disposition, ride, form => form with { Datum = next, DatumBis = next, Startzeit = next.AddHours(10), Endzeit = next.AddHours(12) });
+        using var assigned = await disposition.PatchAsync($"/api/v1/rides/{ride}/vehicle/{other}", null);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
+        // The rental stays in the calendar and needs another vehicle.
+        using var vehicleDeleted = await disposition.DeleteAsync($"/api/v1/vehicles/{other}");
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, vehicleDeleted);
+        var own = Assert.Single(await MineAsync(guest));
+        Assert.Equal((MietanfrageStatus.Angenommen, null, next.AddHours(10)), (own.Status, own.FahrzeugId, own.Von));
+
+        Assert.Equal(["RentalRequestAccepted"], await MailsAsync(email));
+    }
+
+    [MariaDbFact]
+    public async Task NobodyIsToldAboutARentalThatIsOver()
+    {
+        var (_, email, disposition, accepted) = await AcceptedAsync();
+        var (ride, past) = (accepted.FahrtId!.Value, RideTimes.LocalNow().Date.AddDays(-10));
+
+        await SaveRideAsync(disposition, ride, form => form with { Status = "Gespeichert" });
+        await SaveRideAsync(disposition, ride, form => form with { Datum = past, DatumBis = past, Startzeit = past.AddHours(9), Endzeit = past.AddHours(17) });
+        await DeleteRideAsync(disposition, ride);
+
+        Assert.Equal(["RentalRequestAccepted", "RentalRequestCancelled"], await MailsAsync(email));
+    }
+
+    // Deleted by an admin: they see the accounts of all initiatives, so nothing else keeps the mail back.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABlockedOrMovedAccountIsNotToldAboutTheRental(bool isBlocked)
+    {
+        var (_, email, _, accepted) = await AcceptedAsync();
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == email).ExecuteUpdateAsync(set => set
+            .SetProperty(user => user.Aktiv, !isBlocked)
+            .SetProperty(user => user.InitiativeId, isBlocked ? api.Data.InitiativeA : api.Data.InitiativeB)));
+
+        await DeleteRideAsync(await api.ClientAsync(TestAccounts.AdminA), accepted.FahrtId!.Value);
+
+        Assert.Equal(["RentalRequestAccepted"], await MailsAsync(email));
+    }
+
+    // Entered by the disposition itself, without anybody who has asked for it.
+    [MariaDbFact]
+    public async Task ARentalWithoutARequestTellsNobody()
+    {
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var vehicle = await AddVehicleAsync();
+        var form = new FahrtMetaDto("Testverein", Day, Day, "", "rental", Day.AddHours(9), Day.AddHours(17), null, "Vermietung", null, vehicle, null);
+        using var created = await disposition.PostAsJsonAsync("/api/v1/rides", new CreateFahrtRequest(form, []));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, created);
+        var before = await api.WithDbAsync(db => db.EmailOutbox.CountAsync());
+
+        await DeleteRideAsync(disposition, Assert.Single(await RidesOfAsync(vehicle)));
+
+        Assert.Equal(before, await api.WithDbAsync(db => db.EmailOutbox.CountAsync()));
+    }
+
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheRentalIsCancelledAlsoWhenTheGuestCannotBeTold(bool isDeleted)
+    {
+        var (guest, email, disposition, accepted) = await AcceptedAsync();
+        var ride = accepted.FahrtId!.Value;
+
+        // Both check that the request has succeeded.
+        await api.WithoutMailToAsync(email, async () =>
+        {
+            if (isDeleted)
+                await DeleteRideAsync(disposition, ride);
+            else
+                await SaveRideAsync(disposition, ride, form => form with { Status = "Gespeichert" });
+            return true;
+        });
+
+        Assert.Equal(["RentalRequestAccepted"], await MailsAsync(email));
+        Assert.Equal(MietanfrageStatus.Entfallen, Assert.Single(await MineAsync(guest)).Status);
+        Assert.Equal(isDeleted ? 0 : 1, (await RidesOfAsync(accepted.FahrzeugId!.Value)).Count);
+    }
+
+    [MariaDbFact]
+    public async Task TwoDeletionsAtTheSameTimeSendOneMail()
+    {
+        var (_, email, disposition, accepted) = await AcceptedAsync();
+        var other = await api.ClientAsync(TestAccounts.DisponentFahrerA);
+
+        var answers = await Task.WhenAll(new[] { disposition, other, disposition, other }.Select(client => client.DeleteAsync($"/api/v1/rides/{accepted.FahrtId}")));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound], answers.Select(answer => answer.StatusCode).Order());
+        Assert.Equal(["RentalRequestAccepted", "RentalRequestCancelled"], await MailsAsync(email));
+        foreach (var answer in answers)
+            answer.Dispose();
+    }
+
     [MariaDbFact]
     public async Task OnlyOneOfTwoDecisionsAtTheSameTimeCounts()
     {
@@ -550,12 +703,29 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
 
     private static async Task<List<MietanfrageDto>> ListAsync(HttpClient client) => (await client.GetFromJsonAsync<List<MietanfrageDto>>(Requests))!;
 
+    private async Task<(HttpClient Guest, string Email, HttpClient Disposition, MietanfrageDto Accepted)> AcceptedAsync()
+    {
+        var (guest, email) = await GuestAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var asked = await AskAsync(guest, RequestFor(await AddVehicleAsync()));
+        return (guest, email, disposition, await DecideAsync(disposition, asked.Id, "accept", new AcceptMietanfrageRequest(null, "Schlüssel liegt im Rathaus.")));
+    }
+
+    private static async Task DeleteRideAsync(HttpClient client, int id)
+    {
+        using var deleted = await client.DeleteAsync($"/api/v1/rides/{id}");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
+    }
+
+    private async Task<string[]> MailsAsync(string email)
+        => [.. await api.WithDbAsync(db => db.EmailOutbox.Where(mail => mail.Recipient == email).OrderBy(mail => mail.CreatedAtUtc).Select(mail => mail.EmailType).ToListAsync())];
+
     // Opens the rental in the ride form, changes something and saves it.
-    private static async Task<FahrtenDto> SaveRideAsync(HttpClient client, int id, Func<FahrtMetaDto, FahrtMetaDto> change)
+    private static async Task<FahrtenDto> SaveRideAsync(HttpClient client, int id, Func<FahrtMetaDto, FahrtMetaDto> change, params CreateFahrtTeilnehmerDto[] passengers)
     {
         var ride = (await client.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{id}"))!;
         var form = change(new FahrtMetaDto(ride.Titel, ride.Datum, ride.DatumBis, "", "rental", ride.Startzeit, ride.Endzeit, ride.Bemerkung, "Vermietung", null, ride.FahrzeugId, ride.InitiativeId));
-        using var saved = await client.PutAsJsonAsync($"/api/v1/rides/{id}?version={ride.Version}", new UpdateFahrtRequest(form, []));
+        using var saved = await client.PutAsJsonAsync($"/api/v1/rides/{id}?version={ride.Version}", new UpdateFahrtRequest(form, [.. passengers]));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
         return (await saved.Content.ReadFromJsonAsync<FahrtenDto>())!;
     }

@@ -127,6 +127,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Mietanfrage annehmen | Die Vermietung steht mit Mieter, Zweck und Kontakt im Kalender, der Gast bekommt eine E-Mail mit der Nachricht und sieht den Stand unter „Meine Mietanfragen“; das Fahrzeug ist genau für diesen Zeitraum belegt | ✅ | F16.3, lokal am 22.12.2026, automatisiert getestet |
 | Zeitraum einer Mietanfrage ändern | Die Disposition ändert beim Annehmen Fahrzeug oder Zeitraum; geprüft und eingetragen wird der neue, die E-Mail an den Gast nennt auch den angefragten | ✅ | F16.3, lokal am 22.12.2026, automatisiert getestet |
 | Angenommene Vermietung im Kalender ändern | Gast und Disposition sehen unter den Mietanfragen den neuen Zeitraum und das neue Fahrzeug; wird die Vermietung gelöscht oder zum Entwurf, steht dort „Entfallen“ | ⬜ | F16.3, automatisiert getestet |
+| Angenommene Vermietung löschen | Der Gast bekommt eine E-Mail, dass seine Vermietung nicht mehr stattfindet, mit Fahrzeug und Zeitraum; ebenso, wenn sie zum Entwurf wird | ⬜ | F12.2, F16.3, automatisiert getestet |
 | Mietanfrage ablehnen | Im Kalender ändert sich nichts, der Gast bekommt eine E-Mail mit der Begründung | ⬜ | F16.3, automatisiert getestet |
 | Mietanfrage auf belegtem Fahrzeug annehmen | Ist das Fahrzeug inzwischen verplant, zeigt der Dialog die andere Fahrt; „Trotzdem annehmen“ trägt die Vermietung ein | ⬜ | F16.3, automatisiert getestet |
 | Mietanfragen je Rolle | Gäste sehen nur die eigenen Anfragen, Disponenten die ihrer Initiative; Fahrer haben den Menüpunkt nicht | ⬜ | F16.3, automatisiert getestet |

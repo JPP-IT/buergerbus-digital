@@ -142,20 +142,31 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         }
     }
 
-    /// <param name="askedPeriod">What the guest had asked for, if the disposition has changed the period.</param>
-    public async Task SendRentalRequestDecidedEmailAsync(Mietanfrage request, string vehicleName, string? askedPeriod)
+    /// <param name="note">What the guest has to know apart from the message of the disposition.</param>
+    public async Task SendRentalRequestDecidedEmailAsync(Mietanfrage request, string vehicleName, string? note)
     {
-        // An account that is blocked or has moved to another initiative gets no more data of this one.
-        var user = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(user => user.Id == request.GastId && user.Aktiv && user.InitiativeId == request.InitiativeId);
-        if (user is null) return;
+        if (await GuestAsync(request) is not { } user) return;
 
         var type = request.Status == MietanfrageStatus.Angenommen ? "RentalRequestAccepted" : "RentalRequestRejected";
         var message = request.Antwort is null ? "Bei Fragen wende dich bitte an deine Bürgerbus-Initiative." : $"Nachricht der Disposition: {request.Antwort}";
-        if (askedPeriod is not null)
-            message = $"Die Disposition hat den Zeitraum angepasst. Angefragt hattest du das Fahrzeug {askedPeriod}. {message}";
+        if (note is not null)
+            message = $"{note} {message}";
         var context = new RentalRequestDecisionTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), await InitiativeNameAsync(request.InitiativeId), message);
         await QueueAsync(type, context, user, request.InitiativeId);
     }
+
+    /// <summary>The request was accepted, but its rental is not planned any more. Without the message that came with the acceptance.</summary>
+    public async Task SendRentalRequestCancelledEmailAsync(Mietanfrage request, string vehicleName)
+    {
+        if (await GuestAsync(request) is not { } user) return;
+
+        var context = new RentalRequestCancelledTemplateContext(user.Nutzername, vehicleName, RideConflictService.Period(request.Von, request.Bis), await InitiativeNameAsync(request.InitiativeId));
+        await QueueAsync("RentalRequestCancelled", context, user, request.InitiativeId);
+    }
+
+    // An account that is blocked or has moved to another initiative gets no more data of this one.
+    private Task<Benutzer?> GuestAsync(Mietanfrage request)
+        => db.Benutzer.AsNoTracking().FirstOrDefaultAsync(user => user.Id == request.GastId && user.Aktiv && user.InitiativeId == request.InitiativeId);
 
     private async Task<string> InitiativeNameAsync(int id)
         => await db.Initiativen.AsNoTracking().Where(item => item.Id == id).Select(item => item.Name).FirstOrDefaultAsync() ?? "Bürgerbus";

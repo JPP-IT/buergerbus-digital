@@ -330,11 +330,12 @@ public static partial class FahrtenEndpoints
             var before = StateOf(fahrt);
             fahrt.SerieEinzelnGeaendert |= fahrt.SerieId.HasValue && fahrt.FahrzeugId != fahrzeugId;
             fahrt.FahrzeugId = fahrzeugId;
-            await FollowRentalAsync(db, fahrt);
+            var rentalRequest = await FollowRentalAsync(db, fahrt);
             await RecordChangesAsync(db, audit, "VehicleAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)]);
             await db.Database.CommitTransactionAsync();
 
             await TellAboutAsync(httpContext, fahrt, before);
+            await TellGuestAsync(httpContext, rentalRequest);
             return Results.Ok("Fahrzeug wurde zugewiesen.");
         })
         .RequireAuthorization();

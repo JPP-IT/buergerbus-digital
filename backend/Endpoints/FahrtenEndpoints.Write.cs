@@ -175,13 +175,14 @@ public static partial class FahrtenEndpoints
 
             var before = StateOf(ride);
             AddRideEntry(audit, "Deleted", AuthUtils.GetUserId(httpContext.User), ride, FactsOf(ride));
-            await FollowRentalAsync(db, ride, isDeleted: true);
+            var rentalRequest = await FollowRentalAsync(db, ride, isDeleted: true);
             db.Fahrten.Remove(ride);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, ride.SerieId);
             await db.Database.CommitTransactionAsync();
 
             await TellAboutAsync(httpContext, [new StoredChange(id, before, null)]);
+            await TellGuestAsync(httpContext, rentalRequest);
             return Results.Ok("Fahrt wurde gelöscht.");
         })
         .RequireAuthorization();

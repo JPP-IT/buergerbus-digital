@@ -191,7 +191,8 @@ public static partial class FahrtenEndpoints
                 return notSaved;
             }
 
-            await SendDecisionQuietlyAsync(db, loggers, mails, rentalRequest, asked == (from, to) ? null : RideConflictService.Period(asked.Von, asked.Bis));
+            await SendStatusQuietlyAsync(db, loggers, mails, rentalRequest, asked == (from, to) ? null
+                : $"Die Disposition hat den Zeitraum angepasst. Angefragt hattest du das Fahrzeug {RideConflictService.Period(asked.Von, asked.Bis)}.");
             // It was stored, but by now the initiative can have been deleted with everything that belongs to it.
             var accepted = await ToRentalRequestDtosAsync(db, db.Mietanfragen.Where(item => item.Id == id), forPlanning: true);
             return accepted.Count > 0 ? Results.Ok(accepted[0]) : Results.NotFound(RentalRequestNotFound);
@@ -231,7 +232,7 @@ public static partial class FahrtenEndpoints
             var rejected = await ToRentalRequestDtoAsync(db, id, forPlanning: true);
             await transaction.CommitAsync();
 
-            await SendDecisionQuietlyAsync(db, loggers, mails, rentalRequest);
+            await SendStatusQuietlyAsync(db, loggers, mails, rentalRequest);
             return Results.Ok(rejected);
         })
         .RequireAuthorization();
@@ -275,22 +276,39 @@ public static partial class FahrtenEndpoints
     // An accepted request follows its rental in the calendar, where the disposition may move it or give it another
     // vehicle. If it is deleted or not planned any more before it is over, the request is cancelled and keeps what was
     // planned last. A rental that has taken place may be cleared away. Called with the rental locked, before it is stored.
-    private static async Task FollowRentalAsync(AppDbContext db, Fahrten ride, bool isDeleted = false)
+    // Returns the request if its guest has to be told after the commit, see TellGuestAsync.
+    private static async Task<Mietanfrage?> FollowRentalAsync(AppDbContext db, Fahrten ride, bool isDeleted = false)
     {
         var request = await db.Mietanfragen.FirstOrDefaultAsync(item => item.FahrtId == ride.Id);
         if (request is null)
-            return;
+            return null;
 
+        var (before, now) = (request.Status, RideTimes.LocalNow());
         if (!isDeleted && IsRentalRide(ride.Fahrttyp) && !IsDraft(ride.Status) && !IsCancelledRideStatus(ride.Status))
         {
             request.Status = MietanfrageStatus.Angenommen;
             request.FahrzeugId = ride.FahrzeugId;
             (request.Von, request.Bis) = (ride.Startzeit, ride.Endzeit ?? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit));
         }
-        else if (request.Bis > RideTimes.LocalNow())
+        else if (request.Bis > now)
         {
             request.Status = MietanfrageStatus.Entfallen;
         }
+
+        return request.Status != before && request.Bis > now ? request : null;
+    }
+
+    // The guest was told that the request is accepted. So they also hear that the rental is cancelled or, if it was only a
+    // draft for a while, planned again. After the commit and with services of its own, like the mails about a ride.
+    private static async Task TellGuestAsync(HttpContext httpContext, Mietanfrage? request)
+    {
+        if (request is null)
+            return;
+
+        await using var scope = httpContext.RequestServices.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        await SendStatusQuietlyAsync(services.GetRequiredService<AppDbContext>(), services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<TripEmailNotificationService>(), request, "Die Vermietung war entfallen und ist jetzt wieder eingeplant.");
     }
 
     // Without names, purpose and contact, because the log is kept longer.
@@ -302,11 +320,15 @@ public static partial class FahrtenEndpoints
             vehicleId = request.FahrzeugId
         });
 
-    private static Task SendDecisionQuietlyAsync(AppDbContext db, ILoggerFactory loggers, TripEmailNotificationService mails, Mietanfrage request, string? askedPeriod = null)
+    // To the guest: accepted, rejected or cancelled. The note is about the acceptance.
+    private static Task SendStatusQuietlyAsync(AppDbContext db, ILoggerFactory loggers, TripEmailNotificationService mails, Mietanfrage request, string? note = null)
         => SendQuietlyAsync(loggers, request, async () =>
         {
             var vehicle = await db.Fahrzeuge.AsNoTracking().FirstOrDefaultAsync(item => item.Id == request.FahrzeugId);
-            await mails.SendRentalRequestDecidedEmailAsync(request, vehicle is null ? "nicht mehr vorhanden" : VehicleName(vehicle), askedPeriod);
+            var vehicleName = vehicle is null ? "nicht mehr vorhanden" : VehicleName(vehicle);
+            await (request.Status == MietanfrageStatus.Entfallen
+                ? mails.SendRentalRequestCancelledEmailAsync(request, vehicleName)
+                : mails.SendRentalRequestDecidedEmailAsync(request, vehicleName, note));
         });
 
     // What has been stored stays stored, also if the mail cannot be queued.

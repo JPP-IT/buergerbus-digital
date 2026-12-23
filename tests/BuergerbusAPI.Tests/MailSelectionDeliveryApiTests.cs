@@ -97,12 +97,14 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
         var client = await api.LoginAsync(guest.Email, SeededApiFixture.Password);
         foreach (var decision in new[] { "accept", "reject" })
             await DecideAsync(await AskForAVehicleAsync(client), decision);
+        var rental = await api.WithDbAsync(db => db.Mietanfragen.Where(request => request.GastId == guest.Id && request.FahrtId != null).Select(request => request.FahrtId).SingleAsync());
+        await OkAsync(await (await DispatcherAsync()).DeleteAsync($"/api/v1/rides/{rental}"));
         using (var broadcast = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Test", message = "Test", type = "GeneralInfo", initiativeIds = new[] { api.Data.InitiativeA } }))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, broadcast);
         using (var forgotten = await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new ForgotPasswordRequest(guest.Email)))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, forgotten);
 
-        Assert.Equal(["RentalRequestAccepted", "RentalRequestRejected", "GeneralInfo", "PasswordReset"], await TypesAsync(guest.Email));
+        Assert.Equal(["RentalRequestAccepted", "RentalRequestRejected", "RentalRequestCancelled", "GeneralInfo", "PasswordReset"], await TypesAsync(guest.Email));
     }
 
     // Nobody gets a mail that is switched off for everybody, although they have not deselected it.
