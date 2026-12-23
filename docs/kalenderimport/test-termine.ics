@@ -1,0 +1,84 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Buergerbus Digital//Kalenderexport//DE
+CALSCALE:GREGORIAN
+BEGIN:VTIMEZONE
+TZID:Europe/Berlin
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:fahrt-1@kalendertest.example
+SEQUENCE:0
+DTSTAMP:20261223T170000Z
+DTSTART;TZID=Europe/Berlin:20270111T090000
+DTEND;TZID=Europe/Berlin:20270111T103000
+SUMMARY:Bürgerbus: Test 1 Winter
+DESCRIPTION:Fahrzeug: Testbus (XX-BB 101)\nFahrgäste: 3\nStand 23.12.2026\
+ , 18:00 Uhr. Spätere Änderungen stehen nur in Bürgerbus Digital.
+END:VEVENT
+BEGIN:VEVENT
+UID:fahrt-2@kalendertest.example
+SEQUENCE:0
+DTSTAMP:20261223T170000Z
+DTSTART;TZID=Europe/Berlin:20270116T233000
+DTEND;TZID=Europe/Berlin:20270117T004500
+SUMMARY:Bürgerbus: Test 2 Mitternacht
+DESCRIPTION:Fahrzeug: Testbus (XX-BB 101)\nFahrgäste: 3\nStand 23.12.2026\
+ , 18:00 Uhr. Spätere Änderungen stehen nur in Bürgerbus Digital.
+END:VEVENT
+BEGIN:VEVENT
+UID:fahrt-3@kalendertest.example
+SEQUENCE:0
+DTSTAMP:20261223T170000Z
+DTSTART;TZID=Europe/Berlin:20270120T140000
+DTEND;TZID=Europe/Berlin:20270120T150000
+SUMMARY:Bürgerbus: Test 3 Kaffee\, Kuchen\; „Größe“ \\ Überlingen 
+ – ein langer Titel für den Ausflug an den Bodensee 🚌
+DESCRIPTION:Fahrzeug: Testbus (XX-BB 101)\nTour: Nord\, Süd\; Mitte\nFahrg
+ äste: 3\nDas Ende ist geschätzt.\nStand 23.12.2026\, 18:00 Uhr. Spätere
+  Änderungen stehen nur in Bürgerbus Digital.
+END:VEVENT
+BEGIN:VEVENT
+UID:fahrt-4@kalendertest.example
+SEQUENCE:0
+DTSTAMP:20261223T170000Z
+DTSTART;TZID=Europe/Berlin:20270328T013000
+DTEND;TZID=Europe/Berlin:20270328T033000
+SUMMARY:Bürgerbus: Test 4 Beginn der Sommerzeit
+DESCRIPTION:Fahrzeug: Testbus (XX-BB 101)\nFahrgäste: 3\nStand 23.12.2026\
+ , 18:00 Uhr. Spätere Änderungen stehen nur in Bürgerbus Digital.
+END:VEVENT
+BEGIN:VEVENT
+UID:fahrt-5@kalendertest.example
+SEQUENCE:0
+DTSTAMP:20261223T170000Z
+DTSTART;TZID=Europe/Berlin:20270714T090000
+DTEND;TZID=Europe/Berlin:20270714T103000
+SUMMARY:Bürgerbus: Test 5 Sommer
+DESCRIPTION:Fahrzeug: Testbus (XX-BB 101)\nFahrgäste: 3\nStand 23.12.2026\
+ , 18:00 Uhr. Spätere Änderungen stehen nur in Bürgerbus Digital.
+END:VEVENT
+BEGIN:VEVENT
+UID:fahrt-6@kalendertest.example
+SEQUENCE:0
+DTSTAMP:20261223T170000Z
+DTSTART;TZID=Europe/Berlin:20271031T013000
+DTEND;TZID=Europe/Berlin:20271031T040000
+SUMMARY:Bürgerbus: Test 6 Ende der Sommerzeit
+DESCRIPTION:Fahrzeug: Testbus (XX-BB 101)\nFahrgäste: 3\nStand 23.12.2026\
+ , 18:00 Uhr. Spätere Änderungen stehen nur in Bürgerbus Digital.
+END:VEVENT
+END:VCALENDAR

@@ -160,6 +160,59 @@ cd frontend; npm run test:ride-time
 
 In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und Bearbeiten von Fahrten, die Anzeige im API-Kalender, den Fahrzeugwechsel und eine Verringerung der Fahrzeugkapazität.
 
+### Kalenderexport (F11)
+
+| Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |
+| -------- | ------------------- | -------- | --------- |
+| Eigene Fahrten in den Kalender | „Meine Fahrten in den Kalender“ über dem Kalender speichert eine Datei mit allen eigenen Fahrten ab heute, ohne Entwürfe und abgesagte Fahrten; gibt es keine, steht das dort und es wird nichts gespeichert | ✅ | F11.1, lokal am 23.12.2026, automatisiert getestet |
+| Einzelne Fahrt in den Kalender | Im Tagesdialog speichert „In den Kalender“ genau diese Fahrt; Disponenten haben den Knopf bei jeder festen Fahrt, Fahrer nur bei den eigenen, Gäste gar nicht | ✅ | F11.1, lokal am 23.12.2026, automatisiert getestet |
+| Kalenderdatei je Rolle und Initiative | Der Server lehnt fremde Fahrten für Fahrer, Fahrten anderer Initiativen (außer für Admins), Entwürfe und abgesagte Fahrten ab, auch wenn der Knopf umgangen wird; wer plant und fährt, bekommt über „Meine Fahrten in den Kalender“ nur die eigenen | ⬜ | F11.2, automatisiert getestet |
+| Keine personenbezogenen Daten | In der Datei stehen Zeiten, Fahrzeug, Tour, Zahl der Fahrgäste und bei Themenfahrten der Titel, aber keine Namen, Telefonnummern, Adressen, Ziele, Hinweise oder Bemerkungen | ⬜ | F11.2, automatisiert getestet |
+| Ortszeit in der Kalenderdatei | Sommer, Winter, beide Tage der Zeitumstellung, Fahrten über Mitternacht und Fahrten ohne Endzeit haben die Uhrzeit aus Bürgerbus Digital; ein geschätztes Ende ist so gekennzeichnet | ⬜ | F11.2, automatisiert getestet |
+| Sonderzeichen in der Kalenderdatei | Umlaute, Komma, Semikolon, umgekehrter Schrägstrich, Zeilenumbruch, Emoji und lange Titel kommen unverändert an | ⬜ | F11.2, automatisiert getestet |
+
+Die Tests lesen die Datei mit einem eigenen, strengen Leser nach RFC 5545. Ob ein echter Kalender sie annimmt, zeigt nur der Import auf den Geräten.
+
+**Import auf echten Geräten (F11.2, manuell).** Die Beispieldateien mit erfundenen Terminen liegen in [`docs/kalenderimport`](kalenderimport). Das Gerät muss auf die Zeitzone Berlin eingestellt sein. Wo sich ein Kalender wählen lässt, kommen die Termine am besten in einen eigenen Kalender „Test“, der sich danach als Ganzes löschen lässt; sonst danach die Termine „Bürgerbus: Test …“ einzeln löschen.
+
+| Gerät | Schritt | Bemerkung (Datum, Gerät, Version, App) |
+| ----- | ------- | -------------------------------------- |
+| iPhone | Datei an sich selbst mailen, in der App „Mail“ auf den Anhang tippen und alle Termine hinzufügen | |
+| Android | Datei auf dem Smartphone speichern, antippen, mit dem Kalender öffnen und übernehmen. Geht das nicht: am Computer unter [calendar.google.com](https://calendar.google.com) › Einstellungen › „Importieren & Exportieren“ importieren und auf dem Smartphone nachsehen | |
+| Outlook | Klassisches Outlook: Datei › „Öffnen und exportieren“ › „Importieren/Exportieren“ › iCalendar-Datei (.ics), dann „Importieren“; die Termine kommen in den vorhandenen Kalender. Outlook im Web und neues Outlook: Kalender › „Kalender hinzufügen“ › „Aus Datei hochladen“; das neue Outlook kann das laut Microsoft nur mit Microsoft-365-Konten | |
+
+Zuerst `test-termine.ics` übernehmen (Test 1 bis 6), dann `test-einzeltermin.ics` (Test 7). Erst wenn Test 7 abgehakt ist, `test-einzeltermin-geaendert.ics` übernehmen: Sie verschiebt denselben Termin. Vor jedem Titel steht „Bürgerbus: “.
+
+| Termin | Erwarteter Tag und Uhrzeit | iPhone | Android | Outlook | Bemerkung |
+| ------ | -------------------------- | ------ | ------- | ------- | --------- |
+| Test 1 Winter | Mo., 11.01.2027, 09:00 bis 10:30 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 2 Mitternacht | Sa., 16.01.2027, 23:30 Uhr bis So., 17.01.2027, 00:45 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 3 Kaffee, Kuchen; „Größe“ \ Überlingen – ein langer Titel für den Ausflug an den Bodensee 🚌 | Mi., 20.01.2027, 14:00 bis 15:00 Uhr. Der Titel steht dort genau wie hier, die Beschreibung hat fünf Zeilen, darunter „Tour: Nord, Süd; Mitte“ | ⬜ | ⬜ | ⬜ | |
+| Test 4 Beginn der Sommerzeit | So., 28.03.2027, 01:30 bis 03:30 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 5 Sommer | Mi., 14.07.2027, 09:00 bis 10:30 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 6 Ende der Sommerzeit | So., 31.10.2027, 01:30 bis 04:00 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 7 Einzeltermin | Fr., 22.01.2027, 09:00 bis 10:00 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 7 Einzeltermin, geändert | Fr., 22.01.2027, 10:00 bis 11:30 Uhr, gleicher Titel wie Test 7. Ob der Kalender den alten Termin ersetzt, daneben stehen lässt oder die Änderung nicht übernimmt, entscheidet er selbst; bitte festhalten | ⬜ | ⬜ | ⬜ | |
+| Eigene Fahrt aus Bürgerbus Digital | Am Gerät selbst „In den Kalender“ antippen und die Datei öffnen: Tag und Uhrzeit wie im Tagesdialog | ⬜ | ⬜ | ⬜ | |
+
+Zusätzlich geprüft am 23.12.2026 mit One Calendar 2026.1106 unter Windows 11. Die Termine wurden dort geöffnet, aber nicht gespeichert:
+
+- ✅ Alle Tage und Uhrzeiten von Test 1 bis 7 stimmen, auch bei der geänderten Fassung, ebenso die Beschreibung von Test 3.
+- ⚠️ Eine Datei mit mehreren Terminen unterstützt die App nicht. Sie meldet das und öffnet nur den ersten. Damit gehen `test-termine.ics` und „Meine Fahrten in den Kalender“ dort nicht, einzelne Fahrten schon. Test 1 bis 6 wurden dafür mit demselben Code als einzelne Dateien erzeugt.
+- ⚠️ Den umgekehrten Schrägstrich in Test 3 zeigt die App doppelt, obwohl er in der Datei nach RFC 5545 maskiert ist.
+
+Eine oder zwei Stunden Abweichung heißen, dass der Kalender die Zeitzone oder die Sommerzeit nicht richtig übernommen hat. Bei ⚠️ oder ❌ gehört die angezeigte Uhrzeit in die Bemerkung.
+
+Apple nennt für das iPhone den Import aus der App „Mail“, Google beschreibt ihn nur am Computer. Ob sich eine auf dem Smartphone gespeicherte Datei direkt öffnen lässt, zeigt erst diese Prüfung.
+
+Mit einer lokalen MariaDB und den unter „Tests“ in der [README](../README.md) beschriebenen Umgebungsvariablen lassen sich die Regeln und das Format gezielt prüfen, die Knöpfe prüft `npm run test:calendar`:
+
+```powershell
+dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~CalendarFileTests|FullyQualifiedName~RideCalendarApiTests"
+```
+
+Ändert sich das Format der Datei, schlägt `CalendarFileTests` fehl: Dann die Beispieldateien erneuern und den Import auf den Geräten wiederholen.
+
 ### Mobile Bedienung (F15)
 
 | Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |

@@ -592,6 +592,16 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, target)
     }
 
+    // F11: a ride, or all own ones of a driver, as a file for the calendar.
+    const calendarFile = pathname.match(/^\/api\/v1\/rides\/(\d+|mine)\/calendar$/)
+    if (calendarFile && method === 'GET' && (calendarFile[1] === 'mine' ? role === 'fahrer' : role !== 'gast')) {
+      const exported = rides.filter(entry => calendarFile[1] === 'mine' ? entry.fahrerId === 7 : entry.id === Number(calendarFile[1]))
+      if (exported.length === 0) return calendarFile[1] === 'mine' ? route.fulfill({ status: 204 }) : json(route, 'Fahrt wurde nicht gefunden.', 404)
+      if (role === 'fahrer' && exported[0].fahrerId !== 7) return json(route, 'Du bist für diese Fahrt nicht als Fahrer eingetragen.', 403)
+      const events = exported.map(({ id }) => `BEGIN:VEVENT\r\nUID:fahrt-${id}@example.test\r\nEND:VEVENT\r\n`)
+      return route.fulfill({ contentType: 'text/calendar; charset=utf-8', body: `BEGIN:VCALENDAR\r\n${events.join('')}END:VCALENDAR\r\n` })
+    }
+
     const changes = pathname.match(/^\/api\/v1\/rides\/(\d+)\/history$/)
     if (changes && method === 'GET' && role === 'disponent') {
       const since = countOf(searchParams.get('since') ?? '0')

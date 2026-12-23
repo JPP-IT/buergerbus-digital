@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 
 type CalendarView = "Monat" | "Woche" | "Tag";
 
@@ -12,6 +12,9 @@ type DashboardToolbarProps = {
   openRideDialogForSelection: () => void;
   // Only for guests (F16).
   openRentalRequest?: () => void;
+  // Only for drivers (F11).
+  exportOwnRides?: () => void;
+  isExportingOwnRides?: boolean;
 };
 
 export function DashboardToolbar({
@@ -23,6 +26,8 @@ export function DashboardToolbar({
   isRideCrudRestricted,
   openRideDialogForSelection,
   openRentalRequest,
+  exportOwnRides,
+  isExportingOwnRides = false,
 }: DashboardToolbarProps) {
   return (
     <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-5 sm:pb-4">
@@ -69,6 +74,17 @@ export function DashboardToolbar({
         </div>
 
         <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
+          {exportOwnRides ? (
+            <button
+              type="button"
+              onClick={exportOwnRides}
+              aria-disabled={isExportingOwnRides || undefined}
+              className="inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 aria-disabled:opacity-60"
+            >
+              <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Meine Fahrten in den Kalender
+            </button>
+          ) : null}
           {!isRideCrudRestricted ? (
             <button
               type="button"

@@ -25,6 +25,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - **F08 Zeiten:** Abfahrt, Abholung, Termin und Ausstieg sind getrennt. Die Rückfahrt hat eigene Orte und Zeiten. Die Endzeit ist freiwillig.
 - **F09 Termine:** Fahrten lassen sich als Serie anlegen und ändern. Überschneidungen von Fahrzeug und Fahrer werden gemeldet, auch bei Touren.
 - **F10 Kalender und Tagesplan:** Der Kalender lädt nur die Tage, die er zeigt. Der Tagesplan nennt alle Angaben zu jeder Fahrt und lässt sich drucken, auf Wunsch ohne personenbezogene Daten.
+- **F11 Kalenderdatei:** Einzelne Fahrten und alle eigenen Fahrten ab heute lassen sich als ICS-Datei in den eigenen Kalender übernehmen. Daten von Fahrgästen stehen nicht darin.
 - **F13 Mehrere Personen gleichzeitig:** Niemand überschreibt unbemerkt die Änderung einer anderen Person. Der Verlauf einer Fahrt zeigt, wer was geändert hat.
 - **F14 Rechte und Löschfristen:** Jede Initiative sieht nur ihre Daten. Admins stellen ein, wie lange Daten bleiben; gelöscht wird täglich. Das Änderungsprotokoll nennt auch Änderungen an Stammdaten. Fehlgeschlagene Aktionen stehen dort rot. Impressum, Datenschutz und die übrigen Links der Anmeldeseite stehen jetzt auch unten im Menü und auf den Seiten für Passwort und Einladung.
 - **F15 Smartphone und Tablet:** Kalender, Tagesplan, eigene Fahrten und Profil lassen sich mit dem Finger bedienen.
