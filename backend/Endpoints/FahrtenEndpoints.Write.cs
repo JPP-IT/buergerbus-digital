@@ -230,6 +230,7 @@ public static partial class FahrtenEndpoints
             }
 
             AddRideEntry(audit, "Deleted", AuthUtils.GetUserId(httpContext.User), ride, FactsOf(ride));
+            await FollowRentalAsync(db, ride, isDeleted: true);
             db.Fahrten.Remove(ride);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, ride.SerieId);
