@@ -10,7 +10,7 @@ public static partial class FahrtenEndpoints
 {
     private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService, AuditService audit, string? version) =>
+        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, AuditService audit, string? version) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -65,15 +65,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "DriverAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)], _ => new { previousDriverId = previous, driverId = fahrerId });
             await db.Database.CommitTransactionAsync();
 
-            try
-            {
-                await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
-            }
-            catch (Exception exception)
-            {
-                LogFailedMail(httpContext, exception, fahrt.Id);
-            }
-
+            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true);
             return Results.Ok("Fahrer wurde zugewiesen.");
         })
         .RequireAuthorization();
@@ -195,7 +187,7 @@ public static partial class FahrtenEndpoints
             }
             catch (Exception exception)
             {
-                LogFailedMail(httpContext, exception, fahrt.Id);
+                LogFailedMail(httpContext, exception, $"Fahrt {fahrt.Id}");
             }
 
             return Results.Ok(new
@@ -276,6 +268,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "DriverSelfRegistrationCancelled", userId, [(fahrt, before)], _ => new { driverId = fahrerId.Value });
             await db.Database.CommitTransactionAsync();
 
+            await TellAboutAsync(httpContext, fahrt, before, DriverLeft);
             return Results.Ok(new
             {
                 fahrt.Id,
@@ -341,6 +334,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "VehicleAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)]);
             await db.Database.CommitTransactionAsync();
 
+            await TellAboutAsync(httpContext, fahrt, before);
             return Results.Ok("Fahrzeug wurde zugewiesen.");
         })
         .RequireAuthorization();

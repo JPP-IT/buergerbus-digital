@@ -370,7 +370,7 @@ public static class FahrzeugServiceEndpoints
                 return Results.NotFound("Fahrzeug wurde nicht gefunden.");
             }
 
-            await FahrtenEndpoints.ChangeRidesAsync(db, audit, "VehicleRemoved", AuthUtils.GetUserId(httpContext.User), ride => ride.FahrzeugId == id,
+            var changed = await FahrtenEndpoints.ChangeRidesAsync(db, audit, "VehicleRemoved", AuthUtils.GetUserId(httpContext.User), ride => ride.FahrzeugId == id,
                 new FahrtenEndpoints.RideChange("Fahrzeug", Alt: FahrtenEndpoints.VehicleName(fahrzeug)), ride => ride.FahrzeugId = null);
 
             db.Fahrzeuge.Remove(fahrzeug);
@@ -378,6 +378,7 @@ public static class FahrzeugServiceEndpoints
             await audit.WriteAsync("Deleted", "Vehicle", "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), auditVehicle.InitiativeId, new { label = auditVehicle.Bezeichnung, licensePlate = auditVehicle.Kennzeichen });
             await db.Database.CommitTransactionAsync();
 
+            await FahrtenEndpoints.TellAboutAsync(httpContext, changed);
             return Results.NoContent();
         })
         .RequireAuthorization();

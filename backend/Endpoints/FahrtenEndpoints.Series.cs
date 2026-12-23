@@ -105,10 +105,10 @@ public static partial class FahrtenEndpoints
                 AngelegtAm = DateTime.UtcNow
             };
 
+            var rides = new List<Fahrten>();
             var saved = await SaveSeriesAsync(db, httpContext, series, async () =>
             {
                 db.FahrtSerien.Add(series);
-                var rides = new List<Fahrten>();
                 var regulars = new RegularsOfSeries();
                 foreach (var (meta, passengers) in planned)
                 {
@@ -136,15 +136,20 @@ public static partial class FahrtenEndpoints
 
                 await db.SaveChangesAsync();
                 return rides;
-            }, rides => audit.WriteAsync("Created", "RideSeries", "Success", userId, series.Id.ToString(), series.InitiativeId, new
+            }, _ => audit.WriteAsync("Created", "RideSeries", "Success", userId, series.Id.ToString(), series.InitiativeId, new
             {
                 rule = series.Regel.ToString(),
                 rides = rides.Count,
                 first = rides[0].Datum.ToString("yyyy-MM-dd"),
                 last = rides[^1].Datum.ToString("yyyy-MM-dd")
             }));
+            if (saved is null)
+            {
+                return Results.Problem(NotSaved);
+            }
 
-            return saved is null ? Results.Problem(NotSaved) : Results.Ok(saved);
+            await TellAboutAsync(httpContext, [.. rides.Select(ride => new StoredChange(ride.Id, null, StateOf(ride)))]);
+            return Results.Ok(saved);
         })
         .RequireAuthorization();
 
@@ -247,9 +252,9 @@ public static partial class FahrtenEndpoints
 
             var userId = AuthUtils.GetUserId(httpContext.User);
             var keptDriver = planned.Count(item => change.KeepsItsDriver(item.Ride));
+            var before = targets.Select(ride => (Ride: ride, Before: StateOf(ride))).ToList();
             var saved = await SaveSeriesAsync(db, httpContext, series, async () =>
             {
-                var before = targets.Select(ride => (Ride: ride, Before: StateOf(ride))).ToList();
                 var regulars = new RegularsOfSeries();
                 foreach (var (ride, meta, passengers, places) in planned)
                 {
@@ -274,8 +279,13 @@ public static partial class FahrtenEndpoints
                 unchanged = rides.Count - changed.Count,
                 keptDriver
             }), rides.Count - planned.Count, keptDriver);
+            if (saved is null)
+            {
+                return Results.Problem(NotSaved);
+            }
 
-            return saved is null ? Results.Problem(NotSaved) : Results.Ok(saved);
+            await TellAboutAsync(httpContext, [.. before.Select(item => new StoredChange(item.Ride.Id, item.Before, StateOf(item.Ride)))]);
+            return Results.Ok(saved);
         })
         .RequireAuthorization();
 
@@ -316,6 +326,7 @@ public static partial class FahrtenEndpoints
                 return outdated;
             }
 
+            var cancelled = removed.Select(ride => new StoredChange(ride.Id, StateOf(ride), null)).ToList();
             db.Fahrten.RemoveRange(removed);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, series.Id);
@@ -328,6 +339,7 @@ public static partial class FahrtenEndpoints
             });
             await db.Database.CommitTransactionAsync();
 
+            await TellAboutAsync(httpContext, cancelled);
             return Results.Ok(new FahrtSerieGeloeschtDto(removed.Count, rides.Count - removed.Count));
         })
         .RequireAuthorization();

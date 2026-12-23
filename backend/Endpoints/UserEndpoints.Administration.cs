@@ -417,6 +417,9 @@ public static partial class UserEndpoints
                 return Results.NotFound("Benutzer wurde nicht gefunden.");
             }
 
+            // Somebody else may have blocked the driver while this request was waiting, and has told the disposition then.
+            var wasStillActive = await db.Fahrer.AnyAsync(driver => driver.BenutzerId == id && driver.Aktiv);
+
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
             user.Vorname = request.Vorname;
             user.Nachname = request.Nachname;
@@ -494,6 +497,11 @@ public static partial class UserEndpoints
             if (previousActive != user.Aktiv)
             {
                 await refreshSessions.RevokeAllAsync(user.Id, "user_status_changed");
+            }
+
+            if (previousDriverActive == true && wasStillActive && user.Fahrer is { Aktiv: false } blocked)
+            {
+                await FahrtenEndpoints.TellDriverIsBlockedAsync(httpContext, blocked.Id);
             }
 
             return Results.Ok(UserMapper.CreateUserProfile(user));
@@ -575,9 +583,10 @@ public static partial class UserEndpoints
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(f => f.AngelegtVonUserId, requesterUserId.Value));
 
+            List<FahrtenEndpoints.StoredChange> reopened = [];
             if (driverId.HasValue)
             {
-                await FahrtenEndpoints.ChangeRidesAsync(db, audit, "DriverRemoved", requesterUserId, ride => ride.FahrerId == driverId,
+                reopened = await FahrtenEndpoints.ChangeRidesAsync(db, audit, "DriverRemoved", requesterUserId, ride => ride.FahrerId == driverId,
                     new FahrtenEndpoints.RideChange("Fahrer", AltFahrerId: driverId), ride => ride.FahrerId = null);
             }
 
@@ -586,6 +595,7 @@ public static partial class UserEndpoints
             await audit.WriteAsync("Deleted", "User", "Success", requesterUserId, id.ToString(), auditInitiativeId, new { username = auditUsername });
             await db.Database.CommitTransactionAsync();
 
+            await FahrtenEndpoints.TellAboutAsync(httpContext, reopened, FahrtenEndpoints.DriverDeleted);
             return Results.NoContent();
         })
         .Produces(StatusCodes.Status204NoContent)

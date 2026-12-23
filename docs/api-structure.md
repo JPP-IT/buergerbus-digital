@@ -73,7 +73,7 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 - `regel`: `Taeglich`, `Woechentlich` oder `Monatlich`, `intervall` 1 bis 99, Ende entweder mit `ende` (Datum, einschließlich) oder `anzahl`. Eine Serie hat 2 bis 366 Termine und beginnt am Datum der Fahrt. Wöchentlich mit `wochentage` (ISO, Montag = 1); ohne sie am Wochentag des Datums. Monatlich am selben Tag, in kürzeren Monaten am letzten Tag. Vermietungen können keine Serie sein.
 - Die Uhrzeiten bleiben über die Zeitumstellung gleich. Fällt ein Termin in die übersprungene Stunde, lehnt der Server die Serie mit dem Datum des Termins ab.
-- Ein Stammgast wird für die ganze Serie nur einmal angelegt. Die Mail an den Fahrer geht bei Serien nicht.
+- Ein Stammgast wird für die ganze Serie nur einmal angelegt. Zu einer Serie geht je Person und Ereignis eine Mail, die alle Termine zusammenfasst, siehe [E-Mails zu Fahrten](#e-mails-zu-fahrten).
 - Wird ein Termin über `PUT /api/v1/rides/{id}` oder die Fahrzeugzuweisung geändert, merkt sich der Server das (`serieEinzelnGeaendert`). Haken, der Fahrer und das Eintragen als Fahrer zählen nicht.
 - `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
 - `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
@@ -204,6 +204,30 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 - Im Änderungsprotokoll stehen nur Nummern und der Zeitraum, keine Namen, kein Zweck und keine Kontaktdaten.
 
 Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
+
+## E-Mails zu Fahrten
+
+Jede gespeicherte Änderung einer Fahrt wird mit dem Stand davor verglichen (F12, `RideEvents`). Deshalb gelten dieselben Regeln, egal ob eine Fahrt einzeln, über die Serie, über einen Fahrgast oder durch das Löschen eines Fahrzeugs oder Kontos geändert wird.
+
+| Ereignis | Vorlage | Wann | Wer |
+| --- | --- | --- | --- |
+| Fahrerzuweisung | `TripDriverAssigned` | neuer Fahrer, oder die Fahrt ist kein Entwurf mehr | der Fahrer |
+| Selbstanmeldung | `TripSelfRegistered` | der Fahrer trägt sich selbst ein | der Fahrer |
+| Fahrt geändert | `TripUpdated` | Datum, Zeiten, Ziel, Fahrtart, Fahrzeug oder Status; war und bleibt die Fahrt vorbei oder abgeschlossen, nur, wenn sie einzeln im Formular geändert wird | der Fahrer |
+| Kurzfristige Änderung | `TripChangedShortNotice` | ab 48 Stunden vor der Abfahrt anstelle von „Fahrt geändert“, dann auch bei Fahrgästen, Bemerkungen, Titel und Tour | der Fahrer |
+| Fahrt abgesagt | `TripCancelled` | die Fahrt wird gelöscht oder wieder zum Entwurf | der bisherige Fahrer |
+| Fahrer ausgetragen | `TripDriverRemoved` | die Disposition trägt ihn aus oder jemand anderen ein | der bisherige Fahrer |
+| Fahrt wieder offen | `TripReopened` | eine geplante Fahrt hat keinen Fahrer mehr: ausgetragen, selbst abgemeldet oder Konto gelöscht; auch wenn Konto oder Fahrerprofil eines eingetragenen Fahrers gesperrt wird oder er die Rolle Fahrer verliert | die Disposition der Initiative |
+
+- Zur Disposition gehören alle aktiven Disponenten der Initiative. Gibt es keine, geht die Mail an die Admins, wie bei Mietanfragen.
+- Wer eine Fahrt selbst absagt, abgibt oder wieder öffnet, bekommt darüber keine Mail. Wer ein Konto sperrt oder löscht oder die Rolle Fahrer entzieht, bekommt sie dagegen wie alle anderen, denn dabei ist nicht zu sehen, welche Fahrten betroffen sind. Für vergangene, abgeschlossene und stornierte Fahrten gibt es weder „abgesagt“ noch „ausgetragen“ noch „wieder offen“, und eine Vermietung sucht nie einen Fahrer.
+- Ein Fahrer bekommt nur Mails, solange Konto und Fahrerprofil aktiv sind und er zur Initiative der Fahrt gehört.
+- Betrifft eine Änderung mehrere Fahrten, bekommt jede Person je Ereignis eine Mail. Nur wenn sich Uhrzeit, Ziel oder Änderung unterscheiden, sind es mehrere.
+- Von Fahrgästen steht nur in der Mail, wie viele es betrifft und welche Angaben sich geändert haben, nie Namen, Nummern, Abholorte oder Hinweise. Das Ziel der Fahrt kann die Adresse eines Fahrgasts sein. Es steht deshalb nur dort, wo es schon immer stand: in den Mails an den eingetragenen Fahrer zu Zuweisung und Änderung.
+- Die Mails entstehen nach dem Speichern. Scheitert eine, bleibt die Änderung bestehen, die anderen Mails gehen hinaus, und im Log steht die Nummer der Fahrt.
+- Keine Mail gibt es beim Abhaken von Fahrgästen, beim Löschen von Fahrgastdaten und beim Löschen einer Initiative.
+
+Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelten nur für diese beiden Mails.
 
 ## Sperrzeiten
 

@@ -182,10 +182,16 @@ public static partial class FahrtenEndpoints
         string action,
         Func<Task> change)
     {
+        var before = StateOf(ride);
         var (saved, refusal) = await SaveRideAsync(db, httpContext, audit, ride, version, action, change,
             saved => new { participantId = passenger.Id, participantCount = saved.Teilnehmer.Count });
+        if (refusal is not null)
+        {
+            return refusal;
+        }
 
-        return refusal ?? Results.Ok(saved);
+        await TellAboutAsync(httpContext, ride, before);
+        return Results.Ok(saved);
     }
 
     private const string NotSaved = "Fahrt konnte nicht gespeichert werden.";

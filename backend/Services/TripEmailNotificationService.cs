@@ -28,38 +28,103 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         await QueueRenderedAsync("TripSelfRegistered", await templates.RenderAsync("TripSelfRegistered", context), user, ride.InitiativeId);
     }
 
-    public async Task SendTripDriverAssignedEmailAsync(Fahrten ride, Fahrer fahrer, ClaimsPrincipal assignedBy)
+    /// <summary>
+    /// Prepares the mails for changes that are already stored. Each person gets one mail per kind of event, however many
+    /// rides it is about. One that fails is logged and does not stop the others, so this needs a database context of its
+    /// own. The rides can belong to another initiative than the one who changes them, as after deleting a vehicle that
+    /// has moved: every search for recipients therefore names the initiative of the ride.
+    /// </summary>
+    public Task SendRideEventsAsync(IReadOnlyCollection<RideEvent> events, int? actingUserId) => db.AcrossInitiativesAsync(async () =>
     {
-        if (!(await settingsService.GetAsync()).EnableDriverAssignmentEmails) { logger.LogInformation("Fahrerzuweisungs-E-Mail aufgrund der Systemeinstellung übersprungen."); return; }
-        var user = await GetUserAsync(fahrer); if (user is null) return;
-        var context = new DriverAssignmentTemplateContext(user.Nutzername ?? user.Vorname ?? "", ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", ride.Initiative?.Name ?? "Bürgerbus");
-        await QueueRenderedAsync("TripDriverAssigned", await templates.RenderAsync("TripDriverAssigned", context), user, ride.InitiativeId);
+        // Some mails state one time or one destination, so only rides that agree in them share such a mail.
+        var groups = events.GroupBy(item => (item.Type, item.DriverId, item.Ride.InitiativeId, item.Text,
+            Time: item.Type is RideEvents.DriverAssigned or RideEvents.Updated or RideEvents.ChangedAtShortNotice ? item.Ride.Start.ToString("HH:mm") : "",
+            Destination: item.Type is RideEvents.DriverAssigned or RideEvents.Updated ? item.Ride.Destination : ""));
+        foreach (var group in groups)
+        {
+            var (type, driverId, initiativeId, text, _, _) = group.Key;
+            var rides = group.Select(item => item.Ride).OrderBy(ride => ride.Start).ToList();
+            try
+            {
+                if (type == RideEvents.DriverAssigned && !(await settingsService.GetAsync()).EnableDriverAssignmentEmails)
+                {
+                    logger.LogInformation("Fahrerzuweisungs-E-Mail aufgrund der Systemeinstellung übersprungen.");
+                    continue;
+                }
+
+                var recipients = driverId is int driver ? await ActiveDriverAsync(driver, initiativeId) : await PlannersAsync(initiativeId, actingUserId);
+                var initiativeName = await InitiativeNameAsync(initiativeId);
+                foreach (var user in recipients)
+                {
+                    try
+                    {
+                        await QueueRenderedAsync(type, await templates.RenderAsync(type, ContextOf(type, user, rides, text, initiativeName)), user, initiativeId);
+                    }
+                    catch (Exception exception)
+                    {
+                        LogFailed(exception, rides[0].RideId);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                LogFailed(exception, rides[0].RideId);
+            }
+        }
+
+        // Only the id of the ride, no names or addresses. What could not be saved must not be tried again with the next mail.
+        void LogFailed(Exception exception, int rideId)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogError(exception, "Fahrt {RideId}: Eine Mail dazu konnte nicht vorbereitet werden.", rideId);
+        }
+    });
+
+    private static object ContextOf(string type, Benutzer user, List<RideFacts> rides, string text, string initiativeName)
+    {
+        var (name, days, time) = (user.Nutzername ?? user.Vorname ?? "", RideEvents.DaysOf(rides), rides[0].Start.ToString("HH:mm"));
+        var destination = string.IsNullOrWhiteSpace(rides[0].Destination) ? "nicht angegeben" : rides[0].Destination;
+        return type switch
+        {
+            RideEvents.DriverAssigned => new DriverAssignmentTemplateContext(name, days, time, destination, initiativeName),
+            RideEvents.Updated => new TripUpdatedTemplateContext(name, days, time, destination, initiativeName, text),
+            RideEvents.ChangedAtShortNotice => new TripChangedShortNoticeTemplateContext(name, days, time, initiativeName, text),
+            RideEvents.Reopened => new TripReopenedTemplateContext(name, days, RideEvents.ListOf(rides), initiativeName, text),
+            _ => new TripEndedForDriverTemplateContext(name, days, RideEvents.ListOf(rides), initiativeName)
+        };
     }
 
-    public async Task SendTripUpdatedEmailAsync(Fahrten ride, Fahrer fahrer, string changedFieldsSummary)
+    // A driver who is blocked or has moved to another initiative stays in the ride, but gets no more data of it.
+    private Task<List<Benutzer>> ActiveDriverAsync(int driverId, int initiativeId)
+        => db.Benutzer.AsNoTracking()
+            .Where(user => user.Aktiv && user.InitiativeId == initiativeId && user.Fahrer!.Id == driverId && user.Fahrer.Aktiv)
+            .ToListAsync();
+
+    /// <summary>
+    /// The disposition of an initiative or, if it has none, the administration, which works for all initiatives. Without
+    /// the one who has just done it: they know, and nobody else is told instead.
+    /// </summary>
+    private async Task<List<Benutzer>> PlannersAsync(int initiativeId, int? exceptUserId = null)
     {
-        if (string.IsNullOrWhiteSpace(changedFieldsSummary)) return;
-        var user = await GetUserAsync(fahrer); if (user is null) return;
-        var context = new TripUpdatedTemplateContext(user.Nutzername ?? user.Vorname ?? "", ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", ride.Initiative?.Name ?? "Bürgerbus", changedFieldsSummary);
-        await QueueRenderedAsync("TripUpdated", await templates.RenderAsync("TripUpdated", context), user, ride.InitiativeId);
+        var active = db.Benutzer.AsNoTracking().Where(user => user.Aktiv && user.AktiviertAm != null);
+        var planners = await active
+            .Where(user => user.InitiativeId == initiativeId && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.DisponentRole))
+            .OrderBy(user => user.Id).ToListAsync();
+        if (planners.Count == 0)
+        {
+            logger.LogWarning("Für Initiative {InitiativeId} gibt es keine aktive Disposition. Die Mail geht an die Administration.", initiativeId);
+            planners = await active.AcrossInitiatives()
+                .Where(user => user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.AdminRole))
+                .OrderBy(user => user.Id).ToListAsync();
+        }
+
+        return [.. planners.Where(user => user.Id != exceptUserId)];
     }
 
     /// <summary>To everybody who plans for the initiative. Who asks and for what stands in the application only.</summary>
     public async Task SendRentalRequestReceivedEmailsAsync(Mietanfrage request, string vehicleName)
     {
-        var active = db.Benutzer.AsNoTracking().Where(user => user.Aktiv && user.AktiviertAm != null);
-        var recipients = await active
-            .Where(user => user.InitiativeId == request.InitiativeId && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.DisponentRole))
-            .OrderBy(user => user.Id).ToListAsync();
-        if (recipients.Count == 0)
-        {
-            // Admins work for all initiatives, so the request does not get lost.
-            logger.LogWarning("Für Initiative {InitiativeId} gibt es keine aktive Disposition. Die Mietanfrage geht an die Administration.", request.InitiativeId);
-            recipients = await active.AcrossInitiatives()
-                .Where(user => user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.AdminRole))
-                .OrderBy(user => user.Id).ToListAsync();
-        }
-
+        var recipients = await PlannersAsync(request.InitiativeId);
         var initiativeName = await InitiativeNameAsync(request.InitiativeId);
         foreach (var user in recipients)
         {
