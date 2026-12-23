@@ -34,10 +34,12 @@ test('the test data are there for the invited people', async ({ page }) => {
   await signIn(page, disposition)
   await expect(page.getByRole('button', { name: 'Navigation öffnen' })).toBeVisible()
 
-  const rides = await page.evaluate(async url => {
+  // The script plans for the next ten days. Yesterday is included, so the time zone of the computer does not matter.
+  const day = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+  const rides = await page.evaluate(async ({ url, from, to }) => {
     const { token } = await (await fetch(`${url}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' })).json() as { token: string }
-    return await (await fetch(`${url}/api/v1/rides`, { headers: { Authorization: `Bearer ${token}` } })).json() as Array<{ titel: string; status: string; fahrerId: number | null }>
-  }, backendUrl)
+    return await (await fetch(`${url}/api/v1/rides?from=${from}&to=${to}`, { headers: { Authorization: `Bearer ${token}` } })).json() as Array<{ titel: string; status: string; fahrerId: number | null }>
+  }, { url: backendUrl, from: day(-1), to: day(14) })
   expect(rides).toHaveLength(6)
   expect(rides.filter(ride => ride.fahrerId !== null)).toHaveLength(2)
   expect(rides.filter(ride => ride.status === 'Gespeichert')).toHaveLength(1)
