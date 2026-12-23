@@ -17,7 +17,7 @@
         // Feste Termin- bzw. Ankunftszeit am Ziel; der Ausstieg liegt spätestens dann.
         public DateTime? Terminzeit { get; set; }
 
-        // Optional Fahrer entscheidet selbst
+        // Platz des Fahrgasts in der Fahrt; leer, solange die Abholzeit entscheidet.
         public int? Reihenfolge { get; set; }
         public string? Status { get; set; }
 
