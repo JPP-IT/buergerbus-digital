@@ -223,6 +223,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Fahrzeug bearbeiten | Änderungen werden gespeichert                     | ⬜       |           |
 | Kilometerstand      | „123.000“ wird als 123.000 km gespeichert; bei „123,5“ sagt das Formular, wie die Zahl einzugeben ist | ⬜ | F20.3, automatisiert getestet |
 | Wartung anlegen     | Wartung wird gespeichert                          | ⬜       |           |
+| Kosten einer Wartung | „1.250“ wird als 1.250 € gespeichert, „1.250,50“ und „12,50“ mit Cent; bei „1,250“ sagt das Formular, wie der Betrag einzugeben ist | ⬜ | F20.3, automatisiert getestet |
 | Schaden anlegen     | Schaden wird gespeichert                          | ⬜       |           |
 | Status ändern       | Status wird korrekt übernommen                    | ⬜       |           |
 | Initiativenfilter   | Fahrzeuge werden passend zur Initiative angezeigt | ⬜       |           |

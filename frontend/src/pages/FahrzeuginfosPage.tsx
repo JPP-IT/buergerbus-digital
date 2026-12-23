@@ -44,7 +44,9 @@ import {
   createEmptyWartungForm,
   MAX_KILOMETERSTAND,
   parseKilometerstand,
+  parseKosten,
   toDateInputValue,
+  toKostenInput,
   toVehicleFormData,
 } from '../features/vehicles/utils'
 
@@ -432,7 +434,7 @@ function FahrzeuginfosPage() {
       naechsterTermin: toDateInputValue(wartung.naechsterTermin),
       grund: wartung.grund ?? '',
       ort: wartung.ort,
-      kosten: wartung.kosten === null ? '' : String(wartung.kosten),
+      kosten: toKostenInput(wartung.kosten),
     })
   }
 
@@ -509,9 +511,9 @@ function FahrzeuginfosPage() {
     }
 
     const kostenValue = wartungFormData.kosten.trim()
-    const kosten = kostenValue ? Number(kostenValue) : null
-    if (kostenValue && Number.isNaN(kosten)) {
-      setWartungFormError('Kosten müssen eine Zahl sein.')
+    const kosten = parseKosten(kostenValue)
+    if (kostenValue && kosten === null) {
+      setWartungFormError('Bitte die Kosten in Euro eingeben, zum Beispiel 1250 oder 1.250,50.')
       return
     }
 

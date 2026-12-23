@@ -388,6 +388,37 @@ test('a mileage that could mean another number is not saved, and the form says h
   expect(sent).toEqual([])
 })
 
+test('the costs of a maintenance are saved as they are meant', { tag: '@F20' }, async ({ page }) => {
+  const { entries } = await openVehicles(page)
+  const dialog = await editVehicle(page, 1, 'Wartungen')
+  const costs = dialog.locator('form').filter({ visible: true }).locator('input[inputmode=decimal]')
+  for (const [text, shown, saved, again] of [
+    ['1.250', '1.250,00 €', 1250, '1250'],
+    ['1.250,50', '1.250,50 €', 1250.5, '1250,50'],
+    ['12,50', '12,50 €', 12.5, '12,50'],
+  ] as const) {
+    await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+    await costs.fill('')
+    await costs.pressSequentially(text)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(dialog.getByRole('article')).toContainText(shown)
+    expect(entries.find(({ id }) => id === 11)).toMatchObject({ kosten: saved })
+
+    // Saved again without a change, the amount stays.
+    await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect(costs).toHaveValue(again)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(costs).toHaveValue('')
+    expect(entries.find(({ id }) => id === 11)).toMatchObject({ kosten: saved })
+  }
+
+  await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+  await costs.fill('1,250')
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+  await expect(dialog.getByText('Bitte die Kosten in Euro eingeben, zum Beispiel 1250 oder 1.250,50.')).toBeVisible()
+  expect(entries.find(({ id }) => id === 11)).toMatchObject({ kosten: 12.5 })
+})
+
 test('a vehicle that is deleted late does not take the choice of another one away', { tag: '@F13' }, async ({ page }) => {
   const { goOn, allowed } = hold()
   const { sent } = await openVehicles(page, async (_, key) => { if (key.startsWith('DELETE')) await allowed })
