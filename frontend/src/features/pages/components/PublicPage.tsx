@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useAuth } from '../../../context/AuthContext'
 import { getPublicPage } from '../api/pagesApi'
 import type { PublicPage as PublicPageType } from '../types'
 
 function PublicPage() {
   const { slug = '' } = useParams()
+  // The start page sends whoever is signed in on to the dashboard.
+  const wayBack = useAuth().currentUser ? 'Zurück zur Anwendung' : 'Zurück zum Login'
   const [page, setPage] = useState<PublicPageType | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
 
@@ -61,7 +64,7 @@ function PublicPage() {
             to="/"
             className="mt-8 inline-flex w-fit rounded-full bg-[#0053a0] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-105"
           >
-            Zurück zum Login
+            {wayBack}
           </Link>
         </div>
       </main>
@@ -77,8 +80,8 @@ function PublicPage() {
           {page.content}
         </div>
         <div className="mt-10">
-          <Link to="/" className="text-sm font-semibold text-[#0053a0] hover:underline">
-            Zurück zum Login
+          <Link to="/" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#0053a0] hover:underline">
+            {wayBack}
           </Link>
         </div>
       </article>
