@@ -81,6 +81,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/damages/{id:int}", Planners) { Path = [of => of.DamageAsync()], Body = Damage },
         new("DELETE /api/v1/damages/{id:int}", Planners) { Path = [of => of.DamageAsync()] },
 
+        new("GET /api/v1/blocked-periods", PlannersAndDrivers),
+        new("POST /api/v1/vehicles/{fahrzeugId:int}/blocked-periods", Planners) { Path = [of => of.VehicleAsync()], Body = BlockedPeriod },
+        new("PUT /api/v1/blocked-periods/{id:int}", Planners) { Path = [of => of.BlockedPeriodAsync()], Body = BlockedPeriod },
+        new("DELETE /api/v1/blocked-periods/{id:int}", Planners) { Path = [of => of.BlockedPeriodAsync()] },
+
         new("GET /api/v1/passengers", Planners) { Query = of => $"initiativeId={of.InitiativeId}" },
         new("POST /api/v1/passengers", Planners) { Body = Passenger },
         new("GET /api/v1/passengers/{id:int}", Planners) { Path = [of => of.PassengerAsync()] },
@@ -300,6 +305,8 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
     private static object Damage(Sample _) => new CreateSchadenRequest("Testschaden", new DateTime(2026, 5, 1), null, "Offen");
 
+    private static object BlockedPeriod(Sample _) => new SperrzeitRequest(new DateTime(2027, 5, 1), new DateTime(2027, 5, 3), "Testwerkstatt");
+
     private static object Passenger(Sample of)
         => new CreateFahrgastDto("Testgast", "Rechte", "Teststraße 1, 00000 Testort", null, null, null, null, null, null, null, true, of.InitiativeId);
 
@@ -396,6 +403,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         {
             Fahrzeug = NewVehicle(), InitiativeId = InitiativeId, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1)
         }, damage => damage.Id);
+
+        public Task<string> BlockedPeriodAsync() => AddAsync(new Sperrzeit
+        {
+            Fahrzeug = NewVehicle(), InitiativeId = InitiativeId, Grund = "Testwerkstatt", Von = new DateTime(2026, 5, 1), Bis = new DateTime(2026, 5, 2)
+        }, block => block.Id);
 
         public Task<string> PassengerAsync() => AddAsync(new Fahrgast
         {

@@ -6,14 +6,16 @@ using Microsoft.EntityFrameworkCore;
 namespace BuergerbusAPI.Services;
 
 /// <summary>
-/// Finds other rides that need the same vehicle or driver at the same time. Overlaps are allowed; the planner is
-/// told about them before saving and decides. Intervals are half-open, so a ride may start when the last one ends.
+/// Finds other rides that need the same vehicle or driver at the same time, and the times a vehicle is blocked (F19).
+/// Overlaps are allowed; the planner is told about them before saving and decides. Intervals are half-open, so a ride
+/// may start when the last one ends.
 /// </summary>
 public sealed class RideConflictService(AppDbContext db, SystemSettingsService settings)
 {
     public const string Vehicle = "Fahrzeug";
     public const string Driver = "Fahrer";
     public const string Seats = "Plätze";
+    public const string Blocked = "Sperrzeit";
 
     public async Task<List<RideOverlapDto>> FindAsync(
         FahrtMetaDto ride, int initiativeId, int? ignoreRideId, bool isRental,
@@ -33,9 +35,66 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         var vehicleId = ride.FahrzeugId.Value;
         var driverId = isRental ? null : ride.FahrerId;
         var tour = isRental ? null : NormalizeTour(ride.Tour);
+        var others = await PlannedRidesAsync(initiativeId, ignoreRideId, vehicleId, driverId, ride.Startzeit, exclusiveEnd, defaultDurationMinutes);
+        var blocks = await db.Sperrzeiten.AsNoTracking()
+            .Where(block => block.FahrzeugId == vehicleId && block.Von < exclusiveEnd && block.Bis > ride.Startzeit)
+            .OrderBy(block => block.Von)
+            .ThenBy(block => block.Id)
+            .ToListAsync();
+
+        var overlaps = blocks
+            .Select(block => new RideOverlapDto(Blocked, $"Das Fahrzeug ist {Period(block.Von, block.Bis)} gesperrt: {block.Grund}", null, block.Von, block.Bis))
+            .ToList();
+        foreach (var other in others)
+        {
+            // One trip of the vehicle: the rides share it on purpose, as long as nobody else drives it meanwhile.
+            var isSameTour = tour is not null && !other.IsRental && other.VehicleId == vehicleId && other.Day.Date == ride.Datum.Date
+                && string.Equals(NormalizeTour(other.Tour), tour, StringComparison.OrdinalIgnoreCase);
+            var hasOtherDriver = driverId.HasValue && other.DriverId.HasValue && other.DriverId != driverId;
+
+            if (other.VehicleId == vehicleId && !(isSameTour && !hasOtherDriver))
+            {
+                overlaps.Add(new RideOverlapDto(Vehicle,
+                    isSameTour ? $"In derselben Tour ist {Period(other.Start, other.End)} ein anderer Fahrer eingeplant."
+                        : other.IsRental ? $"Das Fahrzeug ist {Period(other.Start, other.End)} vermietet."
+                        : $"Das Fahrzeug ist {Period(other.Start, other.End)} schon für eine andere Fahrt eingeplant.",
+                    other.Id, other.Start, other.End));
+            }
+            else if (driverId.HasValue && other.DriverId == driverId && !isSameTour)
+            {
+                overlaps.Add(new RideOverlapDto(Driver,
+                    $"Der Fahrer ist {Period(other.Start, other.End)} schon für eine andere Fahrt eingeplant.",
+                    other.Id, other.Start, other.End));
+            }
+        }
+
+        return overlaps;
+    }
+
+    /// <summary>
+    /// What is planned with the vehicle while it is to be blocked (F19) and is not over yet, one hint for each ride.
+    /// </summary>
+    public async Task<List<RideOverlapDto>> FindRidesInBlockAsync(Sperrzeit block)
+    {
+        var defaultDurationMinutes = (await settings.GetAsync()).DefaultRideDurationMinutes;
+        var localNow = RideTimes.LocalNow();
+        return [.. (await PlannedRidesAsync(block.InitiativeId, null, block.FahrzeugId, null, block.Von, block.Bis, defaultDurationMinutes))
+            .Where(ride => ride.End > localNow)
+            .Select(ride => new RideOverlapDto(Vehicle,
+                $"{(ride.IsRental ? "Vermietung" : "Fahrt")} „{ride.Title}“ {Period(ride.Start, ride.End)}",
+                ride.Id, ride.Start, ride.End))];
+    }
+
+    private sealed record PlannedRide(
+        int Id, string Title, DateTime Day, int? VehicleId, int? DriverId, bool IsRental, string? Tour, DateTime Start, DateTime End);
+
+    // The rides that need the vehicle or the driver between the two times, with their planned end.
+    private async Task<List<PlannedRide>> PlannedRidesAsync(
+        int initiativeId, int? ignoreRideId, int vehicleId, int? driverId, DateTime start, DateTime exclusiveEnd, int defaultDurationMinutes)
+    {
         // Every time of a ride lies before the end of the day after its date, so older rides without an end
         // cannot reach this one. The exact planned end needs the passengers and is checked below.
-        var earliestOpenStart = ride.Startzeit.Date.AddDays(-3);
+        var earliestOpenStart = start.Date.AddDays(-3);
         var candidates = await db.Fahrten.AsNoTracking()
             .Where(f =>
                 f.InitiativeId == initiativeId &&
@@ -48,9 +107,9 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
                 f.Status != "Entwurf" && f.Status != "Draft" &&
                 (f.FahrzeugId == vehicleId || (driverId.HasValue && f.FahrerId == driverId.Value)) &&
                 f.Startzeit < exclusiveEnd &&
-                ((f.Endzeit != null && f.Endzeit > ride.Startzeit) ||
+                ((f.Endzeit != null && f.Endzeit > start) ||
                  (f.Endzeit == null && (f.Fahrttyp.ToLower() == "vermietung" || f.Fahrttyp.ToLower() == "rental") &&
-                    (f.DatumBis ?? f.Startzeit) >= ride.Startzeit.Date) ||
+                    (f.DatumBis ?? f.Startzeit) >= start.Date) ||
                  (f.Endzeit == null && f.Fahrttyp.ToLower() != "vermietung" && f.Fahrttyp.ToLower() != "rental" &&
                     f.Startzeit >= earliestOpenStart)))
             .OrderBy(f => f.Startzeit)
@@ -58,6 +117,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
             .Select(f => new
             {
                 f.Id,
+                f.Titel,
                 f.Datum,
                 f.FahrzeugId,
                 f.FahrerId,
@@ -70,40 +130,18 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
             })
             .ToListAsync();
 
-        var overlaps = new List<RideOverlapDto>();
-        foreach (var other in candidates)
-        {
-            var otherIsRental = IsRental(other.Fahrttyp);
-            // A rental without a clock end still occupies the last rental day.
-            var otherEnd = other.Endzeit ?? (otherIsRental
-                ? RideTimes.EndOfDay(other.DatumBis ?? other.Startzeit)
-                : RideTimes.PlannedEnd(other.Startzeit, null,
-                    other.Legs.Select(t => new RideLegTimes(t.Startzeit, t.Terminzeit, t.Endzeit)), defaultDurationMinutes));
-            if (otherEnd <= ride.Startzeit)
-                continue;
-
-            // One trip of the vehicle: the rides share it on purpose, as long as nobody else drives it meanwhile.
-            var isSameTour = tour is not null && !otherIsRental && other.FahrzeugId == vehicleId && other.Datum.Date == ride.Datum.Date
-                && string.Equals(NormalizeTour(other.Tour), tour, StringComparison.OrdinalIgnoreCase);
-            var hasOtherDriver = driverId.HasValue && other.FahrerId.HasValue && other.FahrerId != driverId;
-
-            if (other.FahrzeugId == vehicleId && !(isSameTour && !hasOtherDriver))
+        return [.. candidates
+            .Select(f =>
             {
-                overlaps.Add(new RideOverlapDto(Vehicle,
-                    isSameTour ? $"In derselben Tour ist {Period(other.Startzeit, otherEnd)} ein anderer Fahrer eingeplant."
-                        : otherIsRental ? $"Das Fahrzeug ist {Period(other.Startzeit, otherEnd)} vermietet."
-                        : $"Das Fahrzeug ist {Period(other.Startzeit, otherEnd)} schon für eine andere Fahrt eingeplant.",
-                    other.Id, other.Startzeit, otherEnd));
-            }
-            else if (driverId.HasValue && other.FahrerId == driverId && !isSameTour)
-            {
-                overlaps.Add(new RideOverlapDto(Driver,
-                    $"Der Fahrer ist {Period(other.Startzeit, otherEnd)} schon für eine andere Fahrt eingeplant.",
-                    other.Id, other.Startzeit, otherEnd));
-            }
-        }
-
-        return overlaps;
+                var isRental = IsRental(f.Fahrttyp);
+                // A rental without a clock end still occupies the last rental day.
+                var end = f.Endzeit ?? (isRental
+                    ? RideTimes.EndOfDay(f.DatumBis ?? f.Startzeit)
+                    : RideTimes.PlannedEnd(f.Startzeit, null,
+                        f.Legs.Select(t => new RideLegTimes(t.Startzeit, t.Terminzeit, t.Endzeit)), defaultDurationMinutes));
+                return new PlannedRide(f.Id, f.Titel, f.Datum, f.FahrzeugId, f.FahrerId, isRental, f.Tour, f.Startzeit, end);
+            })
+            .Where(ride => ride.End > start)];
     }
 
     /// <summary>
@@ -202,6 +240,9 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         // A rental over a ride is no rental of the vehicle, so "taken" fits every case.
         if (overlaps.Any(overlap => overlap.Art == Vehicle))
             return "Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.";
+
+        if (overlaps.Any(overlap => overlap.Art == Blocked))
+            return "Das ausgewählte Fahrzeug ist in diesem Zeitraum gesperrt.";
 
         if (overlaps.All(overlap => overlap.Art == Seats))
             return "In der Tour sind zeitweise mehr Plätze belegt, als das Fahrzeug hat.";

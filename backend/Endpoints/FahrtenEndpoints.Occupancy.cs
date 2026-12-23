@@ -49,6 +49,14 @@ public static partial class FahrtenEndpoints
                     Legs = ride.Teilstrecken.Select(segment => new { segment.Startzeit, segment.Terminzeit, segment.Endzeit }).ToList()
                 })
                 .ToListAsync();
+            // A blocked vehicle is taken for a guest like any other, without the reason (F19).
+            var blocks = await db.Sperrzeiten
+                .AsNoTracking()
+                .Where(block => block.Von < period.End && block.Bis > period.Start)
+                .OrderBy(block => block.Von)
+                .ThenBy(block => block.Id)
+                .Select(block => new FahrzeugBelegungDto(block.FahrzeugId, block.Von, block.Bis))
+                .ToListAsync();
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
 
             return Results.Ok(rides
@@ -62,7 +70,8 @@ public static partial class FahrtenEndpoints
                             ? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit)
                             : RideTimes.PlannedEnd(ride.Startzeit, null, ride.Legs.Select(segment =>
                                 new RideLegTimes(segment.Startzeit, segment.Terminzeit, segment.Endzeit)), defaultDuration)))
-                .Where(entry => entry.Bis > period.Start));
+                .Where(entry => entry.Bis > period.Start)
+                .Concat(blocks));
         })
         .RequireAuthorization();
     }

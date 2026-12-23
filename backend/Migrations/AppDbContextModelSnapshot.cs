@@ -1147,6 +1147,40 @@ namespace BuergerbusAPI.Migrations
                     b.ToTable("SitePages");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.Sperrzeit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Bis")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("FahrzeugId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Grund")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Von")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InitiativeId");
+
+                    b.HasIndex("FahrzeugId", "Von");
+
+                    b.ToTable("Sperrzeiten", (string)null);
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.SystemSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -1578,6 +1612,25 @@ namespace BuergerbusAPI.Migrations
 
                     b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
                         .WithMany("Schaeden")
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Fahrzeug");
+
+                    b.Navigation("Initiative");
+                });
+
+            modelBuilder.Entity("BuergerbusAPI.Models.Sperrzeit", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Fahrzeug", "Fahrzeug")
+                        .WithMany()
+                        .HasForeignKey("FahrzeugId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
+                        .WithMany()
                         .HasForeignKey("InitiativeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

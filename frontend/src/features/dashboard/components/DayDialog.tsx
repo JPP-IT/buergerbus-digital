@@ -3,8 +3,11 @@ import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-re
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
+import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
+import { findBlocks, getPeriodOfRide, type BlockOfDay } from "../../vehicles/blockedPeriods";
+import { BlockedVehiclesOfDay } from "../../vehicles/components/BlockedVehiclesOfDay";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
 import {
   formatReturnTrip,
@@ -161,6 +164,9 @@ type DayDialogProps = {
   currentDriverDisplayName: string;
   // To tell the driver which bus the ride takes.
   fahrzeugListe: Fahrzeug[];
+  // When a vehicle is not available, and which ones on this day (F19).
+  blockedPeriods: BlockedPeriod[];
+  dayBlocks: BlockOfDay[];
 
   closeDayDialog: () => void;
   openRideDialogForSelection: () => void;
@@ -196,6 +202,8 @@ export function DayDialog({
   collapsedDriverRideIds,
   currentDriverDisplayName,
   fahrzeugListe,
+  blockedPeriods,
+  dayBlocks,
   closeDayDialog,
   openRideDialogForSelection,
   openEditRideDialog,
@@ -364,6 +372,10 @@ export function DayDialog({
     cancelDeleteRide();
   }
 
+  // A ride that is over has been driven.
+  const isVehicleBlocked = (ride: CalendarRide) =>
+    ride.status !== "completed" && findBlocks(blockedPeriods, ride.fahrzeugId, getPeriodOfRide(ride)).length > 0;
+
   const checkedPassengers = ridePendingDelete && describeCheckedPassengers(ridePendingDelete.passengers);
 
   return (
@@ -482,8 +494,9 @@ export function DayDialog({
         ) : null}
 
         <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
+          <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3" />
           {selectedDayRides.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-center text-slate-400">
+            <div className={`flex items-center justify-center text-center text-slate-400 ${dayBlocks.length > 0 ? "min-h-40" : "h-full"}`}>
               <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
                 {ridesNotice ?? "Keine Fahrten an diesem Tag"}
               </p>
@@ -534,7 +547,7 @@ export function DayDialog({
 
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:max-w-[55%] lg:justify-end">
                           <ReturnTripBadge ride={ride} />
-                          <RidePlanBadges ride={ride} />
+                          <RidePlanBadges ride={ride} isVehicleBlocked={isVehicleBlocked(ride)} />
                           <span
                             className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                           >
@@ -739,7 +752,7 @@ export function DayDialog({
                           </p>
                         </div>
                         <ReturnTripBadge ride={ride} />
-                        <RidePlanBadges ride={ride} />
+                        <RidePlanBadges ride={ride} isVehicleBlocked={isVehicleBlocked(ride)} />
                         <span
                           className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                         >

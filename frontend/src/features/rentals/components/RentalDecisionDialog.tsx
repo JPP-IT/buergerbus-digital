@@ -6,6 +6,9 @@ import { getFahrzeuge } from '../../../services/fahrzeugApi'
 import { acceptRentalRequest, rejectRentalRequest } from '../../../services/rentalRequestApi'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { RentalRequest } from '../../../types/RentalRequest'
+import { describeAvailability, toPeriod } from '../../vehicles/blockedPeriods'
+import { BlockedVehicleHint } from '../../vehicles/components/BlockedVehicleHint'
+import { useBlockedPeriods } from '../../vehicles/hooks/useBlockedPeriods'
 import { endOf, formatPeriod, isComplete, rentableVehicles, startOf, toRentalPeriod } from '../utils'
 import { Field, PeriodFields } from './PeriodFields'
 import { RentalDialog, RentalError } from './RentalDialog'
@@ -25,6 +28,8 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
   const [vehicles, setVehicles] = useState<Fahrzeug[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
+  // Without them the server still asks before it accepts.
+  const { blockedPeriods } = useBlockedPeriods(isAccepting)
   const [vehicleId, setVehicleId] = useState(request.fahrzeugId === null ? '' : String(request.fahrzeugId))
   const [period, setPeriod] = useState(() => toRentalPeriod(request.von, request.bis))
   const [answer, setAnswer] = useState('')
@@ -52,6 +57,12 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
 
   // The one asked for may have been taken out of service since.
   const vehicle = vehicles?.find((entry) => String(entry.id) === vehicleId)
+
+  const rentalTime = toPeriod(period.dateFrom, period.timeFrom, period.dateTo, period.timeTo)
+  const markOf = (id: number) => {
+    const availability = describeAvailability(blockedPeriods, id, rentalTime)
+    return availability ? `, ${availability}` : ''
+  }
 
   // What was said about the former vehicle or time does not count any more.
   function changePlan(change: () => void) {
@@ -109,7 +120,7 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
           </p>
           <div role="group" aria-label="Überschneidungen" tabIndex={0} className="mt-2 max-h-[20dvh] overflow-y-auto">
             <ul className="list-disc space-y-1 pl-5">
-              {overlap.overlaps.map((entry) => <li key={`${entry.fahrtId}-${entry.art}`}>{entry.hinweis}</li>)}
+              {overlap.overlaps.map((entry) => <li key={`${entry.fahrtId}-${entry.art}-${entry.startzeit}`}>{entry.hinweis}</li>)}
             </ul>
           </div>
         </div>
@@ -119,7 +130,7 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
       <p className="mt-1 text-sm text-slate-700">Angefragt: {formatPeriod(request.von, request.bis)}</p>
       <p className="mt-3 text-sm leading-6 text-slate-600">
         {isAccepting
-          ? 'Fahrzeug und Zeitraum kannst du vorher ändern. Danach steht die Vermietung im Kalender, das Fahrzeug ist genau für diese Zeit gesperrt und der Gast bekommt eine E-Mail.'
+          ? 'Fahrzeug und Zeitraum kannst du vorher ändern. Danach steht die Vermietung im Kalender, das Fahrzeug ist genau für diese Zeit belegt und der Gast bekommt eine E-Mail.'
           : 'Der Gast bekommt eine E-Mail. Eine kurze Begründung hilft ihm weiter.'}
       </p>
 
@@ -128,12 +139,13 @@ export function RentalDecisionDialog({ request, decision, onClose, onDecided, on
           <Field label="Fahrzeug" isRequired isWide>
             <select value={vehicle ? vehicleId : ''} onChange={(event) => changePlan(() => setVehicleId(event.target.value))} required className={ui.field}>
               <option value="">{vehicles === null && !loadError ? 'Fahrzeuge werden geladen …' : 'Fahrzeug auswählen'}</option>
-              {vehicles?.map((entry) => <option key={entry.id} value={entry.id}>{entry.bezeichnung} ({entry.kennzeichen}), {entry.kapazitaet} Plätze</option>)}
+              {vehicles?.map((entry) => <option key={entry.id} value={entry.id}>{entry.bezeichnung} ({entry.kennzeichen}), {entry.kapazitaet} Plätze{markOf(entry.id)}</option>)}
             </select>
           </Field>
           <PeriodFields period={period} now={new Date()} onChange={(changes) => changePlan(() => setPeriod((current) => ({ ...current, ...changes })))} />
         </div>
       ) : null}
+      {isAccepting ? <BlockedVehicleHint blocks={blockedPeriods} vehicleId={vehicle?.id ?? null} period={rentalTime} /> : null}
       {isAccepting && vehicle && request.personenzahl > vehicle.kapazitaet ? (
         <p role="status" className={`mt-3 rounded-xl border px-4 py-3 text-sm ${ui.attention}`}>
           Angefragt sind {request.personenzahl} Personen, das Fahrzeug hat {vehicle.kapazitaet} Fahrgastplätze.

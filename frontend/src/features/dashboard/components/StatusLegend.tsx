@@ -1,3 +1,4 @@
+import { Ban } from 'lucide-react'
 import { rideStatusLegend } from '../../../config/rideStatusConfig'
 
 export function StatusLegend() {
@@ -9,6 +10,10 @@ export function StatusLegend() {
           {status.label}
         </div>
       ))}
+      <div className="inline-flex items-center gap-2 text-sm text-slate-500">
+        <Ban className="h-4 w-4 shrink-0 text-amber-800" aria-hidden="true" />
+        Fahrzeug gesperrt
+      </div>
     </div>
   )
 }

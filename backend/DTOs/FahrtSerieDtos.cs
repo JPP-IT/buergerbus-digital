@@ -47,13 +47,13 @@ public record FahrtSerieDto(
 public record FahrtSerieGeloeschtDto(int Geloescht, int Behalten);
 
 /// <summary>
-/// Another ride that needs the same vehicle or driver at the same time. Termin is the date of the new ride it
-/// concerns, as a series has many.
+/// Another ride that needs the same vehicle or driver at the same time, or a time in which the vehicle is blocked.
+/// That one has no FahrtId. Termin is the date of the new ride it concerns, as a series has many.
 /// </summary>
 public record RideOverlapDto(
     string Art,
     string Hinweis,
-    int FahrtId,
+    int? FahrtId,
     DateTime Startzeit,
     DateTime Ende,
     DateTime? Termin = null);

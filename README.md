@@ -136,6 +136,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrzeuge bearbeiten
 * Fahrzeuge löschen
 * Fahrzeugstatus verwalten
+* Fahrzeuge für einen Zeitraum sperren
 
 ### Fahrtenverwaltung
 

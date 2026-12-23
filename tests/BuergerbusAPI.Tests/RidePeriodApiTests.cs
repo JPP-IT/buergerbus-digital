@@ -147,6 +147,25 @@ public sealed class RidePeriodApiTests(SeededApiFixture fixture) : RideApiTests(
             await ReadOccupiedFromAsync(vehicle, $"/api/v1/vehicles/occupancy?from={day:yyyy-MM-dd}"));
     }
 
+    [MariaDbFact]
+    public async Task ABlockedVehicleIsTakenOnlyOnTheDaysAskedFor()
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var day = NextMonth().AddDays(9);
+        await api.WithDbAsync(async db =>
+        {
+            foreach (var (from, to) in new[]
+            {
+                (day.AddDays(-3), day), (day.AddDays(-1), day.AddHours(1)), (day.AddHours(9), day.AddHours(12)), (day.AddDays(1), day.AddDays(2))
+            })
+                db.Sperrzeiten.Add(new Models.Sperrzeit { InitiativeId = api.Data.InitiativeA, FahrzeugId = vehicle, Von = from, Bis = to, Grund = "Testwerkstatt" });
+            return await db.SaveChangesAsync();
+        });
+
+        Assert.Equal([day.AddDays(-1), day.AddHours(9)], await ReadOccupiedFromAsync(vehicle, CalendarPaths.Occupancy(day)));
+        Assert.Equal([day.AddDays(-1), day.AddHours(9), day.AddDays(1)], await ReadOccupiedFromAsync(vehicle, $"/api/v1/vehicles/occupancy?from={day:yyyy-MM-dd}"));
+    }
+
     // The planned end of a ride without one comes from its passengers, so the server cannot leave it to the database.
     [MariaDbFact]
     public async Task ARideWithoutAnEndOccupiesTheVehicleAsLongAsItsPassengersNeed()
