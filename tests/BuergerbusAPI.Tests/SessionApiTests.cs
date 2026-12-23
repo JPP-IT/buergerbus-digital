@@ -236,6 +236,60 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         await ApiAssert.StatusAsync(HttpStatusCode.OK, renewed);
     }
 
+    // That takes no password, so the thirty days still count from the login.
+    [MariaDbTheory]
+    [InlineData(20, 10)]
+    [InlineData(31, 0)]
+    public async Task ChangingTheOwnRolesDoesNotExtendTheLogin(int daysOld, int daysLeft)
+    {
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+        await LogInEarlierAsync(id, daysOld);
+
+        using var changed = await laptop.PutAsJsonAsync($"/api/v1/users/{id}/roles", new UpdateRolesRequest([AuthUtils.AdminRole, AuthUtils.DisponentRole], null));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        Assert.Equal(daysLeft > 0, (await changed.Content.ReadFromJsonAsync<UserRolesDto>())!.NewToken is not null);
+        if (daysLeft > 0)
+            await AssertNewestSessionEndsAsync(id, daysLeft);
+        using var renewed = await laptop.PostAsync("/api/v1/auth/refresh", null);
+        await ApiAssert.StatusAsync(daysLeft > 0 ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, renewed);
+        if (daysLeft > 0)
+            await AssertNewestSessionEndsAsync(id, daysLeft);
+    }
+
+    // The change waits for another one. Meanwhile a second tab logs out, or a copied cookie ends all sessions.
+    [MariaDbTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangingTheOwnRolesDoesNotContinueALoginThatEndedMeanwhile(bool copiedCookie)
+    {
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+        var copied = await LoginAsync(email);
+        Assert.NotNull(await RenewAsync(copied));
+        await LetTimePassAsync(id, TimeSpan.FromSeconds(61));
+
+        using var changed = await api.WithDbAsync(async db =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
+            var waiting = laptop.PutAsJsonAsync($"/api/v1/users/{id}/roles", new UpdateRolesRequest([AuthUtils.AdminRole, AuthUtils.DisponentRole], null));
+            Assert.NotSame(waiting, await Task.WhenAny(waiting, Task.Delay(500)));
+            if (copiedCookie)
+                Assert.Null(await RenewAsync(copied));
+            else
+                using (var loggedOut = await laptop.PostAsync("/api/v1/auth/logout", null))
+                    await ApiAssert.StatusAsync(HttpStatusCode.NoContent, loggedOut);
+            await other.CommitAsync();
+            return await waiting;
+        });
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        Assert.Null((await changed.Content.ReadFromJsonAsync<UserRolesDto>())!.NewToken);
+        Assert.Equal(0, await OpenSessionsAsync(id));
+    }
+
     [MariaDbFact]
     public async Task SavingTheOwnRolesUnchangedStartsNoSecondLogin()
     {
@@ -327,13 +381,24 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
 
         Assert.Equal(daysLeft > 0, renewed is not null);
         if (renewed is not null)
-        {
-            var end = await api.WithDbAsync(db => db.RefreshSessions.Where(item => item.UserId == id).OrderByDescending(item => item.CreatedAtUtc).Select(item => item.ExpiresAtUtc).FirstAsync());
-            Assert.InRange(end, DateTime.UtcNow.AddDays(daysLeft).AddMinutes(-5), DateTime.UtcNow.AddDays(daysLeft));
-        }
+            await AssertNewestSessionEndsAsync(id, daysLeft);
 
         // The other devices have their own thirty days.
         Assert.NotNull(await RenewAsync(phone));
+    }
+
+    // The database returns times without a kind. The cookie would take them for the local time of the server.
+    [MariaDbFact]
+    public async Task TheEndOfALoginIsInUtc()
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var cookie = await LoginAsync(email);
+        await LogInEarlierAsync(id, 20);
+
+        var renewed = await api.WithScopeAsync(services => services.GetRequiredService<RefreshSessionService>().RotateAsync(cookie.Split('=', 2)[1]));
+
+        Assert.NotNull(renewed);
+        Assert.Equal(DateTimeKind.Utc, renewed.Value.New.ExpiresAtUtc.Kind);
     }
 
     [MariaDbTheory]
@@ -413,6 +478,16 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
 
     private Task<int> OpenSessionsAsync(int userId)
         => api.WithDbAsync(db => db.RefreshSessions.CountAsync(item => item.UserId == userId && item.RevokedAtUtc == null));
+
+    private Task<int> LogInEarlierAsync(int userId, int days)
+        => api.WithDbAsync(db => db.RefreshSessions.Where(item => item.UserId == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.CreatedAtUtc, item => item.CreatedAtUtc.AddDays(-days))));
+
+    private async Task AssertNewestSessionEndsAsync(int userId, int daysLeft)
+    {
+        var end = await api.WithDbAsync(db => db.RefreshSessions.Where(item => item.UserId == userId).OrderByDescending(item => item.CreatedAtUtc).Select(item => item.ExpiresAtUtc).FirstAsync());
+        Assert.InRange(end, DateTime.UtcNow.AddDays(daysLeft).AddMinutes(-5), DateTime.UtcNow.AddDays(daysLeft));
+    }
 
     private static async Task AssertProfileAsync(HttpStatusCode expected, params HttpClient[] clients)
     {

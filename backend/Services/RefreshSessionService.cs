@@ -7,8 +7,37 @@ public sealed class RefreshSessionService(AppDbContext db)
     // However often it is renewed. Otherwise a copied cookie would work forever.
     private static readonly TimeSpan LongestLogin = TimeSpan.FromDays(30);
 
+    // Only after the password was checked. Everything else goes on with a login, see ContinueAsync.
     public Task<(RefreshSession Session, string Token)> CreateAsync(Benutzer user, CancellationToken ct = default)
         => CreateAsync(user, null, DateTime.UtcNow.Add(LongestLogin), ct);
+
+    /// <summary>
+    /// Revokes all sessions of the user and goes on with the given login. It keeps its id, so it also ends when it would
+    /// have ended before. Returns null if there is no such login of the user or if it was already over, for example
+    /// after a logout at the same moment.
+    /// </summary>
+    public async Task<(RefreshSession Session, string Token)?> ContinueAsync(Benutzer user, Guid familyId, string reason, CancellationToken ct = default)
+    {
+        await using var transaction = await LockAccountAsync(user.Id, ct);
+
+        var now = DateTime.UtcNow;
+        var isOpen = await db.RefreshSessions.AnyAsync(x => x.UserId == user.Id && x.FamilyId == familyId && x.RevokedAtUtc == null && x.ExpiresAtUtc > now, ct);
+        await RevokeAllAsync(user.Id, reason, ct);
+
+        (RefreshSession Session, string Token)? continued = null;
+        if (isOpen && await FindEndOfLoginAsync(user.Id, familyId, ct) is { } endOfLogin && endOfLogin > now)
+            continued = await CreateAsync(user, familyId, endOfLogin, ct);
+        await transaction.CommitAsync(ct);
+        return continued;
+    }
+
+    // The first session stays stored long enough, see RetentionCleanupService.
+    private async Task<DateTime?> FindEndOfLoginAsync(int userId, Guid familyId, CancellationToken ct)
+    {
+        var start = await db.RefreshSessions.Where(x => x.UserId == userId && x.FamilyId == familyId).MinAsync(x => (DateTime?)x.CreatedAtUtc, ct);
+        // The database returns it without a kind, and the cookie would take that for the local time of the server.
+        return start is { } value ? DateTime.SpecifyKind(value, DateTimeKind.Utc).Add(LongestLogin) : null;
+    }
 
     // Starts a login, or continues the one with the given id.
     private async Task<(RefreshSession Session, string Token)> CreateAsync(Benutzer user, Guid? familyId, DateTime endOfLogin, CancellationToken ct)
@@ -42,15 +71,18 @@ public sealed class RefreshSessionService(AppDbContext db)
         return rotated;
     }
 
-    // Renewing and logging out wait for each other here. Otherwise a renewal that has already read the session
-    // would continue it after the logout.
     private async Task<IDbContextTransaction?> LockAccountOfAsync(string? token, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(token)) return null;
 
         var userId = await db.RefreshSessions.Where(x => x.TokenHash == Hash(token)).Select(x => (int?)x.UserId).FirstOrDefaultAsync(ct);
-        if (userId is null) return null;
+        return userId is null ? null : await LockAccountAsync(userId.Value, ct);
+    }
 
+    // Renewing, continuing and logging out wait for each other here. Otherwise a renewal that has already read the
+    // session would continue it after the logout.
+    private async Task<IDbContextTransaction> LockAccountAsync(int userId, CancellationToken ct)
+    {
         var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {userId} FOR UPDATE", ct);
         return transaction;
@@ -78,8 +110,7 @@ public sealed class RefreshSessionService(AppDbContext db)
             if (await FindReplacementAsync(old, ct) is null) return null;
         }
 
-        // The first session stays stored long enough, see RetentionCleanupService.
-        var endOfLogin = (await db.RefreshSessions.Where(x => x.FamilyId == old.FamilyId).MinAsync(x => x.CreatedAtUtc, ct)).Add(LongestLogin);
+        var endOfLogin = await FindEndOfLoginAsync(old.UserId, old.FamilyId, ct) ?? DateTime.MinValue;
         var user = old.Benutzer;
         if (user is null || old.ExpiresAtUtc <= DateTime.UtcNow || endOfLogin <= DateTime.UtcNow || !user.Aktiv || old.AuthVersion != user.AuthVersion)
         {

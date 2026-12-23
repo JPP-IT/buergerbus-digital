@@ -16,7 +16,7 @@ Abmelden beendet diese Anmeldung samt allen ihren Tokens, auch in anderen Tabs. 
 angemeldet. Erreicht das Abmelden den Server nicht, steht das auf der Anmeldeseite. Der Browser meldet
 sich dann nicht über das Cookie wieder an und holt das Abmelden beim nächsten Laden oder vor der nächsten
 Anmeldung nach. Erneuern und Abmelden warten am Konto aufeinander (`RefreshSessionService`), damit ein
-gleichzeitig ladender Tab die Sitzung nicht fortsetzt.
+gleichzeitig ladender Tab die Sitzung nicht fortsetzt. Das gilt auch, wenn jemand gerade die eigene Rolle ändert.
 
 Alle Tabs eines Browsers teilen sich das Cookie und damit eine Anmeldung:
 

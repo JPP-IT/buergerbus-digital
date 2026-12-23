@@ -84,7 +84,7 @@ public static partial class FahrtenEndpoints
         // a later time is planned anew.
         var localNow = RideTimes.LocalNow();
         var published = existing is null || IsDraft(existing.Status) || IsCancelledRideStatus(existing.Status)
-            || (meta.Startzeit > localNow && PlannedEndOf(existing, defaultDurationMinutes) <= localNow) ? null : existing;
+            || (meta.Startzeit > localNow && EndOf(existing, defaultDurationMinutes) <= localNow) ? null : existing;
         var isSameVehicle = published is not null && published.FahrzeugId == meta.FahrzeugId;
         var isSameDriver = published is not null && published.FahrerId == meta.FahrerId;
 
