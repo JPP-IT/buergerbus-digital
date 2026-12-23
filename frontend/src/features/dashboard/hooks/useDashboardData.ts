@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -20,9 +21,12 @@ import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Initiative } from "../../../types/Initiative";
 import type { CalendarRide } from "../../../types/DashboardRide";
+import type { CalendarPeriod } from "../utils/calendarViewUtils";
 
 type UseDashboardDataParams = {
   selectedInitiativeId: number | null;
+  // The days on the screen. Only their rides are loaded.
+  visiblePeriod: CalendarPeriod;
   canManageInitiatives: boolean;
   canManagePassengers: boolean;
   canViewRides: boolean;
@@ -36,10 +40,20 @@ type UseDashboardDataResult = {
   fahrzeugListe: Fahrzeug[];
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
-  isDashboardHydrated: boolean;
+  // The rides of the days on the screen are still on their way. Until then the calendar shows those it already has.
+  isLoadingRides: boolean;
+  // When the server answered with the rides on the screen.
+  ridesLoadedAt: Date | null;
   ridesError: string | null;
   reloadFahrten: () => Promise<void>;
 };
+
+// What the calendar shows. Every change of it is a new object, also back to days that were shown before.
+type RidesView = CalendarPeriod & { initiativeId: number | null };
+
+type LoadedRides = { view: RidesView | null; rides: CalendarRide[]; at: Date | null };
+
+const NO_RIDES: CalendarRide[] = [];
 
 function mapRidesToCalendarRides(
   rides: BackendFahrtDto[],
@@ -50,35 +64,37 @@ function mapRidesToCalendarRides(
 
 export function useDashboardData({
   selectedInitiativeId,
+  visiblePeriod: { from, to },
   canManageInitiatives,
   canManagePassengers,
   canViewRides,
   canViewDrivers,
 }: UseDashboardDataParams): UseDashboardDataResult {
-  const [calendarRides, setCalendarRides] = useState<CalendarRide[]>([]);
+  const [loaded, setLoaded] = useState<LoadedRides>({ view: null, rides: NO_RIDES, at: null });
+  const [failure, setFailure] = useState<{ view: RidesView; message: string } | null>(null);
   const [knownGuests, setKnownGuests] = useState<Fahrgast[]>([]);
   const [fahrerListe, setFahrerListe] = useState<FahrerListItem[]>([]);
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
   const [initiativeListe, setInitiativeListe] = useState<Initiative[]>([]);
-  const [isDashboardHydrated, setIsDashboardHydrated] = useState(false);
-  const [ridesError, setRidesError] = useState<string | null>(null);
+
+  const canLoadRides = canViewRides && !(canManageInitiatives && selectedInitiativeId == null);
+  const view = useMemo<RidesView | null>(
+    () => (canLoadRides ? { initiativeId: selectedInitiativeId, from, to } : null),
+    [canLoadRides, selectedInitiativeId, from, to],
+  );
 
   const fahrerListeRef = useRef<FahrerListItem[]>([]);
   const fahrerLoadPromiseRef = useRef<Promise<FahrerListItem[]> | null>(null);
   // Several ticks in a row load the rides several times: an older answer that arrives last is dropped, otherwise
-  // it would take back the newer tick on the screen. So are the rides of an initiative chosen before.
+  // it would take back the newer tick on the screen. So are the rides of days or an initiative chosen before.
   const reloadCount = useRef(0);
   const shownReload = useRef(0);
-  const shownInitiativeId = useRef(selectedInitiativeId);
+  const shownView = useRef(view);
   const runningReloads = useRef(0);
 
   useEffect(() => {
     fahrerListeRef.current = fahrerListe;
   }, [fahrerListe]);
-
-  useEffect(() => {
-    shownInitiativeId.current = selectedInitiativeId;
-  }, [selectedInitiativeId]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -118,52 +134,54 @@ export function useDashboardData({
     };
   }, [canManageInitiatives, canViewDrivers, selectedInitiativeId]);
 
-  useEffect(() => {
-    let isCancelled = false;
-
-    async function hydrateRides() {
-      try {
-        setIsDashboardHydrated(false);
-        setCalendarRides([]);
-        setRidesError(null);
-
-        if (!canViewRides || (canManageInitiatives && selectedInitiativeId == null)) {
-          setIsDashboardHydrated(true);
-          return;
-        }
-
-        if (fahrerLoadPromiseRef.current) {
-          await fahrerLoadPromiseRef.current.catch(() => undefined);
-        }
-
-        const data = await getFahrten(selectedInitiativeId);
-
-        if (!isCancelled) {
-          setCalendarRides(
-            mapRidesToCalendarRides(data, fahrerListeRef.current),
-          );
-          setIsDashboardHydrated(true);
-        }
-      } catch (error) {
-        if (!isCancelled) {
-          setCalendarRides([]);
-          // An empty calendar would look as if nothing were planned.
-          setRidesError(
-            error instanceof Error
-              ? error.message
-              : "Die Fahrten konnten nicht geladen werden.",
-          );
-          setIsDashboardHydrated(true);
-        }
-      }
+  // Loads the rides of what is on the screen now, not of what was there when the action began: saving a ride can
+  // take the calendar to another month.
+  const reloadFahrten = useCallback(async () => {
+    const shown = shownView.current;
+    if (!shown) {
+      return;
     }
 
-    void hydrateRides();
+    const reload = ++reloadCount.current;
+    const isOutdated = () => reload < shownReload.current || shown !== shownView.current;
+    if (fahrerLoadPromiseRef.current) {
+      await fahrerLoadPromiseRef.current.catch(() => undefined);
+    }
+    // Who pages through the months quickly only loads the one they stop at.
+    if (isOutdated()) {
+      return;
+    }
 
-    return () => {
-      isCancelled = true;
-    };
-  }, [canManageInitiatives, canViewRides, selectedInitiativeId]);
+    runningReloads.current += 1;
+    try {
+      const data = await getFahrten(shown, shown.initiativeId);
+      if (isOutdated()) {
+        return;
+      }
+
+      shownReload.current = reload;
+      setLoaded({ view: shown, rides: mapRidesToCalendarRides(data, fahrerListeRef.current), at: new Date() });
+    } catch (error) {
+      // The failure of an outdated reload says nothing about what is on the screen.
+      if (isOutdated()) {
+        return;
+      }
+
+      setFailure({
+        view: shown,
+        message: error instanceof Error ? error.message : "Die Fahrten konnten nicht geladen werden.",
+      });
+      throw error;
+    } finally {
+      runningReloads.current -= 1;
+    }
+  }, []);
+
+  // After the effect that loads the drivers, because the rides wait for their names.
+  useEffect(() => {
+    shownView.current = view;
+    void reloadFahrten().catch(() => undefined);
+  }, [reloadFahrten, view]);
 
   useEffect(() => {
     if (!canManageInitiatives) {
@@ -251,54 +269,37 @@ export function useDashboardData({
     };
   }, []);
 
-  const reloadFahrten = useCallback(async () => {
-    const reload = ++reloadCount.current;
-    if (fahrerLoadPromiseRef.current) {
-      await fahrerLoadPromiseRef.current.catch(() => undefined);
-    }
-
-    const isOutdated = () =>
-      reload < shownReload.current || selectedInitiativeId !== shownInitiativeId.current;
-    runningReloads.current += 1;
-    // The failure of an outdated reload says nothing about what is on the screen.
-    const data = await getFahrten(selectedInitiativeId).catch((error: unknown) => {
-      if (isOutdated()) return null;
-      throw error;
-    }).finally(() => {
-      runningReloads.current -= 1;
-    });
-    if (data === null || isOutdated()) {
-      return;
-    }
-
-    shownReload.current = reload;
-    setCalendarRides(mapRidesToCalendarRides(data, fahrerListeRef.current));
-    setRidesError(null);
-  }, [selectedInitiativeId]);
-
   // A single ride as the server has just answered it is newer than a reload still on its way. That one is dropped,
   // and asked for again because of the other rides.
   const changeCalendarRides = useCallback((change: SetStateAction<CalendarRide[]>) => {
     // Saved before another initiative was selected.
-    if (selectedInitiativeId !== shownInitiativeId.current) {
+    if (selectedInitiativeId !== shownView.current?.initiativeId) {
       return;
     }
 
-    setCalendarRides(change);
+    setLoaded((current) => ({ ...current, rides: typeof change === "function" ? change(current.rides) : change }));
     if (runningReloads.current > 0) {
       shownReload.current = reloadCount.current + 1;
       void reloadFahrten().catch(() => undefined);
     }
   }, [reloadFahrten, selectedInitiativeId]);
 
+  const isLoaded = view !== null && loaded.view === view;
+  // A failed reload of days that are on the screen leaves them there, the action that asked for it says so.
+  const ridesError = !isLoaded && failure !== null && failure.view === view ? failure.message : null;
+  // Rides of the days before stay while the next ones load, never those of another initiative. After an error none
+  // are left: next to days without any, they would look like the whole plan.
+  const isSameInitiative = view !== null && loaded.view?.initiativeId === view.initiativeId;
+
   return {
-    calendarRides,
+    calendarRides: isSameInitiative && ridesError === null ? loaded.rides : NO_RIDES,
     setCalendarRides: changeCalendarRides,
     fahrerListe,
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    isDashboardHydrated,
+    isLoadingRides: view !== null && !isLoaded && ridesError === null,
+    ridesLoadedAt: isLoaded ? loaded.at : null,
     ridesError,
     reloadFahrten,
   };

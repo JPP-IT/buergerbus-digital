@@ -94,11 +94,13 @@ public static partial class FahrtenEndpoints
             await db.SaveChangesAsync();
             AddRentalRequestEntry(audit, "Created", userId, rentalRequest);
             await db.SaveChangesAsync();
+            // After the commit the request can be gone, together with its initiative.
+            var added = await ToRentalRequestDtoAsync(db, rentalRequest.Id, forPlanning: false);
             await transaction.CommitAsync();
 
             await SendQuietlyAsync(loggers, rentalRequest, () => mails.SendRentalRequestReceivedEmailsAsync(rentalRequest, VehicleName(vehicle)));
 
-            return Results.Ok(await ToRentalRequestDtoAsync(db, rentalRequest.Id, forPlanning: false));
+            return Results.Ok(added);
         })
         .RequireAuthorization();
 
@@ -190,7 +192,9 @@ public static partial class FahrtenEndpoints
             }
 
             await SendDecisionQuietlyAsync(db, loggers, mails, rentalRequest, asked == (from, to) ? null : RideConflictService.Period(asked.Von, asked.Bis));
-            return Results.Ok(await ToRentalRequestDtoAsync(db, id, forPlanning: true));
+            // It was stored, but by now the initiative can have been deleted with everything that belongs to it.
+            var accepted = await ToRentalRequestDtosAsync(db, db.Mietanfragen.Where(item => item.Id == id), forPlanning: true);
+            return accepted.Count > 0 ? Results.Ok(accepted[0]) : Results.NotFound(RentalRequestNotFound);
         })
         .RequireAuthorization();
 
@@ -224,10 +228,11 @@ public static partial class FahrtenEndpoints
             Decide(rentalRequest, MietanfrageStatus.Abgelehnt, request.Antwort, userId);
             AddRentalRequestEntry(audit, "Rejected", userId, rentalRequest);
             await db.SaveChangesAsync();
+            var rejected = await ToRentalRequestDtoAsync(db, id, forPlanning: true);
             await transaction.CommitAsync();
 
             await SendDecisionQuietlyAsync(db, loggers, mails, rentalRequest);
-            return Results.Ok(await ToRentalRequestDtoAsync(db, id, forPlanning: true));
+            return Results.Ok(rejected);
         })
         .RequireAuthorization();
     }

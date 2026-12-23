@@ -84,7 +84,7 @@ public sealed class RideInputApiTests(SeededApiFixture fixture) : RideApiTests(f
         var everything = await api.WithDbAsync(async db => await db.Fahrten.CountAsync() + await db.Teilstrecken.CountAsync());
         using var rows = new RowsPerQuery(await api.WithDbAsync(db => Task.FromResult(db.Database.GetDbConnection().Database)));
 
-        var list = (await dispatcher.GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides"))!;
+        var list = (await dispatcher.GetFromJsonAsync<List<FahrtenDto>>(CalendarPaths.Rides(ride.Datum)))!;
         var single = await ReadRideAsync(ride.Id);
 
         Assert.Equal(60, single.Teilnehmer.Count);

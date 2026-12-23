@@ -19,7 +19,7 @@ export default defineConfig({
   // Invitations are sent every ten seconds, and most scenarios wait for one of them.
   timeout: 90_000,
   expect: { timeout: 10_000 },
-  reporter: process.env.CI ? [['list'], ['github']] : 'list',
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: frontendUrl,
     // A click that waits for longer names its line; otherwise only the whole test would run out of time.

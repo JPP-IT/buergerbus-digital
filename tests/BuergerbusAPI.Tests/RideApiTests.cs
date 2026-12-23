@@ -135,6 +135,17 @@ public abstract class RideApiTests(SeededApiFixture fixture) : IClassFixture<See
         return passenger.Id;
     });
 
+    // Each of them once, with what the log also says about somebody added under /api/v1/passengers.
+    protected async Task AssertAddedInTheLogAsync(IEnumerable<int?> regulars)
+    {
+        var ids = regulars.Select(id => id!.Value.ToString()).Distinct().Order().ToList();
+        var userId = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == TestAccounts.DisponentA.Email).Select(user => user.Id).SingleAsync());
+        var entries = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking().Where(entry => entry.EntityType == "Passenger" && ids.Contains(entry.EntityId!)).ToListAsync());
+        Assert.Equal(ids, entries.Select(entry => entry.EntityId!).Order());
+        Assert.All(entries, entry => Assert.Equal(("Created", "Success", (int?)userId, (int?)api.Data.InitiativeA, null),
+            (entry.Action, entry.Result, entry.UserId, entry.InitiativeId, entry.MetadataJson)));
+    }
+
     // Sends the requests while something else has begun but is not finished, and goes on with that as soon as they wait.
     protected async Task<List<HttpStatusCode>> DuringAsync(Func<AppDbContext, Task> begin, Func<HttpClient, Task<HttpResponseMessage>[]> send, Func<AppDbContext, Task>? goOn = null)
     {

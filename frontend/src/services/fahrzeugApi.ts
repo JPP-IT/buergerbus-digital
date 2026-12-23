@@ -3,6 +3,7 @@ import { apiFetch } from './httpClient'
 import type { Fahrzeug } from '../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../types/FahrzeugBelegung'
 import { readErrorMessage } from './errorMessage'
+import { NotFoundError } from './fahrtApi'
 
 export type CreateFahrzeugRequest = {
   kennzeichen: string
@@ -43,8 +44,10 @@ export async function getFahrzeuge(userId?: number): Promise<Fahrzeug[]> {
   return parseResponse<Fahrzeug[]>(response, 'Fahrzeugdaten konnten nicht geladen werden.')
 }
 
-export async function getFahrzeugBelegung(): Promise<FahrzeugBelegung[]> {
-  const response = await apiFetch(`${API_BASE_URL}/api/v1/vehicles/occupancy`)
+/** The days as "YYYY-MM-DD", both included. Without the last one, everything from the first day on. */
+export async function getFahrzeugBelegung({ from, to }: { from: string; to?: string }): Promise<FahrzeugBelegung[]> {
+  const query = new URLSearchParams(to ? { from, to } : { from })
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/vehicles/occupancy?${query}`)
 
   return parseResponse<FahrzeugBelegung[]>(response, 'Die Belegung konnte nicht geladen werden.')
 }
@@ -95,6 +98,7 @@ export async function deleteFahrzeug(vehicleId: number, userId?: number): Promis
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error(await readErrorMessage(response, 'Das Fahrzeug konnte nicht gelöscht werden.'))
+    const message = await readErrorMessage(response, 'Das Fahrzeug konnte nicht gelöscht werden.')
+    throw response.status === 404 ? new NotFoundError(message) : new Error(message)
   }
 }

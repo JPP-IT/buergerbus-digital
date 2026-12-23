@@ -423,7 +423,8 @@ test.describe('F15 calendar and day plan', () => {
     await expectMobileLayout(page)
 
     await page.getByRole('button', { name: 'Tag', exact: true }).click()
-    await expect(page.getByRole('button', { name: new RegExp(OWN_RIDE) })).toBeVisible()
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
+    await expect(timeline.getByRole('button', { name: new RegExp(OWN_RIDE) })).toBeVisible()
     // The day opens shortly before the first ride (08:45), not at midnight.
     await expect(page.getByText('08:00', { exact: true })).toBeInViewport()
     await expect(page.getByText('01:00', { exact: true })).not.toBeInViewport()
@@ -547,6 +548,22 @@ test.describe('F19 blocked vehicles', () => {
     expect(api.blockedPeriods).toEqual([])
   })
 
+  test('the Tab key stays in the dialog of a vehicle, whatever tab is open', { tag: ['@F15', '@F19'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const dialog = await openBlockedPeriods(page)
+    const close = dialog.getByRole('button', { name: 'Dialog schließen' })
+
+    for (const tab of ['Stammdaten', 'Wartungen', 'Schäden', 'Sperrzeiten']) {
+      await dialog.getByRole('button', { name: tab, exact: true }).click()
+      await close.focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(close).not.toBeFocused()
+      await expect(dialog.locator(':focus')).toBeVisible()
+      await page.keyboard.press('Tab')
+      await expect(close).toBeFocused()
+    }
+  })
+
   test('rides planned with the vehicle are named before it is blocked', { tag: '@F19' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     const dialog = await openBlockedPeriods(page)
@@ -632,7 +649,7 @@ test.describe('F19 blocked vehicles', () => {
     await expectMobileLayout(page)
 
     // The day marks the rides that last until then or start later, at 12:15, 14:00 and 16:30, and no other one.
-    await page.getByRole('button', { name: new RegExp(OPEN_RIDE) }).click()
+    await page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: new RegExp(OPEN_RIDE) }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toContainText(vehicle)
     await expect(dialog.getByRole('article').filter({ hasText: 'Fahrzeug gesperrt' })).toHaveCount(3)
@@ -1044,6 +1061,24 @@ test.describe('F09 ride form and series', () => {
   })
 })
 
+test('the arrows for the order of the passengers are large enough for a finger', { tag: '@F07' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  await page.goto('/dashboard')
+  const day = await openToday(page)
+  await day.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) }).getByRole('button', { name: 'Bearbeiten' }).click()
+
+  const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+  const arrows = form.getByRole('button', { name: /^Fahrgast \d nach (oben|unten)$/ })
+  await expect(arrows).toHaveCount(4)
+  for (const arrow of await arrows.all()) {
+    const { width, height } = (await arrow.boundingBox())!
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+  }
+  // By touch dragging would scroll.
+  await expect(form.getByTestId('passenger-grip')).toHaveCount(2)
+  await expect(form.getByTestId('passenger-grip').first()).toBeHidden()
+})
+
 test.describe('F13 several people at work', () => {
   // A field with its label.
   const MIN_FORM_PX = 90
@@ -1413,7 +1448,7 @@ test.describe('F15 slow network and details', () => {
 
       const late = page.waitForResponse(response => slow === 'saving'
         ? response.url().includes('/completion')
-        : response.url().includes('/api/v1/rides?initiativeId=1'))
+        : new URL(response.url()).pathname === '/api/v1/rides' && response.url().includes('initiativeId=1'))
       held!()
       await settled(page, late)
       await expect(other).toBeVisible()
@@ -1761,7 +1796,7 @@ test.describe('F15 slow network and details', () => {
     await page.keyboard.press('Escape')
 
     await page.getByRole('button', { name: 'Tag', exact: true }).click()
-    const timeline = page.locator('[class~="max-h-[70vh]"]')
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
     await expect(timeline.getByText(early).first()).toBeVisible()
     // 48 px an hour, half an hour before seven.
     await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBe(6.5 * 48)
@@ -1783,7 +1818,7 @@ test.describe('F15 slow network and details', () => {
     await page.goto('/dashboard')
 
     await page.getByRole('button', { name: 'Tag', exact: true }).click()
-    const timeline = page.locator('[class~="max-h-[70vh]"]')
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
     await expect(timeline.getByText(rental).first()).toBeVisible()
     await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBe(0)
   })

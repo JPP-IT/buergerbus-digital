@@ -55,9 +55,16 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         return new UpdateFahrtSerieRequest(form.Fahrt, form.Teilnehmer, includeChanged);
     }
 
+    // As the calendar shows them. No series here is longer than a year.
     private async Task<List<FahrtenDto>> RidesOfSeriesAsync(int seriesId)
-        => [.. (await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides"))!
-            .Where(ride => ride.SerieId == seriesId).OrderBy(ride => ride.Datum)];
+    {
+        var first = await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.SerieId == seriesId).MinAsync(ride => (DateTime?)ride.Datum));
+        if (first is not { } day)
+            return [];
+
+        var rides = await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtenDto>>(CalendarPaths.Rides(day, day.AddDays(365)));
+        return [.. rides!.Where(ride => ride.SerieId == seriesId).OrderBy(ride => ride.Datum)];
+    }
 
     [MariaDbFact]
     public async Task AWeeklySeriesCreatesTheExpectedRides()
@@ -104,6 +111,13 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         var regulars = await api.WithDbAsync(db => db.Fahrgaeste.Where(passenger => passenger.Nachname == name).Select(passenger => passenger.Id).ToListAsync());
         var regular = Assert.Single(regulars);
         Assert.All(series.Fahrten, ride => Assert.Equal(regular, Assert.Single(ride.Teilnehmer).FahrgastId));
+        await AssertAddedInTheLogAsync([regular]);
+
+        // The same with somebody who comes along from the second date on.
+        var form = SeriesEdit(series.Fahrten[1]);
+        var changed = await ChangedSeriesAsync(series.Fahrten[1].Id, form with { Teilnehmer = [.. form.Teilnehmer, Guest("Bert", departure.AddDays(1).AddMinutes(5)) with { AlsStammgastSpeichern = true }] });
+        var added = Assert.Single(changed.Fahrten.Select(ride => ride.Teilnehmer.Single(passenger => passenger.Vorname == "Bert").FahrgastId).Distinct());
+        await AssertAddedInTheLogAsync([regular, added]);
     }
 
     [MariaDbFact]
@@ -894,7 +908,7 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
             new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2)));
         var ids = series.Fahrten.Select(ride => ride.Id).ToList();
 
-        var seen = (await (await api.ClientAsync(TestAccounts.FahrerA)).GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides"))!
+        var seen = (await (await api.ClientAsync(TestAccounts.FahrerA)).GetFromJsonAsync<List<FahrtenDto>>(CalendarPaths.Rides(departure, departure.AddDays(1))))!
             .Where(ride => ids.Contains(ride.Id)).ToList();
 
         Assert.Equal(2, seen.Count);

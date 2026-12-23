@@ -16,7 +16,9 @@ public static partial class FahrtenEndpoints
             HttpContext httpContext,
             AppDbContext db,
             SystemSettingsService settings,
-            int? initiativeId
+            int? initiativeId,
+            DateOnly? from,
+            DateOnly? to
         ) =>
         {
             var user = httpContext.User;
@@ -31,8 +33,14 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var query = BuildAccessFilteredQuery(db, user, initiativeId);
-            var fahrten = await query
+            if (CalendarPeriod.Read(from, to, out var period) is { } periodError)
+            {
+                return Results.BadRequest(periodError);
+            }
+
+            // Datum is the day a ride starts. A rental can go on for several days, it belongs to each of them.
+            var fahrten = await BuildAccessFilteredQuery(db, user, initiativeId)
+                .Where(f => f.Datum < period.End && (f.Datum >= period.Start || f.DatumBis >= period.Start))
                 .OrderBy(f => f.Datum)
                 .ThenBy(f => f.Startzeit)
                 .ThenBy(f => f.Id)

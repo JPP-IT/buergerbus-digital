@@ -21,7 +21,7 @@ Die Anwendung ermöglicht:
 * Verwaltung von Fahrern
 * Fahrzeugverwaltung
 * Rollen- und Benutzerverwaltung
-* Kalenderübersicht aller Fahrten
+* Kalenderübersicht aller Fahrten mit Tagesplan zum Drucken
 * Registrierung von Fahrern auf Fahrten
 * Benachrichtigungssystem
 * Sichere Authentifizierung und Rechteverwaltung
@@ -209,6 +209,9 @@ Mit einer vorhandenen `.env` bietet `./start.sh` im Terminal die Auswahl zum Sta
 
 - **Konfiguration bearbeiten.** `./start.sh --configure` öffnet eine Kopie der `.env` im Editor. Der Assistent verwendet `VISUAL`, dann `EDITOR`, anschließend `nano` oder `vi`. Nach dem Schließen prüft er den Entwurf und fragt vor dem Speichern. Dabei sichert er die bisherige Datei als `.env.backup.*`. Den Start der Container bestätigst du gesondert. Compose-Projekt und Umgebung bleiben der Installation zugeordnet. Zugangsdaten eines bestehenden Datenbank-Volumes bleiben erhalten.
 - **Datenbank sichern.** `./start.sh --backup` erstellt aus der laufenden MariaDB dieses Compose-Projekts eine komprimierte SQL-Sicherung in `backups/`. Der Befehl benötigt `gzip` und lässt die laufenden Dienste weiterarbeiten. Das Archiv enthält die Anwendungsdatenbank samt Daten und Schema und wird lokal mit restriktiven Dateirechten gespeichert. [MariaDB-Dokumentation zu `mariadb-dump`](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump)
+- **Sicherung einspielen.** `./start.sh --restore backups/<Datei>.sql.gz` ersetzt die Datenbank durch eine solche Sicherung und sichert den jetzigen Stand vorher.
+
+Aktualisieren, Zurückgehen und die Kurzprüfung nach einer Lieferung beschreibt [docs/betrieb.md](docs/betrieb.md), was sich geändert hat [CHANGELOG.md](CHANGELOG.md).
 
 Der Assistent ergänzt bei einem Start fehlende Werte nach Zustimmung. Bewahre `.env` zusammen mit den Datenbanksicherungen geschützt auf. Wenn ein bestehendes Datenbank-Volume seine Konfiguration verloren hat, stelle zuerst die ursprüngliche `.env` aus der Sicherung wieder her.
 
@@ -282,7 +285,7 @@ Für eine einzelne Prüfung genügt `/health/ready`, zum Beispiel einmal je Minu
 
 ### Umstieg einer bestehenden Installation
 
-Sichere die bestehende Datenbank und `.env`, und halte den bisherigen Compose-Projektnamen fest. Wenn sich der Verzeichnisname ändert oder du Compose bisher mit `-p` aufgerufen hast, trage den bisherigen Namen als `COMPOSE_PROJECT_NAME` ein. Vor einem Wechsel vom integrierten Nginx Proxy Manager zu Caddy deaktivierst du den Neustart des alten Proxy-Containers mit `docker update --restart=no <Containername>` und stoppst ihn mit `docker stop <Containername>`. Damit werden TCP 80/443 frei und die benannten Volumes bleiben erhalten.
+Halte den bisherigen Compose-Projektnamen fest. Wenn sich der Verzeichnisname ändert oder du Compose bisher mit `-p` aufgerufen hast, trage den bisherigen Namen als `COMPOSE_PROJECT_NAME` ein. Hole dann die neue Version, sichere mit deren `./start.sh --backup` die Datenbank, dazu die `.env`, und starte erst danach. Die Schritte stehen unter [Aktualisieren](docs/betrieb.md#aktualisieren). Vor einem Wechsel vom integrierten Nginx Proxy Manager zu Caddy deaktivierst du den Neustart des alten Proxy-Containers mit `docker update --restart=no <Containername>` und stoppst ihn mit `docker stop <Containername>`. Damit werden TCP 80/443 frei und die benannten Volumes bleiben erhalten.
 
 Übernimm `FRONTEND_URL`, `FRONTEND_ORIGIN`, `VITE_API_BASE_URL` und `CORS_ALLOWED_ORIGINS` passend zur öffentlichen Domain. Für neue Installationen erzeugt der Assistent diese zusammengehörigen Werte. Konfigurationsbeispiele liegen in `.env.example` und `.env.production.example`.
 
@@ -468,7 +471,7 @@ export BUERGERBUS_TEST_MARIADB_REQUIRED=true
 dotnet test backend/BuergerbusAPI.sln -c Release
 ```
 
-Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`. Außerdem baut sie die Container-Images für Backend und Frontend und schlägt fehl, wenn ein Paket eine bekannte Sicherheitslücke hat, im Frontend ab der Stufe hoch.
+Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`. Außerdem baut und startet sie die Container-Images für Backend und Frontend. Hat ein Paket im Backend eine bekannte Sicherheitslücke, schlägt der Bau fehl. Für das Frontend meldet das ein eigener Job `audit` ab der Stufe hoch, damit eine neu bekannte Lücke nicht jeden Pull Request aufhält.
 
 Neue Tests tragen die Nummer ihrer Anforderung. Alle Tests zu einer Anforderung, hier F01 (Einladung und Anmeldung):
 
@@ -491,7 +494,7 @@ cd frontend
 npm run test:ride-time
 ```
 
-Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesplan, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px.
+Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesdialog, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px.
 
 ```bash
 cd frontend
@@ -500,7 +503,7 @@ npm run test:mobile
 npm run test:mobile -- --project=smartphone
 ```
 
-Lesbarkeit und Kontraste (F20) prüft ein zweiter Satz Tests auf dem Smartphone (360 px) und am Bildschirm (1280 px), jeweils im hellen und im dunklen Design: Anmeldung mit falschem Passwort, „Passwort vergessen“, Monat, Woche und Tag, Tagesplan, das Formular einer neuen Fahrt, die eigene Fahrt mit Fahrgästen und die Profilseite. [axe-core](https://github.com/dequelabs/axe-core) prüft dabei die Regeln von WCAG 2.1 Stufe A und AA, die ein Browser selbst prüfen kann, mit einem Kontrast von mindestens 4,5 : 1 für jeden Text, auch für große Schrift. Text, dessen Kontrast axe nicht bestimmen kann, etwa auf einem Farbverlauf, gilt als Fehler. Dazu misst der Test die Schrift: Grundschrift 16 px, mindestens die Hälfte des sichtbaren Texts in 16 px oder größer, nichts unter 14 px.
+Lesbarkeit und Kontraste (F20) prüft ein zweiter Satz Tests auf dem Smartphone (360 px) und am Bildschirm (1280 px), jeweils im hellen und im dunklen Design: Anmeldung mit falschem Passwort, „Passwort vergessen“, Monat, Woche und Tag, Tagesdialog, das Formular einer neuen Fahrt, die eigene Fahrt mit Fahrgästen und die Profilseite. [axe-core](https://github.com/dequelabs/axe-core) prüft dabei die Regeln von WCAG 2.1 Stufe A und AA, die ein Browser selbst prüfen kann, mit einem Kontrast von mindestens 4,5 : 1 für jeden Text, auch für große Schrift. Text, dessen Kontrast axe nicht bestimmen kann, etwa auf einem Farbverlauf, gilt als Fehler. Dazu misst der Test die Schrift: Grundschrift 16 px, mindestens die Hälfte des sichtbaren Texts in 16 px oder größer, nichts unter 14 px.
 
 ```bash
 cd frontend
@@ -510,7 +513,14 @@ npm run test:e2e
 
 In Tailwind ist `text-sm` deshalb 16 px und `text-xs` 14 px (`@theme` in `src/index.css`). Der dunkle Modus setzt die hellen Hinweisfarben in `src/index.css` auf dunkle Flächen mit heller Schrift. Die Farben der Fahrtstatus in `src/config/rideStatusConfig.ts` sind so gewählt, dass weiße Schrift darauf 4,5 : 1 erreicht.
 
-`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen beide Sätze mit `npm run test:e2e` im Job `e2e`.
+Den Kalender (F10) prüft ein dritter Satz auf dem Smartphone und am Bildschirm: welche Tage Monat, Woche und Tag laden, der Tagesplan je Rolle und was auf dem Papier steht.
+
+```bash
+cd frontend
+npm run test:calendar
+```
+
+`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen alle Sätze mit `npm run test:e2e` im Job `e2e`.
 
 ## Abnahmeszenarien
 
@@ -541,11 +551,33 @@ npm run test:acceptance -- --project=desktop --grep @F08
 
 Die Tests bauen die Oberfläche und starten Backend und Oberfläche selbst, auf den Ports 5080 und 4174. Jeder Lauf legt eine eigene Datenbank `buergerbus_e2e_…` an, jeder Test darin eine eigene Initiative mit Disposition, Fahrer und Bus. Alle Personen sind erfunden, alle Adressen enden auf `@example.invalid`. Die Datenbanken bleiben für die Fehlersuche stehen und verschwinden mit dem Container. In der Pipeline laufen die Szenarien im Job `acceptance`, ohne Zugangsdaten und ohne fremde Server.
 
+Mit ihnen läuft `testdata.spec.ts`. Der Test ruft das Skript für die [Testdaten einer Testumgebung](docs/betrieb.md#testdaten) auf.
+
 Zum Schluss Postfach und Datenbank entfernen:
 
 ```bash
 docker rm -f buergerbus-test-mail buergerbus-test-db
 ```
+
+## Sicherung und Wiederherstellung
+
+`tests/start-restore.sh` sichert mit `start.sh` eine Wegwerf-Datenbank, spielt die Sicherung ein und prüft auch beschädigte und fremde Dateien. Es braucht Docker und Bash ab 4.2 und räumt seinen Container danach weg.
+
+```bash
+tests/start-restore.sh
+```
+
+## Container-Images
+
+`tests/start-images.sh` startet die beiden Images für den Server mit `docker-compose.yml` und einer Wegwerf-Datenbank und fragt `/health/live` und die Startseite ab. Es braucht Docker und räumt danach auf. Nur bei einem Fehler zeigt es die Protokolle der Container.
+
+```bash
+docker build --tag buergerbus-backend backend
+docker build --tag buergerbus-frontend --file frontend/Dockerfile.prod --build-arg VITE_API_BASE_URL=https://example.invalid frontend
+tests/start-images.sh buergerbus-backend buergerbus-frontend
+```
+
+In der Pipeline liegen die Ergebnisse der Servertests, der Browsertests und der Abnahmeszenarien beim jeweiligen Lauf unter „Artifacts“, auch wenn ein Test fehlschlägt.
 
 ---
 
@@ -558,7 +590,7 @@ Bei `ASPNETCORE_ENVIRONMENT=Development` sind die Swagger UI unter `http://local
 Beispiel:
 
 ```http
-GET /api/v1/rides
+GET /api/v1/rides?from=2027-03-01&to=2027-03-31
 ```
 
 ---

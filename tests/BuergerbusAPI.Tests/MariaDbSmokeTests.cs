@@ -123,7 +123,7 @@ public sealed class MariaDbSmokeTests
 
             using var guestClient = host.CreateApiClient();
             await LoginAsync(guestClient, guest);
-            var occupancy = await guestClient.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles/occupancy");
+            var occupancy = await guestClient.GetFromJsonAsync<JsonElement[]>(CalendarPaths.Occupancy(start));
             var occupied = Assert.Single(occupancy!);
             Assert.Equal(vehicle.Id, occupied.GetProperty("fahrzeugId").GetInt32());
             Assert.Equal(start, occupied.GetProperty("von").GetDateTime());

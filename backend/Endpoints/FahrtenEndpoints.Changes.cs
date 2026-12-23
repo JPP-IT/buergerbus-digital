@@ -112,8 +112,11 @@ public static partial class FahrtenEndpoints
                 changes.Add(new RideChange("Haken entfernt", TeilnehmerId: isReplaced ? null : id));
         }
 
-        // Somebody new or gone moves the others, which is no change of its own.
-        if (isReordered && earlier.Count == present.Count && earlier.Keys.All(present.Contains))
+        // Somebody new or gone gives the others new numbers, which is no change of its own while their order stays.
+        IEnumerable<int> OrderOfThoseInBoth(RideState state) => state.Teilnehmer
+            .Where(passenger => present.Contains(passenger.Id!.Value) && earlier.ContainsKey(passenger.Id.Value)).OrderBy(OrderKey).Select(passenger => passenger.Id!.Value);
+        var isSameGroup = earlier.Count == present.Count && earlier.Keys.All(present.Contains);
+        if (isReordered && (isSameGroup || !OrderOfThoseInBoth(before).SequenceEqual(OrderOfThoseInBoth(after))))
             changes.Add(new RideChange("Reihenfolge"));
 
         return changes;

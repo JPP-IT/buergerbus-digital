@@ -3,6 +3,8 @@ import { MonthWeekCalendar } from "../features/dashboard/components/MonthWeekCal
 import { DashboardToolbar } from "../features/dashboard/components/DashboardToolbar";
 import { DashboardHeader } from "../features/dashboard/components/DashboardHeader";
 import { DayDialog } from "../features/dashboard/components/DayDialog";
+import { DayPlan } from "../features/dashboard/components/DayPlan";
+import { DayPlanPrintDialog } from "../features/dashboard/components/DayPlanPrintDialog";
 import { RideDialog } from "../features/dashboard/components/RideDialog";
 import { RentalRequestDialog } from "../features/rentals/components/RentalRequestDialog";
 import { useDashboardCalendarModel } from "../features/dashboard/hooks/useDashboardCalendarModel";
@@ -17,7 +19,6 @@ import { useBlockedPeriods } from "../features/vehicles/hooks/useBlockedPeriods"
 import { getBlocksOfDay } from "../features/vehicles/blockedPeriods";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
-import { saveDashboardState } from "../services/dashboardState";
 import { useTargetAddresses } from "../features/targetAddresses/useTargetAddresses";
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
 import { useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
@@ -27,6 +28,9 @@ import {
   addMonths,
   toDateInputValue,
 } from "../features/dashboard/utils/dateUtils";
+import { getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
+import { buildDayPlan, getRidesOfDay } from "../features/dashboard/utils/dayPlan";
+import { CalendarLoadingNotice } from "../features/dashboard/components/CalendarLoadingNotice";
 import { StatusLegend } from "../features/dashboard/components/StatusLegend";
 import { VehicleLegend } from "../features/dashboard/components/VehicleLegend";
 import ProtectedSideMenu from "../components/ProtectedSideMenu";
@@ -34,7 +38,6 @@ import { DashboardNotificationBanner } from "../features/dashboard/components/Da
 
 import type { CalendarRide } from "../types/DashboardRide";
 type DayRole = "dispo" | "fahrer";
-type CalendarView = "Monat" | "Woche" | "Tag";
 
 const calendarViews: CalendarView[] = ["Monat", "Woche", "Tag"];
 
@@ -78,7 +81,10 @@ function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [isDayDialogOpen, setIsDayDialogOpen] = useState(false);
+  // Die Fahrt, für die der Tagesdialog geöffnet wurde
+  const [dayDialogRideId, setDayDialogRideId] = useState<number | null>(null);
   const [isRentalRequestOpen, setIsRentalRequestOpen] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [dayRole, setDayRole] = useState<DayRole>("dispo");
 
   // Tagesdialog: Löschen, Aufklappen und Fahreransicht
@@ -107,6 +113,9 @@ function DashboardPage() {
   // Aktive Initiative für Admins / initiativeübergreifende Ansicht
   const { activeInitiativeId: selectedInitiativeId, setActiveInitiativeId: setSelectedInitiativeId } = useInitiative();
 
+  // Fahrten und Belegung werden nur für die Tage geladen, die der Kalender zeigt
+  const visiblePeriod = getVisiblePeriod(selectedView, currentMonth, selectedDate);
+
   // Lädt Fahrten, Fahrer, Fahrzeuge, Fahrgäste und Initiativen
   const {
     calendarRides,
@@ -115,11 +124,13 @@ function DashboardPage() {
     fahrzeugListe,
     initiativeListe,
     knownGuests,
-    isDashboardHydrated,
+    isLoadingRides,
+    ridesLoadedAt,
     ridesError,
     reloadFahrten,
   } = useDashboardData({
     selectedInitiativeId,
+    visiblePeriod,
     canManageInitiatives,
     canManagePassengers,
     canViewRides,
@@ -128,13 +139,14 @@ function DashboardPage() {
   const targetAddresses = useTargetAddresses(canManageTargetAddresses, selectedInitiativeId);
 
   // Gäste sehen statt der Fahrten nur, wann welches Fahrzeug belegt ist
-  const { occupiedTimes, hasOccupancyError } = useVehicleOccupancy(
+  const { occupiedTimes, hasOccupancyError, isLoadingOccupancy } = useVehicleOccupancy(
     !canViewRides,
     fahrzeugListe,
+    visiblePeriod,
   );
 
   // Gesperrte Fahrzeuge werden im Kalender und in der Fahrzeugauswahl gekennzeichnet (F19)
-  const { blockedPeriods, blockedPeriodsError } = useBlockedPeriods(canViewRides);
+  const { blockedPeriods, blockedPeriodsError, reloadBlockedPeriods } = useBlockedPeriods(canViewRides);
 
   // Verwaltet den kompletten Zustand vom Fahrt-erstellen/-bearbeiten-Dialog
   const {
@@ -175,6 +187,7 @@ function DashboardPage() {
     loadRideIntoDialog,
     addPassengerField,
     removePassengerField,
+    movePassenger,
     updateRideField,
     updatePassengerField,
     autofillPassengerFromKnownGuest,
@@ -286,27 +299,8 @@ function DashboardPage() {
     }
   }, [canManageInitiatives, initiativeListe, selectedInitiativeId, setSelectedInitiativeId]);
 
-  // Persistiert lokalen Dashboard-Zustand, sobald die Backend-Daten geladen sind
-  useEffect(() => {
-    if (!isDashboardHydrated) {
-      return;
-    }
-
-    const completedPassengerKeys = calendarRides.flatMap((ride) =>
-      ride.passengers
-        .filter((passenger) => passenger.istAbgehakt)
-        .map((passenger) => `${ride.id}:${passenger.id}`),
-    );
-
-    void saveDashboardState({
-      rides: calendarRides,
-      completedPassengerKeys,
-      nextRideId,
-    });
-  }, [calendarRides, isDashboardHydrated, nextRideId]);
-
   // Tagesdialog öffnen/schließen. Gäste kommen stattdessen in die Tagesansicht.
-  function openDayDialog(date: Date) {
+  function openDayDialog(date: Date, rideId: number | null = null) {
     if (!canViewRides) {
       setSelectedDate(normalizeDate(date));
       setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
@@ -315,7 +309,15 @@ function DashboardPage() {
     }
 
     setSelectedDate(normalizeDate(date));
+    setDayDialogRideId(rideId);
     setIsDayDialogOpen(true);
+  }
+
+  // Aus dem Tagesplan: der Tag öffnet sich mit dieser Fahrt aufgeklappt
+  function openRideInDayDialog(rideId: number) {
+    setExpandedRideIds([rideId]);
+    setCollapsedDriverRideIds([rideId]);
+    openDayDialog(selectedDate, rideId);
   }
 
   function closeDayDialog() {
@@ -358,7 +360,7 @@ function DashboardPage() {
   }
 
   // Fahrt bearbeiten oder löschen. Formular und Rückfrage starten mit dem aktuellen Stand der Fahrt. Bis er
-  // geladen ist, bleibt der Tagesplan offen; eine überholte Antwort wird verworfen.
+  // geladen ist, bleibt der Tagesdialog offen; eine überholte Antwort wird verworfen.
   async function loadLatest(ride: CalendarRide): Promise<CalendarRide | null> {
     const opening = ++rideFormOpenings.current;
     const isOutdated = () => opening !== rideFormOpenings.current;
@@ -410,6 +412,15 @@ function DashboardPage() {
     setIsSideMenuOpen(false);
   }
 
+  // Ein angeklickter Tag kann am Rand des Monats liegen und zum Nachbarmonat gehören: der Monat, zu dem es
+  // zurückgeht, ist der des gewählten Tages.
+  function changeView(view: CalendarView) {
+    if (view !== selectedView) {
+      setCurrentMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+      setSelectedView(view);
+    }
+  }
+
   // Kalendernavigation: Monat, Woche oder Tag verschieben
   function shiftPeriod(amount: number) {
     if (selectedView === "Monat") {
@@ -453,6 +464,28 @@ function DashboardPage() {
     selectedView,
   });
 
+  const isLoadingCalendar = isLoadingRides || isLoadingOccupancy;
+  // Ein Tag, dessen Fahrten noch fehlen, ist nicht frei
+  const ridesNotice = isLoadingRides
+    ? "Die Fahrten werden geladen …"
+    : ridesError
+      ? "Die Fahrten konnten nicht geladen werden."
+      : null;
+
+  // Tagesplan: alle Angaben zu den Fahrten des Tages, ohne sie zu öffnen. Gäste sehen nur die Belegung.
+  const hasDayPlan = selectedView === "Tag" && canViewRides && ridesError === null;
+  const dayPlan = useMemo(
+    () => (hasDayPlan ? buildDayPlan(selectedDayRides, fahrzeugListe, blockedPeriods, selectedDate) : []),
+    [blockedPeriods, fahrzeugListe, hasDayPlan, selectedDate, selectedDayRides],
+  );
+  const dayPlanEmptyText = ridesNotice
+    ?? (selectedFilter === "Alle Fahrten"
+      ? "An diesem Tag ist keine Fahrt geplant."
+      : `Unter „${selectedFilter}“ gibt es an diesem Tag keine Fahrt.`);
+  // Sonst stünde der Druckdialog nach einem Ladefehler beim nächsten Tag von selbst wieder da
+  if (isPrintOpen && !hasDayPlan) {
+    setIsPrintOpen(false);
+  }
   const getDayBlocks = (day: Date) => getBlocksOfDay(blockedPeriods, visibleFahrzeuge, day);
 
   // Aktuelles Fahrzeug für den Fahrt-Dialog
@@ -478,9 +511,10 @@ function DashboardPage() {
     }
   }, [canViewRides, isDisponent, selectedFilter]);
 
-  // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren
+  // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren. Beim Laden ist ein Tag kurz leer,
+  // die gewählte Ansicht bleibt.
   useEffect(() => {
-    if (!hasDriverDayView && dayRole === "fahrer") {
+    if (!hasDriverDayView && !isLoadingRides && dayRole === "fahrer") {
       setDayRole("dispo");
       return;
     }
@@ -488,7 +522,7 @@ function DashboardPage() {
     if (isFahrer && hasDriverDayView && dayRole !== "fahrer") {
       setDayRole("fahrer");
     }
-  }, [dayRole, hasDriverDayView, isFahrer]);
+  }, [dayRole, hasDriverDayView, isFahrer, isLoadingRides]);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-slate-100 text-slate-900">
@@ -512,7 +546,7 @@ function DashboardPage() {
             monthHeading={monthHeading}
             calendarViews={calendarViews}
             selectedView={selectedView}
-            setSelectedView={setSelectedView}
+            setSelectedView={changeView}
             shiftPeriod={shiftPeriod}
             isRideCrudRestricted={isRideCrudRestricted}
             openRideDialogForSelection={openRideDialogForSelection}
@@ -567,23 +601,38 @@ function DashboardPage() {
               laden.
             </p>
           ) : null}
-          {selectedView === "Tag" ? (
-            <DayTimelineCalendar
-              selectedDate={selectedDate}
-              selectedDayRides={selectedDayRides}
-              dayBlocks={getDayBlocks(selectedDate)}
-              openDayDialog={openDayDialog}
-            />
-          ) : (
-            <MonthWeekCalendar
-              activeCalendarDays={activeCalendarDays}
-              selectedView={selectedView}
-              selectedDate={selectedDate}
-              ridesByDay={ridesByDay}
-              getDayBlocks={getDayBlocks}
-              openDayDialog={openDayDialog}
-            />
-          )}
+          <div className="relative" aria-busy={isLoadingCalendar}>
+            <CalendarLoadingNotice isLoading={isLoadingCalendar} />
+            {selectedView === "Tag" ? (
+              <div className={hasDayPlan ? "xl:grid xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] xl:items-start xl:gap-6" : undefined}>
+                <DayTimelineCalendar
+                  selectedDate={selectedDate}
+                  selectedDayRides={selectedDayRides}
+                  dayBlocks={getDayBlocks(selectedDate)}
+                  openDayDialog={openDayDialog}
+                  isBesidePlan={hasDayPlan}
+                />
+                {hasDayPlan ? (
+                  <DayPlan
+                    plan={dayPlan}
+                    emptyText={dayPlanEmptyText}
+                    openRide={openRideInDayDialog}
+                    openPrint={() => setIsPrintOpen(true)}
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <MonthWeekCalendar
+                activeCalendarDays={activeCalendarDays}
+                selectedView={selectedView}
+                selectedDate={selectedDate}
+                ridesByDay={ridesByDay}
+                getDayBlocks={getDayBlocks}
+                isIncomplete={isLoadingCalendar || ridesError !== null || hasOccupancyError}
+                openDayDialog={openDayDialog}
+              />
+            )}
+          </div>
 
           {canViewRides ? (
             <StatusLegend />
@@ -602,6 +651,8 @@ function DashboardPage() {
         <DayDialog
           dialogHeading={dialogHeading}
           selectedDayRides={selectedDayRides}
+          ridesNotice={ridesNotice}
+          initialRideId={dayDialogRideId}
           hasDriverDayView={hasDriverDayView}
           dayRole={dayRole}
           setDayRole={setDayRole}
@@ -626,6 +677,24 @@ function DashboardPage() {
           canToggleDriverAssignment={canToggleDriverAssignment}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}
+        />
+      ) : null}
+      {hasDayPlan && isPrintOpen ? (
+        <DayPlanPrintDialog
+          day={selectedDate}
+          dayRides={getRidesOfDay(calendarRides, selectedDate)}
+          vehicles={fahrzeugListe}
+          blockedPeriods={blockedPeriods}
+          isPlanner={canManageDataCrud}
+          initiativeName={
+            (canManageInitiatives
+              ? initiativeListe.find((initiative) => initiative.id === selectedInitiativeId)?.name
+              : currentUser?.initiative?.name) ?? ""
+          }
+          loadedAt={ridesLoadedAt}
+          reloadRides={reloadFahrten}
+          reloadBlockedPeriods={reloadBlockedPeriods}
+          onClose={() => setIsPrintOpen(false)}
         />
       ) : null}
       {isRentalRequestOpen ? (
@@ -683,6 +752,7 @@ function DashboardPage() {
         autofillFahrzeug={autofillFahrzeug}
         addPassengerField={addPassengerField}
         removePassengerField={removePassengerField}
+        movePassenger={movePassenger}
         saveRide={saveRide}
         loadCurrentState={loadCurrentState}
       />

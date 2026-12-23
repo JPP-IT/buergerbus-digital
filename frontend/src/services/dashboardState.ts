@@ -1,5 +1,3 @@
-import { API_BASE_URL } from '../config/apiConfig'
-import { apiFetch } from './httpClient'
 import type {
   CalendarRide,
   CalendarRideDraft,
@@ -14,12 +12,6 @@ import { toPassengerWriteDto } from '../features/dashboard/utils/rideEditing'
 import { getDepartureTime, hasPassengerDraftContent } from '../features/dashboard/utils/rideFormUtils'
 import { dateOfTimestamp, getExplicitDay, toRideTimestamp } from '../features/dashboard/utils/rideTimes'
 import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
-
-type DashboardStateSnapshot = {
-  rides: CalendarRide[]
-  completedPassengerKeys: string[]
-  nextRideId: number
-}
 
 export type BackendFahrtDto = {
   id: number
@@ -66,6 +58,8 @@ type BackendTeilstreckeDto = {
   startzeit?: string | null
   terminzeit?: string | null
   endzeit?: string | null
+  // The place of the passenger in the ride; empty as long as the pickup decides.
+  reihenfolge?: number | null
   // Hinfahrt or Rueckfahrt; missing on servers before F08.
   art?: string | null
   status?: string | null
@@ -250,13 +244,8 @@ function mapTeilnehmerToPassengers(
       },
     }
 
-    // By the whole pickup time, so that 00:10 comes after 23:50 of the day before.
-    return { passenger, sortKey: wayThere?.startzeit || '9999' }
-  }).sort((left, right) =>
-    left.sortKey.localeCompare(right.sortKey)
-    || left.passenger.name.localeCompare(right.passenger.name, 'de')
-    || left.passenger.id - right.passenger.id,
-  ).map(entry => entry.passenger)
+    return passenger
+  })
 }
 
 function toLocalDateString(date: Date) {
@@ -320,7 +309,10 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
     passengerCount: dto.anzahlFahrgaeste,
     hasDriver: dto.fahrerEingetragen,
     isOverview: dto.nurUebersicht,
-    stored: { destination: dto.zielort },
+    stored: {
+      destination: dto.zielort,
+      hasFixedPassengerOrder: (dto.teilnehmer ?? []).some(({ teilstrecken }) => teilstrecken?.some(({ reihenfolge }) => reihenfolge != null)),
+    },
   }
 }
 
@@ -392,51 +384,9 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
       initiativeId: initiativeId ?? null,
       tour: ride.tour?.trim() || null,
     },
-    teilnehmer: writablePassengers.map((passenger) => toPassengerWriteDto(passenger, rideDate, departureTime)),
+    teilnehmer: writablePassengers.map((passenger, index) =>
+      toPassengerWriteDto(passenger, rideDate, departureTime, ride.savesPassengerOrder ? index + 1 : null)),
   }
-}
-
-async function tryLoadFromBackend(
-  fahrerListe: FahrerListItem[],
-  initiativeId?: number | null,
-): Promise<CalendarRide[] | null> {
-  try {
-    const query = initiativeId ? `?initiativeId=${initiativeId}` : ''
-    const res = await apiFetch(`${API_BASE_URL}/api/v1/rides${query}`)
-    if (!res.ok) return null
-
-    const data: BackendFahrtDto[] = await res.json()
-
-    return data.map((dto) =>
-      mapBackendRideToCalendarRide(dto, fahrerListe)
-    )
-  } catch {
-    return null
-  }
-}
-
-/* =========================
-   PUBLIC API (FRONTEND)
-========================= */
-
-export async function loadDashboardState(
-  fahrerListe: FahrerListItem[],
-  initiativeId?: number | null,
-): Promise<DashboardStateSnapshot> {
-  const backend = await tryLoadFromBackend(fahrerListe, initiativeId)
-
-  if (!backend) return { rides: [], completedPassengerKeys: [], nextRideId: 1 }
-
-  return {
-    rides: backend,
-    completedPassengerKeys: [],
-    nextRideId:
-      backend.reduce((m, r) => Math.max(m, r.id), 0) + 1,
-  }
-}
-
-export async function saveDashboardState(state: DashboardStateSnapshot): Promise<void> {
-  void state
 }
 
 export function removeLegacyDashboardStorage(): void {

@@ -123,10 +123,6 @@ export async function sendJson<T>(url: string, method: string, data: unknown, fa
    CREATE
 ========================= */
 
-function buildInitiativeQuery(initiativeId?: number | null) {
-  return initiativeId ? `?initiativeId=${initiativeId}` : ''
-}
-
 export function createFahrt(data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
   return sendJson(withQuery(`${API_BASE_URL}/api/v1/rides`, { ...options }), 'POST', data, 'Die Fahrt konnte nicht gespeichert werden.')
 }
@@ -143,8 +139,10 @@ export function createFahrtSerie(
    GET ALL
 ========================= */
 
-export async function getFahrten(initiativeId?: number | null): Promise<BackendFahrtDto[]> {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides${buildInitiativeQuery(initiativeId)}`)
+/** The rides of the days a calendar shows, as "YYYY-MM-DD" and both included. */
+export async function getFahrten({ from, to }: { from: string; to: string }, initiativeId?: number | null): Promise<BackendFahrtDto[]> {
+  const query = new URLSearchParams({ from, to, ...(initiativeId ? { initiativeId: String(initiativeId) } : {}) })
+  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides?${query}`)
 
   if (!res.ok) {
     throw await readError(res, 'Die Fahrten konnten nicht geladen werden.')

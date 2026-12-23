@@ -45,13 +45,13 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
 
         Assert.Equal(MietanfrageStatus.Angenommen, accepted.Status);
         Assert.NotNull(accepted.BearbeitetVon);
-        var rides = await disposition.GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides");
+        var rides = await disposition.GetFromJsonAsync<List<FahrtenDto>>(CalendarPaths.Rides(Day));
         var rental = Assert.Single(rides!, ride => ride.FahrzeugId == vehicle);
         Assert.Equal(accepted.FahrtId, rental.Id);
         Assert.Equal(("Testverein Süd", "Vermietung", "Vermietung"), (rental.Titel, rental.Fahrttyp, rental.Status));
         Assert.Equal((Day, Day, Day.AddHours(9), Day.AddHours(17)), (rental.Datum, rental.DatumBis, rental.Startzeit, rental.Endzeit));
         Assert.Contains("Telefon: 0170 0000000", rental.Bemerkung);
-        var occupancy = await guest.GetFromJsonAsync<List<FahrzeugBelegungDto>>("/api/v1/vehicles/occupancy");
+        var occupancy = await guest.GetFromJsonAsync<List<FahrzeugBelegungDto>>(CalendarPaths.Occupancy(Day));
         Assert.Contains(new FahrzeugBelegungDto(vehicle, Day.AddHours(9), Day.AddHours(17)), occupancy!);
 
         var answer = await api.ReadLatestMailAsync(email);

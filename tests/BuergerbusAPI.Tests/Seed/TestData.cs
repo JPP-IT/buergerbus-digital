@@ -16,6 +16,10 @@ namespace BuergerbusAPI.Tests.Seed;
 // A1 and B1 published, A2 and B2 saved as drafts. A1 has an internal remark.
 internal sealed class TestData
 {
+    // The days of the four rides.
+    internal static readonly DateTime FirstDay = new(2030, 7, 15);
+    internal static readonly DateTime LastDay = new(2030, 7, 16);
+
     public required int InitiativeA { get; init; }
     public required int InitiativeB { get; init; }
     public required IReadOnlyDictionary<string, int> RoleIds { get; init; }
@@ -97,16 +101,16 @@ internal sealed class TestData
         var dispatcherA = await api.ClientAsync(TestAccounts.DisponentA);
         var dispatcherB = await api.ClientAsync(TestAccounts.DisponentB);
         var rideA1 = await CreateRideAsync(dispatcherA, RideRequest(
-            "Testfahrt A1", new DateTime(2030, 7, 15, 9, 0, 0), "Offen",
+            "Testfahrt A1", FirstDay.AddHours(9), "Offen",
             stored.DriverIds[TestAccounts.FahrerA.Key], stored.VehicleA, passengerId: stored.PassengerA,
             remark: "Interne Testbemerkung A1"));
         var rideA2 = await CreateRideAsync(dispatcherA, RideRequest(
-            "Testfahrt A2 Entwurf", new DateTime(2030, 7, 16, 10, 0, 0), "Gespeichert"));
+            "Testfahrt A2 Entwurf", LastDay.AddHours(10), "Gespeichert"));
         var rideB1 = await CreateRideAsync(dispatcherB, RideRequest(
-            "Testfahrt B1", new DateTime(2030, 7, 15, 9, 0, 0), "Offen",
+            "Testfahrt B1", FirstDay.AddHours(9), "Offen",
             stored.DriverIds[TestAccounts.FahrerB.Key], stored.VehicleB, passengerId: stored.PassengerB));
         var rideB2 = await CreateRideAsync(dispatcherB, RideRequest(
-            "Testfahrt B2 Entwurf", new DateTime(2030, 7, 16, 10, 0, 0), "Gespeichert"));
+            "Testfahrt B2 Entwurf", LastDay.AddHours(10), "Gespeichert"));
 
         return new TestData
         {

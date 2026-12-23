@@ -12,7 +12,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['list'], ['github']] : 'list',
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL,
     locale: 'de-DE',
@@ -68,9 +68,10 @@ export default defineConfig({
       },
     },
     {
-      // The disposition plans at a desk: the readability of the core views on a common laptop screen (F20).
+      // The disposition plans at a desk: the readability of the core views (F20) and the calendar (F10) on a common
+      // laptop screen.
       name: 'desktop',
-      testMatch: /readability\.spec\.ts/,
+      testMatch: /(readability|calendar)\.spec\.ts/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1280, height: 800 },
