@@ -3,6 +3,7 @@ import { Printer, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { ui } from "../../../design/ui";
+import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import { formatDialogHeading } from "../utils/calendarViewUtils";
@@ -14,10 +15,12 @@ type DayPlanPrintDialogProps = {
   // All rides of the day this role may see, whatever the filter of the calendar shows.
   dayRides: CalendarRide[];
   vehicles: Fahrzeug[];
+  blockedPeriods: BlockedPeriod[];
   isPlanner: boolean;
   initiativeName: string;
   loadedAt: Date | null;
   reloadRides: () => Promise<void>;
+  reloadBlockedPeriods: () => Promise<void>;
   onClose: () => void;
 };
 
@@ -26,10 +29,12 @@ export function DayPlanPrintDialog({
   day,
   dayRides,
   vehicles,
+  blockedPeriods,
   isPlanner,
   initiativeName,
   loadedAt,
   reloadRides,
+  reloadBlockedPeriods,
   onClose,
 }: DayPlanPrintDialogProps) {
   const titleId = useId();
@@ -38,27 +43,26 @@ export function DayPlanPrintDialog({
   const [selected, setSelected] = useState<string | null>(null);
   const [isAnonymous, setIsAnonymous] = useState(false);
   // The calendar may have been open for hours: what goes on paper is loaded once more.
-  const [reload, setReload] = useState<"running" | "done" | "failed">("running");
+  const [reload, setReload] = useState<{ hasOldRides: boolean; hasOldBlocks: boolean } | null>(null);
 
   useEffect(() => {
     let isActive = true;
-    reloadRides().then(
-      () => isActive && setReload("done"),
-      () => isActive && setReload("failed"),
-    );
+    void Promise.allSettled([reloadRides(), reloadBlockedPeriods()]).then(([rides, blocks]) => {
+      if (isActive) setReload({ hasOldRides: rides.status === "rejected", hasOldBlocks: blocks.status === "rejected" });
+    });
     return () => {
       isActive = false;
     };
-  }, [reloadRides]);
+  }, [reloadBlockedPeriods, reloadRides]);
 
   const choices = getPrintChoices(dayRides, isPlanner);
   // Somebody else may have taken the last ride of a choice while the dialog was open.
   const choice = choices.find((item) => item.value === selected) ?? choices[0];
-  const fullPlan = buildDayPlan(choice.rides, vehicles, day);
+  const fullPlan = buildDayPlan(choice.rides, vehicles, blockedPeriods, day);
   // For a driver the rides of others have no personal data anyway.
   const canLeaveOut = fullPlan.some((ride) => !ride.isOverview);
   const plan = isAnonymous ? fullPlan.map(withoutPersonalData) : fullPlan;
-  const isWaiting = reload === "running";
+  const isWaiting = reload === null;
 
   return (
     <>
@@ -130,9 +134,14 @@ export function DayPlanPrintDialog({
               ))}
             </fieldset>
             <p role="status">{isWaiting ? "Die Fahrten werden aktualisiert …" : describeDayPlan(plan)}</p>
-            {reload === "failed" ? (
+            {reload?.hasOldRides ? (
               <p role="alert" className={`rounded-xl border px-4 py-3 ${ui.attention}`}>
                 Die Fahrten konnten nicht aktualisiert werden. Der Druck zeigt den Stand, der oben auf dem Blatt steht.
+              </p>
+            ) : null}
+            {reload?.hasOldBlocks ? (
+              <p role="alert" className={`rounded-xl border px-4 py-3 ${ui.attention}`}>
+                Die Sperrzeiten konnten nicht aktualisiert werden. Auf dem Blatt kann fehlen, dass ein Fahrzeug gesperrt ist.
               </p>
             ) : null}
           </div>

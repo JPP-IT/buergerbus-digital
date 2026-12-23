@@ -20,7 +20,7 @@ const ride = (id: number, changes: Partial<CalendarRide> = {}): CalendarRide => 
   passengerCount: 0, hasDriver: true, isOverview: false, ...changes,
 })
 
-const planOf = (changes: Partial<CalendarRide> = {}, day = today) => buildDayPlan([ride(1, changes)], vehicles, day)[0]
+const planOf = (changes: Partial<CalendarRide> = {}, day = today) => buildDayPlan([ride(1, changes)], vehicles, [], day)[0]
 
 test('a ride tells time, type, driver, vehicle, tour, seats and remarks', () => {
   const plan = planOf({
@@ -82,16 +82,25 @@ test('a rental over several days is in the plan of each of them, with its part o
   const on = (day: number) => getRidesOfDay([ride(1), rental], new Date(2027, 2, day)).map(item => item.id)
   assert.deepEqual([on(9), on(10), on(11), on(12), on(13)], [[], [5, 1], [5], [5], []])
 
-  const [plan] = buildDayPlan([rental], vehicles, new Date(2027, 2, 12))
+  const [plan] = buildDayPlan([rental], vehicles, [], new Date(2027, 2, 12))
   assert.deepEqual([plan.timeRange, plan.timeNote, plan.driver, plan.isWithoutDriver], ['00:00 – 18:00 Uhr', '10.03.2027, 08:00 Uhr bis 12.03.2027, 18:00 Uhr', '', false])
 })
 
 test('the plan is summed up', () => {
-  assert.equal(describeDayPlan(buildDayPlan([ride(1, { passengerCount: 1 })], vehicles, today)), '1 Fahrt · 1 Fahrgast')
-  assert.equal(describeDayPlan(buildDayPlan([ride(1, { passengerCount: 1 }), ride(2, { passengerCount: 4 }), rental], vehicles, today)), '3 Fahrten · 5 Fahrgäste')
+  assert.equal(describeDayPlan(buildDayPlan([ride(1, { passengerCount: 1 })], vehicles, [], today)), '1 Fahrt · 1 Fahrgast')
+  assert.equal(describeDayPlan(buildDayPlan([ride(1, { passengerCount: 1 }), ride(2, { passengerCount: 4 }), rental], vehicles, [], today)), '3 Fahrten · 5 Fahrgäste')
 })
 
 const outline = (choices: ReturnType<typeof getPrintChoices>) => choices.map(({ value, label, rides }) => [value, label, rides.map(item => item.id)])
+
+test('a ride says that its vehicle is blocked, also without personal data, but never why', () => {
+  const blocks = [{ id: 1, fahrzeugId: 3, von: '2027-03-10T10:00:00', bis: '2027-03-11T00:00:00', grund: 'Werkstatt' }]
+  const day = [ride(1), ride(2, { time: '08:00', plannedEnd: '2027-03-10T10:00:00' }), ride(3, { status: 'completed' }), ride(4, { fahrzeugId: 5 }), ride(5, { isOverview: true })]
+  const plan = buildDayPlan(day, vehicles, blocks, today)
+  assert.deepEqual(plan.map(item => item.isVehicleBlocked), [true, false, false, false, true])
+  assert.deepEqual(plan.map(withoutPersonalData).map(item => item.isVehicleBlocked), [true, false, false, false, true])
+  assert.ok(!JSON.stringify(plan).includes('Werkstatt'))
+})
 
 test('the disposition prints the whole day, the rides of one driver or those without a driver, never a draft', () => {
   const day = [
@@ -127,7 +136,7 @@ test('without personal data nobody is named', () => {
     ride(2, { type: 'theme', status: 'open', title: 'Weihnachtsmarkt', hasDriver: false, driverName: '', fahrerId: null }),
     { ...rental, title: 'Verein Testperson' },
   ]
-  const plan = buildDayPlan(day, vehicles, today).map(withoutPersonalData)
+  const plan = buildDayPlan(day, vehicles, [], today).map(withoutPersonalData)
   assert.doesNotMatch(JSON.stringify(plan), /Testperson|Beispiel|0170|Startweg|Zielweg/)
   assert.deepEqual(plan.map(item => [item.title, item.driver, item.passengerCount, item.tour]), [
     ['Standardfahrt', 'eingetragen', 1, 'Nord'], ['Weihnachtsmarkt', 'noch keiner', 0, ''], ['Vermietung', '', 0, ''],

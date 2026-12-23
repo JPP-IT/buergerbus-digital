@@ -146,7 +146,7 @@ function DashboardPage() {
   );
 
   // Gesperrte Fahrzeuge werden im Kalender und in der Fahrzeugauswahl gekennzeichnet (F19)
-  const { blockedPeriods, blockedPeriodsError } = useBlockedPeriods(canViewRides);
+  const { blockedPeriods, blockedPeriodsError, reloadBlockedPeriods } = useBlockedPeriods(canViewRides);
 
   // Verwaltet den kompletten Zustand vom Fahrt-erstellen/-bearbeiten-Dialog
   const {
@@ -474,8 +474,8 @@ function DashboardPage() {
   // Tagesplan: alle Angaben zu den Fahrten des Tages, ohne sie zu öffnen. Gäste sehen nur die Belegung.
   const hasDayPlan = selectedView === "Tag" && canViewRides && ridesError === null;
   const dayPlan = useMemo(
-    () => (hasDayPlan ? buildDayPlan(selectedDayRides, fahrzeugListe, selectedDate) : []),
-    [fahrzeugListe, hasDayPlan, selectedDate, selectedDayRides],
+    () => (hasDayPlan ? buildDayPlan(selectedDayRides, fahrzeugListe, blockedPeriods, selectedDate) : []),
+    [blockedPeriods, fahrzeugListe, hasDayPlan, selectedDate, selectedDayRides],
   );
   const dayPlanEmptyText = ridesNotice
     ?? (selectedFilter === "Alle Fahrten"
@@ -683,6 +683,7 @@ function DashboardPage() {
           day={selectedDate}
           dayRides={getRidesOfDay(calendarRides, selectedDate)}
           vehicles={fahrzeugListe}
+          blockedPeriods={blockedPeriods}
           isPlanner={canManageDataCrud}
           initiativeName={
             (canManageInitiatives
@@ -691,6 +692,7 @@ function DashboardPage() {
           }
           loadedAt={ridesLoadedAt}
           reloadRides={reloadFahrten}
+          reloadBlockedPeriods={reloadBlockedPeriods}
           onClose={() => setIsPrintOpen(false)}
         />
       ) : null}

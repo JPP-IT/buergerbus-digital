@@ -84,6 +84,7 @@ function RideBlock({ ride }: { ride: DayPlanRide }) {
         <h2>
           {ride.timeRange} · {ride.title}
         </h2>
+        {ride.isVehicleBlocked ? <p><strong>Fahrzeug gesperrt</strong></p> : null}
         <p>{facts.join(" · ")}</p>
         {ride.remarks ? <p className="print-sheet__notes">Bemerkungen: {ride.remarks}</p> : null}
       </div>

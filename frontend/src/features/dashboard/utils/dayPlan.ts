@@ -1,5 +1,7 @@
+import type { BlockedPeriod } from '../../../types/BlockedPeriod'
 import type { CalendarRide, PassengerForm, RideStatus, RideType } from '../../../types/DashboardRide'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
+import { hasBlockedVehicle } from '../../vehicles/blockedPeriods.ts'
 import { isSameDay, toDateKey } from './dateUtils.ts'
 import { getPassengerPhones, type PassengerPhone } from './passengerPhones.ts'
 import { compareRidesOnDay, formatTripTimeRange, getRideCalendarDisplayTime } from './rideDisplayUtils.ts'
@@ -37,6 +39,8 @@ export type DayPlanRide = {
   // What the range does not say, such as an end that is only planned.
   timeNote: string
   vehicle: string
+  // It is not available at the time of the ride (F19). Why is said above the calendar, to planning only.
+  isVehicleBlocked: boolean
   // The name, or only whether there is one. Empty for a rental, which needs no driver.
   driver: string
   isWithoutDriver: boolean
@@ -120,7 +124,7 @@ export function getRidesOfDay(rides: CalendarRide[], day: Date) {
     .sort((left, right) => compareRidesOnDay(left, right, day))
 }
 
-export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], day: Date): DayPlanRide[] {
+export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], blockedPeriods: BlockedPeriod[], day: Date): DayPlanRide[] {
   return rides.map(ride => {
     const vehicle = vehicles.find(item => item.id === ride.fahrzeugId)
     const isRental = ride.type === 'rental'
@@ -133,6 +137,7 @@ export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], day: D
       timeRange: getRideCalendarDisplayTime(ride, day) ? formatTripTimeRange(ride, day) : 'Ohne Uhrzeit',
       timeNote: describeTime(ride),
       vehicle: vehicle ? `${vehicle.bezeichnung} (${vehicle.kennzeichen})` : ride.fahrzeugId === null ? 'Kein Fahrzeug' : REGISTERED,
+      isVehicleBlocked: hasBlockedVehicle(blockedPeriods, ride),
       driver: ride.driverName || (ride.hasDriver ? REGISTERED : isRental ? '' : 'noch keiner'),
       isWithoutDriver: !ride.hasDriver && !isRental,
       tour: ride.tour?.trim() ?? '',

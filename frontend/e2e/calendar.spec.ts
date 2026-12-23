@@ -413,6 +413,32 @@ test.describe('F10 printing the plan of a day', () => {
     expect(await readPaper(page)).toMatch(/Stand: \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2} Uhr/)
   })
 
+  test('a blocked vehicle is marked in the plan and on paper', { tag: ['@F10', '@F19'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const blockedFrom = (time: string) => [{ id: 900, fahrzeugId: 1, von: `${today()}T${time}:00`, bis: `${dayFromToday(1)}T00:00:00`, grund: 'Werkstatt' }]
+    api.blockedPeriods = blockedFrom('16:00')
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await expect(card(page, 'Fahrt zur Tagespflege')).toContainText('Fahrzeug gesperrt')
+    await expect(plan(page).getByText('Fahrzeug gesperrt')).toHaveCount(1)
+    await expectMobileLayout(page)
+
+    // Somebody has blocked it for the rest of the day in the meantime. The reason is not for the paper.
+    api.blockedPeriods = blockedFrom('12:30')
+    const dialog = await openPrintDialog(page)
+    const marks = async () => (await readPaper(page)).match(/Fahrzeug gesperrt/g)?.length
+    expect(await marks()).toBe(5)
+    await dialog.getByRole('radio', { name: 'Ohne personenbezogene Daten' }).check()
+    expect(await marks()).toBe(5)
+    expect(await readPaper(page)).not.toContain('Werkstatt')
+
+    await dialog.getByRole('button', { name: 'Schließen', exact: true }).click()
+    await page.route(url => url.pathname === '/api/v1/blocked-periods', route => route.fulfill({ status: 503 }))
+    await openPrintDialog(page)
+    await expect(dialog.getByRole('alert')).toContainText('Die Sperrzeiten konnten nicht aktualisiert werden.')
+    expect(await marks()).toBe(5)
+  })
+
   test('the print dialog does not come back by itself', { tag: '@F10' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     let fail!: () => void

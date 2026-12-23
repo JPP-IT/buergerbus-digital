@@ -113,6 +113,11 @@ export function findBlocks(blocks: BlockedPeriod[], vehicleId: number | null, pe
   return blocks.filter((block) => block.fahrzeugId === vehicleId && block.von < period.to && block.bis > period.from)
 }
 
+/** Whether a ride needs its vehicle while that is blocked. For one that has taken place it does not matter any more. */
+export function hasBlockedVehicle(blocks: BlockedPeriod[], ride: CalendarRide) {
+  return ride.status !== 'completed' && findBlocks(blocks, ride.fahrzeugId, getPeriodOfRide(ride)).length > 0
+}
+
 /** What the name of a vehicle is marked with in a list, empty if it is available. */
 export function describeAvailability(blocks: BlockedPeriod[], vehicleId: number, period: Period | null) {
   const found = findBlocks(blocks, vehicleId, period)

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { Check, Printer, Route, Undo2 } from "lucide-react";
+import { Ban, Check, Printer, Route, Undo2 } from "lucide-react";
 
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import { describeDayPlan, type DayPlanPassenger, type DayPlanRide, type DayPlanStop } from "../utils/dayPlan";
@@ -116,6 +116,12 @@ function RideCard({ ride, openRide }: { ride: DayPlanRide; openRide: (rideId: nu
             </h3>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {ride.isVehicleBlocked ? (
+              <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">
+                <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Fahrzeug gesperrt
+              </span>
+            ) : null}
             {ride.tour ? (
               <span className="inline-flex items-center gap-1 break-words rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700">
                 <Route className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

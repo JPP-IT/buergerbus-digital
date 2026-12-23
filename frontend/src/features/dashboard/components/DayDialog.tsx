@@ -6,7 +6,7 @@ import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
-import { findBlocks, getPeriodOfRide, type BlockOfDay } from "../../vehicles/blockedPeriods";
+import { hasBlockedVehicle, type BlockOfDay } from "../../vehicles/blockedPeriods";
 import { BlockedVehiclesOfDay } from "../../vehicles/components/BlockedVehiclesOfDay";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
 import {
@@ -373,8 +373,6 @@ export function DayDialog({
   }
 
   // A ride that is over has been driven.
-  const isVehicleBlocked = (ride: CalendarRide) =>
-    ride.status !== "completed" && findBlocks(blockedPeriods, ride.fahrzeugId, getPeriodOfRide(ride)).length > 0;
 
   const checkedPassengers = ridePendingDelete && describeCheckedPassengers(ridePendingDelete.passengers);
 
@@ -547,7 +545,7 @@ export function DayDialog({
 
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:max-w-[55%] lg:justify-end">
                           <ReturnTripBadge ride={ride} />
-                          <RidePlanBadges ride={ride} isVehicleBlocked={isVehicleBlocked(ride)} />
+                          <RidePlanBadges ride={ride} isVehicleBlocked={hasBlockedVehicle(blockedPeriods, ride)} />
                           <span
                             className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                           >
@@ -752,7 +750,7 @@ export function DayDialog({
                           </p>
                         </div>
                         <ReturnTripBadge ride={ride} />
-                        <RidePlanBadges ride={ride} isVehicleBlocked={isVehicleBlocked(ride)} />
+                        <RidePlanBadges ride={ride} isVehicleBlocked={hasBlockedVehicle(blockedPeriods, ride)} />
                         <span
                           className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                         >
