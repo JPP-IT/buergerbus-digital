@@ -198,7 +198,7 @@ function AdminFooterLinksPage() {
                     setSelectedLinkId(null)
                     setForm(emptyForm())
                   }}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   Neuer Link
@@ -240,14 +240,14 @@ function AdminFooterLinksPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedLinkId(link.id)}
-                        className="rounded-full border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                        className="min-h-11 rounded-full border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                       >
                         Bearbeiten
                       </button>
                       <button
                         type="button"
                         onClick={() => setLinkPendingDelete(link)}
-                        className="inline-flex items-center gap-2 rounded-full border border-rose-200 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-rose-200 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                         Löschen

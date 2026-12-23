@@ -24,6 +24,25 @@ const passenger = {
   id: 1, vorname: 'Anna', nachname: 'Musterfrau', adresse: 'Testweg 1, 12345 Musterstadt', telefonnummer: '01234 567890', festnetznummer: '01234 567891',
   handynummer: '0170 1234567', email: 'anna@example.test', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
 }
+const settings = {
+  temporaryParticipantRetentionDays: 30, inactivePassengerRetentionDays: 365, enableDriverAssignmentEmails: true, enableSelfRegistrationEmails: true,
+  defaultRideDurationMinutes: 60, showDashboardNotifications: true, maxEmailAttempts: 5, emailHistoryRetentionDays: 90, maxEmailsPerMinute: 30,
+  enableEmailHistoryCleanup: true, auditLogRetentionDays: 365, notificationRetentionDays: 90, updatedAtUtc: '2026-12-01T00:00:00Z',
+}
+const notification = {
+  id: 'n1', title: 'Neue Haltestelle', message: 'Ab Montag am Marktplatz.', audience: 'All', initiativeId: null, initiativeName: null, priority: 'Info',
+  validFromUtc: '2026-12-01T00:00:00Z', validUntilUtc: null, isActive: true, createdAtUtc: '2026-12-01T00:00:00Z', updatedAtUtc: null,
+}
+const mail = {
+  id: 'm1', emailType: 'UserCreated', recipient: 'eingeladen@example.test', subject: 'Einladung', status: 'Sent', attempts: 1,
+  createdAtUtc: '2026-12-01T00:00:00Z', sentAtUtc: '2026-12-01T00:01:00Z', nextAttemptUtc: null, lastError: null,
+}
+const template = {
+  id: 1, templateType: 'UserCreated', displayName: 'Einladung', description: 'Geht an neue Konten.', allowedPlaceholders: ['Name', 'Link'], requiredPlaceholders: ['Link'],
+  subject: 'Einladung', heading: 'Willkommen', intro: 'Hallo', body: 'Bitte öffne den Link.', closing: 'Viele Grüße', signature: 'Testinitiative', footer: '', updatedAtUtc: '2026-12-01T00:00:00Z',
+}
+const sitePage = { id: 'p1', slug: 'impressum', title: 'Impressum', content: 'Angaben zur Testinitiative', isPublished: true, showInFooter: true, footerSortOrder: 1 }
+const footerLink = { id: 'f1', label: 'Impressum', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'impressum', externalUrl: null, sortOrder: 1, isActive: true, openInNewTab: false }
 
 // An admin sees everything on these pages.
 async function open(page: Page, path: string, answers: Record<string, unknown> = {}) {
@@ -133,4 +152,73 @@ test('profile of a user', { tag: '@F15' }, async ({ page }) => {
 
   await page.getByRole('button', { name: 'Profil bearbeiten' }).click()
   await measure(page.getByRole('button', { name: 'Profil speichern' }))
+})
+
+test('notifications', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/admin/benachrichtigungen', { '/api/v1/admin/notifications': [notification] })
+  await measure(page.getByRole('cell', { name: notification.title }))
+
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  await measure(heading(page, 'Mitteilung bearbeiten'))
+})
+
+test('mails', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/admin/email', {
+    '/api/v1/admin/settings': settings,
+    '/api/v1/admin/email/templates': [template],
+    '/api/v1/admin/email/dashboard': { pending: 0, processing: 0, sentToday: 1, failed: 1, activeAutomaticEmails: 2 },
+    '/api/v1/admin/email/outbox': { items: [mail, { ...mail, id: 'm2', status: 'Failed', lastError: 'Postfach voll' }], page: 1, pageSize: 25, totalCount: 60 },
+  })
+  await measure(page.getByRole('button', { name: 'Erneut senden' }))
+
+  await page.getByRole('button', { name: 'Details öffnen' }).click()
+  await measure(heading(page, 'Versandinformationen'))
+  await page.getByRole('button', { name: 'Schließen' }).click()
+
+  await page.getByLabel('Betreff').fill('Winterfahrplan')
+  await page.getByLabel('Nachricht').fill('Ab Januar gelten neue Zeiten.')
+  await page.getByRole('button', { name: 'Vorschau' }).click()
+  await measure(heading(page, 'Zusammenfassung'))
+})
+
+test('templates of the mails', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/admin/email/templates', {
+    '/api/v1/admin/email/templates': [template],
+    [`/api/v1/admin/email/templates/${template.templateType}/preview`]: { subject: 'Einladung zu Bürgerbus Digital für die Testinitiative', html: '<p>Hallo</p>', plainText: 'Hallo' },
+  })
+  await measure(inList(page.getByRole('button', { name: 'Bearbeiten' })))
+
+  await inList(page.getByRole('button', { name: 'Bearbeiten' })).click()
+  await measure(heading(page, 'Einladung bearbeiten'))
+  await page.getByRole('button', { name: 'Vorschau' }).click()
+  await measure(page.getByTitle('Mail-Vorschau'))
+  await page.getByRole('button', { name: 'Vorschau schließen' }).click()
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
+
+  await page.route(url => url.pathname === '/api/v1/admin/email/templates', route => route.fulfill({ status: 503 }))
+  await page.reload()
+  await measure(page.getByRole('button', { name: 'Erneut laden' }))
+})
+
+test('settings', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/admin/einstellungen', { '/api/v1/admin/settings': settings })
+  await page.getByLabel('Mailverlauf (Tage)').fill('30')
+  await measure(heading(page, 'Einstellungen'))
+
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await measure(page.getByRole('dialog', { name: 'Löschfrist verkürzen?' }))
+})
+
+test('pages and links of the footer', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/admin/seiten', { '/api/v1/admin/pages': { pages: [sitePage] }, '/api/v1/admin/footer-links': { links: [footerLink] } })
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  await measure(heading(page, 'Seite bearbeiten'))
+  await page.getByRole('button', { name: 'Löschen' }).click()
+  await measure(page.getByRole('dialog', { name: 'Seite löschen' }))
+
+  await page.goto('/admin/footer-links')
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  await measure(heading(page, 'Footer-Link bearbeiten'))
+  await page.getByLabel('Link-Typ').selectOption('ExternalUrl')
+  await measure(page.getByLabel('Externe URL'))
 })
