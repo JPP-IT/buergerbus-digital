@@ -538,6 +538,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, owner)
     }
 
+    // At the end of the settings page.
+    if (key === 'GET /api/v1/admin/version') return json(route, { version: null })
+
     state.unhandled.push(key)
     return json(route, { message: `Nicht nachgebildet: ${key}` }, 404)
   })
