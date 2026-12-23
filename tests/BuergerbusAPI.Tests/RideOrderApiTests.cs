@@ -153,6 +153,104 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
         Assert.Equal(["Anna Dora Bert Cora", "Anna Dora Bert Cora", "Anna Dora Bert Cora"], await OrdersAsync(series));
     }
 
+    // As soon as the form sets places, they count on every date, even if nobody moves at that moment.
+    [MariaDbFact]
+    public async Task PlacesOfTheSeriesCountOnEveryDate()
+    {
+        var series = await SeriesOfThreeAsync();
+        await ChangeSeriesAsync(series[0], InOrder(series[0], "Anna", "Bert", "Cora"));
+
+        var form = Edit(await ReadRideAsync(series[0].Id));
+        await ChangeSeriesAsync(series[0], form with
+        {
+            Teilnehmer = [form.Teilnehmer[0] with { Startzeit = series[0].Startzeit.AddMinutes(15) }, form.Teilnehmer[1], form.Teilnehmer[2]]
+        });
+
+        Assert.Equal(["Anna Bert Cora", "Anna Bert Cora", "Anna Bert Cora"], await OrdersAsync(series));
+    }
+
+    [MariaDbFact]
+    public async Task WhoeverJoinsTheSeriesLaterComesLaterOnEveryDate()
+    {
+        var series = await SeriesOfThreeAsync();
+        await ChangeSeriesAsync(series[0], InOrder(series[0], "Bert", "Anna", "Cora"));
+
+        // The form numbers everybody, and Emil is picked up earlier than Dora.
+        foreach (var (name, place, minutes) in new[] { ("Dora", 4, 40), ("Emil", 5, 30) })
+        {
+            var form = Edit(await ReadRideAsync(series[0].Id));
+            var joining = Passenger(name) with { Startzeit = series[0].Startzeit.AddMinutes(minutes), Reihenfolge = place };
+            await ChangeSeriesAsync(series[0], form with { Teilnehmer = [.. form.Teilnehmer, joining] });
+        }
+
+        Assert.Equal(["Bert Anna Cora Dora Emil", "Bert Anna Cora Dora Emil", "Bert Anna Cora Dora Emil"], await OrdersAsync(series));
+    }
+
+    [MariaDbFact]
+    public async Task SomebodyAlreadyRidingAlongOnOneDateGetsThePlaceOfTheForm()
+    {
+        var series = await SeriesOfThreeAsync();
+        await ReadAnswerAsync(await AddAsync(series[2].Id, Passenger("Emil") with { Startzeit = series[2].Startzeit.AddMinutes(40) }));
+        var form = InOrder(series[0], "Anna", "Bert", "Cora");
+        var emil = Passenger("Emil") with { Startzeit = series[0].Startzeit.AddMinutes(40), Reihenfolge = 2 };
+
+        await ChangeSeriesAsync(series[0], form with
+        {
+            Teilnehmer = [form.Teilnehmer[0], emil, form.Teilnehmer[1] with { Reihenfolge = 3 }, form.Teilnehmer[2] with { Reihenfolge = 4 }]
+        }, includeChanged: true);
+
+        Assert.Equal(["Anna Emil Bert Cora", "Anna Emil Bert Cora", "Anna Emil Bert Cora"], await OrdersAsync(series));
+    }
+
+    // Nothing but the aid tells them apart, so the other dates must not mix them up.
+    [MariaDbFact]
+    public async Task TwoOfTheSameNameStayWhoTheyAreAfterTheyWereMoved()
+    {
+        var request = Request(NextStart().AddYears(40), Passenger("Max") with { Hilfsmittel = "Rollator" }, Passenger("Max") with { Hilfsmittel = "Stock" }, Passenger("Cora"));
+        request = request with { Teilnehmer = [request.Teilnehmer[0], request.Teilnehmer[1] with { Startzeit = request.Teilnehmer[0].Startzeit }, request.Teilnehmer[2]] };
+        var series = await CreateMonthlySeriesAsync(request, 3);
+
+        var form = Edit(series[0]);
+        CreateFahrtTeilnehmerDto With(string aid) => form.Teilnehmer.Single(passenger => passenger.Hilfsmittel == aid);
+        var cora = form.Teilnehmer.Single(passenger => passenger.Vorname == "Cora");
+        // The list itself is in the new order, too.
+        await ChangeSeriesAsync(series[0], form with { Teilnehmer = [With("Stock") with { Reihenfolge = 1 }, With("Rollator") with { Reihenfolge = 2 }, cora with { Reihenfolge = 3 }] });
+        Assert.All(await AidsAsync(series), aids => Assert.Equal("Stock, Rollator, ", aids));
+
+        form = Edit(await ReadRideAsync(series[0].Id));
+        await ChangeSeriesAsync(series[0], form with { Teilnehmer = [form.Teilnehmer[0] with { Hilfsmittel = "Rollstuhl" }, form.Teilnehmer[1], form.Teilnehmer[2]] });
+        Assert.All(await AidsAsync(series), aids => Assert.Equal("Rollstuhl, Rollator, ", aids));
+    }
+
+    // Somebody removed and entered again is the same person: a date keeps what is noted only there.
+    [MariaDbFact]
+    public async Task SomebodyEnteredAgainKeepsWhatOneDateHasOfTheirOwn()
+    {
+        var series = await SeriesOfThreeAsync();
+        var third = Edit(series[2]);
+        await SaveAsync(third with { Teilnehmer = [third.Teilnehmer[0] with { Hinweise = "Nur heute mit Gepäck" }, third.Teilnehmer[1], third.Teilnehmer[2]] }, series[2].Id);
+
+        var form = Edit(series[0]);
+        await ChangeSeriesAsync(series[0], form with { Teilnehmer = [form.Teilnehmer[1], form.Teilnehmer[2], form.Teilnehmer[0] with { Id = null }] }, includeChanged: true);
+
+        Assert.Equal("Nur heute mit Gepäck", (await ReadRideAsync(series[2].Id)).Teilnehmer.Single(passenger => passenger.Vorname == "Anna").Hinweise);
+    }
+
+    [MariaDbFact]
+    public async Task TheHistoryNamesANewOrderEvenIfSomebodyLeaves()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"), Passenger("Cora"));
+        var form = InOrder(ride, "Anna", "Bert", "Cora");
+        ride = await SaveAsync(form with { Teilnehmer = [form.Teilnehmer[2] with { Reihenfolge = 1 }, form.Teilnehmer[1] with { Reihenfolge = 2 }] }, ride.Id);
+        Assert.Equal(["Cora", "Bert"], Names(ride));
+        Assert.Equal(["Fahrgast entfernt", "Reihenfolge"], await LatestChangesAsync(ride.Id));
+
+        // Those who stay close the gap, which moves nobody.
+        form = Edit(await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Dora"))));
+        await SaveAsync(form with { Teilnehmer = [form.Teilnehmer[1] with { Reihenfolge = 1 }, form.Teilnehmer[2] with { Reihenfolge = 2 }] }, ride.Id);
+        Assert.Equal(["Fahrgast entfernt"], await LatestChangesAsync(ride.Id));
+    }
+
     [MariaDbFact]
     public async Task ANewSeriesHasTheOrderOfTheFormOnEveryDate()
     {
@@ -200,9 +298,11 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
         return form with { Teilnehmer = [.. form.Teilnehmer.Select(passenger => passenger with { Reihenfolge = Array.IndexOf(names, passenger.Vorname) + 1 })] };
     }
 
-    private async Task<List<FahrtenDto>> SeriesOfThreeAsync(int count = 3, int?[]? order = null)
+    private Task<List<FahrtenDto>> SeriesOfThreeAsync(int count = 3, int?[]? order = null)
+        => CreateMonthlySeriesAsync(Request(NextStart().AddYears(40), [.. new[] { "Anna", "Bert", "Cora" }.Select((name, index) => Passenger(name) with { Reihenfolge = order?[index] })]), count);
+
+    private async Task<List<FahrtenDto>> CreateMonthlySeriesAsync(CreateFahrtRequest request, int count)
     {
-        var request = Request(NextStart().AddYears(40), [.. new[] { "Anna", "Bert", "Cora" }.Select((name, index) => Passenger(name) with { Reihenfolge = order?[index] })]);
         using var response = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/ride-series?confirmOverlaps=true",
             new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Monatlich, Anzahl: count)));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
@@ -222,5 +322,19 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
         foreach (var ride in rides)
             orders.Add(string.Join(' ', Names(await ReadRideAsync(ride.Id))));
         return orders;
+    }
+
+    private async Task<List<string>> AidsAsync(List<FahrtenDto> rides)
+    {
+        var aids = new List<string>();
+        foreach (var ride in rides)
+            aids.Add(string.Join(", ", (await ReadRideAsync(ride.Id)).Teilnehmer.Select(passenger => passenger.Hilfsmittel)));
+        return aids;
+    }
+
+    private async Task<IEnumerable<string>> LatestChangesAsync(int rideId)
+    {
+        var history = await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtVerlaufDto>>($"/api/v1/rides/{rideId}/history");
+        return history![0].Aenderungen.Select(change => change.Feld).Order();
     }
 }

@@ -481,6 +481,11 @@ public static partial class FahrtenEndpoints
         // was removed or added at the end, everybody is where they were.
         private readonly List<int>? order = OrderOf(anchor, passengers);
 
+        // The form sets a place where there was none. Then the other rides are sorted from now on, too, each in the order
+        // it has at the moment. Otherwise a later pickup time would move somebody only there.
+        private readonly bool setsPlaces = passengers.Any(passenger => passenger.Reihenfolge.HasValue
+            && (anchor.Teilnehmer.FirstOrDefault(item => item.Id == passenger.Id) is not { } earlier || FirstSegment(earlier)?.Reihenfolge is null));
+
         private static List<int>? OrderOf(Fahrten anchor, List<CreateFahrtTeilnehmerDto> passengers)
         {
             var before = anchor.Teilnehmer.ToDictionary(passenger => passenger.Id, passenger => FirstSegment(passenger)?.Reihenfolge);
@@ -540,6 +545,7 @@ public static partial class FahrtenEndpoints
 
             var present = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf).ToList();
             var places = present.Select(_ => (int?)null).ToList();
+            var placesInForm = present.Select(_ => (int?)null).ToList();
             var gone = new bool[present.Count];
 
             // Who of the form is who in the other ride, each one only once: as they were in the ride of the form,
@@ -557,6 +563,7 @@ public static partial class FahrtenEndpoints
                 var earlier = passengers[place].Id is int id ? stored.Find(passenger => passenger.Id == id) : null;
                 if (found[place] is int index)
                 {
+                    placesInForm[index] = place;
                     // In both rides: what the form changes for this passenger. Somebody new in the form who is
                     // already there stays as that ride has them.
                     if (earlier is not null)
@@ -576,15 +583,16 @@ public static partial class FahrtenEndpoints
             }
 
             var result = present.Where((_, index) => !gone[index]).Concat(added.Select(item => item.Passenger)).ToList();
-            var resultPlaces = places.Where((_, index) => !gone[index]).Concat(added.Select(item => (int?)item.Place)).ToList();
-            return (order is null ? result : InOrder(result, resultPlaces), resultPlaces);
+            List<int?> OfResult(List<int?> all) => [.. all.Where((_, index) => !gone[index]), .. added.Select(item => (int?)item.Place)];
+            return (order is null && !setsPlaces ? result : InOrder(result, OfResult(placesInForm)), OfResult(places));
         }
 
-        // Those of the form in its order, then those only this ride has, in the order they are in there.
+        // Those of the form in its new order, then those only this ride has, in the order they are in there. Without a
+        // new order everybody stays where they are.
         private List<CreateFahrtTeilnehmerDto> InOrder(List<CreateFahrtTeilnehmerDto> result, List<int?> resultPlaces)
         {
             var sorted = Enumerable.Range(0, result.Count)
-                .OrderBy(index => resultPlaces[index] is int place ? order!.IndexOf(place) : int.MaxValue)
+                .OrderBy(index => order is not null && resultPlaces[index] is int place ? order.IndexOf(place) : int.MaxValue)
                 .ThenBy(index => OrderKey(result[index]))
                 .ToList();
             return [.. result.Select((passenger, index) => passenger with { Reihenfolge = sorted.IndexOf(index) + 1 })];
@@ -592,7 +600,8 @@ public static partial class FahrtenEndpoints
 
         /// <summary>
         /// For each wanted passenger of the form the index of the same one among those present in another ride, or
-        /// nothing. The same regular passenger first, then the same name, where one of them may be a regular
+        /// nothing. Of two who are alike the first entered is the first in the other ride, too, wherever they are in the
+        /// form. The same regular passenger first, then the same name, where one of them may be a regular
         /// passenger and the other not; of two with the same name the one with the same pickup place and time, and
         /// of two without a name the one with the same phone number and aid, too.
         /// </summary>
@@ -612,9 +621,12 @@ public static partial class FahrtenEndpoints
 
             var found = wanted.Select(_ => (int?)null).ToList();
             var taken = new bool[present.Count];
+            // Those of the form by age, then those new in it, then those it removes: somebody removed and entered again
+            // is the same person.
+            var byAge = Enumerable.Range(0, wanted.Count).OrderBy(index => index < passengers.Count ? wanted[index].Id ?? int.MaxValue : int.MaxValue).ToList();
             foreach (var rule in rules)
             {
-                for (var index = 0; index < wanted.Count; index++)
+                foreach (var index in byAge)
                 {
                     for (var other = 0; found[index] is null && other < present.Count; other++)
                     {
