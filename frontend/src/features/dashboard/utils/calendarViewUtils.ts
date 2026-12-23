@@ -67,11 +67,13 @@ export function formatDialogHeading(date: Date) {
 
 // The name of a day in the calendar for screen readers and tests: "Dienstag, 15. Dezember 2026, 2 Fahrten".
 // The name of a day in the calendar for a screen reader. The week also names each ride, as "09:00 – 10:00 Uhr
-// Arztfahrt", because the label takes the place of what the day shows (F15).
-export function formatCalendarDayLabel(date: Date, rideCount: number, rideNames: string[] = []) {
+// Arztfahrt", because the label takes the place of what the day shows (F15). Blocked vehicles come last, as
+// "Gesperrt: Bürgerbus 1 (ganztägig)" (F19).
+export function formatCalendarDayLabel(date: Date, rideCount: number, rideNames: string[] = [], blockedVehicles: string[] = []) {
   const rides = rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
   const names = rideNames.length > 0 ? `: ${rideNames.join("; ")}` : "";
-  return `${dayDialogFormatter.format(date)}, ${rides}${names}`;
+  const blocked = blockedVehicles.length > 0 ? `. Gesperrt: ${blockedVehicles.join("; ")}` : "";
+  return `${dayDialogFormatter.format(date)}, ${rides}${names}${blocked}`;
 }
 
 export function formatHourLabel(hour: number) {

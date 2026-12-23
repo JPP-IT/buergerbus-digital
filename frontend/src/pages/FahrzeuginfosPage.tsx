@@ -697,6 +697,7 @@ function FahrzeuginfosPage() {
           schadenSuccessMessage={schadenSuccessMessage}
           submitLabel={modalMode === 'create' ? 'Fahrzeug hinzufügen' : 'Änderungen speichern'}
           title={modalMode === 'create' ? 'Fahrzeug hinzufügen' : 'Fahrzeugdaten bearbeiten'}
+          vehicleId={modalMode === 'edit' ? selectedVehicleId : null}
           vehicleFormFields={vehicleFormFields}
           wartungFormData={wartungFormData}
           wartungFormError={wartungFormError}

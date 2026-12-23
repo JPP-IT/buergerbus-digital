@@ -285,6 +285,8 @@ export function dayFromToday(days: number) {
 // and the own rental requests. role 'admin' looks after all initiatives.
 type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' | 'admin' }
 
+type BlockedPeriod = { id: number; fahrzeugId: number; von: string; bis: string; grund: string | null }
+
 type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
 
 export type MockApi = {
@@ -294,6 +296,8 @@ export type MockApi = {
   deleteRide: (id: number) => void
   // F16: when the vehicle is needed, and what guests have asked for, newest first.
   occupancy: { fahrzeugId: number; von: string; bis: string }[]
+  // F19: when the vehicle is not available.
+  blockedPeriods: BlockedPeriod[]
   rentalRequests: RentalRequest[]
   // F03: what the server sends, for the disposition only the addresses of its own initiative.
   targetAddresses: TargetAddress[]
@@ -328,6 +332,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     },
     deleteRide,
     occupancy: [],
+    blockedPeriods: [],
     rentalRequests: [],
     targetAddresses: [],
   }
@@ -379,6 +384,37 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     const isAdmin = role === 'admin'
     if (key === 'GET /api/v1/passengers' && (isAdmin || role === 'disponent')) return json(route, [])
     if (key === 'GET /api/v1/vehicles/occupancy') return json(route, state.occupancy)
+
+    // F19: only planning sees the reason, guests see nothing. Blocking a vehicle names its rides first.
+    if (key === 'GET /api/v1/blocked-periods' && role !== 'gast') {
+      return json(route, state.blockedPeriods.map(block => ({ ...block, grund: role === 'fahrer' ? null : block.grund })))
+    }
+    const blockedPeriod = pathname.match(/^\/api\/v1\/(?:vehicles\/(\d+)\/)?blocked-periods(?:\/(\d+))?$/)
+    if (blockedPeriod && method !== 'GET' && (role === 'disponent' || role === 'admin')) {
+      const [vehicleId, id] = blockedPeriod.slice(1).map(Number)
+      const target = state.blockedPeriods.find(entry => entry.id === id)
+      if (id && !target) return json(route, 'Sperrzeit wurde nicht gefunden.', 404)
+      if (method === 'DELETE') {
+        state.blockedPeriods = state.blockedPeriods.filter(entry => entry !== target)
+        return route.fulfill({ status: 204 })
+      }
+      const sent = request.postDataJSON() as { von: string; bis: string; grund: string }
+      const planned = rides.filter(({ startzeit, geplantesEnde }) => startzeit < sent.bis && geplantesEnde > sent.von)
+      const isSamePeriod = target?.von === sent.von && target.bis === sent.bis
+      if (planned.length > 0 && !isSamePeriod && searchParams.get('confirmOverlaps') !== 'true') {
+        return json(route, {
+          title: 'Mögliche Überschneidung',
+          detail: 'In diesem Zeitraum ist das Fahrzeug schon eingeplant.',
+          ueberschneidungen: planned.map(({ id: rideId, titel, startzeit, geplantesEnde }) => ({
+            art: 'Fahrzeug', hinweis: `Fahrt „${titel}“ am ${startzeit.slice(0, 10).split('-').reverse().join('.')} von ${startzeit.slice(11, 16)} bis ${geplantesEnde.slice(11, 16)} Uhr`, fahrtId: rideId, startzeit, ende: geplantesEnde, termin: null,
+          })),
+        }, 409)
+      }
+      if (target) return json(route, Object.assign(target, sent))
+      const added = { id: 900 + state.blockedPeriods.length, fahrzeugId: vehicleId, ...sent }
+      state.blockedPeriods.push(added)
+      return json(route, added, 201)
+    }
 
     if (key === 'GET /api/v1/rental-requests' && role === 'disponent') return json(route, state.rentalRequests)
     if (key === 'GET /api/v1/rental-requests/mine' && role === 'gast') return json(route, state.rentalRequests)

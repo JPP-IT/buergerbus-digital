@@ -3,6 +3,11 @@ import { Bus } from "lucide-react";
 
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 
+import { BlockedVehicleHint } from "../../../vehicles/components/BlockedVehicleHint";
+import { toPeriod } from "../../../vehicles/blockedPeriods";
+import { VehicleOptions } from "./VehicleOptions";
+
+import type { BlockedPeriod } from "../../../../types/BlockedPeriod";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
 import { NO_AUTOFILL } from "../../../../utils/autofill";
 
@@ -12,6 +17,7 @@ type RentalRideFormProps = {
 
   rentalVehicleId: number | null;
   visibleFahrzeuge: Fahrzeug[];
+  blockedPeriods: BlockedPeriod[];
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
 
   rentalDateFrom: string;
@@ -32,6 +38,7 @@ export function RentalRideForm({
   setRentalName,
   rentalVehicleId,
   visibleFahrzeuge,
+  blockedPeriods,
   autofillFahrzeug,
   rentalDateFrom,
   setRentalDateFrom,
@@ -42,6 +49,8 @@ export function RentalRideForm({
   rentalTimeTo,
   setRentalTimeTo,
 }: RentalRideFormProps) {
+  const period = toPeriod(rentalDateFrom, rentalTimeFrom, rentalDateTo, rentalTimeTo);
+
   return (
     <div className="mt-6 rounded-2xl border border-[#0053a0]/25 bg-[#0053a0]/8 p-4">
       <label className="block text-sm font-semibold text-slate-700">
@@ -73,13 +82,9 @@ export function RentalRideForm({
         >
           <option value="">Fahrzeug auswählen</option>
 
-          {visibleFahrzeuge.map((vehicle) => (
-            <option key={vehicle.id} value={vehicle.id}>
-              {vehicle.kennzeichen} – {vehicle.bezeichnung} –{" "}
-              {vehicle.kapazitaet} Plätze
-            </option>
-          ))}
+          <VehicleOptions vehicles={visibleFahrzeuge} blockedPeriods={blockedPeriods} period={period} />
         </select>
+        <BlockedVehicleHint blocks={blockedPeriods} vehicleId={rentalVehicleId} period={period} />
 
         {visibleFahrzeuge.length === 0 ? (
           <p className="mt-2 text-sm text-amber-700">

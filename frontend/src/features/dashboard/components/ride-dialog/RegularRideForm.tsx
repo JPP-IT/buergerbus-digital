@@ -7,13 +7,17 @@ import { PassengerList } from "./PassengerList";
 import { getRideOccupancyPreview } from "../../utils/rideOccupancy";
 import {
   getEarliestPickupTime,
+  getPeriodOfForm,
   getPlannedEndOfForm,
   isRideEndOnFollowingDay,
 } from "../../utils/rideFormUtils";
 import { dateOfTimestamp, timeOfTimestamp } from "../../utils/rideTimes";
+import { BlockedVehicleHint } from "../../../vehicles/components/BlockedVehicleHint";
+import { VehicleOptions } from "./VehicleOptions";
 
 import type { FollowingDayTarget, RideFormField, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
+import type { BlockedPeriod } from "../../../../types/BlockedPeriod";
 import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
@@ -33,6 +37,7 @@ type RegularRideFormProps = {
   activeRideForm: RideFormState | null;
 
   visibleFahrzeuge: Fahrzeug[];
+  blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
   knownGuests: Fahrgast[];
   targetAddresses: Zieladresse[];
@@ -66,6 +71,7 @@ export function RegularRideForm({
   rideType,
   activeRideForm,
   visibleFahrzeuge,
+  blockedPeriods,
   fahrerListe,
   knownGuests,
   targetAddresses,
@@ -93,6 +99,7 @@ export function RegularRideForm({
   const plannedEnd = activeRideForm && !activeRideForm.endTime
     ? getPlannedEndOfForm(activeRideForm, defaultRideDurationMinutes)
     : null;
+  const period = activeRideForm ? getPeriodOfForm(activeRideForm, defaultRideDurationMinutes) : null;
   const plannedEndIsOnFollowingDay = Boolean(
     plannedEnd && activeRideForm && dateOfTimestamp(plannedEnd) > activeRideForm.date,
   );
@@ -144,13 +151,9 @@ export function RegularRideForm({
         >
           <option value="">Fahrzeug auswählen</option>
 
-          {visibleFahrzeuge.map((vehicle) => (
-            <option key={vehicle.id} value={vehicle.id}>
-              {vehicle.kennzeichen} – {vehicle.bezeichnung} –{" "}
-              {vehicle.kapazitaet} Plätze
-            </option>
-          ))}
+          <VehicleOptions vehicles={visibleFahrzeuge} blockedPeriods={blockedPeriods} period={period} />
         </select>
+        <BlockedVehicleHint blocks={blockedPeriods} vehicleId={activeRideForm?.fahrzeugId ?? null} period={period} />
 
         {visibleFahrzeuge.length === 0 ? (
           <p className="mt-2 text-sm text-amber-700">

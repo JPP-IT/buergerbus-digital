@@ -44,6 +44,7 @@ export function InitiativeDeletePreview({
             <li className="break-words">{deletePreview.affected.vehicles} Fahrzeuge</li>
             <li className="break-words">{deletePreview.affected.maintenanceRecords} Wartungseinträge</li>
             <li className="break-words">{deletePreview.affected.damageReports} Schadensmeldungen</li>
+            <li className="break-words">{deletePreview.affected.blockedPeriods} Sperrzeiten</li>
             <li className="break-words">{deletePreview.affected.rides} Fahrten</li>
             <li className="break-words">{deletePreview.affected.rideSegments} Teilstrecken</li>
             <li className="break-words">{deletePreview.affected.rentalRequests} Mietanfragen</li>

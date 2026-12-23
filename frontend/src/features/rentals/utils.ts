@@ -122,7 +122,8 @@ export function describePeriods(periods: FahrzeugBelegung[]) {
 }
 
 const weekday = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
-const formatDay = (time: string) => weekday.format(parseDateInputValue(time))
+/** "Di., 12.01.2027" */
+export const formatDay = (time: string) => weekday.format(parseDateInputValue(time))
 const formatClock = (time: string) => time.slice(11, 16)
 
 /** "Di., 12.01.2027, 09:00 bis 17:00 Uhr" */

@@ -13,6 +13,8 @@ import { useAuth } from "../context/AuthContext";
 import { useInitiative } from "../context/InitiativeContext";
 import { useDashboardData } from "../features/dashboard/hooks/useDashboardData";
 import { useVehicleOccupancy } from "../features/dashboard/hooks/useVehicleOccupancy";
+import { useBlockedPeriods } from "../features/vehicles/hooks/useBlockedPeriods";
+import { getBlocksOfDay } from "../features/vehicles/blockedPeriods";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { saveDashboardState } from "../services/dashboardState";
@@ -130,6 +132,9 @@ function DashboardPage() {
     !canViewRides,
     fahrzeugListe,
   );
+
+  // Gesperrte Fahrzeuge werden im Kalender und in der Fahrzeugauswahl gekennzeichnet (F19)
+  const { blockedPeriods, blockedPeriodsError } = useBlockedPeriods(canViewRides);
 
   // Verwaltet den kompletten Zustand vom Fahrt-erstellen/-bearbeiten-Dialog
   const {
@@ -448,6 +453,8 @@ function DashboardPage() {
     selectedView,
   });
 
+  const getDayBlocks = (day: Date) => getBlocksOfDay(blockedPeriods, visibleFahrzeuge, day);
+
   // Aktuelles Fahrzeug für den Fahrt-Dialog
   const selectedRideVehicle = useMemo(
     () =>
@@ -543,6 +550,14 @@ function DashboardPage() {
               {ridesError}
             </p>
           ) : null}
+          {blockedPeriodsError ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
+            >
+              {blockedPeriodsError}
+            </p>
+          ) : null}
           {hasOccupancyError ? (
             <p
               role="alert"
@@ -556,6 +571,7 @@ function DashboardPage() {
             <DayTimelineCalendar
               selectedDate={selectedDate}
               selectedDayRides={selectedDayRides}
+              dayBlocks={getDayBlocks(selectedDate)}
               openDayDialog={openDayDialog}
             />
           ) : (
@@ -564,6 +580,7 @@ function DashboardPage() {
               selectedView={selectedView}
               selectedDate={selectedDate}
               ridesByDay={ridesByDay}
+              getDayBlocks={getDayBlocks}
               openDayDialog={openDayDialog}
             />
           )}
@@ -595,6 +612,8 @@ function DashboardPage() {
           collapsedDriverRideIds={collapsedDriverRideIds}
           currentDriverDisplayName={currentDriverDisplayName}
           fahrzeugListe={fahrzeugListe}
+          blockedPeriods={blockedPeriods}
+          dayBlocks={getDayBlocks(selectedDate)}
           closeDayDialog={closeDayDialog}
           openRideDialogForSelection={openRideDialogForSelection}
           openEditRideDialog={openEditRideDialog}
@@ -634,6 +653,7 @@ function DashboardPage() {
         rideChangeNotice={rideChangeNotice}
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
+        blockedPeriods={blockedPeriods}
         fahrerListe={fahrerListe}
         knownGuests={knownGuests}
         targetAddresses={targetAddresses}
