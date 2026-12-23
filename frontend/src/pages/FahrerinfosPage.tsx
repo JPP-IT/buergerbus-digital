@@ -266,8 +266,8 @@ function FahrerinfosPage() {
                 {shownDrivers.length === 0 ? (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Keine passenden Fahrer gefunden.</div>
                 ) : null}
-                {/* The table needs more room than a tablet held upright has. */}
-                <div className="grid gap-3 md:grid-cols-2 lg:hidden">
+                {/* The table needs more room than a tablet has, also when it is held sideways. */}
+                <div className="grid gap-3 md:grid-cols-2 xl:hidden">
                   {shownDrivers.map((driver) => (
                     <article
                       key={driver.fahrerId}
@@ -334,7 +334,7 @@ function FahrerinfosPage() {
                   ))}
                 </div>
 
-                <div className={shownDrivers.length ? 'hidden overflow-x-auto rounded-2xl border border-slate-200 lg:block' : 'hidden'}>
+                <div className={shownDrivers.length ? 'hidden overflow-x-auto rounded-2xl border border-slate-200 xl:block' : 'hidden'}>
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50">
