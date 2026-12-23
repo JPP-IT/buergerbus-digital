@@ -13,6 +13,7 @@ public static partial class UserEndpoints
         MapCreateUserEndpoint(app);
         MapSendInvitationAgainEndpoint(app);
         MapUserReadEndpoints(app);
+        MapMailSettingsEndpoints(app);
         MapUpdateAndDeleteUserEndpoints(app);
         MapUserRoleEndpoints(app);
         return app;

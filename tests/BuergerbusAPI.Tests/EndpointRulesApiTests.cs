@@ -50,6 +50,8 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("GET /api/v1/test", Everybody),
 
         new("GET /api/v1/users/me", Everybody),
+        new("GET /api/v1/users/me/mail-settings", Everybody),
+        new("PUT /api/v1/users/me/mail-settings", Everybody) { OwnAccount = true, Body = _ => new UpdateMailEinstellungenRequest(new() { ["Absagen"] = false }) },
         new("GET /api/v1/users", Planners) { Query = of => $"page=1&pageSize=25&initiativeId={of.InitiativeId}" },
         new("POST /api/v1/users", Planners) { Body = of => of.NewUser() },
         new("GET /api/v1/users/{id:int}", Planners) { Path = [of => of.UserAsync()] },

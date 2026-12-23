@@ -7,7 +7,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Bereich | Kanonische Route(n) | Backend-Datei | Zugriff |
 | --- | --- | --- | --- |
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
-| Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
+| Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/me/mail-settings`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
@@ -228,6 +228,26 @@ Jede gespeicherte Änderung einer Fahrt wird mit dem Stand davor verglichen (F12
 - Keine Mail gibt es beim Abhaken von Fahrgästen, beim Löschen von Fahrgastdaten und beim Löschen einer Initiative.
 
 Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelten nur für diese beiden Mails.
+
+### Auswahl im Profil
+
+`GET`/`PUT /api/v1/users/me/mail-settings` lesen und ändern, welche dieser E-Mails das eigene Konto bekommt (F12, `MailSelection`). Das geht nur für das eigene Konto, auch Admins ändern keine fremde Auswahl.
+
+| `art` | Vorlagen | Wer sie wählen kann |
+| --- | --- | --- |
+| `NeueFahrten` | `TripDriverAssigned` | Fahrer |
+| `EigeneAnmeldungen` | `TripSelfRegistered` | Fahrer |
+| `Aenderungen` | `TripUpdated` | Fahrer |
+| `KurzfristigeAenderungen` | `TripChangedShortNotice` | Fahrer |
+| `Absagen` | `TripCancelled`, `TripDriverRemoved` | Fahrer |
+| `FahrerGesucht` | `TripReopened` | Disponent, Admin |
+| `Mietanfragen` | `RentalRequestReceived` | Disponent, Admin |
+
+- Einladung, neues Passwort, Rundmails und Antworten auf die eigene Mietanfrage kommen immer. Gäste haben kein Profil und deshalb nichts zu wählen.
+- `PUT` nennt nur, was sich ändert, zum Beispiel `{ "arten": { "Absagen": false } }`. Alles andere bleibt, auch wenn ein zweiter Tab gleichzeitig speichert. Ein unbekannter Name ergibt `400`, und nichts wird geändert.
+- Gespeichert ist in `Benutzer.AbgewaehlteMails` nur, was jemand abgewählt hat. Bestehende und neue Konten bekommen also zuerst alles, ebenso Arten, die später dazukommen.
+- Was in den Einstellungen für alle ausgeschaltet ist, steht nicht zur Wahl. Verliert ein Konto eine Rolle, bleibt die Auswahl gespeichert und gilt wieder, sobald es die Rolle zurückbekommt.
+- Eine Änderung steht im Änderungsprotokoll beim Konto als „E-Mail-Auswahl“, ohne zu nennen, was gewählt wurde.
 
 ## Sperrzeiten
 

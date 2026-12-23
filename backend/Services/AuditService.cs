@@ -19,6 +19,7 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         ["Benutzer.Aktiv"] = "Kontostatus",
         ["Fahrer.Aktiv"] = "Fahrerprofil",
         ["Fahrer.Bemerkung"] = "Bemerkung zum Fahrerprofil",
+        ["AbgewaehlteMails"] = "E-Mail-Auswahl",
         ["Aktiv"] = "Aktivstatus",
         ["Behoben_Am"] = "Behoben am",
         ["Content"] = "Inhalt",

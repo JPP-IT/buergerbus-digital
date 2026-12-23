@@ -279,6 +279,7 @@ for (const theme of ['light', 'dark'] as const) {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/profil')
       await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+      await expect(page.getByRole('checkbox', { name: 'Absagen' })).toBeVisible()
       await expectReadable(page)
     })
   })

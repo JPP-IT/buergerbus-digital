@@ -313,6 +313,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   let session = signedIn
   const rides = buildRides()
   const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
+  // F12: the mails this role can choose. Guests have no profile.
+  const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
+    : ['FahrerGesucht', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({
     rideId: id, count: 1, entry: { zeitpunkt: `${today()}T05:00:00Z`, person: 'Disposition Test' as string | null, art: 'Angelegt', aenderungen: [] as Change[] },
@@ -372,6 +375,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (!session) return json(route, { message: 'Nicht angemeldet.' }, 401)
 
     if (key === 'GET /api/v1/users/me') return json(route, profile)
+    if (pathname === '/api/v1/users/me/mail-settings') {
+      const { arten = {} } = (request.postDataJSON() ?? {}) as { arten?: Record<string, boolean> }
+      for (const mail of mails) mail.ausgewaehlt = arten[mail.art] ?? mail.ausgewaehlt
+      return json(route, { arten: mails })
+    }
     if (key === `PUT /api/v1/users/${driver.id}`) {
       const { fahrer, ...fields } = request.postDataJSON() as { fahrer: { bemerkung: string | null } | null }
       Object.assign(profile, fields)

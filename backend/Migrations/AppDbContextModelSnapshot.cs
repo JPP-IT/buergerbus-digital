@@ -145,6 +145,9 @@ namespace BuergerbusAPI.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("AbgewaehlteMails")
+                        .HasColumnType("int");
+
                     b.Property<bool>("Aktiv")
                         .HasColumnType("tinyint(1)");
 
