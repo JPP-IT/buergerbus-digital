@@ -28,6 +28,8 @@ public static class AdminSettingsEndpoints
    catch (ArgumentOutOfRangeException) { return Results.BadRequest("Die Einstellungen sind ungültig."); }
    finally { service.Forget(); }
   }).RequireAuthorization("AdminOnly");
+  // APP_VERSION is set by start.sh. Only admins see it: nobody else needs to know which version runs.
+  app.MapGet("/api/v1/admin/version", (IConfiguration configuration) => Results.Ok(new VersionDto(string.IsNullOrWhiteSpace(configuration["APP_VERSION"]) ? null : configuration["APP_VERSION"]!.Trim()))).RequireAuthorization("AdminOnly");
   return app;
  }
 

@@ -31,6 +31,8 @@ x-backend-common: &backend-common
   environment:
     ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
     ASPNETCORE_URLS: http://+:8080
+    # Setzt start.sh aus Git, die Systemeinstellungen zeigen sie an.
+    APP_VERSION: ${APP_VERSION:-}
 
     ConnectionStrings__Default: "server=db;port=3306;database=${DB_NAME};user=${DB_USER};password=${DB_PASSWORD};"
 
