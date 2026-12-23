@@ -54,6 +54,21 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 - Alte Fahrten ohne Teilstrecke haben die Abholadresse nur beim Fahrgast. Nur dann bekommt der Fahrer sie von dort.
 - Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten. So stehen Handy- und Festnetznummer und die Hinweise (F02) an der Fahrt: Der Fahrtdialog übernimmt sie beim Auswählen eines Stammgasts aus den Fahrgastinfos, Änderungen dort gelten nur für diese Fahrt.
 
+## Tagesansicht und Druck (F10)
+
+Die Tagesansicht zeigt unter „Tagesplan“ zu jeder Fahrt alles, was die Tabelle oben erlaubt, ohne dass sie geöffnet wird. Der Druck nimmt dieselben Daten und fragt vorher, wofür das Blatt gedacht ist.
+
+| Auswahl beim Drucken | Admin, Disponent | Fahrer | Gast |
+| --- | --- | --- | --- |
+| Fahrten | alle, die eines Fahrers oder die ohne Fahrer | die eigenen (vorausgewählt) oder alle, fremde nur als Übersicht | kein Tagesplan, kein Druck |
+| Mit Fahrgastdaten | ja | nur eigene Fahrten | nein |
+| Ohne personenbezogene Daten | ja | ja | nein |
+
+- „Ohne personenbezogene Daten“ zeigt jede Fahrt so, wie Fahrer fremde Fahrten sehen (`withoutPersonalData` in `dayPlan.ts`). Wer der Übersicht im Server ein Feld ergänzt, prüft auch diese Stelle.
+- Entwürfe werden nicht gedruckt. Bei „Alle Fahrten“ steht auf dem Blatt, wie viele es gibt.
+- Ist das Fahrzeug einer Fahrt in dieser Zeit gesperrt (F19), steht im Tagesplan und auf jedem Ausdruck „Fahrzeug gesperrt“, nie der Grund.
+- Vor dem Drucken lädt die Oberfläche den Tag und die Sperrzeiten neu. Auf dem Blatt stehen Initiative, Auswahl und der Zeitpunkt des Stands.
+
 ## Was Gäste sehen
 
 Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die Fahrt dahinter. `GET /api/v1/vehicles/occupancy` liefert je Eintrag nur Fahrzeug, Beginn und Ende. Wer dort ein Feld ergänzt, zeigt es allen Gästen.

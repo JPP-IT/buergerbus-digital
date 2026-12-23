@@ -84,7 +84,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
 
       await page.getByRole('button', { name: 'Tag', exact: true }).click()
-      await expect(page.getByRole('button', { name: /Fahrt zur Tagespflege/ })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: /Fahrt zur Tagespflege/ })).toBeVisible()
       await expectReadable(page)
     })
 
@@ -107,7 +107,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ json: rides }))
       await page.goto('/dashboard')
       await page.getByRole('button', { name: 'Tag', exact: true }).click()
-      for (const { titel } of rides) await expect(page.getByRole('button', { name: new RegExp(titel) })).toBeVisible()
+      for (const { titel } of rides) await expect(page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: new RegExp(titel) })).toBeVisible()
       await expectReadable(page)
     })
 
@@ -228,7 +228,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toBeVisible()
       await expectReadable(page)
 
-      await page.getByRole('button', { name: /Fahrt zur Tagespflege/ }).click()
+      await page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: /Fahrt zur Tagespflege/ }).click()
       await expect(page.getByRole('dialog').getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toBeVisible()
       await expectReadable(page)
 

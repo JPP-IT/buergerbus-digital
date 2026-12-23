@@ -169,7 +169,7 @@ public sealed class RideTimesApiTests(SeededApiFixture fixture) : IClassFixture<
         var morning = day.AddHours(8);
         await CreateRideAsync(dispatcher, new CreateFahrtRequest(Ride(morning, null, vehicleId), [Passenger("Bea", morning.AddMinutes(10))]));
         var guest = await fixture.ClientAsync(TestAccounts.GastA);
-        var occupancy = await guest.GetFromJsonAsync<FahrzeugBelegungDto[]>("/api/v1/vehicles/occupancy");
+        var occupancy = await guest.GetFromJsonAsync<FahrzeugBelegungDto[]>(CalendarPaths.Occupancy(day));
         Assert.Equal(new[] { morning }, occupancy!.Where(item => item.FahrzeugId == vehicleId).Select(item => item.Von));
     }
 
@@ -267,7 +267,7 @@ public sealed class RideTimesApiTests(SeededApiFixture fixture) : IClassFixture<
     private async Task<DateTime> ReadEndOfOccupancyAsync(int vehicleId, DateTime start)
     {
         var guest = await fixture.ClientAsync(TestAccounts.GastA);
-        var occupancy = await guest.GetFromJsonAsync<FahrzeugBelegungDto[]>("/api/v1/vehicles/occupancy");
+        var occupancy = await guest.GetFromJsonAsync<FahrzeugBelegungDto[]>(CalendarPaths.Occupancy(start));
         Assert.NotNull(occupancy);
         return Assert.Single(occupancy, item => item.FahrzeugId == vehicleId && item.Von == start).Bis;
     }

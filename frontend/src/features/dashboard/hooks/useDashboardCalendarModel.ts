@@ -3,15 +3,13 @@ import { useMemo } from "react";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { addDays, normalizeDate, toDateKey } from "../utils/dateUtils";
 import {
-  buildMonthDays,
-  buildWeekDays,
+  buildCalendarDays,
   formatDialogHeading,
   formatMonthHeading,
+  type CalendarView,
 } from "../utils/calendarViewUtils";
 import { normalizeName } from "../utils/nameUtils";
 import { compareRidesOnDay } from "../utils/rideDisplayUtils";
-
-type CalendarView = "Monat" | "Woche" | "Tag";
 
 type UseDashboardCalendarModelParams = {
   calendarRides: CalendarRide[];
@@ -77,26 +75,16 @@ export function useDashboardCalendarModel({
     );
   }, [filteredCalendarRides]);
 
-  const monthDays = useMemo(() => buildMonthDays(currentMonth), [currentMonth]);
-
-  const weekDaysData = useMemo(
-    () => buildWeekDays(selectedDate),
-    [selectedDate],
-  );
-
   const activeCalendarDays = useMemo(
-    () =>
-      selectedView === "Monat"
-        ? monthDays
-        : selectedView === "Woche"
-          ? weekDaysData
-          : [{ date: selectedDate, isCurrentMonth: true }],
-    [monthDays, selectedDate, selectedView, weekDaysData],
+    () => buildCalendarDays(selectedView, currentMonth, selectedDate),
+    [currentMonth, selectedDate, selectedView],
   );
 
+  // Week and day follow the selected day, which can lie in one of the neighbouring months the month also shows.
+  const headingDate = selectedView === "Monat" ? currentMonth : selectedDate;
   const monthHeading = useMemo(
-    () => formatMonthHeading(currentMonth),
-    [currentMonth],
+    () => formatMonthHeading(headingDate),
+    [headingDate],
   );
   const dialogHeading = useMemo(
     () => formatDialogHeading(selectedDate),

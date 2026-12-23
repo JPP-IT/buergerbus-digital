@@ -83,3 +83,30 @@ html.dark .text-red-600, html.dark .text-red-700 { color: #fca5a5; }
 html.dark .text-sky-700, html.dark .text-sky-800 { color: #7dd3fc; }
 html.dark .hover\:text-sky-800:hover { color: #bae6fd; }
 html.dark .text-blue-900 { color: #bfdbfe; }
+
+/* F10: the printed plan of a day. While it is on the page, printing shows nothing else. Its colours are its own,
+   because the paper is white in dark mode too. */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 12mm; background: #fff; }
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  html:has(.print-sheet), html:has(.print-sheet) body { background: #fff !important; color-scheme: light; }
+  .print-sheet { display: block; color: #000; font-size: 10pt; line-height: 1.35; overflow-wrap: break-word; hyphens: auto; }
+  .print-sheet h1 { font-size: 16pt; font-weight: 700; }
+  .print-sheet h2 { font-size: 12pt; font-weight: 700; }
+  .print-sheet header { border-bottom: 1.5pt solid #000; padding-bottom: 2mm; }
+  .print-sheet footer { margin-top: 5mm; font-size: 9pt; }
+  .print-sheet__ride { margin-top: 5mm; }
+  .print-sheet__ride-head { break-inside: avoid; }
+  .print-sheet__ride-head:not(:last-child) { break-after: avoid; }
+  .print-sheet__notes { white-space: pre-line; }
+  .print-sheet table { width: 100%; margin-top: 1.5mm; border-collapse: collapse; table-layout: fixed; }
+  /* The head comes again on every page, and nobody's line is torn apart. */
+  .print-sheet thead { display: table-header-group; }
+  .print-sheet tr { break-inside: avoid; }
+  .print-sheet th, .print-sheet td { border: 0.5pt solid #666; padding: 1mm 1.5mm; text-align: left; vertical-align: top; }
+  .print-sheet th { background: #eee; font-weight: 700; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .print-sheet .print-sheet__done { width: 8mm; text-align: center; }
+  .print-sheet .print-sheet__passenger { width: 28%; }
+  .print-sheet__box { display: inline-block; width: 4mm; height: 4mm; border: 0.75pt solid #000; line-height: 4mm; font-size: 9pt; }
+}

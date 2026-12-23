@@ -6,7 +6,7 @@ import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
-import { findBlocks, getPeriodOfRide, type BlockOfDay } from "../../vehicles/blockedPeriods";
+import { hasBlockedVehicle, type BlockOfDay } from "../../vehicles/blockedPeriods";
 import { BlockedVehiclesOfDay } from "../../vehicles/components/BlockedVehiclesOfDay";
 import { getRideTimeSummary } from "../utils/rideDisplayUtils";
 import {
@@ -20,6 +20,7 @@ import {
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
 import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
@@ -37,20 +38,7 @@ function getRideTimesText(ride: CalendarRide) {
   return formatTimeLabels(getRideTimeLabels(ride)) || getRideTimeSummary(ride);
 }
 
-type PassengerPhoneFields = { phone: string; handynummer?: string; festnetznummer?: string };
-
-// Every number of the passenger that is filled in, so the driver can try the next one.
-function getPassengerPhones(passenger: PassengerPhoneFields) {
-  return [
-    { label: "Telefon", number: passenger.phone },
-    { label: "Handy", number: passenger.handynummer ?? "" },
-    { label: "Festnetz", number: passenger.festnetznummer ?? "" },
-  ]
-    .map((entry) => ({ ...entry, number: entry.number.trim() }))
-    .filter((entry) => entry.number);
-}
-
-function PassengerPhoneList({ passenger }: { passenger: PassengerPhoneFields }) {
+function PassengerPhoneList({ passenger }: { passenger: CalendarRide["passengers"][number] }) {
   const phones = getPassengerPhones(passenger);
   if (phones.length === 0) {
     return <div className="mt-1 text-lg font-medium text-slate-800">-</div>;
@@ -160,6 +148,10 @@ type DayDialogProps = {
   dialogHeading: string;
 
   selectedDayRides: CalendarRide[];
+  // Said instead of the number of rides while they are on their way or when they could not be loaded.
+  ridesNotice?: string | null;
+  // The ride the day was opened for: it comes into view.
+  initialRideId?: number | null;
   hasDriverDayView: boolean;
   dayRole: DayRole;
   setDayRole: Dispatch<SetStateAction<DayRole>>;
@@ -198,6 +190,8 @@ type DayDialogProps = {
 export function DayDialog({
   dialogHeading,
   selectedDayRides,
+  ridesNotice = null,
+  initialRideId = null,
   hasDriverDayView,
   dayRole,
   setDayRole,
@@ -268,6 +262,12 @@ export function DayDialog({
       dialogRef.current?.focus();
     }
   }, [actionError, dialogRef]);
+
+  // Only when the day opens. Later the person decides what to look at.
+  const initialRideRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    initialRideRef.current?.scrollIntoView({ block: "start" });
+  }, []);
 
   async function runAction(action: () => void | Promise<void>) {
     setActionError(null);
@@ -373,8 +373,6 @@ export function DayDialog({
   }
 
   // A ride that is over has been driven.
-  const isVehicleBlocked = (ride: CalendarRide) =>
-    ride.status !== "completed" && findBlocks(blockedPeriods, ride.fahrzeugId, getPeriodOfRide(ride)).length > 0;
 
   const checkedPassengers = ridePendingDelete && describeCheckedPassengers(ridePendingDelete.passengers);
 
@@ -401,8 +399,8 @@ export function DayDialog({
                 <h2 id={headingId} className="break-words text-2xl font-semibold tracking-tight leading-tight sm:text-4xl [@media(max-height:480px)]:text-2xl">
                   {dialogHeading}
                 </h2>
-                <p className="mt-1 text-sm text-white/80 sm:text-base">
-                  {selectedDayRides.length} Fahrten
+                <p className="mt-1 text-sm text-white/80 sm:text-base" aria-live="polite">
+                  {ridesNotice ?? `${selectedDayRides.length} Fahrten`}
                 </p>
               </div>
 
@@ -498,7 +496,7 @@ export function DayDialog({
           {selectedDayRides.length === 0 ? (
             <div className={`flex items-center justify-center text-center text-slate-400 ${dayBlocks.length > 0 ? "min-h-40" : "h-full"}`}>
               <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
-                Keine Fahrten an diesem Tag
+                {ridesNotice ?? "Keine Fahrten an diesem Tag"}
               </p>
             </div>
           ) : (
@@ -506,7 +504,8 @@ export function DayDialog({
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}
-                  className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4"
+                  ref={ride.id === initialRideId ? initialRideRef : undefined}
+                  className="min-w-0 scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4"
                 >
                   {dayRole === "fahrer" && ride.type !== "rental" ? (
                     <>
@@ -546,7 +545,7 @@ export function DayDialog({
 
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:max-w-[55%] lg:justify-end">
                           <ReturnTripBadge ride={ride} />
-                          <RidePlanBadges ride={ride} isVehicleBlocked={isVehicleBlocked(ride)} />
+                          <RidePlanBadges ride={ride} isVehicleBlocked={hasBlockedVehicle(blockedPeriods, ride)} />
                           <span
                             className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                           >
@@ -751,7 +750,7 @@ export function DayDialog({
                           </p>
                         </div>
                         <ReturnTripBadge ride={ride} />
-                        <RidePlanBadges ride={ride} isVehicleBlocked={isVehicleBlocked(ride)} />
+                        <RidePlanBadges ride={ride} isVehicleBlocked={hasBlockedVehicle(blockedPeriods, ride)} />
                         <span
                           className={`inline-flex max-w-full items-center rounded-xl px-3 py-1 text-center text-sm font-semibold leading-tight text-white break-words ${statusMetadata[ride.status].color}`}
                         >

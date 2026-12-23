@@ -14,8 +14,10 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "F14")]
 public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
+    private static readonly string SeededRides = CalendarPaths.Rides(TestData.FirstDay, TestData.LastDay);
+
     [MariaDbTheory]
-    [InlineData("/api/v1/rides")]
+    [InlineData("/api/v1/rides?from=2030-07-15&to=2030-07-16")]
     [InlineData("/api/v1/passengers")]
     [InlineData("/api/v1/users?page=1&pageSize=100")]
     [InlineData("/api/v1/vehicles")]
@@ -41,7 +43,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     {
         var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
 
-        using var response = await client.GetAsync($"/api/v1/rides?initiativeId={api.Data.InitiativeB}");
+        using var response = await client.GetAsync($"{SeededRides}&initiativeId={api.Data.InitiativeB}");
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
         var initiatives = await ReadInitiativeIdsAsync(response);
@@ -142,8 +144,8 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
 
-        var all = await admin.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-        var onlyB = await admin.GetFromJsonAsync<FahrtenDto[]>($"/api/v1/rides?initiativeId={api.Data.InitiativeB}");
+        var all = await admin.GetFromJsonAsync<FahrtenDto[]>(SeededRides);
+        var onlyB = await admin.GetFromJsonAsync<FahrtenDto[]>($"{SeededRides}&initiativeId={api.Data.InitiativeB}");
         var initiatives = await admin.GetFromJsonAsync<InitiativeDetailsDto[]>("/api/v1/admin/initiatives");
 
         Assert.NotNull(all);
@@ -172,7 +174,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             rideId = (await created.Content.ReadFromJsonAsync<FahrtenDto>())!.Id;
         }
 
-        var rides = await dispatcher.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await dispatcher.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(request.Fahrt.Datum));
         var detail = await dispatcher.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{rideId}");
 
         Assert.Equal(TestAccounts.AdminA.Name, Assert.Single(rides!, ride => ride.Id == rideId).AngelegtVonUserName);
@@ -404,7 +406,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             new { InitiativeId = ownAccount ? api.Data.InitiativeB : api.Data.InitiativeA });
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
-        using var response = await client.GetAsync("/api/v1/rides");
+        using var response = await client.GetAsync(SeededRides);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
     }
 

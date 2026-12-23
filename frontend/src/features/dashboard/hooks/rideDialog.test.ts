@@ -684,7 +684,7 @@ assertEqual(/<footer[^>]*>.*<div role="alert"[^>]*>Keine Verbindung\.<\/div>.*Ab
 // A ride that has just been saved is newer than the answer of a reload still on its way. That one is asked for again.
 let data = {} as ReturnType<typeof useDashboardData>
 renderToStaticMarkup(createElement(function Data() {
-  data = useDashboardData({ selectedInitiativeId: 1, canManageInitiatives: false, canManagePassengers: true, canViewRides: true, canViewDrivers: true })
+  data = useDashboardData({ selectedInitiativeId: 1, visiblePeriod: { from: '2026-12-14', to: '2026-12-20' }, canManageInitiatives: false, canManagePassengers: true, canViewRides: true, canViewDrivers: true })
   return null
 }))
 requests = []
@@ -695,7 +695,7 @@ const running = data.reloadFahrten()
 data.setCalendarRides((rides) => rides)
 await running
 await settled()
-assertEqual(requests, Array(2).fill('GET /api/v1/rides?initiativeId=1'), 'laufendes Neuladen wird wiederholt')
+assertEqual(requests, Array(2).fill('GET /api/v1/rides?from=2026-12-14&to=2026-12-20&initiativeId=1'), 'laufendes Neuladen wird wiederholt, nur für die sichtbaren Tage')
 
 // The day: who changed a ride last and its history are only for planning. Drivers see neither.
 const later = async () => undefined
