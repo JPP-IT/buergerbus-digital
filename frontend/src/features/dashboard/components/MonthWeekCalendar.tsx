@@ -19,6 +19,8 @@ type MonthWeekCalendarProps = {
   selectedView: CalendarView;
   selectedDate: Date;
   ridesByDay: Map<string, CalendarRide[]>;
+  // The rides are still on their way or could not be loaded: a day without any may well have some.
+  isIncomplete: boolean;
   // The vehicles that are not available on a day (F19).
   getDayBlocks: (day: Date) => BlockOfDay[];
   openDayDialog: (date: Date) => void;
@@ -47,12 +49,12 @@ function describeRide(ride: CalendarRide, day: Date) {
 // What a screen reader announces for a day: the full date, the number of rides and, where the
 // calendar shows titles, time and title of each ride. The visible short forms beside it are hidden from
 // it, so that nothing is read twice. In the month the name leaves out the visible times (WCAG 2.5.3).
-function DayName({ day, rides, blocks, withRides }: { day: Date; rides: CalendarRide[]; blocks: BlockOfDay[]; withRides: boolean }) {
+function DayName({ day, rides, blocks, withRides, isIncomplete }: { day: Date; rides: CalendarRide[]; blocks: BlockOfDay[]; withRides: boolean; isIncomplete: boolean }) {
   return (
     <span className="sr-only">
       {formatCalendarDayLabel(
         day,
-        rides.length,
+        isIncomplete ? null : rides.length,
         withRides ? rides.map((ride) => describeRide(ride, day)) : [],
         blocks.map((block) => `${block.vehicle.bezeichnung} (${block.time})`),
       )}
@@ -96,6 +98,7 @@ function WeekAgenda({
   activeCalendarDays,
   selectedDate,
   ridesByDay,
+  isIncomplete,
   getDayBlocks,
   openDayDialog,
 }: Omit<MonthWeekCalendarProps, "selectedView">) {
@@ -113,7 +116,7 @@ function WeekAgenda({
               onClick={() => openDayDialog(day.date)}
               className={`flex min-h-11 w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition ${dayCellClassName(day, isSelected)}`}
             >
-              <DayName day={day.date} rides={ridesForDay} blocks={blocks} withRides />
+              <DayName day={day.date} rides={ridesForDay} blocks={blocks} withRides isIncomplete={isIncomplete} />
               <span aria-hidden="true" className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
                 {weekdayShortFormatter.format(day.date)}
               </span>
@@ -126,7 +129,7 @@ function WeekAgenda({
                 </span>
               ))}
               {ridesForDay.length === 0 ? (
-                <span aria-hidden="true" className="text-sm text-slate-500">Keine Fahrten</span>
+                <span aria-hidden="true" className="text-sm text-slate-500">{isIncomplete ? "–" : "Keine Fahrten"}</span>
               ) : (
                 ridesForDay.map((ride) => (
                   <span key={ride.id} aria-hidden="true" className="flex min-w-0 items-start gap-2 text-sm text-slate-700">
@@ -154,6 +157,7 @@ export function MonthWeekCalendar({
   selectedView,
   selectedDate,
   ridesByDay,
+  isIncomplete,
   getDayBlocks,
   openDayDialog,
 }: MonthWeekCalendarProps) {
@@ -166,6 +170,7 @@ export function MonthWeekCalendar({
           activeCalendarDays={activeCalendarDays}
           selectedDate={selectedDate}
           ridesByDay={ridesByDay}
+          isIncomplete={isIncomplete}
           getDayBlocks={getDayBlocks}
           openDayDialog={openDayDialog}
         />
@@ -204,7 +209,7 @@ export function MonthWeekCalendar({
                   : "min-h-24 sm:min-h-32"
               } ${dayCellClassName(day, isSelected)}`}
             >
-              <DayName day={day.date} rides={ridesForDay} blocks={blocks} withRides={isWeek} />
+              <DayName day={day.date} rides={ridesForDay} blocks={blocks} withRides={isWeek} isIncomplete={isIncomplete} />
               <span
                 aria-hidden="true"
                 className={`flex items-center justify-between gap-0.5 text-sm font-semibold ${

@@ -11,9 +11,12 @@ export type DayTimelineRideLayout = {
 /**
  * Builds a layout for rides in the day timeline view.
  * Calculates column positions and widths for overlapping rides.
+ * A short ride is drawn at least minimumMinutes long, so that its time and title can be read. The next one
+ * must not cover it and moves beside it.
  */
 export function buildDayTimelineRideLayout(
   rides: Array<{ ride: CalendarRide; startMinutes: number; endMinutes: number }>,
+  minimumMinutes = 0,
 ): DayTimelineRideLayout[] {
   const layouts: DayTimelineRideLayout[] = []
   const activeLayouts: DayTimelineRideLayout[] = []
@@ -31,7 +34,8 @@ export function buildDayTimelineRideLayout(
 
   rides.forEach(({ ride, startMinutes, endMinutes }) => {
     for (let index = activeLayouts.length - 1; index >= 0; index -= 1) {
-      if (activeLayouts[index].endMinutes <= startMinutes) {
+      const active = activeLayouts[index]
+      if (Math.max(active.endMinutes, active.startMinutes + minimumMinutes) <= startMinutes) {
         activeLayouts.splice(index, 1)
       }
     }

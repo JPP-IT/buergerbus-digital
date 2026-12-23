@@ -21,7 +21,7 @@ Die Anwendung ermöglicht:
 * Verwaltung von Fahrern
 * Fahrzeugverwaltung
 * Rollen- und Benutzerverwaltung
-* Kalenderübersicht aller Fahrten
+* Kalenderübersicht aller Fahrten mit Tagesplan zum Drucken
 * Registrierung von Fahrern auf Fahrten
 * Benachrichtigungssystem
 * Sichere Authentifizierung und Rechteverwaltung
@@ -491,7 +491,7 @@ cd frontend
 npm run test:ride-time
 ```
 
-Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesplan, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px.
+Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesdialog, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px.
 
 ```bash
 cd frontend
@@ -500,7 +500,7 @@ npm run test:mobile
 npm run test:mobile -- --project=smartphone
 ```
 
-Lesbarkeit und Kontraste (F20) prüft ein zweiter Satz Tests auf dem Smartphone (360 px) und am Bildschirm (1280 px), jeweils im hellen und im dunklen Design: Anmeldung mit falschem Passwort, „Passwort vergessen“, Monat, Woche und Tag, Tagesplan, das Formular einer neuen Fahrt, die eigene Fahrt mit Fahrgästen und die Profilseite. [axe-core](https://github.com/dequelabs/axe-core) prüft dabei die Regeln von WCAG 2.1 Stufe A und AA, die ein Browser selbst prüfen kann, mit einem Kontrast von mindestens 4,5 : 1 für jeden Text, auch für große Schrift. Text, dessen Kontrast axe nicht bestimmen kann, etwa auf einem Farbverlauf, gilt als Fehler. Dazu misst der Test die Schrift: Grundschrift 16 px, mindestens die Hälfte des sichtbaren Texts in 16 px oder größer, nichts unter 14 px.
+Lesbarkeit und Kontraste (F20) prüft ein zweiter Satz Tests auf dem Smartphone (360 px) und am Bildschirm (1280 px), jeweils im hellen und im dunklen Design: Anmeldung mit falschem Passwort, „Passwort vergessen“, Monat, Woche und Tag, Tagesdialog, das Formular einer neuen Fahrt, die eigene Fahrt mit Fahrgästen und die Profilseite. [axe-core](https://github.com/dequelabs/axe-core) prüft dabei die Regeln von WCAG 2.1 Stufe A und AA, die ein Browser selbst prüfen kann, mit einem Kontrast von mindestens 4,5 : 1 für jeden Text, auch für große Schrift. Text, dessen Kontrast axe nicht bestimmen kann, etwa auf einem Farbverlauf, gilt als Fehler. Dazu misst der Test die Schrift: Grundschrift 16 px, mindestens die Hälfte des sichtbaren Texts in 16 px oder größer, nichts unter 14 px.
 
 ```bash
 cd frontend
@@ -510,7 +510,14 @@ npm run test:e2e
 
 In Tailwind ist `text-sm` deshalb 16 px und `text-xs` 14 px (`@theme` in `src/index.css`). Der dunkle Modus setzt die hellen Hinweisfarben in `src/index.css` auf dunkle Flächen mit heller Schrift. Die Farben der Fahrtstatus in `src/config/rideStatusConfig.ts` sind so gewählt, dass weiße Schrift darauf 4,5 : 1 erreicht.
 
-`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen beide Sätze mit `npm run test:e2e` im Job `e2e`.
+Den Kalender (F10) prüft ein dritter Satz auf dem Smartphone und am Bildschirm: welche Tage Monat, Woche und Tag laden, der Tagesplan je Rolle und was auf dem Papier steht.
+
+```bash
+cd frontend
+npm run test:calendar
+```
+
+`playwright install` lädt einmalig den Browser, der zur Playwright-Version in `package-lock.json` passt. Schlägt ein Test fehl, liegt die Aufzeichnung unter `frontend/test-results`; `npx playwright show-trace` mit dem Pfad der `trace.zip` spielt sie ab. In der Pipeline laufen alle Sätze mit `npm run test:e2e` im Job `e2e`.
 
 ## Abnahmeszenarien
 
@@ -558,7 +565,7 @@ Bei `ASPNETCORE_ENVIRONMENT=Development` sind die Swagger UI unter `http://local
 Beispiel:
 
 ```http
-GET /api/v1/rides
+GET /api/v1/rides?from=2027-03-01&to=2027-03-31
 ```
 
 ---

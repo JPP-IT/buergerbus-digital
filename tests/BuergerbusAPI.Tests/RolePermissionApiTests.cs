@@ -30,7 +30,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         var published = await CreateRideAsync("Offen", api.Data.DriverIds[TestAccounts.FahrerA.Key]);
         var path = $"/api/v1/rides/{draft.Id}";
 
-        var rides = await planner.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await planner.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(draft.Datum));
         var listed = Assert.Single(rides!, ride => ride.Id == draft.Id);
         Assert.Equal(InternalRemark, listed.Bemerkung);
         Assert.Single(listed.Teilnehmer);
@@ -56,7 +56,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         var (id, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole, AuthUtils.GastRole);
         var ride = await CreateRideAsync("Offen", await DriverIdAsync(id));
 
-        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(ride.Datum));
         var listed = Assert.Single(rides!, item => item.Id == ride.Id);
         Assert.Equal(InternalRemark, listed.Bemerkung);
         Assert.Single(listed.Teilnehmer);
@@ -106,7 +106,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         await api.WithDbAsync(db => db.BenutzerRollen.Where(item => item.BenutzerId == id).ExecuteDeleteAsync());
         var client = await api.LoginAsync(email, SeededApiFixture.Password);
 
-        await AssertForbiddenAsync(client.GetAsync("/api/v1/rides"));
+        await AssertForbiddenAsync(client.GetAsync(CalendarPaths.Rides(TestData.FirstDay)));
         await AssertForbiddenAsync(client.GetAsync($"/api/v1/rides/{api.Data.RideA1}"));
         await AssertForbiddenAsync(client.GetAsync("/api/v1/drivers"));
         Assert.All((await client.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles"))!, AssertOnlyWhatGuestsSee);
@@ -121,7 +121,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
         var driverId = await DriverIdAsync(id);
         var draft = await CreateRideAsync("Gespeichert", driverId);
 
-        Assert.DoesNotContain((await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides"))!, ride => ride.Id == draft.Id);
+        Assert.DoesNotContain((await driver.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(draft.Datum)))!, ride => ride.Id == draft.Id);
         await AssertForbiddenAsync(driver.GetAsync($"/api/v1/rides/{draft.Id}"));
         await AssertForbiddenAsync(CheckOffAsync(driver, draft));
 

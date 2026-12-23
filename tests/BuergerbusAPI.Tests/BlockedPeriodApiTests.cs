@@ -208,7 +208,7 @@ public sealed class BlockedPeriodApiTests(SeededApiFixture fixture) : RideApiTes
         var block = await BlockAsync(vehicle, day, day.AddDays(1));
 
         // A guest sees the vehicle as taken, as during a ride.
-        Assert.Contains(new FahrzeugBelegungDto(vehicle, day, day.AddDays(1)), (await guest.GetFromJsonAsync<List<FahrzeugBelegungDto>>("/api/v1/vehicles/occupancy"))!);
+        Assert.Contains(new FahrzeugBelegungDto(vehicle, day, day.AddDays(1)), (await guest.GetFromJsonAsync<List<FahrzeugBelegungDto>>(CalendarPaths.Occupancy(day)))!);
         using var refused = await guest.PostAsJsonAsync("/api/v1/rental-requests", request with { Bis = day.AddHours(12) });
         await ApiAssert.StatusAsync(HttpStatusCode.Conflict, refused);
         var answer = await refused.Content.ReadFromJsonAsync<string>();

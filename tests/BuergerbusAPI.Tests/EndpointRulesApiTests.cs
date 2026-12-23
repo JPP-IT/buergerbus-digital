@@ -21,6 +21,7 @@ namespace BuergerbusAPI.Tests;
 public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     private const string Allowed = "erlaubt";
+    private const string Period = "from=2030-07-01&to=2030-07-31";
 
     private static readonly string[] Admins = [AuthUtils.AdminRole];
     private static readonly string[] Planners = [AuthUtils.AdminRole, AuthUtils.DisponentRole];
@@ -67,7 +68,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("GET /api/v1/drivers", PlannersAndDrivers) { Query = of => $"initiativeId={of.InitiativeId}" },
 
         new("GET /api/v1/vehicles", Everybody),
-        new("GET /api/v1/vehicles/occupancy", Everybody),
+        new("GET /api/v1/vehicles/occupancy", Everybody) { FixedQuery = Period },
         new("POST /api/v1/vehicles", Planners) { Body = Vehicle },
         new("PUT /api/v1/vehicles/{id:int}", Planners) { Path = [of => of.VehicleAsync()], Body = Vehicle },
         new("DELETE /api/v1/vehicles/{id:int}", Planners) { Path = [of => of.VehicleAsync()] },
@@ -96,7 +97,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/target-addresses/{id:int}", Planners) { Path = [of => of.TargetAddressAsync()], Body = TargetAddress },
         new("DELETE /api/v1/target-addresses/{id:int}", Planners) { Path = [of => of.TargetAddressAsync()] },
 
-        new("GET /api/v1/rides", PlannersAndDrivers),
+        new("GET /api/v1/rides", PlannersAndDrivers) { FixedQuery = Period },
         new("POST /api/v1/rides", Planners) { Body = of => of.NewRide() },
         new("GET /api/v1/rides/{id:int}", PlannersAndDrivers) { Path = [of => of.RideAsync()] },
         new("PUT /api/v1/rides/{id:int}", Planners) { Path = [of => of.RideAsync()], Body = of => of.NewRide() },
@@ -325,6 +326,9 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         // One value for each {placeholder} of the endpoint, in the same order.
         public Func<Sample, Task<string>>[] Path { get; init; } = [];
         public Func<Sample, string>? Query { get; init; }
+
+        // What a call always needs and what names no initiative.
+        public string? FixedQuery { get; init; }
         public Func<Sample, object>? Body { get; init; }
 
         // A body that depends on the values of the path, for example on the day of a ride.
@@ -348,7 +352,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             }
 
             var body = BodyAsync is not null ? await BodyAsync(forBody, [.. values]) : Body?.Invoke(forBody);
-            return new HttpRequestMessage(HttpMethod.Parse(parts[0]), $"{path}?{Query?.Invoke(forBody)}")
+            return new HttpRequestMessage(HttpMethod.Parse(parts[0]), $"{path}?{FixedQuery ?? Query?.Invoke(forBody)}")
             {
                 Content = body is null ? null : JsonContent.Create(body)
             };

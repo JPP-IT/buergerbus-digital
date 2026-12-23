@@ -8,10 +8,10 @@ export function addDays(date: Date, amount: number) {
   return normalizeDate(nextDate)
 }
 
+/** The same day of another month, or its last day: a month after 31 January is 28 February, not 3 March. */
 export function addMonths(date: Date, amount: number) {
-  const nextDate = new Date(date)
-  nextDate.setMonth(nextDate.getMonth() + amount)
-  return normalizeDate(nextDate)
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + amount + 1, 0)
+  return new Date(lastDay.getFullYear(), lastDay.getMonth(), Math.min(date.getDate(), lastDay.getDate()))
 }
 
 export function startOfWeek(date: Date) {
