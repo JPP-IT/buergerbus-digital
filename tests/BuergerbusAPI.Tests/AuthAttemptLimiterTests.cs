@@ -17,6 +17,8 @@ public sealed class AuthAttemptLimiterTests
     [InlineData(AuthAttempt.ResetRequestAccount, 6, 15)]
     [InlineData(AuthAttempt.Link, 5, 15)]
     [InlineData(AuthAttempt.PasswordChange, 5, 15)]
+    [InlineData(AuthAttempt.Invitation, 3, 15)]
+    [InlineData(AuthAttempt.InvitationSender, 60, 15)]
     public async Task EachKindHasItsOwnLimitAndWindow(AuthAttempt kind, int allowed, int minutes)
     {
         using var limiter = new AuthAttemptLimiter();

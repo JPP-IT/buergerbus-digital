@@ -4,20 +4,26 @@ public sealed class RefreshSessionService(AppDbContext db)
 {
  private const string CookieName="__Secure-buergerbus_refresh"; private static readonly TimeSpan Lifetime=TimeSpan.FromDays(14);
     private static readonly TimeSpan ReplacementOverlap = TimeSpan.FromMinutes(1);
+    // However often it is renewed. Otherwise a copied cookie would work forever.
+    private static readonly TimeSpan LongestLogin = TimeSpan.FromDays(30);
 
-    // Starts a login, or continues the one that the given session belongs to.
-    public async Task<(RefreshSession Session, string Token)> CreateAsync(Benutzer user, RefreshSession? previous = null, CancellationToken ct = default)
+    public Task<(RefreshSession Session, string Token)> CreateAsync(Benutzer user, CancellationToken ct = default)
+        => CreateAsync(user, null, DateTime.UtcNow.Add(LongestLogin), ct);
+
+    // Starts a login, or continues the one with the given id.
+    private async Task<(RefreshSession Session, string Token)> CreateAsync(Benutzer user, Guid? familyId, DateTime endOfLogin, CancellationToken ct)
     {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         var id = Guid.NewGuid();
+        var now = DateTime.UtcNow;
         var session = new RefreshSession
         {
             Id = id,
-            FamilyId = previous?.FamilyId ?? id,
+            FamilyId = familyId ?? id,
             UserId = user.Id,
             TokenHash = Hash(token),
-            CreatedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.Add(Lifetime),
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.Add(Lifetime) < endOfLogin ? now.Add(Lifetime) : endOfLogin,
             AuthVersion = user.AuthVersion
         };
         db.RefreshSessions.Add(session);
@@ -72,8 +78,10 @@ public sealed class RefreshSessionService(AppDbContext db)
             if (await FindReplacementAsync(old, ct) is null) return null;
         }
 
+        // The first session stays stored long enough, see RetentionCleanupService.
+        var endOfLogin = (await db.RefreshSessions.Where(x => x.FamilyId == old.FamilyId).MinAsync(x => x.CreatedAtUtc, ct)).Add(LongestLogin);
         var user = old.Benutzer;
-        if (user is null || old.ExpiresAtUtc <= DateTime.UtcNow || !user.Aktiv || old.AuthVersion != user.AuthVersion)
+        if (user is null || old.ExpiresAtUtc <= DateTime.UtcNow || endOfLogin <= DateTime.UtcNow || !user.Aktiv || old.AuthVersion != user.AuthVersion)
         {
             // A session that already ended needs no revoking; the daily cleanup may delete it at the same moment.
             if (!old.RevokedAtUtc.HasValue && old.ExpiresAtUtc > DateTime.UtcNow)
@@ -85,7 +93,7 @@ public sealed class RefreshSessionService(AppDbContext db)
             return null;
         }
 
-        var created = await CreateAsync(user, old, ct);
+        var created = await CreateAsync(user, old.FamilyId, endOfLogin, ct);
         // Keeps the time of the first replacement, so using the old cookie again does not extend the overlap.
         old.RevokedAtUtc ??= DateTime.UtcNow;
         old.LastUsedAtUtc = DateTime.UtcNow;

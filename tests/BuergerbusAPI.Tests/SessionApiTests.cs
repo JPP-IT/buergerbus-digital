@@ -303,6 +303,39 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         Assert.NotNull(await RenewAsync(other));
     }
 
+    // Each renewal counts fourteen days from now, but whoever has the cookie cannot renew it forever.
+    [MariaDbTheory]
+    [InlineData(15, 14)]
+    [InlineData(16, 14)]
+    [InlineData(20, 10)]
+    [InlineData(29, 1)]
+    [InlineData(31, 0)]
+    public async Task ALoginEndsAfterThirtyDays(int daysOld, int daysLeft)
+    {
+        var (id, email) = await api.CreateExtraAccountAsync();
+        var laptop = await RenewAsync(await LoginAsync(email));
+        Assert.NotNull(laptop);
+        var phone = await LoginAsync(email);
+        await api.WithDbAsync(async db =>
+        {
+            var family = await db.RefreshSessions.Where(item => item.UserId == id && item.RevokedAtUtc != null).Select(item => item.FamilyId).SingleAsync();
+            return await db.RefreshSessions.Where(item => item.FamilyId == family)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.CreatedAtUtc, item => item.CreatedAtUtc.AddDays(-daysOld)));
+        });
+
+        var renewed = await RenewAsync(laptop);
+
+        Assert.Equal(daysLeft > 0, renewed is not null);
+        if (renewed is not null)
+        {
+            var end = await api.WithDbAsync(db => db.RefreshSessions.Where(item => item.UserId == id).OrderByDescending(item => item.CreatedAtUtc).Select(item => item.ExpiresAtUtc).FirstAsync());
+            Assert.InRange(end, DateTime.UtcNow.AddDays(daysLeft).AddMinutes(-5), DateTime.UtcNow.AddDays(daysLeft));
+        }
+
+        // The other devices have their own thirty days.
+        Assert.NotNull(await RenewAsync(phone));
+    }
+
     [MariaDbTheory]
     [InlineData(14 * 24 - 1, true)]
     [InlineData(14 * 24 + 1, false)]

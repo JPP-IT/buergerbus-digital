@@ -76,8 +76,15 @@ public static partial class FahrtenEndpoints
             string.Equals(meta.Fahrttyp, "Vermietung", StringComparison.OrdinalIgnoreCase);
         var isSaved = IsSavedRideStatus(meta.Status);
 
-        // What was already accepted in a published ride is checked again only if it changes.
-        var published = existing is null || IsDraft(existing.Status) || IsCancelledRideStatus(existing.Status) ? null : existing;
+        // Otherwise the vehicle tells, which a draft can do without.
+        if (meta.InitiativeId.HasValue && isAdmin && !await db.Initiativen.AnyAsync(initiative => initiative.Id == targetInitiativeId))
+            return Results.NotFound("Initiative wurde nicht gefunden.");
+
+        // What was already accepted in a published ride is checked again only if it changes. A ride that is over and gets
+        // a later time is planned anew.
+        var localNow = RideTimes.LocalNow();
+        var published = existing is null || IsDraft(existing.Status) || IsCancelledRideStatus(existing.Status)
+            || (meta.Startzeit > localNow && PlannedEndOf(existing, defaultDurationMinutes) <= localNow) ? null : existing;
         var isSameVehicle = published is not null && published.FahrzeugId == meta.FahrzeugId;
         var isSameDriver = published is not null && published.FahrerId == meta.FahrerId;
 
@@ -151,7 +158,7 @@ public static partial class FahrtenEndpoints
             if (meta.FahrerId.HasValue)
             {
                 var draftDriver = await db.Fahrer
-                    .Include(f => f.Benutzer)
+                    .Include(f => f.Benutzer!.BenutzerRollen).ThenInclude(role => role.Rolle)
                     .AsNoTracking()
                     .FirstOrDefaultAsync(f => f.Id == meta.FahrerId.Value);
 
@@ -161,7 +168,7 @@ public static partial class FahrtenEndpoints
                 if (draftDriver.Benutzer?.InitiativeId != targetInitiativeId.Value)
                     return Results.BadRequest("Bitte Fahrer aus der Liste auswählen oder das Feld leer lassen.");
 
-                if (!draftDriver.Aktiv)
+                if (!CanDrive(draftDriver))
                     return Results.BadRequest("Fahrer ist inaktiv.");
             }
 
@@ -230,7 +237,7 @@ public static partial class FahrtenEndpoints
         if (requestedFahrerId.HasValue && !isSameDriver)
         {
             var driver = await db.Fahrer
-                .Include(f => f.Benutzer)
+                .Include(f => f.Benutzer!.BenutzerRollen).ThenInclude(role => role.Rolle)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(f => f.Id == requestedFahrerId.Value);
 
@@ -240,7 +247,7 @@ public static partial class FahrtenEndpoints
             if (driver.Benutzer?.InitiativeId != targetInitiativeId.Value)
                 return Results.BadRequest("Bitte Fahrer aus der Liste auswählen oder das Feld leer lassen.");
 
-            if (!driver.Aktiv)
+            if (!CanDrive(driver))
                 return Results.BadRequest("Fahrer ist inaktiv.");
         }
 
@@ -266,6 +273,10 @@ public static partial class FahrtenEndpoints
 
         return null;
     }
+
+    // The profile follows the account. Older data can still hold an active one of somebody who cannot drive anymore.
+    private static bool CanDrive(Fahrer driver)
+        => driver.Aktiv && driver.Benutzer is { Aktiv: true } account && account.BenutzerRollen.Any(role => role.Rolle?.Rollenname == AuthUtils.FahrerRole);
 
     private static IResult? RefuseIncomplete(FahrtMetaDto? ride, List<CreateFahrtTeilnehmerDto>? passengers)
         => ride is null || passengers is null || passengers.Any(passenger => passenger is null) ? Results.BadRequest(InputRules.Incomplete) : null;

@@ -98,7 +98,7 @@ Nach jedem abgelehnten Aufruf vergleichen die Tests die ganze Datenbank mit dem 
 ## Änderungen an Rollen
 
 - Rollen werden nur zusammen mit dem Eintrag im Audit-Log gespeichert. Scheitert der Eintrag, bleibt die Rolle, wie sie war. Dasselbe gilt für neue Konten.
-- Eine geänderte Rolle gilt sofort: Die betroffene Person muss sich neu anmelden. Bei der eigenen Rolle bleibt die Anmeldung bestehen, die Oberfläche lädt das Profil neu.
+- Eine geänderte Rolle gilt sofort: Die betroffene Person muss sich neu anmelden. Das gilt auch für Konten anlegen, löschen und Rollen ändern, wenn die Anfrage schon unterwegs war und nur gewartet hat (`IsStillLoggedInAsync`). Bei der eigenen Rolle bleibt die Anmeldung bestehen, die Oberfläche lädt das Profil neu.
 - Über das eigene Profil lässt sich ein deaktiviertes Fahrerprofil nicht wieder einschalten. Es wird wieder aktiv, wenn ein Admin das Konto reaktiviert oder wenn ein Admin oder Disponent die Rolle Fahrer neu vergibt (siehe [driver-role-coupling.md](driver-role-coupling.md)). Über die Schnittstelle kann ein Admin es auch einzeln einschalten, sofern das Konto aktiv ist.
 
 ## Erster Admin

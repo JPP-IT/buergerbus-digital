@@ -54,7 +54,6 @@ public static partial class UserEndpoints
         ) =>
         {
             var principal = httpContext.User;
-            var isAdmin = AuthUtils.IsAdmin(principal);
             var isDisponent = IsDisponentWithoutAdmin(principal);
             var requesterInitiativeId = AuthUtils.GetInitiativeId(principal);
 
@@ -65,6 +64,10 @@ public static partial class UserEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
 
             // Benutzer inklusive aktueller Rollen und optionalem Fahrer-Datensatz laden
             var user = await db.Benutzer
