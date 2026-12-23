@@ -33,7 +33,8 @@ keine Namen enthalten, darauf weist das Formular hin. Gelöscht werden sie von H
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
 setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;
 unter „Fahrgastinfos“ lassen sie sich wieder aktiv setzen. Auch dieser Dienst liest die Frist direkt aus der
-Datenbank. Eine kürzere Frist braucht keine Rückfrage.
+Datenbank. Eine kürzere Frist braucht keine Rückfrage. Jeder Stammgast, der so inaktiv wird, steht im
+Änderungsprotokoll (`Updated`, `Passenger`, ohne Konto, `reason: period_without_ride`).
 
 - **Einmalige Fahrgäste:** Die Frist zählt ab dem Abschluss der Fahrt oder ab ihrem geplanten Ende, je nachdem, was
   später liegt. Sind alle Fahrgäste schon vor der Fahrt abgehakt, bleiben ihre Daten also trotzdem bis nach der Fahrt.
@@ -76,6 +77,10 @@ Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl j
 `failure` und nennt sie unter `failed`. Nach einem Fehler folgt der nächste Lauf nach einer Stunde, dann nach
 jeweils der doppelten Zeit bis höchstens einen Tag (`DailyRun`). Wird die Anwendung mitten im Lauf
 beendet, lautet das Ergebnis `cancelled`. Gezählt wird immer, was schon endgültig gelöscht ist.
+
+Den gleichen Nachweis schreibt die Anonymisierung der einmaligen Fahrgäste, sobald ein Lauf jemanden anonymisiert hat:
+`temporaryParticipants` ist ihre Anzahl, `failedRides` die Zahl der Fahrten, bei denen es nicht ging. Hat ein Admin den
+Lauf von Hand gestartet, steht das Konto dabei.
 
 Bestehende Datenbanken bekommen bei der Migration die Startwerte (nicht 0). Fehlt ein Wert trotzdem, gilt der
 Startwert; eine fehlende Frist bedeutet nie „alles löschen“.

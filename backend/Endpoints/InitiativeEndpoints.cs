@@ -60,9 +60,11 @@ public static class InitiativeEndpoints
                 GeaendertAm = null,
             };
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
             db.Initiativen.Add(entity);
             await db.SaveChangesAsync();
             await audit.WriteAsync("Created", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), entity.Id.ToString(), entity.Id, new { name = entity.Name });
+            await transaction.CommitAsync();
 
             var dto = new InitiativeDetailsDto(
                 entity.Id,
@@ -99,13 +101,16 @@ public static class InitiativeEndpoints
                 ? null
                 : request.Beschreibung!.Trim();
 
-            var previousName = entity.Name;
             entity.Name = name;
             entity.Beschreibung = beschreibung;
             entity.GeaendertAm = DateTime.UtcNow;
 
+            if (audit.ChangedFields(entity) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), entity.Id.ToString(), entity.Id, new { name = entity.Name, changes });
+            }
+
             await db.SaveChangesAsync();
-            await audit.WriteAsync("Updated", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), entity.Id.ToString(), entity.Id, new { name = entity.Name, nameChanged = !string.Equals(previousName, entity.Name, StringComparison.Ordinal) });
 
             return Results.Ok(new InitiativeDetailsDto(
                 entity.Id,
@@ -116,7 +121,7 @@ public static class InitiativeEndpoints
             ));
         }
 
-        static async Task<IResult> DeleteInitiative(int id, HttpContext httpContext, AppDbContext db, InitiativeDeletionService initiativeDeletionService, AuditService audit)
+        static async Task<IResult> DeleteInitiative(int id, HttpContext httpContext, AppDbContext db, InitiativeDeletionService initiativeDeletionService)
         {
             var initiative = await db.Initiativen.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
             if (initiative is null)
@@ -128,8 +133,6 @@ public static class InitiativeEndpoints
             {
                 return Results.Conflict(error ?? "Die Initiative konnte nicht gelöscht werden.");
             }
-
-            await audit.WriteAsync("Deleted", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), null, new { name = initiative.Name });
 
             return Results.NoContent();
         }
@@ -250,8 +253,8 @@ public static class InitiativeEndpoints
             }
 
             await db.SaveChangesAsync();
-            await transaction.CommitAsync();
             await audit.WriteAsync("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });
+            await transaction.CommitAsync();
 
             return Results.Ok(new InitiativeDto(initiative.Id, initiative.Name));
         })

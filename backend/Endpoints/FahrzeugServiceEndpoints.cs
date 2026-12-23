@@ -11,6 +11,10 @@ namespace BuergerbusAPI.Endpoints;
 
 public static class FahrzeugServiceEndpoints
 {
+    // In the log with the vehicle, but without the reason, the place or the description.
+    private const string MaintenanceEntity = "Maintenance";
+    private const string DamageEntity = "Damage";
+
     private static readonly HashSet<string> ErlaubteSchadenStatus = new(StringComparer.OrdinalIgnoreCase)
     {
         "Offen",
@@ -148,9 +152,11 @@ public static class FahrzeugServiceEndpoints
                 InitiativeId = request.InitiativeId,
             };
 
+            await using var transaction = await db.Database.BeginTransactionAsync();
             db.Fahrzeuge.Add(fahrzeug);
             await db.SaveChangesAsync();
             await audit.WriteAsync("Created", "Vehicle", "Success", AuthUtils.GetUserId(httpContext.User), fahrzeug.Id.ToString(), fahrzeug.InitiativeId, new { label = fahrzeug.Bezeichnung, licensePlate = fahrzeug.Kennzeichen, status = fahrzeug.Status });
+            await transaction.CommitAsync();
 
             var initiativeName = await db.Initiativen
                 .Where(i => i.Id == fahrzeug.InitiativeId)
@@ -200,7 +206,7 @@ public static class FahrzeugServiceEndpoints
             {
                 return Results.NotFound("Fahrzeug wurde nicht gefunden.");
             }
-            var previous = new { fahrzeug.Kennzeichen, fahrzeug.Bezeichnung, fahrzeug.Status, fahrzeug.Aktiv, fahrzeug.Kilometerstand, fahrzeug.InitiativeId };
+            var previousInitiativeId = fahrzeug.InitiativeId;
 
             var authResult = await EnsureUserCanAccessVehicleAsync(httpContext.User, id, userId, db, fahrzeug);
             if (authResult != null)
@@ -270,7 +276,7 @@ public static class FahrzeugServiceEndpoints
                 : request.Status.Trim();
             fahrzeug.InitiativeId = request.InitiativeId;
 
-            if (previous.InitiativeId != fahrzeug.InitiativeId)
+            if (previousInitiativeId != fahrzeug.InitiativeId)
             {
                 // Maintenance, damages and the times it is blocked belong to the vehicle and move with it.
                 foreach (var wartung in await db.Wartungen.Where(w => w.FahrzeugId == id).ToListAsync())
@@ -281,16 +287,13 @@ public static class FahrzeugServiceEndpoints
                     sperrzeit.InitiativeId = fahrzeug.InitiativeId;
             }
 
+            if (audit.ChangedFields(fahrzeug) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", "Vehicle", "Success", AuthUtils.GetUserId(httpContext.User), fahrzeug.Id.ToString(), fahrzeug.InitiativeId, new { label = fahrzeug.Bezeichnung, changes });
+            }
+
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
-            var changes = new List<string>();
-            if (!string.Equals(previous.Kennzeichen, fahrzeug.Kennzeichen, StringComparison.Ordinal)) changes.Add("Kennzeichen");
-            if (!string.Equals(previous.Bezeichnung, fahrzeug.Bezeichnung, StringComparison.Ordinal)) changes.Add("Bezeichnung");
-            if (!string.Equals(previous.Status, fahrzeug.Status, StringComparison.Ordinal)) changes.Add("Status");
-            if (previous.Aktiv != fahrzeug.Aktiv) changes.Add("Aktivstatus");
-            if (previous.Kilometerstand != fahrzeug.Kilometerstand) changes.Add("Kilometerstand");
-            if (previous.InitiativeId != fahrzeug.InitiativeId) changes.Add("Initiative");
-            await audit.WriteAsync("Updated", "Vehicle", "Success", AuthUtils.GetUserId(httpContext.User), fahrzeug.Id.ToString(), fahrzeug.InitiativeId, new { label = fahrzeug.Bezeichnung, changes });
 
             var initiativeName = await db.Initiativen
                 .Where(i => i.Id == fahrzeug.InitiativeId)
@@ -422,7 +425,8 @@ public static class FahrzeugServiceEndpoints
             HttpContext httpContext,
             int? userId,
             CreateWartungRequest request,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -456,6 +460,7 @@ public static class FahrzeugServiceEndpoints
 
             db.Wartungen.Add(wartung);
             await db.SaveChangesAsync();
+            await audit.WriteAsync("Created", MaintenanceEntity, "Success", AuthUtils.GetUserId(httpContext.User), wartung.Id.ToString(), wartung.InitiativeId, new { vehicleId = wartung.FahrzeugId });
             await transaction.CommitAsync();
 
             return Results.Created($"/api/v1/maintenance/{wartung.Id}", new WartungDto(
@@ -478,7 +483,8 @@ public static class FahrzeugServiceEndpoints
             HttpContext httpContext,
             int? userId,
             UpdateWartungRequest request,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -513,6 +519,10 @@ public static class FahrzeugServiceEndpoints
             wartung.Grund = string.IsNullOrWhiteSpace(request.Grund) ? null : request.Grund.Trim();
             wartung.Ort = request.Ort.Trim();
             wartung.Kosten = request.Kosten;
+            if (audit.ChangedFields(wartung) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", MaintenanceEntity, "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), wartung.InitiativeId, new { vehicleId = wartung.FahrzeugId, changes });
+            }
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -536,7 +546,8 @@ public static class FahrzeugServiceEndpoints
             int id,
             HttpContext httpContext,
             int? userId,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -561,6 +572,7 @@ public static class FahrzeugServiceEndpoints
             }
 
             db.Wartungen.Remove(wartung);
+            audit.Add("Deleted", MaintenanceEntity, "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), wartung.InitiativeId, new { vehicleId = wartung.FahrzeugId });
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
@@ -610,7 +622,8 @@ public static class FahrzeugServiceEndpoints
             HttpContext httpContext,
             int? userId,
             CreateSchadenRequest request,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -643,6 +656,7 @@ public static class FahrzeugServiceEndpoints
 
             db.Schaeden.Add(schaden);
             await db.SaveChangesAsync();
+            await audit.WriteAsync("Created", DamageEntity, "Success", AuthUtils.GetUserId(httpContext.User), schaden.Id.ToString(), schaden.InitiativeId, new { vehicleId = schaden.FahrzeugId });
             await transaction.CommitAsync();
 
             return Results.Created($"/api/v1/damages/{schaden.Id}", new SchadenDto(
@@ -664,7 +678,8 @@ public static class FahrzeugServiceEndpoints
             HttpContext httpContext,
             int? userId,
             UpdateSchadenRequest request,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -698,6 +713,10 @@ public static class FahrzeugServiceEndpoints
             schaden.Enstanden_Am = request.EntstandenAm;
             schaden.Behoben_Am = request.BehobenAm;
             schaden.Status = request.Status.Trim();
+            if (audit.ChangedFields(schaden) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", DamageEntity, "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), schaden.InitiativeId, new { vehicleId = schaden.FahrzeugId, changes });
+            }
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -720,7 +739,8 @@ public static class FahrzeugServiceEndpoints
             int id,
             HttpContext httpContext,
             int? userId,
-            AppDbContext db
+            AppDbContext db,
+            AuditService audit
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -745,6 +765,7 @@ public static class FahrzeugServiceEndpoints
             }
 
             db.Schaeden.Remove(schaden);
+            audit.Add("Deleted", DamageEntity, "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), schaden.InitiativeId, new { vehicleId = schaden.FahrzeugId });
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 

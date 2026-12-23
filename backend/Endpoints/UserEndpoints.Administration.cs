@@ -335,7 +335,6 @@ public static partial class UserEndpoints
             {
                 return Results.NotFound("Benutzer wurde nicht gefunden.");
             }
-            var previousUsername = user.Nutzername;
             var previousActive = user.Aktiv;
             var previousDriverActive = user.Fahrer?.Aktiv;
             // Benutzername prüfen und sicherstellen, dass er eindeutig ist
@@ -476,23 +475,24 @@ public static partial class UserEndpoints
                 }
             }
 
-            // Änderungen dauerhaft in der Datenbank speichern
+            // Änderungen dauerhaft in der Datenbank speichern, nur zusammen mit dem Protokolleintrag
+            var changes = audit.ChangedFields(user, user.Fahrer).ToList();
+            if (user.Fahrer?.Id == 0 && !changes.Contains("Fahrerprofil"))
+            {
+                changes.Add("Fahrerprofil");
+            }
+
+            if (changes.Count > 0)
+            {
+                audit.Add(request.Fahrer is not null ? "DriverUpdated" : "Updated", request.Fahrer is not null ? "Driver" : "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername, changes, active = user.Aktiv, driverActive = user.Fahrer?.Aktiv, previousDriverActive });
+            }
+
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
             if (previousActive != user.Aktiv)
             {
                 await refreshSessions.RevokeAllAsync(user.Id, "user_status_changed");
-            }
-
-            var changedFields = new List<string>();
-            if (!string.Equals(previousUsername, user.Nutzername, StringComparison.Ordinal)) changedFields.Add("Benutzername");
-            if (previousActive != user.Aktiv) changedFields.Add("Kontostatus");
-            if (request.Fahrer is not null) changedFields.Add("Fahrerprofil");
-            if (changedFields.Count == 0) changedFields.Add("Profilangaben");
-            if (changedFields.Count > 0)
-            {
-                await audit.WriteAsync(request.Fahrer is not null ? "DriverUpdated" : "Updated", request.Fahrer is not null ? "Driver" : "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername, changes = changedFields, driverActive = user.Fahrer?.Aktiv, previousDriverActive });
             }
 
             return Results.Ok(UserMapper.CreateUserProfile(user));

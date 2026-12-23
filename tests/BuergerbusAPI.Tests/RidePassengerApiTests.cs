@@ -403,6 +403,46 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         Assert.Equal(["Anna", "Gelöschter"], (await Task.WhenAll(ids.Select(ReadRideAsync))).Select(ride => ride.Teilnehmer[0].Vorname));
     }
 
+    // The names are gone for good, so the log has to say when and how many.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task TheCleanupLeavesAProofOfWhatItRemoved()
+    {
+        await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+        var before = await ProofsAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
+        foreach (var passenger in ride.Teilnehmer)
+            await CheckOffAsync(passenger.Id);
+        await MoveIntoThePastAsync([ride.Id]);
+
+        await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+
+        var proof = Assert.Single(await ProofsAsync(), item => before.All(earlier => earlier.Id != item.Id));
+        Assert.Equal(("success", null, """{"temporaryParticipants":2,"failedRides":0}"""), (proof.Result, proof.UserId, proof.MetadataJson));
+
+        // Nothing is left to remove.
+        await api.WithScopeAsync(services => services.GetRequiredService<ITemporaryParticipantCleanupService>().CleanupAsync());
+        Assert.Equal(before.Count + 1, (await ProofsAsync()).Count);
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task ACleanupStartedByAnAdminIsInTheLogWithTheAccount()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        await CheckOffAsync(ride.Teilnehmer[0].Id);
+        await MoveIntoThePastAsync([ride.Id]);
+
+        using var response = await (await api.ClientAsync(TestAccounts.AdminA)).PostAsync("/api/v1/admin/cleanup/temporary-participants", null);
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        Assert.Equal(await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == TestAccounts.AdminA.Email).Select(user => (int?)user.Id).SingleAsync()),
+            (await ProofsAsync()).Last().UserId);
+    }
+
+    private Task<List<AuditLog>> ProofsAsync() => api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
+        .Where(item => item.Action == "RETENTION_CLEANUP").OrderBy(item => item.Id).ToListAsync());
+
     [MariaDbFact]
     public async Task ARideThatCannotBeCleanedUpDoesNotStopTheOthers()
     {
@@ -423,6 +463,8 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         }
 
         Assert.Equal(["Anna", "Gelöschter"], (await Task.WhenAll(ids.Select(ReadRideAsync))).Select(ride => ride.Teilnehmer[0].Vorname));
+        var proof = (await ProofsAsync()).Last();
+        Assert.Equal(("failure", """{"temporaryParticipants":1,"failedRides":1}"""), (proof.Result, proof.MetadataJson));
     }
 
     [MariaDbFact]

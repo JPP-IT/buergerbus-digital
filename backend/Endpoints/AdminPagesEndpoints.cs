@@ -28,10 +28,11 @@ public static class AdminPagesEndpoints
 
         app.MapPost("/api/v1/admin/pages", async (
             CreatePageRequest request,
+            HttpContext httpContext,
             PageService pageService,
             CancellationToken cancellationToken) =>
         {
-            var result = await pageService.CreateAsync(request, cancellationToken);
+            var result = await pageService.CreateAsync(request, AuthUtils.GetUserId(httpContext.User), cancellationToken);
             return result.Ok ? Results.Ok(result.Page) : Results.BadRequest(result.Error);
         })
         .RequireAuthorization("AdminOnly");
@@ -39,20 +40,22 @@ public static class AdminPagesEndpoints
         app.MapPut("/api/v1/admin/pages/{id:guid}", async (
             Guid id,
             UpdatePageRequest request,
+            HttpContext httpContext,
             PageService pageService,
             CancellationToken cancellationToken) =>
         {
-            var result = await pageService.UpdateAsync(id, request, cancellationToken);
+            var result = await pageService.UpdateAsync(id, request, AuthUtils.GetUserId(httpContext.User), cancellationToken);
             return result.Ok ? Results.Ok(result.Page) : (result.Error == "Seite nicht gefunden." ? Results.NotFound(result.Error) : Results.BadRequest(result.Error));
         })
         .RequireAuthorization("AdminOnly");
 
         app.MapDelete("/api/v1/admin/pages/{id:guid}", async (
             Guid id,
+            HttpContext httpContext,
             PageService pageService,
             CancellationToken cancellationToken) =>
         {
-            var result = await pageService.DeleteAsync(id, cancellationToken);
+            var result = await pageService.DeleteAsync(id, AuthUtils.GetUserId(httpContext.User), cancellationToken);
             return result.Ok ? Results.NoContent() : (result.Error == "Seite nicht gefunden." ? Results.NotFound(result.Error) : Results.Conflict(result.Error));
         })
         .RequireAuthorization("AdminOnly");

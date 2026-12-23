@@ -398,3 +398,21 @@ test('what is deleted with an initiative is never shown for another one', { tag:
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect(dialog.getByText('5 Fahrten')).toBeVisible()
 })
+
+test('the change log can be narrowed to each kind of master data', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const asked: (string | null)[] = []
+  await page.route(url => url.pathname === '/api/v1/admin/audit-logs', route => {
+    asked.push(new URL(route.request().url()).searchParams.get('entityType'))
+    return route.fulfill({ json: { items: [], page: 1, pageSize: 25, totalCount: 0 } })
+  })
+  await page.goto('/admin/audit-logs')
+
+  for (const [label, entityType] of [
+    ['Stammgäste', 'Passenger'], ['Zieladressen', 'TargetAddress'], ['Fahrzeuge', 'Vehicle'], ['Wartungen', 'Maintenance'], ['Schäden', 'Damage'],
+    ['Seiten', 'SitePage'], ['Footer-Links', 'FooterLink'], ['Serien', 'RideSeries'], ['Löschfristen', 'Retention'],
+  ]) {
+    await page.getByLabel('Bereich').selectOption({ label })
+    await expect.poll(() => asked.at(-1)).toBe(entityType)
+  }
+})

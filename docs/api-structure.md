@@ -103,6 +103,26 @@ Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammer
 
 Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle Rollen. Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
 
+## Änderungsprotokoll
+
+`GET /api/v1/admin/audit-logs` nennt zu jeder Änderung Zeitpunkt, Konto, Aktion, Art und Nummer des Eintrags und die Initiative. Aktionen der Anwendung selbst stehen ohne Konto da, in der Oberfläche als „System“.
+
+| Art (`entityType`) | Aktionen | Zusätzlich |
+| --- | --- | --- |
+| `Passenger` | `Created`, `Updated`, `Deleted` | geänderte Felder; `reason: period_without_ride`, wenn die Anwendung den Stammgast inaktiv gesetzt hat |
+| `TargetAddress` | `Created`, `Updated`, `Deleted` | geänderte Felder |
+| `Vehicle` | `Created`, `Updated`, `Deleted` | Bezeichnung, beim Anlegen und Löschen auch das Kennzeichen, geänderte Felder |
+| `Maintenance`, `Damage` | `Created`, `Updated`, `Deleted` | Nummer des Fahrzeugs, geänderte Felder |
+| `Initiative` | `Created`, `Updated`, `Deleted` | Name, geänderte Felder |
+| `User`, `Driver` | `Created`, `Updated`, `DriverUpdated`, `RolesChanged`, `InitiativeAssigned`, `Deleted` | Benutzername, geänderte Felder, Rollen, Status |
+| `SitePage`, `FooterLink` | `Created`, `Updated`, `Deleted` | Titel oder Label, geänderte Felder |
+| `Retention` | `RETENTION_CLEANUP` | Anzahl je Datenart, siehe [data-retention.md](data-retention.md#ablauf) |
+
+- `changes` nennt bei diesen Arten nur die Namen der Felder, nie den alten oder neuen Inhalt. Das Protokoll bleibt länger als manche Daten und darf nichts über Personen verraten.
+- Ein Eintrag wird immer zusammen mit der Änderung gespeichert. Scheitert er, bleibt alles, wie es war. Speichern ohne Änderung schreibt keinen.
+- Ein neues Feld erscheint von selbst, zunächst unter seinem technischen Namen. Die Bezeichnung dafür steht in `FieldNames` (`AuditService`). `ChangeLogApiTests` geht alle Arten durch.
+- Fahrten haben zusätzlich einen Verlauf mit Werten, siehe nächster Abschnitt.
+
 ## Mehrere Personen gleichzeitig (F13)
 
 Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, den er gesehen hat. Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben, sondern abgelehnt.

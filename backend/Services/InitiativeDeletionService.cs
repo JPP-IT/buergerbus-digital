@@ -174,6 +174,7 @@ public class InitiativeDeletionService
                 .ExecuteDeleteAsync(cancellationToken);
 
             db.Initiativen.Remove(initiative);
+            audit.Add("Deleted", "Initiative", "Success", userId, initiativeId.ToString(), metadata: new { name = initiative.Name });
             await db.SaveChangesAsync(cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
