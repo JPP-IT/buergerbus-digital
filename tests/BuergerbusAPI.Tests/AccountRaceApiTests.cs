@@ -94,6 +94,55 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
         }
     }
 
+    // The request was allowed when it came in. It must not bring back what was taken away while it waited.
+    [MariaDbTheory]
+    [InlineData("roles")]
+    [InlineData("create")]
+    [InlineData("delete")]
+    [InlineData("profile")]
+    [InlineData("initiative")]
+    [InlineData("invitation")]
+    public async Task ARoleThatIsTakenAwayMeanwhileAllowsNothingAnymore(string request)
+    {
+        var (id, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole);
+        var (otherId, _) = await api.CreateExtraAccountAsync(AuthUtils.GastRole);
+        var newEmail = $"{Guid.NewGuid():N}@example.invalid";
+        Task<HttpResponseMessage> SendAsync() => request switch
+        {
+            "roles" => SaveRolesAsync(admin, id, AuthUtils.AdminRole, AuthUtils.DisponentRole),
+            "create" => admin.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest($"Test {Guid.NewGuid():N}", newEmail, api.Data.RoleIds[AuthUtils.AdminRole], api.Data.InitiativeA)),
+            "profile" => admin.PutAsJsonAsync($"/api/v1/users/{otherId}", new Dictionary<string, object?> { ["username"] = $"Test {otherId}", ["aktiv"] = false }),
+            "initiative" => admin.PutAsJsonAsync($"/api/v1/users/{otherId}/initiative", new UpdateInitiativeRequest(api.Data.InitiativeB)),
+            "invitation" => admin.PostAsync($"/api/v1/users/{otherId}/invitation", null),
+            _ => admin.DeleteAsync($"/api/v1/users/{otherId}")
+        };
+        if (request == "invitation")
+            await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == otherId).ExecuteUpdateAsync(set => set.SetProperty(user => user.AktiviertAm, (DateTime?)null).SetProperty(user => user.PasswortHash, "")));
+        var gast = api.Data.RoleIds[AuthUtils.GastRole];
+
+        var status = await api.WithDbAsync(async db =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
+            var waiting = SendAsync();
+            Assert.NotSame(waiting, await Task.WhenAny(waiting, Task.Delay(500)));
+            await db.BenutzerRollen.Where(role => role.BenutzerId == id).ExecuteUpdateAsync(set => set.SetProperty(role => role.RolleId, gast));
+            await db.Benutzer.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.AuthVersion, user => user.AuthVersion + 1));
+            await other.CommitAsync();
+            using var response = await waiting;
+            return response.StatusCode;
+        });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Equal([gast], await api.WithDbAsync(db => db.BenutzerRollen.Where(role => role.BenutzerId == id).Select(role => role.RolleId).ToListAsync()));
+        Assert.False(await api.WithDbAsync(async db => await db.Benutzer.AnyAsync(user => user.Email == newEmail) || await db.PasswordResetTokens.AnyAsync(token => token.UserId == otherId)));
+        Assert.Equal((true, api.Data.InitiativeA), await api.WithDbAsync(async db =>
+        {
+            var other = await db.Benutzer.SingleAsync(user => user.Id == otherId);
+            return (other.Aktiv, other.InitiativeId);
+        }));
+    }
+
     // Whoever has no password yet cannot log in, and the invitation may never arrive.
     [MariaDbFact]
     public async Task AnInvitedAdminDoesNotCount()

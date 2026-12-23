@@ -5,7 +5,8 @@
 Die Anwendung verwendet kurzlebige signierte JWTs als Bearer-Token ausschließlich im
 Arbeitsspeicher des Browsers. Nach Ablauf oder nach einem Neuladen der Seite holt ein
 Refresh-Cookie (14 Tage, HttpOnly, Secure, SameSite=Strict, nur für `/api/v1/auth`) ein neues
-Token; das Cookie wird dabei jedes Mal ausgetauscht. Das vorige Cookie gilt noch eine Minute,
+Token; das Cookie wird dabei jedes Mal ausgetauscht. Spätestens 30 Tage nach der Anmeldung ist Schluss, dann
+muss sich die Person neu anmelden, egal wie oft erneuert wurde. Das vorige Cookie gilt noch eine Minute,
 falls eine Antwort verloren geht oder zwei Tabs gleichzeitig laden. Danach beendet seine
 Verwendung alle Sitzungen des Kontos, solange die alte Sitzung gespeichert ist: bis 30 Tage nach ihrem
 Ablauf, danach löscht sie der tägliche Lauf (siehe [data-retention.md](data-retention.md)).
@@ -15,7 +16,7 @@ Abmelden beendet diese Anmeldung samt allen ihren Tokens, auch in anderen Tabs. 
 angemeldet. Erreicht das Abmelden den Server nicht, steht das auf der Anmeldeseite. Der Browser meldet
 sich dann nicht über das Cookie wieder an und holt das Abmelden beim nächsten Laden oder vor der nächsten
 Anmeldung nach. Erneuern und Abmelden warten am Konto aufeinander (`RefreshSessionService`), damit ein
-gleichzeitig ladender Tab die Sitzung nicht fortsetzt.
+gleichzeitig ladender Tab die Sitzung nicht fortsetzt. Das gilt auch, wenn jemand gerade die eigene Rolle ändert.
 
 Alle Tabs eines Browsers teilen sich das Cookie und damit eine Anmeldung:
 
@@ -47,7 +48,7 @@ Gespeichert wird nur ein Hash (PBKDF2 mit HMAC-SHA-512, 220.000 Durchläufe wie 
 
 ## Grenzen gegen Durchprobieren
 
-Anmeldung, „Passwort vergessen“, Links und der Passwortwechsel im Profil sind serverseitig begrenzt.
+Anmeldung, „Passwort vergessen“, Links, Einladungen und der Passwortwechsel im Profil sind serverseitig begrenzt.
 Streng gezählt wird je Konto und Client-Adresse, großzügig je Client-Adresse, weil sich Schulungsräume
 und Büros eine Adresse teilen:
 
@@ -57,6 +58,8 @@ und Büros eine Adresse teilen:
 | Passwort vergessen | 3 je 15 Minuten für Konto und Client-Adresse | 60 je 15 Minuten |
 | Link aus Einladung oder Reset | 5 je 15 Minuten für den Link | 60 je 15 Minuten |
 | Passwort im Profil ändern | 5 je 15 Minuten für das Konto | – |
+| Einladung erneut senden | 3 je 15 Minuten für das eingeladene Konto | – |
+| Einladungen insgesamt, auch mit einem neuen Konto | 60 je 15 Minuten für die Person, die einlädt | – |
 
 Danach antwortet die API mit 429, der Wartezeit im Text und `Retry-After`. Unbekannte Adressen
 zählen genauso wie vorhandene. Die Zähler liegen im Arbeitsspeicher (`AuthAttemptLimiter`,
