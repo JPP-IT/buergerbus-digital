@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout } from './layout'
 import { buildRides, dayFromToday, mockApi, ride, today, type MockApi } from './mockApi'
@@ -324,6 +324,147 @@ test.describe('F10 plan of the day', () => {
       await expectReadable(page)
     })
   }
+})
+
+test.describe('F07 order of the passengers', () => {
+  const form = (page: Page) => page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+  const nameFields = (page: Page) => form(page).getByPlaceholder(/^Name des Fahrgasts/)
+  const names = (page: Page) => nameFields(page).evaluateAll(fields => fields.map(field => (field as HTMLInputElement).value))
+  const moveButton = (page: Page, place: number, direction: 'oben' | 'unten') =>
+    form(page).getByRole('button', { name: `Fahrgast ${place} nach ${direction}`, exact: true })
+
+  // The plan of the day and the form of the ride with Anna, Bernd and a third passenger.
+  async function openForm(page: Page) {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const [first, second] = buildRides()[0].teilnehmer
+    const third = {
+      ...first, id: 103, vorname: 'Clara', nachname: 'Dritte', hinweise: null,
+      teilstrecken: [{ ...first.teilstrecken[0], id: 1030, fahrtTeilnehmerId: 103, startzeit: `${today()}T09:30:00` }],
+    }
+    api.changeRide(1, { teilnehmer: [first, second, third], anzahlFahrgaeste: 3 }, [])
+
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await editFromPlan(page)
+  }
+
+  // A standard ride that is saved in the form gets the usual title.
+  const SAVED_RIDE = 'Standardfahrt'
+
+  async function editFromPlan(page: Page, title = OWN_RIDE) {
+    await card(page, title).getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    await page.getByRole('dialog').getByRole('article').filter({ has: page.getByRole('heading', { name: title }) }).getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect(form(page)).toBeVisible()
+  }
+
+  async function saveForm(page: Page) {
+    const request = page.waitForRequest(sent => sent.method() === 'PUT' && new URL(sent.url()).pathname === '/api/v1/rides/1')
+    await form(page).getByRole('button', { name: 'Änderungen übernehmen' }).click()
+    const { teilnehmer } = (await request).postDataJSON() as { teilnehmer: Array<{ id: number; reihenfolge: number | null }> }
+    await expect(form(page)).toHaveCount(0)
+    return teilnehmer.map(({ id, reihenfolge }) => [id, reihenfolge])
+  }
+
+  test('the buttons move a passenger, and form, plan and paper have the new order', { tag: '@F07' }, async ({ page }) => {
+    await openForm(page)
+    expect(await names(page)).toEqual(['Anna Testperson', 'Bernd Beispielmann-Mustermann', 'Clara Dritte'])
+    await expect(form(page)).toContainText('Nach dem Speichern stehen die Fahrgäste nach Abholzeit.')
+    await expect(moveButton(page, 1, 'oben')).toBeDisabled()
+    await expect(moveButton(page, 3, 'unten')).toBeDisabled()
+
+    // The focus stays on the button, so that pressing again goes on. At the end of the list nothing happens any more.
+    await moveButton(page, 3, 'oben').click()
+    await expect(moveButton(page, 2, 'oben')).toBeFocused()
+    await expect(form(page).getByRole('status').filter({ hasText: 'Clara Dritte steht jetzt an Stelle 2 von 3.' })).toHaveCount(1)
+    for (let press = 0; press < 3; press++) {
+      await page.keyboard.press('Enter')
+      await expect(moveButton(page, 1, 'oben')).toBeFocused()
+      expect(await names(page)).toEqual(['Clara Dritte', 'Anna Testperson', 'Bernd Beispielmann-Mustermann'])
+    }
+    await expect(moveButton(page, 1, 'oben')).toBeInViewport({ ratio: 1 })
+    await expect(form(page)).toContainText('Die neue Reihenfolge gilt nach dem Speichern')
+    expect(await saveForm(page)).toEqual([[103, 1], [101, 2], [102, 3]])
+    await expect(card(page, SAVED_RIDE).getByRole('listitem')).toHaveText([/^1\. Clara Dritte/, /^2\. Anna Testperson/, /^3\. Bernd Beispielmann-Mustermann/])
+    const print = await openPrintDialog(page)
+    expect(await readPaper(page)).toMatch(/1\. Clara Dritte[\s\S]*2\. Anna Testperson[\s\S]*3\. Bernd Beispielmann-Mustermann/)
+    await print.getByRole('button', { name: 'Schließen', exact: true }).click()
+
+    // Opened again it is still there, and saving something else leaves it alone.
+    await editFromPlan(page, SAVED_RIDE)
+    expect(await names(page)).toEqual(['Clara Dritte', 'Anna Testperson', 'Bernd Beispielmann-Mustermann'])
+    await expect(form(page)).toContainText('Die Reihenfolge ist festgelegt.')
+    await form(page).getByPlaceholder('Telefonnummer', { exact: true }).first().fill('0170 999')
+    expect(await saveForm(page)).toEqual([[103, null], [101, null], [102, null]])
+  })
+
+  test('a double click moves a passenger once and hits nothing else', { tag: '@F07' }, async ({ page }) => {
+    await openForm(page)
+    const checked = form(page).getByRole('checkbox', { checked: true })
+    const checkedBefore = await checked.count()
+    await moveButton(page, 2, 'oben').dblclick()
+    expect(await names(page)).toEqual(['Bernd Beispielmann-Mustermann', 'Anna Testperson', 'Clara Dritte'])
+    await expect(checked).toHaveCount(checkedBefore)
+
+    // What was said about the place is gone as soon as it is wrong.
+    const message = form(page).getByRole('status').filter({ hasText: /steht jetzt an Stelle/ })
+    await expect(message).toHaveText('Bernd Beispielmann-Mustermann steht jetzt an Stelle 1 von 3.')
+    await page.waitForTimeout(500)
+    await expect(moveButton(page, 1, 'oben')).toBeInViewport({ ratio: 1 })
+    await form(page).getByRole('button', { name: 'Entfernen' }).nth(1).click()
+    await expect(message).toHaveCount(0)
+  })
+
+  test('with the mouse a passenger can be dragged', { tag: '@F07' }, async ({ page, isMobile }) => {
+    await openForm(page)
+    test.skip(isMobile, 'by touch dragging would scroll, there are the buttons')
+    const grips = form(page).getByTestId('passenger-grip')
+    // The rows are high, so the form scrolls on the way. The browser starts dragging before that, and it only
+    // accepts a drop after the mouse has moved over the row.
+    const dragOver = async (from: number, target: Locator) => {
+      await grips.nth(from).hover()
+      const grip = (await grips.nth(from).boundingBox())!
+      await page.mouse.down()
+      await page.mouse.move(grip.x + 30, grip.y + 30, { steps: 3 })
+      await target.hover()
+      await target.hover({ position: { x: 5, y: 5 } })
+      await expect(form(page).getByTestId('passenger-row').nth(from)).toHaveCSS('opacity', '0.6')
+    }
+    const drag = async (from: number, target: Locator) => {
+      await dragOver(from, target)
+      await page.mouse.up()
+    }
+    // A text field would take any text that is dropped on it.
+    await page.evaluate(() => document.addEventListener('dragstart', event =>
+      { document.body.dataset.dragged = [...event.dataTransfer!.types].join() }))
+    const rows = form(page).getByTestId('passenger-row')
+    await drag(0, rows.nth(1))
+    expect(await names(page)).toEqual(['Bernd Beispielmann-Mustermann', 'Anna Testperson', 'Clara Dritte'])
+    await drag(2, rows.nth(1))
+    expect(await names(page)).toEqual(['Bernd Beispielmann-Mustermann', 'Clara Dritte', 'Anna Testperson'])
+    expect(await page.evaluate(() => document.body.dataset.dragged)).toBe('application/x-fahrgast')
+    // Dropped beside the list nothing moves, and nothing is written.
+    const remarks = form(page).getByRole('textbox', { name: 'Bemerkungen' })
+    const written = await remarks.inputValue()
+    await drag(0, remarks)
+    expect(await names(page)).toEqual(['Bernd Beispielmann-Mustermann', 'Clara Dritte', 'Anna Testperson'])
+    await expect(remarks).toHaveValue(written)
+    // In the gap above a passenger the place that is marked counts.
+    await dragOver(0, rows.nth(1))
+    const marked = (await rows.nth(1).boundingBox())!
+    await page.mouse.move(marked.x + 5, marked.y - 6, { steps: 3 })
+    await page.mouse.up()
+    expect(await names(page)).toEqual(['Clara Dritte', 'Bernd Beispielmann-Mustermann', 'Anna Testperson'])
+
+    expect(await saveForm(page)).toEqual([[103, 1], [102, 2], [101, 3]])
+  })
+
+  test('a single passenger has nothing to be moved', { tag: '@F07' }, async ({ page }) => {
+    await openForm(page)
+    for (const last of [3, 2]) await form(page).getByRole('button', { name: 'Entfernen' }).nth(last - 1).click()
+    expect(await names(page)).toEqual(['Anna Testperson'])
+    await expect(form(page).getByRole('button', { name: /^Fahrgast 1 nach/ })).toHaveCount(0)
+    await expect(form(page)).not.toContainText('nach Abholzeit')
+  })
 })
 
 test.describe('F10 printing the plan of a day', () => {

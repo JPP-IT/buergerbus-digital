@@ -32,7 +32,7 @@ import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { toDateInputValue } from "../utils/dateUtils";
-import { moveDay, renamePassenger } from "../utils/rideEditing";
+import { moveDay, movePassenger as moveTo, renamePassenger } from "../utils/rideEditing";
 import { apiFetch } from "../../../services/httpClient";
 import type { RideOverlap } from "../../../services/fahrtApi";
 
@@ -116,6 +116,8 @@ type UseRideDialogStateResult = {
   loadRideIntoDialog: (ride: CalendarRide) => void;
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
+  // The index the passenger has afterwards.
+  movePassenger: (passengerId: number, toIndex: number) => void;
   updateRideField: (
     field: RideFormField,
     value: string,
@@ -429,6 +431,23 @@ export function useRideDialogState({
     [rideType],
   );
 
+  const movePassenger = useCallback(
+    (passengerId: number, toIndex: number) => {
+      if (rideType === "rental") {
+        return;
+      }
+
+      setRideFormsByType((currentState) => {
+        const currentRideForm = currentState[rideType];
+        const passengers = moveTo(currentRideForm.passengers, passengerId, toIndex);
+        return passengers === currentRideForm.passengers
+          ? currentState
+          : { ...currentState, [rideType]: { ...currentRideForm, passengers, passengerOrder: "changed" } };
+      });
+    },
+    [rideType],
+  );
+
   const updateRideField = useCallback(
     (field: RideFormField, value: string) => {
       if (rideType === "rental") {
@@ -738,6 +757,7 @@ export function useRideDialogState({
     loadRideIntoDialog,
     addPassengerField,
     removePassengerField,
+    movePassenger,
     updateRideField,
     updatePassengerField,
     autofillPassengerFromKnownGuest,

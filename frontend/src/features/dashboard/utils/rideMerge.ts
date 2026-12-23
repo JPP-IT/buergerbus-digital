@@ -270,6 +270,8 @@ export function mergeRideForms(
   }
 
   const passengers: PassengerForm[] = []
+  // Where a row of the merged form was in the own one.
+  const ownIndex = new Map<number, number>()
   const changedByBoth = [...ride.changedByBoth]
   const removedPassengers: string[] = []
   const alreadyThere = [...ride.alreadyThere]
@@ -306,6 +308,8 @@ export function mergeRideForms(
     const mine = before ? keptRow(row.stored.id) : newRows.find(passenger => isSamePerson(passenger, row))
     if (before && isGone(before, row, mine)) {
       passengers.push(row)
+      // Another person has that place now, it has not become a new one.
+      if (mine) ownIndex.set(row.id, own.passengers.indexOf(mine))
       continue
     }
 
@@ -326,6 +330,7 @@ export function mergeRideForms(
     const merged = mergePassenger(fields, [before ?? createEmptyPassenger(mine.id), mine, row], isReplaced)
     const labelled = (label: string) => `${label} (${nameOf(merged.form)})`
     passengers.push(merged.form)
+    ownIndex.set(merged.form.id, own.passengers.indexOf(mine))
     hasOwnChanges ||= merged.isTaken
     changedByBoth.push(...merged.changedByBoth.map(([label, saved]): Both => [labelled(label), saved]))
     alreadyThere.push(...before ? merged.alreadyThere.map(labelled) : [`Fahrgast ${nameOf(row)}`])
@@ -348,6 +353,7 @@ export function mergeRideForms(
   let lastId = Math.max(0, ...[...own.passengers, ...current.passengers].map(passenger => passenger.id))
   for (const passenger of passengers.length + addedHere.length > 0 ? addedHere : newRows) {
     lastId += 1
+    ownIndex.set(lastId, own.passengers.indexOf(passenger))
     passengers.push({
       ...passenger,
       id: lastId,
@@ -357,6 +363,24 @@ export function mergeRideForms(
       ...(type === 'theme' ? { destinationAddress: current.themeDestination } : {}),
     })
     keepDays(lastId, passenger, timeKeys)
+  }
+
+  // Moved here: the own order counts as a whole (F07). Whoever is only in the current ride comes last.
+  const storedIds = (rows: PassengerForm[]) => rows.flatMap(row => row.stored?.id ?? [])
+  const ownPlace = (row: PassengerForm) => ownIndex.get(row.id) ?? own.passengers.length
+  const isMovedHere = own.passengerOrder === 'changed'
+  const inOwnOrder = isMovedHere ? passengers.toSorted((left, right) => ownPlace(left) - ownPlace(right)) : passengers
+  const isOwnOrder = isMovedHere && (current.passengerOrder !== 'fixed' || inOwnOrder.some((row, index) => row !== passengers[index]))
+  if (isOwnOrder) {
+    hasOwnChanges = true
+    const common = storedIds(current.passengers).filter(id => withId(base, id))
+    const before = storedIds(base.passengers).filter(id => common.includes(id))
+    const isMovedThere = common.some((id, index) => id !== before[index])
+      // Somebody new comes last by itself, any other place was chosen.
+      || (current.passengerOrder === 'fixed' && storedIds(current.passengers).some((id, index) => index < common.length && !common.includes(id)))
+    if (isMovedThere) changedByBoth.push(['Reihenfolge der Fahrgäste', current.passengers.map(nameOf).join(', ')])
+  } else if (isMovedHere) {
+    alreadyThere.push('Reihenfolge der Fahrgäste')
   }
 
   if (ride.keys.includes('endTime')) {
@@ -372,8 +396,9 @@ export function mergeRideForms(
     ), {
       ...ride.form,
       passengers: ride.keys.includes('themeDestination')
-        ? applyThemeDestinationToPassengers(passengers, own.themeDestination)
-        : passengers,
+        ? applyThemeDestinationToPassengers(inOwnOrder, own.themeDestination)
+        : inOwnOrder,
+      passengerOrder: isOwnOrder ? 'changed' : current.passengerOrder,
       // What a change of a series covers is a choice of the planner, not a part of the ride.
       series: own.series,
       seriesScope: own.seriesScope,

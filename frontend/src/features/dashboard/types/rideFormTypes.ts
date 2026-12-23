@@ -19,7 +19,9 @@ export type RideFormState = {
   remarks: string
   // Optional name of the tour of the vehicle. Rides of one tour may overlap.
   tour: string
+  // In their order, see passengerOrder.
   passengers: PassengerForm[]
+  passengerOrder: PassengerOrder
   // A new ride only: the rule that repeats it.
   series: SeriesForm
   // A ride of a series only: whether saving changes this date, or this one and all following.
@@ -43,8 +45,12 @@ export type RentalFormState = {
 
 export type SeriesScope = 'single' | 'following'
 
+// How the passengers of a ride are sorted (F07): by pickup as long as nobody has moved one, in the order somebody has
+// fixed, or as they were moved in this form.
+export type PassengerOrder = 'pickup' | 'fixed' | 'changed'
+
 // The text fields of the form. The series has its own setter.
-export type RideFormField = keyof Omit<RideFormState, 'passengers' | 'loadedRide' | 'series' | 'seriesScope' | 'includeChangedDates'>
+export type RideFormField = keyof Omit<RideFormState, 'passengers' | 'passengerOrder' | 'loadedRide' | 'series' | 'seriesScope' | 'includeChangedDates'>
 
 export type RideSeriesChange = Partial<Pick<RideFormState, 'seriesScope' | 'includeChangedDates'>> & { series?: Partial<SeriesForm> }
 

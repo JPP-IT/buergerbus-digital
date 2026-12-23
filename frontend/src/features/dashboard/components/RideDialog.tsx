@@ -89,6 +89,7 @@ type RideDialogProps = {
 
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
+  movePassenger: (passengerId: number, toIndex: number) => void;
 
   saveRide: (statusOverride?: RideStatus, options?: WriteOptions) => void | Promise<void>;
   loadCurrentState: () => Promise<void>;
@@ -142,6 +143,7 @@ function OpenRideDialog({
   autofillFahrzeug,
   addPassengerField,
   removePassengerField,
+  movePassenger,
   saveRide,
   loadCurrentState,
 }: RideDialogProps) {
@@ -304,6 +306,7 @@ function OpenRideDialog({
               setFollowingDay={setFollowingDay}
               addPassengerField={addPassengerField}
               removePassengerField={removePassengerField}
+              movePassenger={movePassenger}
             />
           )}
           <div className="mt-6">
