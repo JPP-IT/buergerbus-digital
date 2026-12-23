@@ -208,7 +208,7 @@ function DashboardPage() {
     fahrzeugListe,
   });
 
-  // Abwesende Fahrer werden im Kalender, im Tagesplan und in der Fahrerauswahl gekennzeichnet
+  // Abwesende Fahrer werden im Kalender, im Tagesdialog und in der Fahrerauswahl gekennzeichnet
   const { absences, hasAbsenceError } = useDriverAbsences(
     canViewDrivers && (!canManageInitiatives || selectedInitiativeId != null),
     selectedInitiativeId,
@@ -626,8 +626,8 @@ function DashboardPage() {
                 <DayTimelineCalendar
                   selectedDate={selectedDate}
                   selectedDayRides={selectedDayRides}
-                  dayBlocks={getDayBlocks(selectedDate)}
                   absencesOfDay={absencesOfDay}
+                  dayBlocks={getDayBlocks(selectedDate)}
                   openDayDialog={openDayDialog}
                   isBesidePlan={hasDayPlan}
                 />
@@ -646,8 +646,8 @@ function DashboardPage() {
                 selectedView={selectedView}
                 selectedDate={selectedDate}
                 ridesByDay={ridesByDay}
-                absences={namedAbsences}
                 getDayBlocks={getDayBlocks}
+                absences={namedAbsences}
                 isIncomplete={isLoadingCalendar || ridesError !== null || hasOccupancyError}
                 openDayDialog={openDayDialog}
               />

@@ -25,6 +25,7 @@ type MonthWeekCalendarProps = {
   isIncomplete: boolean;
   // The vehicles that are not available on a day (F19).
   getDayBlocks: (day: Date) => BlockOfDay[];
+  // Who is absent and when (F04).
   absences: NamedAbsence[];
   openDayDialog: (date: Date) => void;
 };
@@ -51,8 +52,8 @@ function describeRide(ride: CalendarRide, day: Date) {
 
 // What a screen reader announces for a day: the full date, the number of rides and, where the
 // calendar shows titles, time and title of each ride, then the absent drivers and the blocked vehicles. The visible
-// short forms beside it are hidden from it, so that nothing is read twice. In the month the name leaves out the
-// visible times (WCAG 2.5.3).
+// short forms beside it are hidden from it, so that nothing is read twice. In the month the name leaves out the visible
+// times (WCAG 2.5.3).
 function DayName({ day, rides, blocks, absences, withRides, isIncomplete }: { day: Date; rides: CalendarRide[]; blocks: BlockOfDay[]; absences: NamedAbsence[]; withRides: boolean; isIncomplete: boolean }) {
   return (
     <span className="sr-only">
@@ -221,7 +222,7 @@ export function MonthWeekCalendar({
               } ${dayCellClassName(day, isSelected)}`}
             >
               <DayName day={day.date} rides={ridesForDay} blocks={blocks} absences={absencesOfDay} withRides={isWeek} isIncomplete={isIncomplete} />
-              {/* On a phone the signs take a second line if there is no room beside the number. */}
+              {/* On a phone the signs take a second line if they do not fit beside the day. */}
               <span className="flex flex-wrap items-center justify-between gap-x-0.5">
                 <span
                   aria-hidden="true"
@@ -235,13 +236,12 @@ export function MonthWeekCalendar({
                 >
                   {dayLabel}
                 </span>
-                {/* Phones: only the sign; the day itself names the vehicles. From 1280 px it stands at the name. */}
-                {blocks.length > 0 ? <Ban className="h-4 w-4 shrink-0 text-amber-800 xl:hidden" aria-hidden="true" /> : null}
-                {isWeek ? (
-                  <AbsentDriverNames absences={absencesOfDay} day={day.date} />
-                ) : (
-                  <AbsenceSign absences={absencesOfDay} day={day.date} />
-                )}
+                <span className="flex flex-wrap items-center gap-0.5">
+                  {isWeek ? null : <AbsenceSign absences={absencesOfDay} day={day.date} />}
+                  {/* Phones: only the sign; the day itself names the vehicles. From 1280 px it stands at the name. */}
+                  {blocks.length > 0 ? <Ban className="h-4 w-4 shrink-0 text-amber-800 xl:hidden" aria-hidden="true" /> : null}
+                </span>
+                {isWeek ? <AbsentDriverNames absences={absencesOfDay} day={day.date} /> : null}
               </span>
 
               {/* Phones: a dot per ride; the times would be too small to read. */}

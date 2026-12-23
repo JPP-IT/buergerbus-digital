@@ -78,7 +78,7 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 - `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
 - `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
 
-Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Ohne `fahrtId` stehen darin auch eine Sperrzeit des Fahrzeugs mit `art` „Sperrzeit“, siehe [Sperrzeiten](#sperrzeiten), und eine Abwesenheit des Fahrers mit `art` „Abwesenheit“, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung prüft bisher nur Abwesenheiten, das Eintragen als Fahrer prüft nichts davon.
+Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Eine Sperrzeit des Fahrzeugs steht mit `art` „Sperrzeit“ und ohne `fahrtId` darin, siehe [Sperrzeiten](#sperrzeiten). Ist der Fahrer in der Zeit abwesend, steht das ebenfalls dort, mit `art` „Abwesenheit“ und ohne `fahrtId`, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung prüft bisher nur Abwesenheiten, das Eintragen als Fahrer prüft nichts davon.
 
 `tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
 
@@ -177,25 +177,6 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 
 Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
 
-## Sperrzeiten
-
-In einer Sperrzeit steht ein Fahrzeug nicht zur Verfügung, zum Beispiel wegen der Werkstatt (F19).
-
-| Aufruf | Wirkung |
-| --- | --- |
-| `GET /api/v1/blocked-periods` | alle Sperrzeiten der Initiative nach Beginn, auch vergangene |
-| `POST /api/v1/vehicles/{fahrzeugId}/blocked-periods` | Sperrzeit eintragen |
-| `PUT /api/v1/blocked-periods/{id}` | Zeitraum und Grund ändern |
-| `DELETE /api/v1/blocked-periods/{id}` | Sperrzeit löschen |
-
-- Pflicht sind `von`, `bis` und `grund` (höchstens 200 Zeichen). Zeiten sind Uhrzeiten in Deutschland wie bei den Fahrten. Ganze Tage enden um 00:00 Uhr des Folgetags. Ein Beginn in der Vergangenheit ist erlaubt, damit sich eine Sperrzeit nachtragen lässt.
-- **Hinweis beim Sperren:** Ist das Fahrzeug in diesem Zeitraum schon eingeplant, antwortet der Server mit `409` und nennt die Fahrten und Vermietungen in `ueberschneidungen`, wie bei einer Überschneidung (F09). Mit `?confirmOverlaps=true` speichert er trotzdem. Die Fahrten bleiben, wie sie sind. Entwürfe, stornierte Fahrten und Fahrten, die schon vorbei sind, zählen nicht. Wer nur den Grund ändert, wird nicht noch einmal gefragt.
-- **Hinweis beim Planen:** Eine Sperrzeit verhindert keine Fahrt. Fahrten, Serien, Fahrzeugzuweisung und das Annehmen einer Mietanfrage nennen sie als Hinweis und lassen sich bestätigen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die Sperrzeit endet.
-- **Gäste:** Eine Sperrzeit steht in `/api/v1/vehicles/occupancy` wie eine Fahrt, nur mit Fahrzeug, Beginn und Ende. Eine Mietanfrage in dieser Zeit lehnt der Server ab wie bei einem belegten Fahrzeug.
-- Sperrzeiten eines Fahrzeugs dürfen sich überschneiden. Denselben Zeitraum gibt es nur einmal, ein zweites Eintragen lehnt der Server mit `409` ab.
-- Eine Sperrzeit wird mit ihrem Fahrzeug gelöscht und wechselt mit ihm die Initiative.
-- Im Änderungsprotokoll stehen Fahrzeug und Zeitraum (`BlockedPeriod`), nicht der Grund.
-
 ## Fahrerliste
 
 `GET /api/v1/drivers` liefert die Fahrer, die Fahrten übernehmen können (siehe [driver-role-coupling.md](driver-role-coupling.md)). `fahrerSeit` ist der Tag, an dem der Fahrer in der Anwendung angelegt wurde, `dienstzeiten` sind seine festen Zeiten in der Woche.
@@ -235,8 +216,8 @@ Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
 
 - Trägt die Disposition einen Fahrer ein, der zwischen Abfahrt und geplantem Ende abwesend ist, antwortet der Server mit `409` wie bei einer Überschneidung, bis sie es bestätigt. Das gilt für Fahrten, jeden Termin einer Serie, zusätzliche Fahrgäste, die eine Fahrt verlängern, und `PATCH /api/v1/rides/{id}/driver/{fahrerId}`. Entwürfe und Vermietungen prüft er nicht.
 - In der Fahrerauswahl sind abwesende Fahrer mit Art und Zeitraum gekennzeichnet. Ohne Abfahrt zählt der ganze Tag.
-- Der Kalender zeigt abwesende Fahrer: im Monat ein Zeichen, bei mehreren mit der Anzahl, in der Woche die Namen, am Tag und im Tagesplan auch Art und Zeitraum. Ist ein Fahrer nur einen Teil des Tages abwesend, steht die Uhrzeit dabei. Weil die Liste vergangene Abwesenheiten nicht enthält, verschwinden sie auch aus dem Kalender.
-- An bestehenden Fahrten ändert eine Abwesenheit nichts. Der Tagesplan kennzeichnet sie, solange sie nicht abgeschlossen sind. Fahrer sehen das nur bei den eigenen.
+- Der Kalender zeigt abwesende Fahrer: im Monat ein Zeichen, bei mehreren mit der Anzahl, in der Woche die Namen, am Tag und im Tagesdialog auch Art und Zeitraum. Ist ein Fahrer nur einen Teil des Tages abwesend, steht die Uhrzeit dabei. Weil die Liste vergangene Abwesenheiten nicht enthält, verschwinden sie auch aus dem Kalender.
+- An bestehenden Fahrten ändert eine Abwesenheit nichts. Der Tagesdialog kennzeichnet sie, solange sie nicht abgeschlossen sind. Fahrer sehen das nur bei den eigenen.
 - Die Oberfläche rechnet das aus der Liste der Abwesenheiten aus (`driverAbsences.ts`). Die Fahrten selbst enthalten keine Angabe dazu.
 
 Noch offen (F04): Trägt sich ein Fahrer selbst in eine Fahrt ein, prüft der Server seine Abwesenheit nicht. Der Hinweis steht danach an der Fahrt.
@@ -255,6 +236,25 @@ Fahrer und Disposition tragen ein, an welchen Wochentagen und zu welchen Zeiten 
 - **Keine Sperre:** Dienstzeiten sind eine Angabe für die Planung. Fahrer können sich auch außerhalb davon in Fahrten eintragen und eingetragen werden. Einen Hinweis gibt es dabei nicht.
 - **Überschneidung:** Zwei Dienstzeiten eines Fahrers am selben Wochentag überschneiden sich nicht. Sonst antwortet der Server mit `409`, nennt die eingetragene Zeit und trägt keinen der Tage ein.
 - Im Änderungsprotokoll stehen unter `DriverDutyTime` die Nummer des Fahrers, die Wochentage und die Uhrzeiten.
+
+## Sperrzeiten
+
+In einer Sperrzeit steht ein Fahrzeug nicht zur Verfügung, zum Beispiel wegen der Werkstatt (F19).
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `GET /api/v1/blocked-periods` | alle Sperrzeiten der Initiative nach Beginn, auch vergangene |
+| `POST /api/v1/vehicles/{fahrzeugId}/blocked-periods` | Sperrzeit eintragen |
+| `PUT /api/v1/blocked-periods/{id}` | Zeitraum und Grund ändern |
+| `DELETE /api/v1/blocked-periods/{id}` | Sperrzeit löschen |
+
+- Pflicht sind `von`, `bis` und `grund` (höchstens 200 Zeichen). Zeiten sind Uhrzeiten in Deutschland wie bei den Fahrten. Ganze Tage enden um 00:00 Uhr des Folgetags. Ein Beginn in der Vergangenheit ist erlaubt, damit sich eine Sperrzeit nachtragen lässt.
+- **Hinweis beim Sperren:** Ist das Fahrzeug in diesem Zeitraum schon eingeplant, antwortet der Server mit `409` und nennt die Fahrten und Vermietungen in `ueberschneidungen`, wie bei einer Überschneidung (F09). Mit `?confirmOverlaps=true` speichert er trotzdem. Die Fahrten bleiben, wie sie sind. Entwürfe, stornierte Fahrten und Fahrten, die schon vorbei sind, zählen nicht. Wer nur den Grund ändert, wird nicht noch einmal gefragt.
+- **Hinweis beim Planen:** Eine Sperrzeit verhindert keine Fahrt. Fahrten, Serien, Fahrzeugzuweisung und das Annehmen einer Mietanfrage nennen sie als Hinweis und lassen sich bestätigen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die Sperrzeit endet.
+- **Gäste:** Eine Sperrzeit steht in `/api/v1/vehicles/occupancy` wie eine Fahrt, nur mit Fahrzeug, Beginn und Ende. Eine Mietanfrage in dieser Zeit lehnt der Server ab wie bei einem belegten Fahrzeug.
+- Sperrzeiten eines Fahrzeugs dürfen sich überschneiden. Denselben Zeitraum gibt es nur einmal, ein zweites Eintragen lehnt der Server mit `409` ab.
+- Eine Sperrzeit wird mit ihrem Fahrzeug gelöscht und wechselt mit ihm die Initiative.
+- Im Änderungsprotokoll stehen Fahrzeug und Zeitraum (`BlockedPeriod`), nicht der Grund.
 
 ## Bereinigungen
 

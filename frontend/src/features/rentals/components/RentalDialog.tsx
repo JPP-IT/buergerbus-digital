@@ -16,7 +16,7 @@ type RentalDialogProps = {
   children: ReactNode
 }
 
-/** The dialogs about rental requests: a form that scrolls above its buttons. */
+/** The dialogs with a form that scrolls above its buttons, such as those about rental requests. */
 export function RentalDialog({ title, notice, submitLabel, sendingLabel = 'Wird gesendet …', isDanger = false, isSending, isSubmitDisabled = false, onClose, onSubmit, children }: RentalDialogProps) {
   const submitRef = useRef<HTMLButtonElement>(null)
 

@@ -40,3 +40,11 @@ test('the name of a day says when its rides are not known yet', () => {
   assert.equal(name(1, ['09:00 – 10:00 Uhr Arztfahrt']), 'Dienstag, 15. Dezember 2026, 1 Fahrt: 09:00 – 10:00 Uhr Arztfahrt')
   assert.equal(name(null), 'Dienstag, 15. Dezember 2026, noch nicht geladen')
 })
+
+test('the name of a day ends with the absent drivers and the blocked vehicles', () => {
+  const name = (blocked: string[], absent: string) => formatCalendarDayLabel(day('2026-12-15'), 0, [], blocked, absent)
+  const [vehicle, driver] = ['Bürgerbus 1 (ganztägig)', 'Erika Beispiel']
+  assert.equal(name([vehicle], ''), 'Dienstag, 15. Dezember 2026, keine Fahrten. Gesperrt: Bürgerbus 1 (ganztägig)')
+  assert.equal(name([], driver), 'Dienstag, 15. Dezember 2026, keine Fahrten, abwesend: Erika Beispiel')
+  assert.equal(name([vehicle], driver), 'Dienstag, 15. Dezember 2026, keine Fahrten, abwesend: Erika Beispiel. Gesperrt: Bürgerbus 1 (ganztägig)')
+})

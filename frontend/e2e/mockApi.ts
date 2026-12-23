@@ -404,11 +404,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, rides.filter(entry => entry.datum.slice(0, 10) <= to && (entry.datumBis ?? entry.datum).slice(0, 10) >= from))
     }
     if (key === 'GET /api/v1/drivers') {
-      const withInactive = (role === 'disponent' || role === 'admin') && searchParams.get('includeInactive') === 'true'
+      const withInactive = role === 'disponent' && searchParams.get('includeInactive') === 'true'
       return json(route, state.drivers.filter(({ aktiv }) => aktiv || withInactive))
     }
     if (key === `GET /api/v1/users/${driver.id}`) return json(route, profile)
-    if (key === 'PUT /api/v1/drivers/7' && (role === 'disponent' || role === 'admin')) {
+    if (key === 'PUT /api/v1/drivers/7' && role === 'disponent') {
       const sent = request.postDataJSON() as { telefonnummer: string; bemerkung: string }
       if (/[^\d\s+()/-]/.test(sent.telefonnummer)) {
         return json(route, 'Die Telefonnummer darf nur Ziffern, Leerzeichen und die Zeichen + ( ) / - enthalten.', 400)

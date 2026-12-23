@@ -212,69 +212,6 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
-    test('blocked vehicles', { tag: '@F19' }, async ({ page }) => {
-      test.slow()
-      api = await mockApi(page, { signedIn: true, role: 'disponent' })
-      api.blockedPeriods = [{ id: 900, fahrzeugId: 1, von: `${today()}T13:00:00`, bis: `${dayFromToday(3)}T00:00:00`, grund: 'Werkstatt' }]
-      await page.route(url => /^\/api\/v1\/vehicles\/1\/(maintenance|damages)$/.test(url.pathname), route => route.fulfill({ json: [] }))
-      await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
-      await page.goto('/dashboard')
-      await expect(page.getByRole('button', { name: /Gesperrt: Bürgerbus 1 \(ab 13:00 Uhr\)/ })).toBeVisible()
-      await expectReadable(page)
-      await page.getByRole('button', { name: 'Woche', exact: true }).click()
-      await expect(page.getByText(/ab 13:00 Uhr/).filter({ visible: true }).last()).toBeVisible()
-      await expectReadable(page)
-      await page.getByRole('button', { name: 'Tag', exact: true }).click()
-      await expect(page.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toBeVisible()
-      await expectReadable(page)
-
-      await page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: /Fahrt zur Tagespflege/ }).click()
-      await expect(page.getByRole('dialog').getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toBeVisible()
-      await expectReadable(page)
-
-      await page.goto('/fahrzeuginfos')
-      await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
-      await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
-      const dialog = page.getByRole('dialog', { name: 'Fahrzeugdaten bearbeiten' })
-      await dialog.getByRole('button', { name: 'Sperrzeiten' }).click()
-      // The page behind it is none of the core views of F20.
-      await page.addStyleTag({ content: 'main > :not(:has([role=dialog])) { visibility: hidden }' })
-      await dialog.getByLabel('Gesperrt von').fill(today())
-      await dialog.getByLabel('Grund').fill('Werkstatt')
-      await expectReadable(page)
-      await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
-      await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeFocused()
-      await expectReadable(page, dialog.getByRole('group', { name: 'Eingeplante Fahrten' }))
-    })
-
-    test('target addresses of an admin', { tag: '@F03' }, async ({ page }) => {
-      api = await mockApi(page, { signedIn: true, role: 'admin' })
-      api.targetAddresses = [targetAddress(1, 'Ärztehaus', { hinweise: 'Eingang über den Hof.' }), targetAddress(2, 'Bahnhof')]
-      await page.goto('/zieladressen')
-      await page.getByLabel('Bahnhof auswählen').filter({ visible: true }).click()
-      await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toHaveCSS('opacity', '1')
-      await expectReadable(page)
-
-      await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
-      await page.getByRole('button', { name: 'Zieladresse anlegen' }).click()
-      await expect(page.getByRole('alert')).toBeVisible()
-      await expectReadable(page)
-    })
-
-    test('target addresses in the form of a ride', { tag: '@F03' }, async ({ page }) => {
-      test.slow()
-      api = await mockApi(page, { signedIn: true, role: 'disponent' })
-      api.targetAddresses = [targetAddress(1, 'Ärztehaus'), targetAddress(2, 'Bahnhof')]
-      await page.goto('/dashboard')
-      await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
-      // The suggestions cover a part of it, and a contrast can only be measured with a text.
-      await page.getByPlaceholder('Hinweise').fill('Klingel defekt')
-      await page.getByPlaceholder('Zieladresse', { exact: true }).click()
-      await page.keyboard.press('ArrowDown')
-      await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toBeVisible()
-      await expectReadable(page)
-    })
-
     test('absences in the own profile', { tag: '@F04' }, async ({ page }) => {
       api = await mockApi(page, { signedIn: true })
       api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' }]
@@ -397,6 +334,69 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(choice).toContainText('Abwesend: Krank')
       // The rest of the form is as before.
       await expectReadable(page, choice)
+    })
+
+    test('blocked vehicles', { tag: '@F19' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.blockedPeriods = [{ id: 900, fahrzeugId: 1, von: `${today()}T13:00:00`, bis: `${dayFromToday(3)}T00:00:00`, grund: 'Werkstatt' }]
+      await page.route(url => /^\/api\/v1\/vehicles\/1\/(maintenance|damages)$/.test(url.pathname), route => route.fulfill({ json: [] }))
+      await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
+      await page.goto('/dashboard')
+      await expect(page.getByRole('button', { name: /Gesperrt: Bürgerbus 1 \(ab 13:00 Uhr\)/ })).toBeVisible()
+      await expectReadable(page)
+      await page.getByRole('button', { name: 'Woche', exact: true }).click()
+      await expect(page.getByText(/ab 13:00 Uhr/).filter({ visible: true }).last()).toBeVisible()
+      await expectReadable(page)
+      await page.getByRole('button', { name: 'Tag', exact: true }).click()
+      await expect(page.getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: /Fahrt zur Tagespflege/ }).click()
+      await expect(page.getByRole('dialog').getByRole('region', { name: 'Gesperrte Fahrzeuge' })).toBeVisible()
+      await expectReadable(page)
+
+      await page.goto('/fahrzeuginfos')
+      await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
+      await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
+      const dialog = page.getByRole('dialog', { name: 'Fahrzeugdaten bearbeiten' })
+      await dialog.getByRole('button', { name: 'Sperrzeiten' }).click()
+      // The page behind it is none of the core views of F20.
+      await page.addStyleTag({ content: 'main > :not(:has([role=dialog])) { visibility: hidden }' })
+      await dialog.getByLabel('Gesperrt von').fill(today())
+      await dialog.getByLabel('Grund').fill('Werkstatt')
+      await expectReadable(page)
+      await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+      await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeFocused()
+      await expectReadable(page, dialog.getByRole('group', { name: 'Eingeplante Fahrten' }))
+    })
+
+    test('target addresses of an admin', { tag: '@F03' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'admin' })
+      api.targetAddresses = [targetAddress(1, 'Ärztehaus', { hinweise: 'Eingang über den Hof.' }), targetAddress(2, 'Bahnhof')]
+      await page.goto('/zieladressen')
+      await page.getByLabel('Bahnhof auswählen').filter({ visible: true }).click()
+      await expect(page.getByRole('button', { name: 'Zieladresse löschen' })).toHaveCSS('opacity', '1')
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
+      await page.getByRole('button', { name: 'Zieladresse anlegen' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('target addresses in the form of a ride', { tag: '@F03' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.targetAddresses = [targetAddress(1, 'Ärztehaus'), targetAddress(2, 'Bahnhof')]
+      await page.goto('/dashboard')
+      await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+      // The suggestions cover a part of it, and a contrast can only be measured with a text.
+      await page.getByPlaceholder('Hinweise').fill('Klingel defekt')
+      await page.getByPlaceholder('Zieladresse', { exact: true }).click()
+      await page.keyboard.press('ArrowDown')
+      await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toBeVisible()
+      await expectReadable(page)
     })
 
     test('own profile', { tag: '@F20' }, async ({ page }) => {

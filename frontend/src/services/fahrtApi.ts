@@ -11,7 +11,7 @@ export type RideOverlap = {
   // Plätze: the rides of one tour take more seats together than the vehicle has.
   art: 'Fahrzeug' | 'Fahrer' | 'Plätze' | 'Sperrzeit' | 'Abwesenheit'
   hinweis: string
-  // Null for a blocked period and for an absence.
+  // Null for a blocked period and an absence.
   fahrtId: number | null
   startzeit: string
   ende: string

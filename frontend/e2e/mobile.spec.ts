@@ -2258,6 +2258,27 @@ test.describe('F04 absences', () => {
     await expectMobileLayout(page)
   })
 
+  test('the signs for absent drivers and a blocked vehicle fit into one day of the month', { tag: ['@F04', '@F19'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    const wholeDay = { von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00` }
+    api.absences = [7, furtherDrivers[0].fahrerId].map((fahrerId, index) => ({ id: index + 1, fahrerId, ...wholeDay, art: 'Urlaub' }))
+    api.blockedPeriods = [{ id: 900, fahrzeugId: 1, ...wholeDay, grund: 'Werkstatt' }]
+    await page.goto('/dashboard')
+
+    const day = page.getByRole('button', { name: /, abwesend: .+\. Gesperrt: Bürgerbus 1 \(ganztägig\)$/ })
+    await expect(day.getByTitle(/^Abwesend/)).toHaveText('2')
+    const { x, width } = (await day.boundingBox())!
+    const signs = await day.locator('svg').filter({ visible: true }).all()
+    expect(signs).toHaveLength(2)
+    for (const sign of signs) {
+      const box = (await sign.boundingBox())!
+      expect.soft(box.x).toBeGreaterThanOrEqual(x)
+      expect.soft(box.x + box.width).toBeLessThanOrEqual(x + width - 2)
+    }
+    await expectMobileLayout(page)
+  })
+
   test('the calendar follows a changed absence and says when it could not load them', { tag: '@F04' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/dashboard')

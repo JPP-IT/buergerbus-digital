@@ -15,8 +15,8 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     public const string Vehicle = "Fahrzeug";
     public const string Driver = "Fahrer";
     public const string Seats = "Plätze";
-    public const string Absence = "Abwesenheit";
     public const string Blocked = "Sperrzeit";
+    public const string Absence = "Abwesenheit";
 
     public async Task<List<RideOverlapDto>> FindAsync(
         FahrtMetaDto ride, int initiativeId, int? ignoreRideId, bool isRental,

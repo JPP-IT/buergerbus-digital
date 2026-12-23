@@ -103,7 +103,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-600">{hint} Schon geplante Fahrten ändern sich durch eine Abwesenheit nicht, sie bekommen im Tagesplan einen Hinweis.</p>
+      <p className="text-sm text-slate-600">{hint} Schon geplante Fahrten ändern sich durch eine Abwesenheit nicht. Öffnest du den Tag im Kalender, steht der Hinweis bei der Fahrt.</p>
 
       {draft ? (
         <form

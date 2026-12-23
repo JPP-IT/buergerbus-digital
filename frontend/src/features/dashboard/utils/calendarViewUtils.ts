@@ -85,9 +85,15 @@ export function formatDialogHeading(date: Date) {
 
 // The name of a day in the calendar for a screen reader. The week also names each ride, as "09:00 – 10:00 Uhr
 // Arztfahrt", because the label takes the place of what the day shows (F15). Without a count (null) it is not known
-// yet how many rides there are. Absent drivers follow (F04), then the blocked vehicles, as "Gesperrt: Bürgerbus 1
+// yet how many rides there are. Absent drivers come after them (F04), blocked vehicles last, as "Gesperrt: Bürgerbus 1
 // (ganztägig)" (F19).
-export function formatCalendarDayLabel(date: Date, rideCount: number | null, rideNames: string[] = [], blockedVehicles: string[] = [], absentDrivers = "") {
+export function formatCalendarDayLabel(
+  date: Date,
+  rideCount: number | null,
+  rideNames: string[] = [],
+  blockedVehicles: string[] = [],
+  absentDrivers = "",
+) {
   const rides = rideCount === null
     ? "noch nicht geladen"
     : rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;

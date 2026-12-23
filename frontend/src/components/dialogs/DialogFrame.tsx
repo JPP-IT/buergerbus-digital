@@ -10,7 +10,7 @@ export function DialogFrame({ title, onClose, children }: { title: string; onClo
   const titleId = useId()
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, true, { closeOnEscape: false })
 
-  // A button that goes away with its message, such as "Erneut versuchen", takes the focus along. It stays in the dialog.
+  // A button such as "Erneut versuchen" goes with its message. The focus stays in the dialog.
   useEffect(() => {
     if (document.activeElement === document.body) dialogRef.current?.focus()
   })
