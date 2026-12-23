@@ -482,8 +482,12 @@ function FahrzeuginfosPage() {
     setWartungFormError('')
     setWartungSuccessMessage('')
 
-    if (!selectedVehicle || !currentUser?.id) {
-      setWartungFormError('Kein Fahrzeug oder Benutzerkontext verfügbar.')
+    if (!selectedVehicle) {
+      setWartungFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+    if (!currentUser?.id) {
+      setWartungFormError('Kein Benutzerkontext verfügbar.')
       return
     }
 
@@ -546,8 +550,12 @@ function FahrzeuginfosPage() {
     setSchadenFormError('')
     setSchadenSuccessMessage('')
 
-    if (!selectedVehicle || !currentUser?.id) {
-      setSchadenFormError('Kein Fahrzeug oder Benutzerkontext verfügbar.')
+    if (!selectedVehicle) {
+      setSchadenFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+    if (!currentUser?.id) {
+      setSchadenFormError('Kein Benutzerkontext verfügbar.')
       return
     }
 

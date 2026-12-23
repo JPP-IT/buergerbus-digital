@@ -217,6 +217,27 @@ for (const kind of kinds) {
     await expect(dialog.getByRole('article')).toHaveCount(1)
   })
 
+  test(`${kind.path}: the form says so when the vehicle went together with the entry`, { tag: '@F13' }, async ({ page }) => {
+    let isGone = false
+    const { sent } = await openVehicles(page, async (route, key) => {
+      if (!isGone || !/^(PUT|GET vehicles$)/.test(key)) return
+      await route.fulfill(key.startsWith('PUT') ? { status: 404, json: kind.gone } : { json: [buses[1]] })
+      return true
+    })
+    const dialog = await editVehicle(page, 1, kind.tab)
+    await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = await fillEntry(page, kind, 'Zu spät')
+    isGone = true
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(form.getByText(kind.gone)).toBeVisible()
+    await expect(card(page, 'Bürgerbus 1')).toHaveCount(0)
+
+    await fillEntry(page, kind, 'Neu')
+    await form.getByRole('button', { name: kind.add }).click()
+    await expect(form.getByText('Dieses Fahrzeug gibt es nicht mehr.')).toBeVisible()
+    expect(sent.filter(key => key.startsWith('POST'))).toEqual([])
+  })
+
   for (const isKnown of [false, true]) {
     test(`${kind.path}: an entry saved while the list is on its way is there once, also when the list ${isKnown ? 'has it' : 'does not have it yet'}`, { tag: '@F13' }, async ({ page }) => {
       const { goOn, allowed } = hold()
