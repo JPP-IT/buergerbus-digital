@@ -143,6 +143,7 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Fahrten erstellen
 * Fahrten veröffentlichen
 * Fahrtenkalender
+* Fahrten als Kalenderdatei (ICS) in den eigenen Kalender übernehmen
 * Fahrerregistrierung
 * Fahrtteilnahme stornieren
 * Mietanfragen von Gästen annehmen und ablehnen

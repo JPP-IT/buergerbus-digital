@@ -103,6 +103,8 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/rides/{id:int}", Planners) { Path = [of => of.RideAsync()], Body = of => of.NewRide() },
         new("DELETE /api/v1/rides/{id:int}", Planners) { Path = [of => of.RideAsync()] },
         new("GET /api/v1/rides/{id:int}/history", Planners) { Path = [of => of.RideAsync()] },
+        new("GET /api/v1/rides/{id:int}/calendar", PlannersAndDrivers) { Path = [of => of.RideAsync()] },
+        new("GET /api/v1/rides/mine/calendar", Drivers),
         new("POST /api/v1/ride-series", Planners) { Body = of => of.NewSeries() },
         new("PUT /api/v1/rides/{id:int}/series", Planners) { Path = [of => of.SeriesRideAsync()], BodyAsync = (of, path) => of.SeriesEditAsync(path[0]) },
         new("DELETE /api/v1/rides/{id:int}/series", Planners) { Path = [of => of.SeriesRideAsync()] },

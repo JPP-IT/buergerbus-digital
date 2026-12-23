@@ -724,7 +724,7 @@ function day16(item: CalendarRide, view: { dayRole?: 'dispo' | 'fahrer'; isRideC
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
     collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
-    confirmDeleteRide: async () => null, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
+    confirmDeleteRide: async () => null, exportRide: later, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
 }
