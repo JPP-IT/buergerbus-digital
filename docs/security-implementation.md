@@ -139,7 +139,9 @@ steht im Mail-Ausgang (`EmailOutbox`), bis die Mail verschickt ist, bei Einladun
 zum letzten fehlgeschlagenen Versuch. Die Fristen stehen in `PasswordResetTokenHelper`.
 
 Der Token steht im Link hinter `#`. Diesen Teil schickt der Browser an keinen Server, er taucht also in
-keinem Zugriffsprotokoll auf. Links aus älteren Mails mit `?token=` öffnen dieselbe Seite.
+keinem Zugriffsprotokoll auf. Links aus älteren Mails mit `?token=` öffnen dieselbe Seite. Impressum,
+Datenschutz und die übrigen Links öffnen von dort aus immer in einem neuen Tab und ohne Referrer
+(`LoginFooter` mit `alwaysInNewTab`): Die Seite mit dem Token bleibt offen, und niemand erfährt ihre Adresse.
 
 Mails verlassen den Server nur verschlüsselt: Bietet der Mailserver kein STARTTLS an, bricht der Versand
 ab (`SmtpEmailService.GetEncryption`). Ausgenommen ist nur das Testpostfach: Mailpit im Docker-Netz oder
