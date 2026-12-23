@@ -264,6 +264,17 @@ public static class InitiativeEndpoints
                 user.AuthVersion++;
             }
 
+            // Absences and duty times belong to the driver and move with the account.
+            foreach (var absence in await db.Abwesenheiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
+            {
+                absence.InitiativeId = initiative.Id;
+            }
+
+            foreach (var time in await db.Dienstzeiten.Where(item => item.Fahrer!.BenutzerId == id).ToListAsync())
+            {
+                time.InitiativeId = initiative.Id;
+            }
+
             if (previousInitiativeId != initiative.Id)
             {
                 audit.Add("InitiativeAssigned", "User", "Success", AuthUtils.GetUserId(httpContext.User), user.Id.ToString(), initiative.Id, new { username = user.Nutzername, previousInitiativeId, initiativeId = initiative.Id, initiativeName = initiative.Name });

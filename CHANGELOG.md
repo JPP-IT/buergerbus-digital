@@ -19,6 +19,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - **F01 Konten:** Neue Konten bekommen eine Einladung per Mail und vergeben ihr Passwort selbst. Konten lassen sich inaktiv setzen. Abmelden gilt auf allen offenen Tabs.
 - **F02 Fahrgäste:** Festnetznummer, Handynummer und Hinweise stehen in eigenen Feldern, auch in der Fahrt.
 - **F03 Zieladressen:** Oft gebrauchte Ziele lassen sich speichern und im Fahrtformular auswählen.
+- **F04 Fahrer:** Die Disposition ändert Kontaktdaten und Bemerkung der Fahrer und filtert die Fahrerliste. Fahrer und Disposition tragen Abwesenheiten und Dienstzeiten ein. Wer abwesend ist, ist in der Planung gekennzeichnet.
 - **F05 Plätze:** Die Anwendung zählt die Plätze je Abschnitt, mit Begleitpersonen, und lehnt eine Überbelegung ab. Hilfsmittel sind hervorgehoben.
 - **F07 Fahrgäste einer Fahrt:** Jeder Fahrgast lässt sich einzeln hinzufügen, ändern und entfernen, die anderen bleiben, wie sie sind. Die Reihenfolge lässt sich festlegen.
 - **F08 Zeiten:** Abfahrt, Abholung, Termin und Ausstieg sind getrennt. Die Rückfahrt hat eigene Orte und Zeiten. Die Endzeit ist freiwillig.
