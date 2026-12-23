@@ -4,6 +4,7 @@ using BuergerbusAPI.Mappers;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using System.Text;
 
 namespace BuergerbusAPI.Endpoints;
@@ -18,6 +19,7 @@ public static partial class UserEndpoints
             AppDbContext db,
             INotificationService notificationService,
             ILoggerFactory loggerFactory,
+            AuthAttemptLimiter attempts,
             AuditService audit
         ) =>
         {
@@ -65,6 +67,10 @@ public static partial class UserEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
 
             var emailExists = await IsLoginNameInUseAsync(db, normalizedEmail);
             if (emailExists)
@@ -119,6 +125,11 @@ public static partial class UserEndpoints
                 {
                     return Results.Forbid();
                 }
+            }
+
+            if (attempts.Reject(AuthAttempt.InvitationSender, $"{AuthUtils.GetUserId(principal)}") is { } tooMany)
+            {
+                return tooMany;
             }
 
             var user = new Benutzer
@@ -194,6 +205,15 @@ public static partial class UserEndpoints
     internal static Task LockAccountRulesAsync(AppDbContext db)
         => db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
 
+    // Asked again after waiting for that lock: somebody may just have taken the role away that allows the request, or
+    // blocked or deleted the account.
+    internal static async Task<bool> IsStillLoggedInAsync(AppDbContext db, ClaimsPrincipal principal)
+    {
+        var id = AuthUtils.GetUserId(principal);
+        var version = await db.Benutzer.AcrossInitiatives().Where(user => user.Id == id && user.Aktiv).Select(user => (int?)user.AuthVersion).FirstOrDefaultAsync();
+        return version is not null && principal.FindFirstValue("authVersion") == $"{version}";
+    }
+
     private const string LastAdminMessage = "Es muss immer einen aktiven Admin geben. Eingeladene zählen erst, wenn sie ihr Passwort gesetzt haben.";
 
     // Without an admin nobody could give the role to anyone again. Whoever is only invited cannot log in yet (see UserMapper.IsInvited).
@@ -221,6 +241,7 @@ public static partial class UserEndpoints
             AppDbContext db,
             INotificationService notificationService,
             ILoggerFactory loggerFactory,
+            AuthAttemptLimiter attempts,
             AuditService audit
         ) =>
         {
@@ -233,6 +254,11 @@ public static partial class UserEndpoints
             // Before the account is read: it moves when its initiative is deleted.
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
             {
@@ -252,6 +278,12 @@ public static partial class UserEndpoints
             if (!UserMapper.IsInvited(user))
             {
                 return Results.BadRequest("Das Konto ist bereits aktiviert.");
+            }
+
+            if ((attempts.Reject(AuthAttempt.Invitation, $"{id}")
+                ?? attempts.Reject(AuthAttempt.InvitationSender, $"{AuthUtils.GetUserId(principal)}")) is { } tooMany)
+            {
+                return tooMany;
             }
 
             // Earlier invitations stay valid until they expire or the account becomes active,
@@ -368,6 +400,10 @@ public static partial class UserEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
 
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
@@ -558,6 +594,11 @@ public static partial class UserEndpoints
                     // Waits for an assignment of this driver that is not finished yet.
                     await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrer WHERE BenutzerId = {id} FOR UPDATE");
                 });
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             if (!await db.Benutzer.AnyAsync(u => u.Id == id))
             {
                 return Results.NotFound("Benutzer wurde nicht gefunden.");

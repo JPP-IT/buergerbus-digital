@@ -130,6 +130,46 @@ test.describe('F10 loading only what is shown', () => {
     await expect(card(page, 'Fahrt von morgen')).toBeVisible()
   })
 
+  for (const type of ['Standardfahrt', 'Vermietung'] as const) {
+    test(`a new ride stands in the plan once when the calendar was faster than the answer: ${type}`, { tag: ['@F10', '@F13'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      const added = ride(50, today(), '18:00', { titel: `Neue ${type}`, fahrttyp: type === 'Vermietung' ? type : 'Standard', nurUebersicht: false })
+      let isSaved = false
+      let answer!: () => void
+      const held = new Promise<void>(resolve => { answer = resolve })
+      await page.route(isRides, async route => {
+        if (route.request().method() === 'POST') {
+          isSaved = true
+          await held
+          return route.fulfill({ json: added })
+        }
+        // Somebody else has already added a remark.
+        return isSaved ? route.fulfill({ json: [{ ...added, version: '2.0', bemerkung: 'Schlüssel liegt im Büro' }] }) : route.fallback()
+      })
+      await page.goto('/dashboard')
+      await show(page, 'Tag')
+      await card(page, OWN_RIDE).getByRole('button', { name: /^Fahrt öffnen/ }).click()
+      await page.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+      const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+      if (type === 'Vermietung') await form.getByRole('button', { name: type }).click()
+      const sent = page.waitForRequest(request => request.method() === 'POST' && isRides(new URL(request.url())))
+      await form.getByRole('button', { name: 'Entwurf speichern' }).click()
+      await sent
+      // The form does not wait for the answer, and paging loads the rides again.
+      await form.getByRole('button', { name: 'Abbrechen' }).click()
+      await next(page)
+      await page.getByRole('button', { name: 'Vorheriger Zeitraum' }).click()
+      await expect(card(page, added.titel)).toContainText('Schlüssel liegt im Büro')
+
+      const late = page.waitForResponse(response => response.request().method() === 'POST' && isRides(new URL(response.url())))
+      answer()
+      await (await late).finished()
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expect(card(page, added.titel)).toHaveCount(1)
+      await expect(card(page, added.titel)).toContainText('Schlüssel liegt im Büro')
+    })
+  }
+
   test('days that could not be loaded are not shown as free', { tag: '@F10' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })
     await page.goto('/dashboard')

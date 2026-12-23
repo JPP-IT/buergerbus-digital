@@ -2,6 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { Wartung } from '../types/Wartung'
 import { readErrorMessage } from './errorMessage'
+import { NotFoundError } from './fahrtApi'
 
 export type CreateWartungRequest = {
   letzterTermin: string
@@ -18,7 +19,8 @@ async function parseResponse<T>(response: Response, fallbackMessage: string): Pr
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error(await readErrorMessage(response, fallbackMessage))
+    const message = await readErrorMessage(response, fallbackMessage)
+    throw response.status === 404 ? new NotFoundError(message) : new Error(message)
   }
 
   return response.json()

@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test'
+import type { DutyTime, DutyTimeInput } from '../src/types/DutyTime'
 
 // Synthetic data for the mobile views; no real person or initiative.
 
@@ -227,8 +228,17 @@ const drivers = [{
   fahrzeug: null,
   status: 'Aktiv',
   aktiv: true,
-  bemerkung: null,
+  bemerkung: null as string | null,
+  nachname: 'Beispiel',
+  fahrerSeit: '2020-01-01',
+  dienstzeiten: [] as DutyTime[],
 }]
+// F04: somebody new and somebody who does not drive any more, whom only the disposition gets and only on request.
+export const furtherDrivers: typeof drivers = [
+  { ...drivers[0], fahrerId: 8, benutzerId: 4, name: 'Max Albrecht', nachname: 'Albrecht', telefonnummer: '0123 987654', fahrerSeit: dayFromToday(-30),
+    dienstzeiten: [1, 2, 3, 4, 5].map(wochentag => ({ id: 800 + wochentag, wochentag, von: '08:00:00', bis: '12:00:00' })) },
+  { ...drivers[0], fahrerId: 9, benutzerId: 5, name: 'Ina Zander', nachname: 'Zander', status: 'Inaktiv', aktiv: false, bemerkung: 'Hat aufgehört', fahrerSeit: '2019-01-01' },
+]
 
 // F16: guests ask for the vehicle, the disposition decides.
 export function rentalRequest(id: number, day: string, overrides: Record<string, unknown> = {}) {
@@ -258,6 +268,9 @@ export function rentalRequest(id: number, day: string, overrides: Record<string,
 }
 
 type RentalRequest = ReturnType<typeof rentalRequest>
+
+// F04: when the driver cannot drive. A whole day ends at midnight of the next one.
+export type Absence = { id: number; fahrerId: number; von: string; bis: string; art: string }
 
 // F03: addresses the disposition uses again and again.
 export const initiatives = [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Nachbarinitiative Oberdorf' }]
@@ -301,6 +314,9 @@ export type MockApi = {
   // F19: when the vehicle is not available.
   blockedPeriods: BlockedPeriod[]
   rentalRequests: RentalRequest[]
+  // F04: the drivers, only one unless a test adds others, and their absences.
+  drivers: typeof drivers
+  absences: Absence[]
   // F03: what the server sends, for the disposition only the addresses of its own initiative.
   targetAddresses: TargetAddress[]
 }
@@ -336,6 +352,8 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     occupancy: [],
     blockedPeriods: [],
     rentalRequests: [],
+    drivers: drivers.map(entry => ({ ...entry, dienstzeiten: [...entry.dienstzeiten] })),
+    absences: [],
     targetAddresses: [],
   }
 
@@ -387,7 +405,21 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       if (!from || !to) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
       return json(route, rides.filter(entry => entry.datum.slice(0, 10) <= to && (entry.datumBis ?? entry.datum).slice(0, 10) >= from))
     }
-    if (key === 'GET /api/v1/drivers') return json(route, drivers)
+    if (key === 'GET /api/v1/drivers') {
+      const withInactive = role === 'disponent' && searchParams.get('includeInactive') === 'true'
+      return json(route, state.drivers.filter(({ aktiv }) => aktiv || withInactive))
+    }
+    if (key === `GET /api/v1/users/${driver.id}`) return json(route, profile)
+    if (key === 'PUT /api/v1/drivers/7' && role === 'disponent') {
+      const sent = request.postDataJSON() as { telefonnummer: string; bemerkung: string }
+      if (/[^\d\s+()/-]/.test(sent.telefonnummer)) {
+        return json(route, 'Die Telefonnummer darf nur Ziffern, Leerzeichen und die Zeichen + ( ) / - enthalten.', 400)
+      }
+      Object.assign(profile, sent)
+      Object.assign(profile.fahrer, { bemerkung: sent.bemerkung })
+      Object.assign(state.drivers[0], { telefonnummer: sent.telefonnummer, bemerkung: sent.bemerkung })
+      return json(route, state.drivers[0])
+    }
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
     const isAdmin = role === 'admin'
     if (key === 'GET /api/v1/passengers' && (isAdmin || role === 'disponent')) return json(route, [])
@@ -458,6 +490,45 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
         fahrtId: isAccepted ? 700 + target.id : null,
       })
       return json(route, target)
+    }
+
+    if (role !== 'gast') {
+      const inOrder = () => state.absences.sort((a, b) => a.von.localeCompare(b.von))
+      const single = pathname.match(/^\/api\/v1\/absences\/(\d+)$/)
+      if (key === 'GET /api/v1/absences') return json(route, inOrder())
+      if (single && !state.absences.some(({ id }) => id === Number(single[1]))) return json(route, 'Diese Abwesenheit gibt es nicht mehr.', 404)
+      if (single && method === 'DELETE') {
+        state.absences = state.absences.filter(({ id }) => id !== Number(single[1]))
+        return route.fulfill({ status: 204 })
+      }
+      if (single && method === 'PUT' || key === 'POST /api/v1/drivers/7/absences') {
+        const sent = request.postDataJSON() as Omit<Absence, 'id' | 'fahrerId'>
+        const id = single ? Number(single[1]) : 900 + state.absences.length
+        if (state.absences.some(entry => entry.id !== id && entry.von < sent.bis && entry.bis > sent.von)) {
+          return json(route, 'In dieser Zeit ist schon eine Abwesenheit eingetragen.', 409)
+        }
+        const saved = { id, fahrerId: 7, ...sent }
+        state.absences = [...state.absences.filter(entry => entry.id !== id), saved]
+        return json(route, saved)
+      }
+    }
+
+    // Only the duty times of driver 7 can be changed here.
+    const dutyTimes = state.drivers[0].dienstzeiten
+    if (key === 'GET /api/v1/drivers/7/duty-times' && role !== 'gast') return json(route, dutyTimes)
+    if (key === 'POST /api/v1/drivers/7/duty-times' && role !== 'gast') {
+      const { wochentage, von, bis } = request.postDataJSON() as DutyTimeInput
+      if (dutyTimes.some(entry => wochentage.includes(entry.wochentag) && entry.von < `${bis}:00` && entry.bis > `${von}:00`)) {
+        return json(route, 'Zu dieser Zeit ist schon eine Dienstzeit eingetragen.', 409)
+      }
+      dutyTimes.push(...wochentage.map((wochentag, index) => ({ id: 950 + dutyTimes.length + index, wochentag, von: `${von}:00`, bis: `${bis}:00` })))
+      return json(route, dutyTimes.sort((a, b) => a.wochentag - b.wochentag || a.von.localeCompare(b.von)))
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/v1/duty-times/') && role !== 'gast') {
+      const index = dutyTimes.findIndex(({ id }) => pathname.endsWith(`/${id}`))
+      if (index < 0) return json(route, 'Diese Dienstzeit gibt es nicht mehr.', 404)
+      dutyTimes.splice(index, 1)
+      return route.fulfill({ status: 204 })
     }
 
     if (key === 'GET /api/v1/admin/initiatives' && isAdmin) return json(route, initiatives)
