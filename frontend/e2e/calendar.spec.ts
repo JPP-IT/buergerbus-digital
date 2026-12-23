@@ -59,12 +59,12 @@ test.describe('F10 loading only what is shown', () => {
     await page.goto('/dashboard')
 
     await expect(page.getByRole('heading', { name: 'Dezember 2026' })).toBeVisible()
-    await last().toBe('2026-11-30 2027-01-10')
+    await last().toBe('2026-11-30 2027-01-03')
     await next(page)
     await expect(page.getByRole('heading', { name: 'Januar 2027' })).toBeVisible()
-    await last().toBe('2026-12-28 2027-02-07')
+    await last().toBe('2026-12-28 2027-01-31')
     await page.getByRole('button', { name: 'Vorheriger Zeitraum' }).click()
-    await last().toBe('2026-11-30 2027-01-10')
+    await last().toBe('2026-11-30 2027-01-03')
 
     await show(page, 'Woche')
     await last().toBe('2026-12-28 2027-01-03')
@@ -236,6 +236,62 @@ test.describe('F10 loading only what is shown', () => {
       await expect(page.getByText('Keine Fahrten')).toHaveCount(0)
     })
   }
+})
+
+test.describe('F10 month and week', () => {
+  const days = (page: Page) => page.getByRole('button', { name: /^(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag), / })
+
+  test('the month ends with the week of its last day', { tag: '@F10' }, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-31T10:00:00+01:00'))
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+
+    await expect(days(page)).toHaveCount(35)
+    await expect(days(page).last()).toHaveAccessibleName(/^Sonntag, 31\. Januar 2027/)
+    // February 2027 has exactly four weeks, May 2027 needs six.
+    await next(page)
+    await expect(page.getByRole('heading', { name: 'Februar 2027' })).toBeVisible()
+    await expect(days(page)).toHaveCount(28)
+    for (let month = 3; month <= 5; month++) await next(page)
+    await expect(page.getByRole('heading', { name: 'Mai 2027' })).toBeVisible()
+    await expect(days(page)).toHaveCount(42)
+    await expect(days(page).last()).toHaveAccessibleName(/^Sonntag, 6\. Juni 2027/)
+  })
+
+  // The list on a phone, the seven columns on a desktop screen.
+  const week = (page: Page) => days(page).filter({ visible: true }).filter({ hasText: OWN_RIDE })
+
+  test('the week says who drives', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    await show(page, 'Woche')
+
+    await expect(week(page)).toHaveAccessibleName(new RegExp(`${OWN_RIDE}, Fahrer: Erika Beispiel; .*Einkaufsfahrt, Fahrer: noch keiner`))
+    await expect(week(page).getByText('Fahrer: Erika Beispiel', { exact: true })).toBeVisible()
+    await expect(week(page).getByText('Fahrer: noch keiner', { exact: true }).first()).toBeVisible()
+    await expectMobileLayout(page)
+  })
+
+  test('a driver sees in the week only whether the rides of others have a driver', { tag: ['@F10', '@F14'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'fahrer' })
+    api.changeRide(4, { status: 'Zugewiesen', fahrerEingetragen: true }, [])
+    await page.goto('/dashboard')
+    await show(page, 'Woche')
+
+    await expect(week(page).getByText('Fahrer: Erika Beispiel', { exact: true })).toHaveCount(1)
+    await expect(week(page).getByText('Fahrer: eingetragen', { exact: true })).toHaveCount(1)
+  })
+
+  test('guests learn nothing about the driver in the week', { tag: ['@F10', '@F14'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    api.occupancy = [{ fahrzeugId: 1, von: `${today()}T10:00:00`, bis: `${today()}T12:00:00` }]
+    await page.goto('/dashboard')
+    await show(page, 'Woche')
+
+    const day = days(page).filter({ visible: true }).filter({ hasText: 'Bürgerbus 1' })
+    await expect(day).toBeVisible()
+    await expect(day).not.toContainText('Fahrer')
+  })
 })
 
 test.describe('F10 plan of the day', () => {

@@ -6,7 +6,7 @@ namespace BuergerbusAPI.Services;
 /// </summary>
 public readonly record struct CalendarPeriod(DateTime Start, DateTime End)
 {
-    // A whole leap year. A month with the days around it has 42.
+    // A whole leap year. A month with the days around it has at most 42.
     public const int MaxDays = 366;
 
     /// <summary>Both days are included. Returns what is wrong with them, or nothing.</summary>

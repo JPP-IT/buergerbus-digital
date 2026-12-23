@@ -28,17 +28,23 @@ export function buildMonthDays(currentMonth: Date): CalendarDay[] {
     currentMonth.getMonth(),
     1,
   );
-  const startDate = startOfWeek(firstDayOfMonth);
-
+  const lastDayOfMonth = new Date(
+    currentMonth.getFullYear(),
+    currentMonth.getMonth() + 1,
+    0,
+  );
   const days: CalendarDay[] = [];
 
-  for (let index = 0; index < 42; index += 1) {
-    const date = addDays(startDate, index);
+  // Whole weeks, but none that has only days of the next month.
+  for (let week = startOfWeek(firstDayOfMonth); week <= lastDayOfMonth; week = addDays(week, 7)) {
+    for (let index = 0; index < 7; index += 1) {
+      const date = addDays(week, index);
 
-    days.push({
-      date,
-      isCurrentMonth: date.getMonth() === currentMonth.getMonth(),
-    });
+      days.push({
+        date,
+        isCurrentMonth: date.getMonth() === currentMonth.getMonth(),
+      });
+    }
   }
 
   return days;

@@ -10,6 +10,7 @@ import {
   getRideCalendarDisplayTime,
   getRideCalendarTitle,
   getRideColor,
+  getRideDriver,
   formatTripTimeRange,
 } from "../utils/rideDisplayUtils";
 import { AbsenceSign, AbsentDriverNames } from "./CalendarAbsences";
@@ -47,11 +48,12 @@ function dayCellClassName(day: CalendarDay, isSelected: boolean) {
 }
 
 function describeRide(ride: CalendarRide, day: Date) {
-  return `${formatTripTimeRange(ride, day)} ${ride.title}`;
+  const driver = getRideDriver(ride);
+  return `${formatTripTimeRange(ride, day)} ${ride.title}${driver ? `, Fahrer: ${driver}` : ""}`;
 }
 
 // What a screen reader announces for a day: the full date, the number of rides and, where the
-// calendar shows titles, time and title of each ride, then the absent drivers and the blocked vehicles. The visible
+// calendar shows titles, time, title and driver of each ride, then the absent drivers and the blocked vehicles. The visible
 // short forms beside it are hidden from it, so that nothing is read twice. In the month the name leaves out the visible
 // times (WCAG 2.5.3).
 function DayName({ day, rides, blocks, absences, withRides, isIncomplete }: { day: Date; rides: CalendarRide[]; blocks: BlockOfDay[]; absences: NamedAbsence[]; withRides: boolean; isIncomplete: boolean }) {
@@ -81,6 +83,21 @@ function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; tit
   );
 }
 
+// Who drives, in full, because the week is there to see who has which ride. In a narrow column the name begins on a
+// line of its own. A ride without a driver stands out as in the plan of the day.
+function RideDriver({ ride }: { ride: CalendarRide }) {
+  const driver = getRideDriver(ride);
+  if (!driver) return null;
+  return (
+    <span className="block min-w-0 text-sm font-normal text-slate-600">
+      Fahrer:{" "}
+      <span className={`inline-block max-w-full hyphens-auto break-words ${ride.hasDriver ? "" : "font-semibold text-amber-800"}`}>
+        {driver}
+      </span>
+    </span>
+  );
+}
+
 // The name of a vehicle that is not available, in full, because names often differ only at their end. The week also
 // has room for the time. In a narrow column it uses the padding of the day, and the sign needs a wide one.
 function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: boolean }) {
@@ -99,7 +116,7 @@ function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: 
 }
 
 // Below 1024 px a seven-column week leaves too little room for a title: the week is then a list
-// of days, with time and title of each ride readable (F15).
+// of days, with time, title and driver of each ride readable (F15).
 function WeekAgenda({
   activeCalendarDays,
   selectedDate,
@@ -148,6 +165,7 @@ function WeekAgenda({
                     <span className="min-w-0 break-words">
                       <span className="font-semibold">{formatTripTimeRange(ride, day.date)}</span>{" "}
                       {ride.title}
+                      <RideDriver ride={ride} />
                     </span>
                   </span>
                 ))
@@ -281,6 +299,7 @@ export function MonthWeekCalendar({
                       <span className="mt-1 block min-w-0 truncate" data-may-truncate>
                         {ride.title}
                       </span>
+                      <RideDriver ride={ride} />
                     </span>
                   );
                 })}

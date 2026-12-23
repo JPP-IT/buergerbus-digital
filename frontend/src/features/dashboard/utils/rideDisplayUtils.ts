@@ -175,6 +175,18 @@ export function getRideCalendarTitle(ride: CalendarRide) {
   return `${ride.title} • ${formatTripTimeRange(ride)} (${getRideLabel(ride)})`
 }
 
+// There is one, but which one is not known here.
+export const REGISTERED = 'eingetragen'
+
+/**
+ * Who drives, or only whether there is somebody: drivers do not get the name for the rides of others. Empty for a
+ * rental, which needs no driver, and in the calendar of the guests, who do not learn whether there is one.
+ */
+export function getRideDriver(ride: Pick<CalendarRide, 'type' | 'driverName' | 'hasDriver' | 'vehicleColor'>) {
+  if (ride.vehicleColor) return ''
+  return ride.driverName || (ride.hasDriver ? REGISTERED : ride.type === 'rental' ? '' : 'noch keiner')
+}
+
 // Status and type functions
 export function buildDriverDisplayName(
   username?: string,
