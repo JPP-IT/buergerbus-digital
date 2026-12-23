@@ -63,7 +63,6 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
         Assert.Equal(["Bert", "Cora"], saved.Teilnehmer.Select(item => item.Vorname));
         AssertSame(before.Teilnehmer[1], saved.Teilnehmer[0]);
-        Assert.Equal(3, saved.Teilnehmer[1].Teilstrecken.Single().Reihenfolge);
         Assert.Equal(2, await api.WithDbAsync(db => db.Teilstrecken.CountAsync(segment => segment.FahrtId == ride.Id)));
     }
 
@@ -715,8 +714,8 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
 
         var saved = await SaveAsync(Edit(ride), ride.Id);
 
-        Assert.Equal([("Abholstelle Anna", 1, regular), ("Abholstelle Bert", 2, null)],
-            saved.Teilnehmer.Select(item => item.Teilstrecken.Single()).Select(item => (item.Abholadresse, item.Reihenfolge, item.FahrgastId)));
+        Assert.Equal([("Abholstelle Anna", regular), ("Abholstelle Bert", null)],
+            saved.Teilnehmer.Select(item => item.Teilstrecken.Single()).Select(item => (item.Abholadresse, item.FahrgastId)));
     }
 
     [MariaDbFact]
@@ -875,7 +874,6 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var saved = await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Cora") with { Startzeit = ride.Startzeit.AddMinutes(30) }));
 
         Assert.Equal("Cora", saved.Teilnehmer[2].Vorname);
-        Assert.Equal(3, saved.Teilnehmer[2].Teilstrecken.Single().Reihenfolge);
         AssertSameContent(before with { AnzahlFahrgaeste = 3, Teilnehmer = [.. before.Teilnehmer, saved.Teilnehmer[2]], Belegung = saved.Belegung }, saved);
         AssertSame(saved, await ReadRideAsync(ride.Id));
     }

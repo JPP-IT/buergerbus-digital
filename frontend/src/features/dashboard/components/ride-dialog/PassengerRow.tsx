@@ -1,4 +1,5 @@
-import { Trash2, Undo2 } from "lucide-react";
+import type { MouseEvent } from "react";
+import { ArrowDown, ArrowUp, GripVertical, Trash2, Undo2 } from "lucide-react";
 
 import { TargetAddressInput } from "../../../targetAddresses/components/TargetAddressInput";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
@@ -19,6 +20,18 @@ type UpdatePassengerField = (
   value: string | boolean,
 ) => void;
 
+// Moving a passenger within the ride (F07).
+export type PassengerSorting = {
+  isFirst: boolean;
+  isLast: boolean;
+  isDragged: boolean;
+  isDropTarget: boolean;
+  move: (direction: "up" | "down", event: MouseEvent) => void;
+  startDragging: () => void;
+  dragOver?: () => void;
+  stopDragging: () => void;
+};
+
 type PassengerRowProps = {
   passenger: PassengerForm;
   passengerIndex: number;
@@ -36,6 +49,8 @@ type PassengerRowProps = {
   ) => void;
   updatePassengerSaveAsGuest: (passengerId: number, value: boolean) => void;
   removePassengerField: (passengerId: number) => void;
+  // Null for the only passenger of a ride.
+  sorting: PassengerSorting | null;
 };
 
 const timeFieldClassName = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 outline-none";
@@ -54,6 +69,7 @@ export function PassengerRow({
   autofillPassengerFromKnownGuest,
   updatePassengerSaveAsGuest,
   removePassengerField,
+  sorting,
 }: PassengerRowProps) {
   const passengerName = passenger.name ?? "";
   const passengerSearchQuery = passengerName.trim().toLowerCase();
@@ -136,11 +152,66 @@ export function PassengerRow({
     );
   }
 
+  // At the end of the list the button stays, so that the focus does not move on to the other direction.
+  function renderMoveButton(direction: "up" | "down", isAtEnd: boolean) {
+    const Arrow = direction === "up" ? ArrowUp : ArrowDown;
+    const label = `Fahrgast ${passengerIndex + 1} ${direction === "up" ? "nach oben" : "nach unten"}`;
+    return (
+      <button
+        type="button"
+        onClick={(event) => {
+          if (!isAtEnd) sorting?.move(direction, event);
+        }}
+        aria-disabled={isAtEnd || undefined}
+        aria-label={label}
+        title={label}
+        data-move-passenger={passenger.id}
+        data-direction={direction}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-[#0053a0] transition hover:bg-slate-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 pointer-fine:h-8 pointer-fine:w-8"
+      >
+        <Arrow className="h-4 w-4" aria-hidden="true" />
+      </button>
+    );
+  }
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Fahrgast {passengerIndex + 1}
+    <div
+      data-testid="passenger-row"
+      className={`rounded-xl border bg-white p-3 ${sorting?.isDropTarget ? "border-[#0053a0] ring-2 ring-[#0053a0]/30 dark:border-[#8ab4f8] dark:ring-[#8ab4f8]/40" : "border-slate-200"} ${sorting?.isDragged ? "opacity-60" : ""}`}
+      onDragOver={sorting?.dragOver}
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {sorting ? (
+            // For the mouse only: by touch and keyboard the buttons do the same.
+            <span
+              draggable
+              data-testid="passenger-grip"
+              title="Zum Verschieben ziehen"
+              aria-hidden="true"
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move";
+                // Firefox drags nothing without data. As text it could be dropped into a field of the form.
+                event.dataTransfer.setData("application/x-fahrgast", "");
+                const row = event.currentTarget.closest<HTMLElement>("[data-testid='passenger-row']");
+                if (row) event.dataTransfer.setDragImage(row, 16, 16);
+                sorting.startDragging();
+              }}
+              onDragEnd={sorting.stopDragging}
+              className="hidden cursor-grab text-slate-500 pointer-fine:inline-flex"
+            >
+              <GripVertical className="h-5 w-5" />
+            </span>
+          ) : null}
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Fahrgast {passengerIndex + 1}
+          </div>
+          {sorting ? (
+            <div className="flex gap-1">
+              {renderMoveButton("up", sorting.isFirst)}
+              {renderMoveButton("down", sorting.isLast)}
+            </div>
+          ) : null}
         </div>
 
         <button

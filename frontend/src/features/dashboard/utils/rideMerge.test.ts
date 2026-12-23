@@ -72,6 +72,31 @@ const lost = merge(
 )
 assertEqual([outcome(lost), names(lost)], [[false, [], []], ['Anna Test', 'Bert Test', 'Cora Cora']], 'verlorene Antwort: nichts übrig, niemand doppelt')
 
+// F07: the order of the passengers. Whoever moves somebody puts all of them in order.
+const [first, second] = base.passengers
+const swapped = { passengers: [second, first], passengerOrder: 'changed' as const }
+const later = stored(24, 'Emil Anders')
+const orderOf = (merged: ReturnType<typeof merge>) => [names(merged), merged.form.passengerOrder, outcome(merged), merged.alreadyThere]
+assertEqual(orderOf(merge(form(swapped), form({ remarks: 'Neu' }))), [['Bert Test', 'Anna Test'], 'changed', [true, [], []], []], 'hier verschoben')
+assertEqual(orderOf(merge(form(), form({ passengers: [second, first], passengerOrder: 'fixed' }))), [['Bert Test', 'Anna Test'], 'fixed', [false, [], []], []], 'inzwischen verschoben')
+assertEqual(orderOf(merge(form(swapped), form({ passengers: [second, first], passengerOrder: 'fixed' }))),
+  [['Bert Test', 'Anna Test'], 'fixed', [false, [], []], ['Reihenfolge der Fahrgäste']], 'dieselbe Reihenfolge ist schon da')
+assertEqual(orderOf(merge(form(swapped), form({ passengers: [first, later, second] }))), [['Bert Test', 'Anna Test', 'Emil Anders'], 'changed', [true, [], []], []], 'wer inzwischen dazukam, steht am Ende')
+assertEqual(names(merge(form({ passengers: [added(23, 'Dora Neu'), second, first], passengerOrder: 'changed' }), form({ passengers: [first, later, second] }))),
+  ['Dora Neu', 'Bert Test', 'Anna Test', 'Emil Anders'], 'neuer Fahrgast bleibt an seiner Stelle')
+const third = stored(23, 'Cora Test')
+const three = form({ passengers: [first, second, third] })
+assertEqual(orderOf(merge(form({ passengers: [third, first, second], passengerOrder: 'changed' }), form({ passengers: [second, first, third], passengerOrder: 'fixed' }), three)),
+  [['Cora Test', 'Anna Test', 'Bert Test'], 'changed', [true, ['Reihenfolge der Fahrgäste: Bert Test, Anna Test, Cora Test'], []], []], 'von beiden verschoben: eigene Reihenfolge')
+assertEqual(orderOf(merge(form({ passengers: [third, first, second], passengerOrder: 'changed' }), form({ passengers: [first, third] }), three)),
+  [['Cora Test', 'Anna Test'], 'changed', [true, [], []], []], 'inzwischen entfernt')
+assertEqual(orderOf(merge(form({ passengers: [first, third, second], passengerOrder: 'changed' }), form({ passengers: [stored(21, 'Yvonne Anders'), second, third] }), three)),
+  [['Yvonne Anders', 'Cora Test', 'Bert Test'], 'changed', [true, [], []], []], 'wer inzwischen den Platz von jemandem hat, behält ihn')
+assertEqual(orderOf(merge(form(swapped), form({ passengers: [later, first, second], passengerOrder: 'fixed' }))),
+  [['Bert Test', 'Anna Test', 'Emil Anders'], 'changed', [true, ['Reihenfolge der Fahrgäste: Emil Anders, Anna Test, Bert Test'], []], []], 'inzwischen jemand Neues nach vorn gesetzt')
+assertEqual(orderOf(merge(form(swapped), form({ passengers: [first, second, later], passengerOrder: 'fixed' }))),
+  [['Bert Test', 'Anna Test', 'Emil Anders'], 'changed', [true, [], []], []], 'inzwischen jemand Neues am Ende')
+
 // What belongs together stays together.
 const noDriver = merge(form({ fahrerId: null, driverName: '' }), form({ fahrerId: 8, driverName: 'Falk Fahrer' }))
 assertEqual([noDriver.form.fahrerId, noDriver.form.driverName, noDriver.changedByBoth], [null, '', ['Fahrer: Falk Fahrer']], 'Fahrer mit Name: eigener')

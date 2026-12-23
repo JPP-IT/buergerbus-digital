@@ -477,6 +477,26 @@ public static partial class FahrtenEndpoints
         private readonly FahrtMetaDto before = MetaOf(anchor);
         private readonly List<CreateFahrtTeilnehmerDto> stored = [.. anchor.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf)];
 
+        // The places of the form in their new order, if the form changes the order. Numbers alone do not: after somebody
+        // was removed or added at the end, everybody is where they were.
+        private readonly List<int>? order = OrderOf(anchor, passengers);
+
+        // The form sets a place where there was none. Then the other rides are sorted from now on, too, each in the order
+        // it has at the moment. Otherwise a later pickup time would move somebody only there.
+        private readonly bool setsPlaces = passengers.Any(passenger => passenger.Reihenfolge.HasValue
+            && (anchor.Teilnehmer.FirstOrDefault(item => item.Id == passenger.Id) is not { } earlier || FirstSegment(earlier)?.Reihenfolge is null));
+
+        private static List<int>? OrderOf(Fahrten anchor, List<CreateFahrtTeilnehmerDto> passengers)
+        {
+            var before = anchor.Teilnehmer.ToDictionary(passenger => passenger.Id, passenger => FirstSegment(passenger)?.Reihenfolge);
+            int? PlaceBefore(CreateFahrtTeilnehmerDto passenger) => passenger.Id is int id ? before.GetValueOrDefault(id) : null;
+            List<int> Sorted(Func<CreateFahrtTeilnehmerDto, int?> placeOf)
+                => [.. Enumerable.Range(0, passengers.Count).OrderBy(place => OrderKey(passengers[place] with { Reihenfolge = placeOf(passengers[place]) }))];
+
+            var after = Sorted(passenger => passenger.Reihenfolge ?? PlaceBefore(passenger));
+            return after.SequenceEqual(Sorted(PlaceBefore)) ? null : after;
+        }
+
         // A date with a driver of its own, for example one who entered themselves, keeps that driver, unless the
         // dates changed on their own are included. A date without a driver has none to keep.
         public bool KeepsItsDriver(Fahrten ride)
@@ -525,6 +545,7 @@ public static partial class FahrtenEndpoints
 
             var present = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf).ToList();
             var places = present.Select(_ => (int?)null).ToList();
+            var placesInForm = present.Select(_ => (int?)null).ToList();
             var gone = new bool[present.Count];
 
             // Who of the form is who in the other ride, each one only once: as they were in the ride of the form,
@@ -542,6 +563,7 @@ public static partial class FahrtenEndpoints
                 var earlier = passengers[place].Id is int id ? stored.Find(passenger => passenger.Id == id) : null;
                 if (found[place] is int index)
                 {
+                    placesInForm[index] = place;
                     // In both rides: what the form changes for this passenger. Somebody new in the form who is
                     // already there stays as that ride has them.
                     if (earlier is not null)
@@ -554,20 +576,32 @@ public static partial class FahrtenEndpoints
                 {
                     // New in the form, so new in the other ride too. Somebody who was there before and is missing
                     // in the other ride has been removed there or was never there: nothing to do.
-                    var passenger = moved[place] with { Id = null };
+                    var passenger = moved[place] with { Id = null, Reihenfolge = null };
                     if (destinationOfNewPassengers is not null) passenger = passenger with { Zieladresse = destinationOfNewPassengers };
                     added.Add((passenger, place));
                 }
             }
 
             var result = present.Where((_, index) => !gone[index]).Concat(added.Select(item => item.Passenger)).ToList();
-            var resultPlaces = places.Where((_, index) => !gone[index]).Concat(added.Select(item => (int?)item.Place)).ToList();
-            return (result, resultPlaces);
+            List<int?> OfResult(List<int?> all) => [.. all.Where((_, index) => !gone[index]), .. added.Select(item => (int?)item.Place)];
+            return (order is null && !setsPlaces ? result : InOrder(result, OfResult(placesInForm)), OfResult(places));
+        }
+
+        // Those of the form in its new order, then those only this ride has, in the order they are in there. Without a
+        // new order everybody stays where they are.
+        private List<CreateFahrtTeilnehmerDto> InOrder(List<CreateFahrtTeilnehmerDto> result, List<int?> resultPlaces)
+        {
+            var sorted = Enumerable.Range(0, result.Count)
+                .OrderBy(index => order is not null && resultPlaces[index] is int place ? order.IndexOf(place) : int.MaxValue)
+                .ThenBy(index => OrderKey(result[index]))
+                .ToList();
+            return [.. result.Select((passenger, index) => passenger with { Reihenfolge = sorted.IndexOf(index) + 1 })];
         }
 
         /// <summary>
         /// For each wanted passenger of the form the index of the same one among those present in another ride, or
-        /// nothing. The same regular passenger first, then the same name, where one of them may be a regular
+        /// nothing. Of two who are alike the first entered is the first in the other ride, too, wherever they are in the
+        /// form. The same regular passenger first, then the same name, where one of them may be a regular
         /// passenger and the other not; of two with the same name the one with the same pickup place and time, and
         /// of two without a name the one with the same phone number and aid, too.
         /// </summary>
@@ -587,9 +621,12 @@ public static partial class FahrtenEndpoints
 
             var found = wanted.Select(_ => (int?)null).ToList();
             var taken = new bool[present.Count];
+            // Those of the form by age, then those new in it, then those it removes: somebody removed and entered again
+            // is the same person.
+            var byAge = Enumerable.Range(0, wanted.Count).OrderBy(index => index < passengers.Count ? wanted[index].Id ?? int.MaxValue : int.MaxValue).ToList();
             foreach (var rule in rules)
             {
-                for (var index = 0; index < wanted.Count; index++)
+                foreach (var index in byAge)
                 {
                     for (var other = 0; found[index] is null && other < present.Count; other++)
                     {
@@ -737,9 +774,13 @@ public static partial class FahrtenEndpoints
     private static string SeriesFingerprint(Fahrten ride) => JsonSerializer.Serialize(new
     {
         Fahrt = MetaOf(ride) with { Status = IsDraft(ride.Status) ? "Entwurf" : "Geplant", InitiativeId = null, FahrerId = null },
-        Teilnehmer = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf)
+        // In the order they are shown in, so another order is a change and numbers that keep it are not.
+        Teilnehmer = ride.Teilnehmer.Select(RequestOf).OrderBy(OrderKey)
             .Select(passenger => passenger with { Reihenfolge = null, Status = null, Adresse = null })
     });
+
+    private static (int, DateTime, string, string, int) OrderKey(CreateFahrtTeilnehmerDto passenger)
+        => PassengerOrder.Of(passenger.Reihenfolge, passenger.Startzeit, passenger.Nachname, passenger.Vorname, passenger.Id);
 
     private static void MarkChangedOnItsOwn(Fahrten ride, string? before)
     {
