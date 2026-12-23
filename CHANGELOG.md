@@ -26,7 +26,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - **F10 Kalender und Tagesplan:** Der Kalender lädt nur die Tage, die er zeigt. Der Tagesplan nennt alle Angaben zu jeder Fahrt und lässt sich drucken, auf Wunsch ohne personenbezogene Daten.
 - **F13 Mehrere Personen gleichzeitig:** Niemand überschreibt unbemerkt die Änderung einer anderen Person. Der Verlauf einer Fahrt zeigt, wer was geändert hat.
 - **F14 Rechte und Löschfristen:** Jede Initiative sieht nur ihre Daten. Admins stellen ein, wie lange Daten bleiben; gelöscht wird täglich. Das Änderungsprotokoll nennt auch Änderungen an Stammdaten.
-- **F15 Smartphone und Tablet:** Kalender, Tagesplan, eigene Fahrten und Profil lassen sich mit dem Finger bedienen.
+- **F15 Smartphone und Tablet:** Kalender, Tagesplan, eigene Fahrten und Profil lassen sich mit dem Finger bedienen, ebenso Fahrgäste, Fahrzeuge, Zieladressen, Initiativen, Benutzer, Mitteilungen, E-Mail, Einstellungen, Seiten und Footer.
 - **F16 Mietanfragen:** Gäste fragen ein Fahrzeug an, die Disposition nimmt an oder lehnt ab.
 - **F19 Sperrzeiten:** Fahrzeuge lassen sich für einen Zeitraum sperren.
 - **F20 Lesbarkeit:** Größere Schrift, stärkere Kontraste und verständliche Meldungen.

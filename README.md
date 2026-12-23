@@ -494,7 +494,7 @@ cd frontend
 npm run test:ride-time
 ```
 
-Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesdialog, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px.
+Die mobile Bedienung (F15) prüft Playwright in Chromium mit Smartphone-Breite (360 px) und Tablet-Breite (768 px): Anmeldung, Kalender und Tagesdialog, die eigene Fahrt, die Selbsteintragung auf offene Fahrten und die Profilseite. Die Tests starten Vite selbst und beantworten jede Anfrage an die API im Browser mit künstlichen Daten aus `frontend/e2e/mockApi.ts`; Backend und Datenbank braucht es dafür nicht. In jeder Ansicht prüfen sie außerdem, dass nichts abgeschnitten ist oder seitlich scrollt, dass kein Text in eine schmale Spalte gedrückt wird, dass Bedienelemente mindestens 44 × 44 px groß sind und Text mindestens 12 px. Auf den Stammdaten- und Verwaltungsseiten misst `e2e/touchTargets.spec.ts` die Bedienelemente, auch in den Dialogen; der Test läuft mit `npm run test:e2e`.
 
 ```bash
 cd frontend
