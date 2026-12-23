@@ -221,6 +221,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Fahrzeugliste lädt  | Fahrzeuge werden angezeigt                        | ⬜       |           |
 | Fahrzeug anlegen    | Neues Fahrzeug wird gespeichert                   | ⬜       |           |
 | Fahrzeug bearbeiten | Änderungen werden gespeichert                     | ⬜       |           |
+| Kilometerstand      | „123.000“ wird als 123.000 km gespeichert; bei „123,5“ sagt das Formular, wie die Zahl einzugeben ist | ⬜ | F20.3, automatisiert getestet |
 | Wartung anlegen     | Wartung wird gespeichert                          | ⬜       |           |
 | Schaden anlegen     | Schaden wird gespeichert                          | ⬜       |           |
 | Status ändern       | Status wird korrekt übernommen                    | ⬜       |           |

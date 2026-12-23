@@ -34,5 +34,7 @@ export interface FahrzeugFieldConfig {
   name: keyof FahrzeugFormData
   label: string
   type: FahrzeugFieldType
+  // The keyboard of a phone, where the type does not say it.
+  inputMode?: 'numeric'
   options?: Array<{ label: string; value: string }>
 }

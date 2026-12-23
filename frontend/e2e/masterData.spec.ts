@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 import { dayFromToday, mockApi, type MockApi } from './mockApi'
 
@@ -110,13 +110,15 @@ async function fillEntry(page: Page, kind: typeof kinds[number], text: string) {
   return form
 }
 
+const mileageField = (dialog: Locator) => dialog.locator('input[inputmode=numeric]')
+
 async function fillNewVehicle(page: Page) {
   await page.getByRole('button', { name: 'Fahrzeug hinzufügen' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Fahrzeug hinzufügen' })
   await dialog.getByRole('textbox').nth(0).fill('XX-BB 103')
   await dialog.getByRole('textbox').nth(1).fill('Bürgerbus 3')
-  await dialog.locator('input[type=number]').nth(0).fill('8')
-  await dialog.locator('input[type=number]').nth(1).fill('10')
+  await dialog.locator('input[type=number]').fill('8')
+  await mileageField(dialog).fill('10')
   await dialog.locator('input[type=date]').fill('2026-01-01')
   return dialog
 }
@@ -356,6 +358,35 @@ for (const isNew of [true, false]) {
     expect(sent).toEqual(Array(2).fill(isNew ? 'POST vehicles' : 'PUT vehicles/2'))
   })
 }
+
+test('a mileage with a dot for the thousands is saved as it is meant', { tag: '@F20' }, async ({ page }) => {
+  const { sent } = await openVehicles(page)
+  const dialog = await editVehicle(page, 2)
+  await mileageField(dialog).fill('')
+  await mileageField(dialog).pressSequentially('123.000')
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(card(page, 'Bürgerbus 2')).toContainText('123.000 km')
+  expect(sent).toEqual(['PUT vehicles/2'])
+})
+
+test('a mileage that could mean another number is not saved, and the form says how to enter it', { tag: '@F20' }, async ({ page }) => {
+  const { sent } = await openVehicles(page)
+  const dialog = await editVehicle(page, 2)
+  for (const [text, message] of [
+    ['123,5', 'Bitte den Kilometerstand in ganzen Kilometern eingeben, zum Beispiel 123000 oder 123.000.'],
+    ['-5', 'Bitte den Kilometerstand in ganzen Kilometern eingeben, zum Beispiel 123000 oder 123.000.'],
+    ['99999999999', 'Der Kilometerstand ist zu hoch. Bitte die Zahl prüfen.'],
+  ]) {
+    await mileageField(dialog).fill('')
+    await mileageField(dialog).pressSequentially(text)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(dialog.getByRole('alert')).toHaveText(message)
+    await expect(mileageField(dialog)).toHaveValue(text)
+  }
+  expect(sent).toEqual([])
+})
 
 test('a vehicle that is deleted late does not take the choice of another one away', { tag: '@F13' }, async ({ page }) => {
   const { goOn, allowed } = hold()

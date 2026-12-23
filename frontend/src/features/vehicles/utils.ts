@@ -93,6 +93,16 @@ export function formatKilometerstand(value: number | null | undefined) {
   return `${new Intl.NumberFormat('de-DE').format(value)} km`
 }
 
+// The server keeps the mileage as an int.
+export const MAX_KILOMETERSTAND = 2_147_483_647
+
+// The mileage as the list shows it ("123.000 km") or as plain digits. In German the dot separates the thousands,
+// while Number('123.000') is 123. Null for everything that could also mean another number, such as "123,5".
+export function parseKilometerstand(text: string) {
+  const digits = /^(\d+|\d{1,3}(?:([.\s])\d{3})(?:\2\d{3})*)(?:\s*km)?$/.exec(text.trim())?.[1]
+  return digits === undefined ? null : Number(digits.replace(/\D/g, ''))
+}
+
 export function formatCurrency(value: number) {
   return new Intl.NumberFormat('de-DE', {
     style: 'currency',
