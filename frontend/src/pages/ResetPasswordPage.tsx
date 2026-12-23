@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ChevronLeft, LockKeyhole } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import LoginFooter from '../features/footer/components/LoginFooter'
 import { resetPassword } from '../services/passwordReset'
 import { isPasswordLongEnough, MIN_PASSWORD_LENGTH, passwordTooShort } from '../utils/password'
 import { Eye, EyeOff } from 'lucide-react'
@@ -220,6 +221,8 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
               </Link>
             </div>
           </div>
+
+          <LoginFooter alwaysInNewTab />
         </section>
       </div>
     </main>

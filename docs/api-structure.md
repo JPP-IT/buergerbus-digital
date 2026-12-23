@@ -11,8 +11,10 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
+| Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
+| Dienstzeiten | `/api/v1/drivers/{driverId}/duty-times`, `/api/v1/duty-times/{id}` | `DienstzeitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Sperrzeiten | `/api/v1/blocked-periods`, `/api/v1/blocked-periods/{id}`, `/api/v1/vehicles/{fahrzeugId}/blocked-periods` | `FahrtenEndpoints.BlockedPeriods.cs` | lesen Admin/Disponent, Fahrer ohne Grund; eintragen, ändern und löschen Admin/Disponent |
-| Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
+| Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/drivers/{driverId}`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
 | Zieladressen | `/api/v1/target-addresses`, `/api/v1/target-addresses/{id}` | `ZieladresseEndpoints.cs` | Admin/Disponent; die Initiative wählt nur ein Admin |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
@@ -78,7 +80,7 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 - `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
 - `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
 
-Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Eine Sperrzeit des Fahrzeugs steht mit `art` „Sperrzeit“ und ohne `fahrtId` darin, siehe [Sperrzeiten](#sperrzeiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung und das Eintragen als Fahrer prüfen den Fahrer weiterhin nicht.
+Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Eine Sperrzeit des Fahrzeugs steht mit `art` „Sperrzeit“ und ohne `fahrtId` darin, siehe [Sperrzeiten](#sperrzeiten). Ist der Fahrer in der Zeit abwesend, steht das ebenfalls dort, mit `art` „Abwesenheit“ und ohne `fahrtId`, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung prüft bisher nur Abwesenheiten, das Eintragen als Fahrer prüft nichts davon.
 
 `tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
 
@@ -136,6 +138,8 @@ Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle
 | `Maintenance`, `Damage` | `Created`, `Updated`, `Deleted` | Nummer des Fahrzeugs, geänderte Felder |
 | `Initiative` | `Created`, `Updated`, `Deleted` | Name, geänderte Felder |
 | `User`, `Driver` | `Created`, `InvitationSentAgain`, `Updated`, `DriverUpdated`, `RolesChanged`, `InitiativeAssigned`, `Deleted` | Benutzername, geänderte Felder, Rollen, Status |
+| `DriverAbsence` | `Created`, `Updated`, `Deleted` | Nummer des Fahrers, Zeitraum, geänderte Felder |
+| `DriverDutyTime` | `Created`, `Deleted` | Nummer des Fahrers, Wochentage und Uhrzeiten; die Nummer des Eintrags ist auch die des Fahrers |
 | `SitePage`, `FooterLink` | `Created`, `Updated`, `Deleted` | Titel oder Label, geänderte Felder |
 | `Retention` | `RETENTION_CLEANUP` | Anzahl je Datenart, siehe [data-retention.md](data-retention.md#ablauf) |
 
@@ -143,7 +147,7 @@ Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle
 - Bei Konten steht der Benutzername im Eintrag. Er bleibt bis zum Ende der Protokollfrist, auch wenn das Konto vorher gelöscht wird.
 - Bei diesen Arten wird ein Eintrag zusammen mit der Änderung gespeichert. Scheitert er, bleibt alles, wie es war. Speichern ohne Änderung schreibt keinen. Die Ausnahme sind Löschläufe (`Retention`): Ihr Nachweis entsteht am Ende des Laufs und nicht zusammen mit der einzelnen Löschung.
 - Wer im Fahrtformular als Stammgast gespeichert wird, hat denselben Eintrag `Created` wie unter `/api/v1/passengers`, bei einer Serie nur einmal.
-- Was zusammen mit einem Fahrzeug oder einer Initiative gelöscht wird, hat keinen eigenen Eintrag, zum Beispiel Wartungen und Schäden. Das gilt auch für Admin-Konten, die dabei zur Initiative „Default“ wechseln.
+- Was zusammen mit einem Fahrzeug oder einer Initiative gelöscht wird, hat keinen eigenen Eintrag, zum Beispiel Wartungen und Schäden. Das gilt auch für Admin-Konten, die dabei zur Initiative „Default“ wechseln. Abwesenheiten und Dienstzeiten haben auch dann keinen eigenen Eintrag, wenn das Konto des Fahrers gelöscht wird oder die Initiative wechselt.
 - Ein neues Feld erscheint von selbst, zunächst unter seinem technischen Namen. Die Bezeichnung dafür steht in `FieldNames` (`AuditService`). `ChangeLogApiTests` geht alle Arten durch.
 - Fahrten haben zusätzlich einen Verlauf mit Werten, siehe nächster Abschnitt.
 
@@ -168,7 +172,7 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Das Löschen eines Stammgasts steht immer auch selbst im Änderungsprotokoll (`Deleted`, `Passenger`), mit seiner Nummer und ohne Namen, auch wenn er in keiner Fahrt war.
 - Ohne neuen Stand bleibt die nächtliche Anonymisierung. Ältere Formulare lehnt der Server hier am Fahrgast ab.
 - Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer einen Fahrer einplant, sperrt vor der Serie dessen Konto gegen Änderungen, damit es nicht gleichzeitig die Initiative wechselt. Wer ein Konto löscht, sperrt nach den Fahrten Rollen, Benutzer und Fahrer. Wer eine Mietanfrage annimmt, sperrt zuerst das Fahrzeug und dann die Anfrage. Wer eine Initiative löscht, sperrt nach den Fahrzeugen ihre Zieladressen, die Rollen, ihre Mietanfragen, ihre Konten und zuletzt die Initiative, alles einzeln nach `id`. Ist die Initiative gerade belegt, wartet das Löschen nicht, sondern gibt alles frei und beginnt von vorn, denn wer etwas Neues anlegt, braucht erst die Initiative und dann das eigene Konto. Nach zehn Sekunden gibt es auf und antwortet mit `409`. Sonst können zwei Anfragen aufeinander warten.
-- Jeder Eintrag im Protokoll braucht auch das eigene Konto und die Initiative. Wer Profil, Rollen oder Initiative eines Kontos ändert, sperrt deshalb zuerst die Rollen. Wer eine Initiative ändert, sperrt zuerst das eigene Konto und dann die Initiative. Wer sein Passwort ändert, sperrt zuerst das eigene Konto und vergleicht dann noch einmal: Wurde das Passwort inzwischen ersetzt, gilt das alte als falsch. Ist die Anmeldung inzwischen ungültig, antwortet der Server mit `401`.
+- Jeder Eintrag im Protokoll braucht auch das eigene Konto und die Initiative. Wer Profil, Rollen oder Initiative eines Kontos ändert, sperrt deshalb zuerst die Rollen. Bei Abwesenheiten und Dienstzeiten folgt danach das Konto des Fahrers. Wer eine Initiative ändert, sperrt zuerst das eigene Konto und dann die Initiative. Wer sein Passwort ändert, sperrt zuerst das eigene Konto und vergleicht dann noch einmal: Wurde das Passwort inzwischen ersetzt, gilt das alte als falsch. Ist die Anmeldung inzwischen ungültig, antwortet der Server mit `401`.
 
 **Verlauf.** `GET /api/v1/rides/{id}/history` zeigt Admins und Disponenten die letzten 200 Änderungen, neueste zuerst: `zeitpunkt`, `person`, `art` (`Angelegt`, `Geaendert`) und je Angabe `feld`, `alt`, `neu` und `fahrgast`. Mit `?since=<version>` kommt nur, was seit diesem Stand geschehen ist. `geaendertAm` und `geaendertVon` an der Fahrt nennen die letzte Änderung ohne Haken.
 
@@ -204,6 +208,67 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 - Im Änderungsprotokoll stehen nur Nummern und der Zeitraum, keine Namen, kein Zweck und keine Kontaktdaten.
 
 Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
+
+## Fahrerliste
+
+`GET /api/v1/drivers` liefert die Fahrer, die Fahrten übernehmen können (siehe [driver-role-coupling.md](driver-role-coupling.md)). `fahrerSeit` ist der Tag, an dem der Fahrer in der Anwendung angelegt wurde, `dienstzeiten` sind seine festen Zeiten in der Woche.
+
+- Mit `?includeInactive=true` bekommen Admins und Disponenten auch die inaktiven, mit `aktiv: false` (F04). Bei Fahrern bleibt es beim eigenen Eintrag.
+- Gefiltert und sortiert wird im Browser: nach Name, Status, Verfügbarkeit an einem Tag, Dienstzeit und `fahrerSeit`. Die Verfügbarkeit ergibt sich nur aus den Abwesenheiten, nicht aus den Dienstzeiten. Wer nur einen Teil des Tages fehlt, gilt als abwesend und als verfügbar.
+
+## Fahrerprofil durch die Disposition
+
+`PUT /api/v1/drivers/{driverId}` ändert Telefonnummer, Straße, Postleitzahl, Ort und Bemerkung eines Fahrers (F04). Admins und Disponenten dürfen das, Disponenten nur in der eigenen Initiative. Die Antwort ist der Eintrag aus `GET /api/v1/drivers`.
+
+- Es zählt immer die ganze Anfrage: Ein leeres oder fehlendes Feld wird geleert.
+- Die Höchstlängen sind dieselben wie im eigenen Profil, siehe [Verwaltung](#verwaltung). Eine neue Telefonnummer besteht nur aus Ziffern, Leerzeichen und den Zeichen + ( ) / -. Was schon gespeichert ist, darf bleiben.
+- Name, Benutzername, E-Mail, Führerschein, G25, Rollen und Status gehören nicht dazu. Dafür bleibt `PUT /api/v1/users/{id}`, das nur Admins und die Person selbst dürfen.
+- Es gilt für Fahrer, die auch in der Liste stehen (siehe [driver-role-coupling.md](driver-role-coupling.md)). Für alle anderen und für Fahrer einer anderen Initiative antwortet der Server mit `404`.
+- Eine neue Bemerkung steht danach auch im Profil des Kontos, weil der Fahrer dort dasselbe Feld sieht.
+- Im Änderungsprotokoll steht unter `DriverUpdated`, welche Felder geändert wurden, aber nicht ihr Inhalt.
+- Wann ein Fahrer nicht kann, steht in den Abwesenheiten, wann er üblicherweise fährt, in den Dienstzeiten.
+
+## Abwesenheiten
+
+Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `GET /api/v1/absences?driverId=&initiativeId=` | laufende und kommende Abwesenheiten, nach Beginn sortiert |
+| `POST /api/v1/drivers/{driverId}/absences` | eintragen |
+| `PUT /api/v1/absences/{id}` | ändern |
+| `DELETE /api/v1/absences/{id}` | löschen |
+
+- Pflicht sind `von`, `bis` und `art` (`Urlaub`, `Krank`, `Fortbildung`, `Sonstiges`).
+- **Zeitraum:** Ortszeit ohne Offset, halboffen. Ein ganzer Tag endet um 00:00 Uhr des nächsten. In der Oberfläche sind die Uhrzeiten freiwillig, ohne sie gilt der ganze Tag. Der Beginn darf vorbei sein, etwa bei einer Krankheit, das Ende nicht. Ist eine Abwesenheit früher zu Ende, wird sie gelöscht. Mehr als zwei Jahre zurück oder voraus geht nicht.
+- **Überschneidung:** Zwei Abwesenheiten eines Fahrers überschneiden sich nicht. Sonst antwortet der Server mit `409` und nennt den eingetragenen Zeitraum. So steht derselbe Urlaub nicht doppelt da, wenn Fahrer und Disposition ihn eintragen.
+- Vergangene Abwesenheiten liefert die Liste nicht. Sie bleiben in der Datenbank, siehe [data-retention.md](data-retention.md).
+- Im Änderungsprotokoll stehen unter `DriverAbsence` die Nummer des Fahrers und der Zeitraum, aber nicht die Art. Eine Krankheit gehört dort nicht hin. Beim Ändern steht dabei, welche Felder geändert wurden.
+
+**Bei der Planung** ist eine Abwesenheit ein Hinweis, keine Sperre:
+
+- Trägt die Disposition einen Fahrer ein, der zwischen Abfahrt und geplantem Ende abwesend ist, antwortet der Server mit `409` wie bei einer Überschneidung, bis sie es bestätigt. Das gilt für Fahrten, jeden Termin einer Serie, zusätzliche Fahrgäste, die eine Fahrt verlängern, und `PATCH /api/v1/rides/{id}/driver/{fahrerId}`. Entwürfe und Vermietungen prüft er nicht.
+- In der Fahrerauswahl sind abwesende Fahrer mit Art und Zeitraum gekennzeichnet. Ohne Abfahrt zählt der ganze Tag.
+- Der Kalender zeigt abwesende Fahrer: im Monat ein Zeichen, bei mehreren mit der Anzahl, in der Woche die Namen, am Tag und im Tagesdialog auch Art und Zeitraum. Ist ein Fahrer nur einen Teil des Tages abwesend, steht die Uhrzeit dabei. Weil die Liste vergangene Abwesenheiten nicht enthält, verschwinden sie auch aus dem Kalender.
+- An bestehenden Fahrten ändert eine Abwesenheit nichts. Der Tagesdialog kennzeichnet sie, solange sie nicht abgeschlossen sind. Fahrer sehen das nur bei den eigenen.
+- Die Oberfläche rechnet das aus der Liste der Abwesenheiten aus (`driverAbsences.ts`). Die Fahrten selbst enthalten keine Angabe dazu.
+
+Noch offen (F04): Trägt sich ein Fahrer selbst in eine Fahrt ein, prüft der Server seine Abwesenheit nicht. Der Hinweis steht danach an der Fahrt.
+
+## Dienstzeiten
+
+Fahrer und Disposition tragen ein, an welchen Wochentagen und zu welchen Zeiten ein Fahrer üblicherweise fährt (F04).
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `GET /api/v1/drivers/{driverId}/duty-times` | Dienstzeiten des Fahrers in der Reihenfolge der Woche |
+| `POST /api/v1/drivers/{driverId}/duty-times` | dieselbe Zeit für einen oder mehrere Wochentage eintragen, die Antwort sind alle Dienstzeiten des Fahrers |
+| `DELETE /api/v1/duty-times/{id}` | löschen |
+
+- Pflicht sind `wochentage` (1 = Montag bis 7 = Sonntag), `von` und `bis` (Ortszeit, `08:00`). Beginn und Ende liegen am selben Tag. Geändert wird eine Dienstzeit, indem man sie löscht und neu einträgt.
+- **Keine Sperre:** Dienstzeiten sind eine Angabe für die Planung. Fahrer können sich auch außerhalb davon in Fahrten eintragen und eingetragen werden. Einen Hinweis gibt es dabei nicht.
+- **Überschneidung:** Zwei Dienstzeiten eines Fahrers am selben Wochentag überschneiden sich nicht. Sonst antwortet der Server mit `409`, nennt die eingetragene Zeit und trägt keinen der Tage ein.
+- Im Änderungsprotokoll stehen unter `DriverDutyTime` die Nummer des Fahrers, die Wochentage und die Uhrzeiten.
 
 ## Sperrzeiten
 

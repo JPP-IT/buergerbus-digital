@@ -77,12 +77,13 @@ public class InitiativeDeletionService
         );
     }
 
+    // Refused without an error: the initiative is gone, for example because somebody else was faster.
     public async Task<(bool Ok, string? Error)> DeleteAsync(int id, int? userId, CancellationToken cancellationToken = default)
     {
         var initiative = await db.Initiativen.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (initiative is null)
         {
-            return (false, "Initiative wurde nicht gefunden.");
+            return (false, null);
         }
 
         if (IsDefaultInitiative(initiative))
@@ -108,7 +109,7 @@ public class InitiativeDeletionService
         {
             if (!await db.Initiativen.AnyAsync(item => item.Id == initiativeId, cancellationToken))
             {
-                return (false, "Initiative wurde nicht gefunden.");
+                return (false, null);
             }
 
             if (waiting.Elapsed > LongestWait)
@@ -135,6 +136,20 @@ public class InitiativeDeletionService
                     setters => setters
                         .SetProperty(item => item.InitiativeId, defaultInitiativeId)
                         .SetProperty(item => item.AuthVersion, item => item.AuthVersion + 1),
+                    cancellationToken
+                );
+
+            // Absences and duty times belong to the driver and move with the account.
+            await db.Abwesenheiten
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(item => item.InitiativeId, defaultInitiativeId),
+                    cancellationToken
+                );
+            await db.Dienstzeiten
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(item => item.InitiativeId, defaultInitiativeId),
                     cancellationToken
                 );
 

@@ -91,6 +91,34 @@ public sealed class MasterDataRaceApiTests(SeededApiFixture api) : IClassFixture
         Assert.Equal("Benutzer wurde nicht gefunden.", await response.Content.ReadFromJsonAsync<string>());
     }
 
+    [MariaDbFact]
+    public async Task AnInitiativeIsNotFoundWhenSomebodyElseHasJustDeletedIt()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await api.AddDeletableInitiativeAsync();
+
+        using var response = await WhileAsync(
+            db => db.Initiativen.Where(initiative => initiative.Id == initiativeId).ExecuteDeleteAsync(),
+            () => admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}"));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.NotFound, response);
+        Assert.Equal("Initiative wurde nicht gefunden.", await response.Content.ReadFromJsonAsync<string>());
+    }
+
+    [MariaDbFact]
+    public async Task AnInitiativeIsDeletedOnceAndNotFoundForTheOthers()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        for (var round = 0; round < 5; round++)
+        {
+            var initiativeId = await api.AddDeletableInitiativeAsync();
+
+            var statuses = await AtOnceAsync(3, _ => admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}"));
+
+            Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NotFound, HttpStatusCode.NotFound], statuses.Order());
+        }
+    }
+
     // The change is not finished yet when the request arrives.
     private Task<HttpResponseMessage> WhileAsync(Func<AppDbContext, Task> change, Func<Task<HttpResponseMessage>> send) => api.WithDbAsync(async db =>
     {

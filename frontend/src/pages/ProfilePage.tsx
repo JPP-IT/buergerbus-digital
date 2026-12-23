@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { AbsenceSection } from '../features/absences/components/AbsenceSection'
+import { DutyTimeSection } from '../features/dutyTimes/components/DutyTimeSection'
 import { PasswordChangeForm } from '../features/profile/components/PasswordChangeForm'
 import { ProfileActions } from '../features/profile/components/ProfileActions'
 import { ProfileHeader } from '../features/profile/components/ProfileHeader'
@@ -10,6 +12,7 @@ import { formatDateInput } from '../features/profile/utils'
 import { changePassword, updateUserProfile } from '../services/profile'
 import { isPasswordLongEnough, passwordTooShort } from '../utils/password'
 import { useAuth } from '../context/AuthContext'
+import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import type { UserProfile } from '../types/UserProfile'
 
 function toFormData(user: UserProfile): ProfileFormData {
@@ -32,6 +35,7 @@ function toFormData(user: UserProfile): ProfileFormData {
 function ProfilePage() {
   const navigate = useNavigate()
   const { currentUser, isLoading, error, refreshProfile } = useAuth()
+  const { hasFahrerRole } = useRoleVisibility()
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -149,8 +153,6 @@ function ProfilePage() {
       return trimmed.length === 0 ? null : trimmed
     }
 
-    const hasFahrerRole = userRoles.some((role) => role.toLowerCase() === 'fahrer')
-
     setIsSaving(true)
     setSaveError(null)
     setSaveSuccess(null)
@@ -244,7 +246,28 @@ function ProfilePage() {
         onNavigateToProfile={() => navigate('/profil')}
       />
 
-      <div className="p-2 sm:p-3 lg:p-4">
+      <div className="space-y-2 p-2 sm:space-y-3 sm:p-3 lg:space-y-4 lg:p-4">
+        {hasFahrerRole && currentUser?.fahrer ? (
+          <>
+            <section aria-labelledby="absences-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+              <h2 id="absences-title" className="mb-3 text-lg font-bold text-slate-800 sm:text-xl">Abwesenheiten</h2>
+              <AbsenceSection
+                key={currentUser.fahrer.id}
+                driverId={currentUser.fahrer.id}
+                hint="Trage ein, wann du nicht fahren kannst. Die Disposition deiner Initiative und die Admins sehen den Zeitraum und die Art."
+              />
+            </section>
+            <section aria-labelledby="duty-times-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+              <h2 id="duty-times-title" className="mb-3 text-lg font-bold text-slate-800 sm:text-xl">Dienstzeiten</h2>
+              <DutyTimeSection
+                key={currentUser.fahrer.id}
+                driverId={currentUser.fahrer.id}
+                hint="Trage ein, an welchen Wochentagen und zu welchen Zeiten du üblicherweise fährst. Die Disposition deiner Initiative und die Admins sehen das."
+              />
+            </section>
+          </>
+        ) : null}
+
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <ProfileInfoCard
             error={error}

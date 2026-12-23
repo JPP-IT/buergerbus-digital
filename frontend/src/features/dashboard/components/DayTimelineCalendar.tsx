@@ -7,6 +7,8 @@ import { isSameDay } from "../utils/dateUtils";
 import { formatHourLabel } from "../utils/calendarViewUtils";
 import { buildDayTimelineRideLayout } from "../utils/rideTimelineLayout";
 import { getRideTimelineRange } from "../utils/rideTimelineUtils";
+import type { NamedAbsence } from "../utils/driverAbsences";
+import { AbsencesOfDay } from "./CalendarAbsences";
 import {
   continuesFromDayBefore,
   getDayTimelineRideDisplayTime,
@@ -18,6 +20,7 @@ import {
 type DayTimelineCalendarProps = {
   selectedDate: Date;
   selectedDayRides: CalendarRide[];
+  absencesOfDay: NamedAbsence[];
   dayBlocks: BlockOfDay[];
   openDayDialog: (date: Date, rideId?: number) => void;
   // The plan of the day follows: beside the timeline on a wide screen, otherwise below it, where a lower timeline
@@ -48,6 +51,7 @@ const DAY_TIMELINE_DEFAULT_START_MINUTES = 7 * 60;
 export function DayTimelineCalendar({
   selectedDate,
   selectedDayRides,
+  absencesOfDay,
   dayBlocks,
   openDayDialog,
   isBesidePlan = false,
@@ -125,6 +129,8 @@ export function DayTimelineCalendar({
         {dayHeaderLabel}, {dayHeaderDateLabel}
       </div>
       <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3 sm:mb-4" />
+
+      <AbsencesOfDay absences={absencesOfDay} className="mb-3 sm:mb-4" />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div

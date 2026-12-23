@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Bus, ChevronLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import LoginFooter from '../features/footer/components/LoginFooter'
 import { requestPasswordReset } from '../services/passwordReset'
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -122,6 +123,8 @@ function ForgotPasswordPage() {
               </Link>
             </div>
           </div>
+
+          <LoginFooter />
         </section>
       </div>
     </main>
