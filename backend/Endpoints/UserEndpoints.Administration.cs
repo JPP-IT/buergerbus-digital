@@ -411,6 +411,12 @@ public static partial class UserEndpoints
                 }
             }
 
+            // Somebody may be deleting the account at this moment. The rules are locked before it, as when deleting.
+            if ((await db.Database.SqlQuery<int>($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE").ToListAsync()).Count == 0)
+            {
+                return Results.NotFound("Benutzer wurde nicht gefunden.");
+            }
+
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
             user.Vorname = request.Vorname;
             user.Nachname = request.Nachname;
