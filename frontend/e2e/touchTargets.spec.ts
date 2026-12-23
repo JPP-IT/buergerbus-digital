@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { findSmallTargets } from './layout'
+import { findClippedText, findSmallTargets } from './layout'
 import { dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
 
 // F15: every control of the master data and administration pages and of their dialogs is at least 44 x 44 px, on a
@@ -80,6 +80,13 @@ test('passengers', { tag: '@F15' }, async ({ page }) => {
   await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' }))).click()
   await page.getByRole('button', { name: 'Gast löschen' }).click()
   await measure(page.getByRole('dialog', { name: 'Fahrgast löschen' }))
+})
+
+test('a long phone number of a passenger wraps', { tag: '@F15' }, async ({ page }) => {
+  const long = { ...passenger, telefonnummer: '01234/567890,0170/1234567(Tochter)abends' }
+  await open(page, '/fahrgastinfos', { '/api/v1/passengers': [long] })
+  await measure(inList(page.getByRole('link', { name: long.telefonnummer })))
+  expect(await findClippedText(page), 'no text cut off by its box').toEqual([])
 })
 
 test('vehicles', { tag: '@F15' }, async ({ page }) => {

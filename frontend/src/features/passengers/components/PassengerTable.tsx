@@ -22,7 +22,7 @@ export function PassengerTable({
     }
 
     return (
-      <a className="inline-flex min-h-11 items-center font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
+      <a className="inline-block max-w-full py-2.5 font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
         {phoneNumber}
       </a>
     )
