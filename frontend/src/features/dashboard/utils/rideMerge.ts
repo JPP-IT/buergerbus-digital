@@ -365,7 +365,7 @@ export function mergeRideForms(
     keepDays(lastId, passenger, timeKeys)
   }
 
-  // Moved here: the own order counts as a whole (F07). Whoever is only in the current ride comes last.
+  // Moved here: the own order counts as a whole (F07). Whoever is only in the current ride comes last, as it was not seen here.
   const storedIds = (rows: PassengerForm[]) => rows.flatMap(row => row.stored?.id ?? [])
   const ownPlace = (row: PassengerForm) => ownIndex.get(row.id) ?? own.passengers.length
   const isMovedHere = own.passengerOrder === 'changed'
@@ -376,7 +376,7 @@ export function mergeRideForms(
     const common = storedIds(current.passengers).filter(id => withId(base, id))
     const before = storedIds(base.passengers).filter(id => common.includes(id))
     const isMovedThere = common.some((id, index) => id !== before[index])
-      // Somebody new comes last by itself, any other place was chosen.
+      // Somebody new who is not last was put there.
       || (current.passengerOrder === 'fixed' && storedIds(current.passengers).some((id, index) => index < common.length && !common.includes(id)))
     if (isMovedThere) changedByBoth.push(['Reihenfolge der Fahrgäste', current.passengers.map(nameOf).join(', ')])
   } else if (isMovedHere) {

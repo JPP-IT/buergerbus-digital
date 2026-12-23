@@ -20,7 +20,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - **F02 Fahrgäste:** Festnetznummer, Handynummer und Hinweise stehen in eigenen Feldern, auch in der Fahrt.
 - **F03 Zieladressen:** Oft gebrauchte Ziele lassen sich speichern und im Fahrtformular auswählen.
 - **F05 Plätze:** Die Anwendung zählt die Plätze je Abschnitt, mit Begleitpersonen, und lehnt eine Überbelegung ab. Hilfsmittel sind hervorgehoben.
-- **F07 Fahrgäste einer Fahrt:** Jeder Fahrgast lässt sich einzeln hinzufügen, ändern und entfernen, die anderen bleiben, wie sie sind. Die Reihenfolge lässt sich festlegen.
+- **F07 Fahrgäste einer Fahrt:** Jeder Fahrgast lässt sich einzeln hinzufügen, ändern und entfernen, die anderen bleiben, wie sie sind. Sie stehen nach Abholzeit. Die Reihenfolge lässt sich von Hand ändern, bis sich eine Abholzeit ändert oder jemand dazukommt.
 - **F08 Zeiten:** Abfahrt, Abholung, Termin und Ausstieg sind getrennt. Die Rückfahrt hat eigene Orte und Zeiten. Die Endzeit ist freiwillig.
 - **F09 Termine:** Fahrten lassen sich als Serie anlegen und ändern. Überschneidungen von Fahrzeug und Fahrer werden gemeldet, auch bei Touren.
 - **F10 Kalender und Tagesplan:** Der Kalender lädt nur die Tage, die er zeigt. Der Tagesplan nennt alle Angaben zu jeder Fahrt und lässt sich drucken, auf Wunsch ohne personenbezogene Daten.

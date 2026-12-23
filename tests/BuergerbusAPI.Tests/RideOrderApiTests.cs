@@ -11,7 +11,10 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
-/// <summary>The order of the passengers of a ride: by pickup time, until somebody puts them in another one.</summary>
+/// <summary>
+/// The order of the passengers of a ride: by pickup time. Somebody can put them in another one, which counts until a
+/// pickup time changes or somebody joins.
+/// </summary>
 [Trait("Bereich", "Fahrten")]
 [Trait("Anforderung", "F07")]
 public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
@@ -52,23 +55,74 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
     }
 
     [MariaDbFact]
-    public async Task TheOrderStaysWhenAPassengerIsChangedAddedOrRemoved()
+    public async Task TheOrderStaysWhileThePickupTimesDo()
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"), Passenger("Cora"), Passenger("Dora"));
+        ride = await SaveAsync(InOrder(ride, "Cora", "Anna", "Dora", "Bert"), ride.Id);
+
+        var phone = Edit(ride.Teilnehmer[0]) with { Telefonnummer = "+49 000 222", Endzeit = ride.Startzeit.AddMinutes(50) };
+        ride = await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[0].Id, phone));
+        Assert.Equal(["Cora", "Anna", "Dora", "Bert"], Names(ride));
+
+        ride = await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[1].Id));
+        Assert.Equal(["Cora", "Dora", "Bert"], Names(ride));
+
+        // On another day everybody is picked up at the same time of the day.
+        var form = Edit(ride);
+        form = form with
+        {
+            Fahrt = form.Fahrt with { Datum = form.Fahrt.Datum.AddYears(5), Startzeit = form.Fahrt.Startzeit.AddYears(5), Endzeit = form.Fahrt.Endzeit?.AddYears(5) },
+            Teilnehmer = [.. form.Teilnehmer.Select(passenger => passenger with { Startzeit = passenger.Startzeit?.AddYears(5), Endzeit = passenger.Endzeit?.AddYears(5) })]
+        };
+        Assert.Equal(["Cora", "Dora", "Bert"], Names(await SaveAsync(form, ride.Id)));
+    }
+
+    [MariaDbTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnotherPickupTimeSortsThePassengersAgain(bool wholeRide)
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"), Passenger("Cora"));
+        ride = await SaveAsync(InOrder(ride, "Cora", "Anna", "Bert"), ride.Id);
+        var anna = Edit(ride.Teilnehmer[1]) with { Startzeit = ride.Startzeit.AddMinutes(15) };
+
+        var saved = wholeRide
+            ? await SaveAsync(Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]), anna, Edit(ride.Teilnehmer[2])] }, ride.Id)
+            : await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[1].Id, anna));
+
+        Assert.Equal(["Bert", "Anna", "Cora"], Names(saved));
+        Assert.All(saved.Teilnehmer, passenger => Assert.Null(Leg(passenger).Reihenfolge));
+        Assert.Equal(["Abholung", "Reihenfolge"], await LatestChangesAsync(ride.Id));
+    }
+
+    [MariaDbTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SomebodyNewSortsThePassengersAgain(bool wholeRide)
+    {
+        var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"));
+        ride = await SaveAsync(InOrder(ride, "Bert", "Anna"), ride.Id);
+        var dora = Passenger("Dora") with { Startzeit = ride.Startzeit.AddMinutes(5) };
+
+        var saved = wholeRide
+            ? await SaveAsync(Edit(ride) with { Teilnehmer = [.. Edit(ride).Teilnehmer, dora] }, ride.Id)
+            : await ReadAnswerAsync(await AddAsync(ride.Id, dora));
+
+        Assert.Equal(["Anna", "Dora", "Bert"], Names(saved));
+        Assert.All(saved.Teilnehmer, passenger => Assert.Null(Leg(passenger).Reihenfolge));
+    }
+
+    [MariaDbFact]
+    public async Task WhoeverMovesSomebodyTogetherWithANewPickupTimeDecides()
     {
         var ride = await CreateRideAsync(Passenger("Anna"), Passenger("Bert"), Passenger("Cora"));
         ride = await SaveAsync(InOrder(ride, "Cora", "Anna", "Bert"), ride.Id);
 
-        var later = Edit(ride.Teilnehmer[0]) with { Startzeit = ride.Startzeit.AddMinutes(50) };
-        ride = await ReadAnswerAsync(await ChangeAsync(ride.Teilnehmer[0].Id, later));
-        Assert.Equal(["Cora", "Anna", "Bert"], Names(ride));
+        // Also if they are where they were.
+        var form = InOrder(ride, "Cora", "Anna", "Bert");
+        var saved = await SaveAsync(form with { Teilnehmer = [form.Teilnehmer[0], form.Teilnehmer[1] with { Startzeit = ride.Startzeit.AddMinutes(15) }, form.Teilnehmer[2]] }, ride.Id);
 
-        // Somebody new comes last, two of them by pickup time.
-        await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Emil") with { Startzeit = ride.Startzeit.AddMinutes(5) }));
-        ride = await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Dora") with { Startzeit = ride.Startzeit }));
-        Assert.Equal(["Cora", "Anna", "Bert", "Dora", "Emil"], Names(ride));
-
-        ride = await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[1].Id));
-        Assert.Equal(["Cora", "Bert", "Dora", "Emil"], Names(ride));
-        Assert.Equal(["Cora", "Bert", "Dora", "Emil"], Names(await SaveAsync(Edit(ride), ride.Id)));
+        Assert.Equal(["Cora", "Anna", "Bert"], Names(saved));
     }
 
     [MariaDbFact]
@@ -154,20 +208,49 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
         Assert.Equal(["Anna Dora Bert Cora", "Anna Dora Bert Cora", "Anna Dora Bert Cora"], await OrdersAsync(series));
     }
 
-    // As soon as the form sets places, they count on every date, even if nobody moves at that moment.
     [MariaDbFact]
-    public async Task PlacesOfTheSeriesCountOnEveryDate()
+    public async Task AnotherPickupTimeOfTheSeriesSortsEveryDateAgain()
     {
         var series = await SeriesOfThreeAsync();
-        await ChangeSeriesAsync(series[0], InOrder(series[0], "Anna", "Bert", "Cora"));
+        await ChangeSeriesAsync(series[0], InOrder(series[0], "Cora", "Anna", "Bert"));
 
         var form = Edit(await ReadRideAsync(series[0].Id));
         await ChangeSeriesAsync(series[0], form with
         {
-            Teilnehmer = [form.Teilnehmer[0] with { Startzeit = series[0].Startzeit.AddMinutes(15) }, form.Teilnehmer[1], form.Teilnehmer[2]]
+            Teilnehmer = [form.Teilnehmer[0], form.Teilnehmer[1] with { Startzeit = series[0].Startzeit.AddMinutes(15) }, form.Teilnehmer[2]]
         });
 
-        Assert.Equal(["Anna Bert Cora", "Anna Bert Cora", "Anna Bert Cora"], await OrdersAsync(series));
+        Assert.Equal(["Bert Anna Cora", "Bert Anna Cora", "Bert Anna Cora"], await OrdersAsync(series));
+    }
+
+    [MariaDbFact]
+    public async Task ADateWhosePickupTimesStayKeepsItsOrder()
+    {
+        var series = await SeriesOfThreeAsync();
+        await SaveAsync(InOrder(series[1], "Bert", "Anna", "Cora"), series[1].Id);
+
+        var form = Edit(series[0]);
+        await ChangeSeriesAsync(series[0], form with { Teilnehmer = [form.Teilnehmer[0] with { Telefonnummer = "+49 000 222" }, form.Teilnehmer[1], form.Teilnehmer[2]] }, includeChanged: true);
+        Assert.Equal(["Anna Bert Cora", "Bert Anna Cora", "Anna Bert Cora"], await OrdersAsync(series));
+
+        await ChangeSeriesAsync(series[0], form with { Teilnehmer = [form.Teilnehmer[0], form.Teilnehmer[1], form.Teilnehmer[2] with { Startzeit = series[0].Startzeit.AddMinutes(5) }] }, includeChanged: true);
+        Assert.Equal(["Anna Cora Bert", "Anna Cora Bert", "Anna Cora Bert"], await OrdersAsync(series));
+    }
+
+    // Somebody who moves a passenger there and back has put them in this order, on every date.
+    [MariaDbFact]
+    public async Task PlacesOfTheSeriesCountOnEveryDateAlsoWithANewPickupTime()
+    {
+        var series = await SeriesOfThreeAsync();
+        await ChangeSeriesAsync(series[0], InOrder(series[0], "Cora", "Anna", "Bert"));
+
+        var form = InOrder(await ReadRideAsync(series[0].Id), "Cora", "Anna", "Bert");
+        await ChangeSeriesAsync(series[0], form with
+        {
+            Teilnehmer = [form.Teilnehmer[0], form.Teilnehmer[1] with { Startzeit = series[0].Startzeit.AddMinutes(15) }, form.Teilnehmer[2]]
+        });
+
+        Assert.Equal(["Cora Anna Bert", "Cora Anna Bert", "Cora Anna Bert"], await OrdersAsync(series));
     }
 
     [MariaDbFact]
@@ -247,7 +330,8 @@ public sealed class RideOrderApiTests(SeededApiFixture fixture) : RideApiTests(f
         Assert.Equal(["Fahrgast entfernt", "Reihenfolge"], await LatestChangesAsync(ride.Id));
 
         // Those who stay close the gap, which moves nobody.
-        form = Edit(await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("Dora"))));
+        form = InOrder(ride, "Cora", "Bert");
+        form = Edit(await SaveAsync(form with { Teilnehmer = [.. form.Teilnehmer, Passenger("Dora") with { Startzeit = ride.Startzeit, Reihenfolge = 3 }] }, ride.Id));
         await SaveAsync(form with { Teilnehmer = [form.Teilnehmer[1] with { Reihenfolge = 1 }, form.Teilnehmer[2] with { Reihenfolge = 2 }] }, ride.Id);
         Assert.Equal(["Fahrgast entfernt"], await LatestChangesAsync(ride.Id));
     }

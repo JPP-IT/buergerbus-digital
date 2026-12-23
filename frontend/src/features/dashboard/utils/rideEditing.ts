@@ -1,4 +1,5 @@
 import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
+import type { RideFormState } from '../types/rideFormTypes'
 import { getPassengerTimestamps } from './rideFormUtils.ts'
 
 const msPerDay = 86_400_000
@@ -60,6 +61,16 @@ export function movePassenger(passengers: PassengerForm[], passengerId: number, 
 }
 
 /**
+ * After another pickup time or somebody new, moves made before in this form no longer count (F07). For the order that is
+ * saved with the ride the server decides the same.
+ */
+export function sortByPickupAgain(form: RideFormState): RideFormState {
+  if (form.passengerOrder !== 'changed') return form
+
+  return { ...form, passengerOrder: form.loadedRide?.stored?.hasFixedPassengerOrder ? 'fixed' : 'pickup' }
+}
+
+/**
  * Passengers keep their id, so the server leaves everything else about them as it is. The place counts from 1 and is
  * only sent for all passengers of a ride at once, after somebody was moved.
  */
@@ -91,7 +102,7 @@ export function toPassengerWriteDto(passenger: PassengerForm, rideDate: string, 
           endzeit: times.returnArrival,
         }
       : null,
-    // Empty means unchanged. A new passenger then comes last, or is sorted by pickup like the others.
+    // Empty means unchanged, or by pickup again if a pickup time has changed or somebody is new.
     reihenfolge: place,
     status: null,
   }
