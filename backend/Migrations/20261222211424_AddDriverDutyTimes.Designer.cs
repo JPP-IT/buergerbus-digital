@@ -1080,9 +1080,8 @@ namespace BuergerbusAPI.Migrations
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<string>("IpAddressHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("char(36)");
 
                     b.Property<DateTime?>("LastUsedAtUtc")
                         .HasColumnType("datetime(6)");
@@ -1102,16 +1101,14 @@ namespace BuergerbusAPI.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)");
 
-                    b.Property<string>("UserAgentHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)");
-
                     b.Property<int>("UserId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
                     b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("FamilyId");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
@@ -1368,6 +1365,38 @@ namespace BuergerbusAPI.Migrations
                     b.HasIndex("InitiativeId");
 
                     b.ToTable("Wartungen");
+                });
+
+            modelBuilder.Entity("BuergerbusAPI.Models.Zieladresse", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Adresse")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("Bezeichnung")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Hinweise")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InitiativeId");
+
+                    b.ToTable("Zieladressen");
                 });
 
             modelBuilder.Entity("BuergerbusAPI.Models.Abwesenheit", b =>
@@ -1705,6 +1734,17 @@ namespace BuergerbusAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("Fahrzeug");
+
+                    b.Navigation("Initiative");
+                });
+
+            modelBuilder.Entity("BuergerbusAPI.Models.Zieladresse", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Initiativen", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Initiative");
                 });
