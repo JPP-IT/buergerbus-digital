@@ -33,6 +33,7 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
   const listRef = useRef<HTMLElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const answerRef = useRef<HTMLDivElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
   const now = new Date()
 
   useEffect(() => {
@@ -97,6 +98,8 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
       return
     }
 
+    // Sent with Enter from a field, which is locked now and would lose the focus.
+    submitRef.current?.focus()
     const options = { confirmOverlaps: overlap !== null }
     void run(async () => {
       try {
@@ -158,8 +161,8 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
                     <p className="text-slate-600">{block.grund}{isBlockOver(block, now) ? ' (vorbei)' : ''}</p>
                   </div>
                   <div className="flex shrink-0 gap-2">
-                    <button type="button" onClick={() => showForm(block)} aria-label={`Bearbeiten: ${period}`} className={ui.secondaryButton}>Bearbeiten</button>
-                    <button type="button" onClick={() => setDeleting(block)} aria-label={`Löschen: ${period}`} className={ui.secondaryButton}>Löschen</button>
+                    <button type="button" disabled={isBusy} onClick={() => showForm(block)} aria-label={`Bearbeiten: ${period}`} className={ui.secondaryButton}>Bearbeiten</button>
+                    <button type="button" disabled={isBusy} onClick={() => setDeleting(block)} aria-label={`Löschen: ${period}`} className={ui.secondaryButton}>Löschen</button>
                   </div>
                 </li>
               )
@@ -170,42 +173,45 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
 
       <form ref={formRef} onSubmit={save} noValidate aria-label={editing ? 'Sperrzeit bearbeiten' : 'Neue Sperrzeit'} className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
         <h3 className="text-base font-semibold text-slate-800 sm:col-span-2">{editing ? 'Sperrzeit bearbeiten' : 'Neue Sperrzeit'}</h3>
-        <label className={ui.label}>
-          Gesperrt von
-          <input type="date" value={form.dateFrom} onChange={(event) => change(withDateFrom(form, event.target.value))} required className={ui.field} />
-        </label>
-        <label className={ui.label}>
-          {form.isWholeDay ? 'Letzter Tag' : 'Gesperrt bis'}
-          <input type="date" value={form.dateTo} min={form.dateFrom || undefined} onChange={(event) => change({ dateTo: event.target.value })} required className={ui.field} />
-        </label>
-        <label className="inline-flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700 sm:col-span-2">
-          <input type="checkbox" checked={form.isWholeDay} onChange={(event) => change({ isWholeDay: event.target.checked })} className="h-5 w-5 shrink-0" />
-          Ganztägig
-        </label>
-        {form.isWholeDay ? null : (['timeFrom', 'timeTo'] as const).map((field) => {
-          const label = field === 'timeFrom' ? 'Uhrzeit von' : 'Uhrzeit bis'
-          return (
-            <div key={field}>
-              <span className={ui.label} aria-hidden="true">{label}</span>
-              <FiveMinuteTimeField
-                label={label}
-                value={form[field]}
-                onChange={(value) => change({ [field]: value })}
-                wrapperClassName="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
-                fieldClassName={ui.field}
-              />
-            </div>
-          )
-        })}
-        <label className={`${ui.label} sm:col-span-2`}>
-          Grund
-          <input type="text" value={form.reason} maxLength={INPUT_LIMITS.text} placeholder="z. B. Werkstatt" aria-describedby="blocked-period-reason-hint" onChange={(event) => change({ reason: event.target.value })} required className={ui.field} />
-        </label>
-        <p id="blocked-period-reason-hint" className="-mt-2 text-xs text-slate-600 sm:col-span-2">
-          Bitte ohne Namen. Den Grund sehen nur Disposition und Verwaltung, Fahrer und Gäste sehen nur die Zeit.
-        </p>
+        {/* The answer belongs to what was sent, so nothing changes until it is there. */}
+        <fieldset disabled={isBusy} className="contents">
+          <label className={ui.label}>
+            Gesperrt von
+            <input type="date" value={form.dateFrom} onChange={(event) => change(withDateFrom(form, event.target.value))} required className={ui.field} />
+          </label>
+          <label className={ui.label}>
+            {form.isWholeDay ? 'Letzter Tag' : 'Gesperrt bis'}
+            <input type="date" value={form.dateTo} min={form.dateFrom || undefined} onChange={(event) => change({ dateTo: event.target.value })} required className={ui.field} />
+          </label>
+          <label className="inline-flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700 sm:col-span-2">
+            <input type="checkbox" checked={form.isWholeDay} onChange={(event) => change({ isWholeDay: event.target.checked })} className="h-5 w-5 shrink-0" />
+            Ganztägig
+          </label>
+          {form.isWholeDay ? null : (['timeFrom', 'timeTo'] as const).map((field) => {
+            const label = field === 'timeFrom' ? 'Uhrzeit von' : 'Uhrzeit bis'
+            return (
+              <div key={field}>
+                <span className={ui.label} aria-hidden="true">{label}</span>
+                <FiveMinuteTimeField
+                  label={label}
+                  value={form[field]}
+                  onChange={(value) => change({ [field]: value })}
+                  wrapperClassName="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
+                  fieldClassName={ui.field}
+                />
+              </div>
+            )
+          })}
+          <label className={`${ui.label} sm:col-span-2`}>
+            Grund
+            <input type="text" value={form.reason} maxLength={INPUT_LIMITS.text} placeholder="z. B. Werkstatt" aria-describedby="blocked-period-reason-hint" onChange={(event) => change({ reason: event.target.value })} required className={ui.field} />
+          </label>
+          <p id="blocked-period-reason-hint" className="-mt-2 text-xs text-slate-600 sm:col-span-2">
+            Bitte ohne Namen. Den Grund sehen nur Disposition und Verwaltung, Fahrer und Gäste sehen nur die Zeit.
+          </p>
+        </fieldset>
 
-        <div ref={answerRef} className="space-y-4 sm:col-span-2">
+        <div ref={answerRef} className="scroll-my-1 space-y-4 sm:col-span-2">
           {error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</p> : null}
           {overlap ? (
             <div role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.attention}`}>
@@ -213,17 +219,20 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {overlap.message}
               </p>
-              <ul className="mt-2 list-disc space-y-1 pl-5">
-                {overlap.overlaps.map((entry) => <li key={entry.fahrtId} className="break-words">{entry.hinweis}</li>)}
-              </ul>
+              {/* Only the list scrolls, so that the button stays close to the question. */}
+              <div role="group" aria-label="Eingeplante Fahrten" tabIndex={0} className="mt-2 max-h-[25dvh] overflow-y-auto">
+                <ul className="list-disc space-y-1 pl-5">
+                  {overlap.overlaps.map((entry) => <li key={entry.fahrtId} className="break-words">{entry.hinweis}</li>)}
+                </ul>
+              </div>
               <p className="mt-2">Sie bleiben unverändert im Kalender. Bitte plane sie bei Bedarf mit einem anderen Fahrzeug.</p>
             </div>
           ) : null}
 
           <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
-            {editing ? <button type="button" onClick={() => showForm(null)} className={ui.secondaryButton}>Abbrechen</button> : null}
+            {editing ? <button type="button" disabled={isBusy} onClick={() => showForm(null)} className={ui.secondaryButton}>Abbrechen</button> : null}
             {/* Only marked while waiting, so that the focus stays on it. */}
-            <button type="submit" aria-disabled={isBusy || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
+            <button ref={submitRef} type="submit" aria-disabled={isBusy || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
               {overlap ? 'Trotzdem speichern' : editing ? 'Änderungen speichern' : 'Sperrzeit eintragen'}
             </button>
           </div>

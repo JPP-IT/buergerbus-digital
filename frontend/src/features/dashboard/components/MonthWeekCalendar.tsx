@@ -73,7 +73,8 @@ function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; tit
   );
 }
 
-// The name of a vehicle that is not available; the week also has room for the time.
+// The name of a vehicle that is not available, in full, because names often differ only at their end. The week also
+// has room for the time, the sign needs a wide column.
 function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: boolean }) {
   return (
     <span
@@ -81,8 +82,8 @@ function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: 
       title={`${block.vehicle.bezeichnung} gesperrt: ${block.time}${block.reason ? `, ${block.reason}` : ""}`}
     >
       <span className="flex min-w-0 items-center gap-1">
-        <Ban className="h-3 w-3 shrink-0" />
-        <span className="min-w-0 truncate" data-may-truncate>{block.vehicle.bezeichnung}</span>
+        <Ban className="hidden h-3 w-3 shrink-0 xl:block" />
+        <span className="min-w-0 hyphens-auto break-words">{block.vehicle.bezeichnung}</span>
       </span>
       {withTime ? <span className="mt-0.5 block">gesperrt {block.time}</span> : null}
     </span>
@@ -215,8 +216,8 @@ export function MonthWeekCalendar({
                 }`}
               >
                 {dayLabel}
-                {/* Phones: only the sign; the day itself names the vehicles. */}
-                {blocks.length > 0 ? <Ban className="h-4 w-4 shrink-0 text-amber-800 sm:hidden" /> : null}
+                {/* Phones: only the sign; the day itself names the vehicles. From 1280 px it stands at the name. */}
+                {blocks.length > 0 ? <Ban className="h-4 w-4 shrink-0 text-amber-800 xl:hidden" /> : null}
               </span>
 
               {/* Phones: a dot per ride; the times would be too small to read. */}

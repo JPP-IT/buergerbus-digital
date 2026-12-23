@@ -241,9 +241,10 @@ for (const theme of ['light', 'dark'] as const) {
       await page.addStyleTag({ content: 'main > :not(:has([role=dialog])) { visibility: hidden }' })
       await dialog.getByLabel('Gesperrt von').fill(today())
       await dialog.getByLabel('Grund').fill('Werkstatt')
-      await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
-      await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeVisible()
       await expectReadable(page)
+      await dialog.getByRole('button', { name: 'Sperrzeit eintragen' }).click()
+      await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeFocused()
+      await expectReadable(page, dialog.getByRole('group', { name: 'Eingeplante Fahrten' }))
     })
 
     test('target addresses of an admin', { tag: '@F03' }, async ({ page }) => {

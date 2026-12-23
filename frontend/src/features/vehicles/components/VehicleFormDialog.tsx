@@ -302,8 +302,12 @@ function VehicleFormDialog({
               </div>
             ) : null}
 
-            {/* The tab of a new vehicle cannot be opened. */}
-            {activeTab === 'sperrzeiten' && vehicleId !== null ? <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} /> : null}
+            {/* The tab of a new vehicle cannot be opened. Only hidden, so that a look at another tab leaves the entries. */}
+            {vehicleId !== null ? (
+              <div hidden={activeTab !== 'sperrzeiten'}>
+                <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} />
+              </div>
+            ) : null}
           </div>
         </div>
 

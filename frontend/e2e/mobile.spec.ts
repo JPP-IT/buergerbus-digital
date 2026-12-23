@@ -558,8 +558,12 @@ test.describe('F19 blocked vehicles', () => {
     await expect(alert).toContainText('In diesem Zeitraum ist das Fahrzeug schon eingeplant.')
     await expect(alert.getByRole('listitem')).toHaveCount(buildRides().length)
     await expect(alert).toContainText(`Fahrt „${OWN_RIDE}“`)
-    // The answer is scrolled to, on a phone from its beginning.
+    // Only the list of the rides scrolls, so that the question and the button are in sight.
     await expect(alert.getByRole('paragraph').first()).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeInViewport({ ratio: 1 })
+    await alert.getByRole('group', { name: 'Eingeplante Fahrten' }).focus()
+    await page.keyboard.press('End')
+    await expect(alert.getByRole('listitem').last()).toBeInViewport({ ratio: 0.9 })
     expect(api.blockedPeriods).toEqual([])
     await expectMobileLayout(page)
 
@@ -571,6 +575,38 @@ test.describe('F19 blocked vehicles', () => {
     await dialog.getByRole('button', { name: 'Trotzdem speichern' }).click()
     await expect(dialog.getByRole('status')).toHaveText('Die Sperrzeit wurde eingetragen.')
     expect(api.blockedPeriods).toEqual([wholeDay(today())])
+  })
+
+  test('nothing can be changed while a blocked period is being saved', { tag: '@F19' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.blockedPeriods = [wholeDay(dayFromToday(5))]
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/vehicles/1/blocked-periods', async route => { await isAnswered; await route.fallback() })
+    const dialog = await openBlockedPeriods(page)
+    await dialog.getByLabel('Gesperrt von').fill(today())
+    // Sent with the keyboard from a field.
+    await dialog.getByLabel('Grund').fill('Werkstatt')
+    await dialog.getByLabel('Grund').press('Enter')
+
+    await expect(dialog.getByLabel('Letzter Tag')).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Löschen' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Sperrzeit eintragen' })).toBeFocused()
+    answer()
+    await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeFocused()
+    await expect(dialog.getByLabel('Letzter Tag')).toBeEnabled()
+    await expect(dialog.getByRole('button', { name: 'Bearbeiten' })).toBeEnabled()
+  })
+
+  test('a look at another tab leaves the entries', { tag: '@F19' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const dialog = await openBlockedPeriods(page)
+    await dialog.getByLabel('Grund').fill('Werkstatt')
+    await dialog.getByRole('button', { name: 'Wartungen' }).click()
+    await expect(dialog.getByLabel('Gesperrt von')).toBeHidden()
+    await dialog.getByRole('button', { name: 'Sperrzeiten' }).click()
+    await expect(dialog.getByLabel('Grund')).toHaveValue('Werkstatt')
   })
 
   test('a blocked vehicle is marked in the calendar and in the day', { tag: '@F19' }, async ({ page }) => {
