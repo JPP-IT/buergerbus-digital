@@ -137,7 +137,7 @@ public static class InitiativeEndpoints
             var (ok, error) = await initiativeDeletionService.DeleteAsync(id, AuthUtils.GetUserId(httpContext.User));
             if (!ok)
             {
-                return Results.Conflict(error ?? "Die Initiative konnte nicht gelöscht werden.");
+                return error is null ? Results.NotFound("Initiative wurde nicht gefunden.") : Results.Conflict(error);
             }
 
             return Results.NoContent();
