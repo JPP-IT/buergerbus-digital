@@ -15,6 +15,8 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
+[Trait("Bereich", "Betrieb")]
+[Trait("Anforderung", "P6")]
 public sealed class MariaDbSmokeTests
 {
     private const string LegacyMigration = "20260717123812_AddEmailTemplates";

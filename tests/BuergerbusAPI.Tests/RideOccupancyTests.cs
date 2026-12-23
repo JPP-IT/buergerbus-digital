@@ -4,6 +4,8 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
+[Trait("Bereich", "Fahrten")]
+[Trait("Anforderung", "F05")]
 public sealed class RideOccupancyTests
 {
     private static readonly DateTime Start = new(2030, 7, 17, 9, 0, 0);
