@@ -22,7 +22,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - **F04 Fahrer:** Die Disposition ändert Kontaktdaten und Bemerkung der Fahrer und filtert die Fahrerliste. Fahrer und Disposition tragen Abwesenheiten und Dienstzeiten ein. Wer abwesend ist, ist in der Planung gekennzeichnet.
 - **F05 Plätze:** Die Anwendung zählt die Plätze je Abschnitt, mit Begleitpersonen, und lehnt eine Überbelegung ab. Hilfsmittel sind hervorgehoben.
 - **F07 Fahrgäste einer Fahrt:** Jeder Fahrgast lässt sich einzeln hinzufügen, ändern und entfernen, die anderen bleiben, wie sie sind. Sie stehen nach Abholzeit. Die Reihenfolge lässt sich von Hand ändern, bis sich eine Abholzeit ändert oder jemand dazukommt.
-- **F08 Zeiten:** Abfahrt, Abholung, Termin und Ausstieg sind getrennt. Die Rückfahrt hat eigene Orte und Zeiten. Die Endzeit ist freiwillig.
+- **F08 Zeiten:** Abfahrt, Abholung, Termin und Ausstieg sind getrennt. Die Rückfahrt hat eigene Orte und Zeiten. Die Endzeit ist freiwillig. Mitteilungen, Änderungsprotokoll, E-Mail-Verlauf und Initiativen zeigen die deutsche Uhrzeit statt einer um ein bis zwei Stunden früheren, und der Zeitraum einer Mitteilung verschiebt sich beim Speichern nicht mehr.
 - **F09 Termine:** Fahrten lassen sich als Serie anlegen und ändern. Überschneidungen von Fahrzeug und Fahrer werden gemeldet, auch bei Touren.
 - **F10 Kalender und Tagesplan:** Der Kalender lädt nur die Tage, die er zeigt. Der Tagesplan nennt alle Angaben zu jeder Fahrt und lässt sich drucken, auf Wunsch ohne personenbezogene Daten.
 - **F11 Kalenderdatei:** Einzelne Fahrten und alle eigenen Fahrten ab heute lassen sich als ICS-Datei in den eigenen Kalender übernehmen. Daten von Fahrgästen stehen nicht darin.

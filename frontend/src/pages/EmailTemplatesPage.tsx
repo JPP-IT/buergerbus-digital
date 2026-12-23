@@ -5,6 +5,7 @@ import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { INPUT_LIMITS } from '../config/inputLimits'
 import { apiFetch } from '../services/httpClient'
 import { readErrorMessage } from '../services/errorMessage'
+import { formatMoment } from '../utils/berlinTime'
 
 type Template = { id: number; templateType: string; displayName: string; description: string; allowedPlaceholders: string[]; requiredPlaceholders: string[]; subject: string; heading: string; intro: string; body: string; closing: string; signature: string; footer: string; updatedAtUtc: string }
 type Preview = { subject: string; html: string; plainText: string }
@@ -18,7 +19,7 @@ function formatUpdatedAt(value: string | undefined) {
   if (!value) return 'Standardvorlage'
   const date = new Date(value)
   if (Number.isNaN(date.getTime()) || date.getFullYear() <= 1) return 'Standardvorlage'
-  return date.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return formatMoment(value, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 export default function EmailTemplatesPage() {

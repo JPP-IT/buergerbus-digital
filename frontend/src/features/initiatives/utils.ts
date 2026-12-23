@@ -1,5 +1,6 @@
 import type { Initiative } from '../../types/Initiative'
 import type { InitiativeFormState } from './types'
+import { formatMoment } from '../../utils/berlinTime'
 
 export function formatDateDisplay(value: string | null | undefined) {
   if (!value) {
@@ -11,10 +12,7 @@ export function formatDateDisplay(value: string | null | undefined) {
     return value
   }
 
-  return new Intl.DateTimeFormat('de-DE', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(parsed)
+  return formatMoment(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export function createEmptyForm(): InitiativeFormState {

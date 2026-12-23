@@ -2,6 +2,7 @@ import { createPortal } from "react-dom";
 
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
 import { formatDialogHeading } from "../utils/calendarViewUtils";
+import { formatMoment } from "../../../utils/berlinTime";
 import { describeDayPlan, type DayPlanPassenger, type DayPlanRide, type DayPlanStop } from "../utils/dayPlan";
 
 type DayPlanSheetProps = {
@@ -14,12 +15,6 @@ type DayPlanSheetProps = {
   loadedAt: Date | null;
   draftCount: number;
 };
-
-const loadedAtFormatter = new Intl.DateTimeFormat("de-DE", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Europe/Berlin",
-});
 
 function StopCell({ stop }: { stop: DayPlanStop }) {
   return (
@@ -137,7 +132,7 @@ export function DayPlanSheet({ day, initiativeName, selection, plan, loadedAt, d
         <p>
           {[initiativeName, selection, describeDayPlan(plan)].filter(Boolean).join(" · ")}
         </p>
-        {loadedAt ? <p>Stand: {loadedAtFormatter.format(loadedAt)} Uhr</p> : null}
+        {loadedAt ? <p>Stand: {formatMoment(loadedAt, { dateStyle: "medium", timeStyle: "short" })} Uhr</p> : null}
       </header>
       {plan.length > 0 ? plan.map((ride) => <RideBlock key={ride.id} ride={ride} />) : <p>Keine Fahrten.</p>}
       <footer>

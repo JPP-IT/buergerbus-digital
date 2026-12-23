@@ -5,6 +5,7 @@ import {
   type Fahrgast,
   type FahrgastFormData,
 } from '../../types/Fahrgast'
+import { formatMoment } from '../../utils/berlinTime'
 
 export function formatDateDisplay(value: string) {
   if (!value) {
@@ -16,7 +17,7 @@ export function formatDateDisplay(value: string) {
     return value
   }
 
-  return new Intl.DateTimeFormat('de-DE').format(parsedDate)
+  return formatMoment(value, { day: 'numeric', month: 'numeric', year: 'numeric' })
 }
 
 export function createFormFromGuest(guest: Fahrgast): FahrgastFormData {
