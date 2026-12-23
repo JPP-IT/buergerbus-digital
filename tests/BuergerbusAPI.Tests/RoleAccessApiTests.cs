@@ -12,6 +12,7 @@ namespace BuergerbusAPI.Tests;
 
 // Which role may call which endpoint at all is covered in EndpointRulesApiTests.
 [Trait("Bereich", "Rollen")]
+[Trait("Anforderung", "F14")]
 public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     [MariaDbTheory]
