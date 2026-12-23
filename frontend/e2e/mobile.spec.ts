@@ -1061,6 +1061,24 @@ test.describe('F09 ride form and series', () => {
   })
 })
 
+test('the arrows for the order of the passengers are large enough for a finger', { tag: '@F07' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  await page.goto('/dashboard')
+  const day = await openToday(page)
+  await day.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) }).getByRole('button', { name: 'Bearbeiten' }).click()
+
+  const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+  const arrows = form.getByRole('button', { name: /^Fahrgast \d nach (oben|unten)$/ })
+  await expect(arrows).toHaveCount(4)
+  for (const arrow of await arrows.all()) {
+    const { width, height } = (await arrow.boundingBox())!
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+  }
+  // By touch dragging would scroll.
+  await expect(form.getByTestId('passenger-grip')).toHaveCount(2)
+  await expect(form.getByTestId('passenger-grip').first()).toBeHidden()
+})
+
 test.describe('F13 several people at work', () => {
   // A field with its label.
   const MIN_FORM_PX = 90

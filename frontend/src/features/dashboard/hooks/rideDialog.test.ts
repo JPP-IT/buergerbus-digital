@@ -209,8 +209,6 @@ const doctorRide = ride({
     { id: 811, abholadresse: 'Praxis', zieladresse: 'Testweg 81', startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00`, terminzeit: null, art: 'Rueckfahrt' })],
 })
 
-assertEqual(mapBackendRideToCalendarRide(nightRide).passengers.map(({ id }) => id), [21, 22, 23], 'Reihenfolge der Abholungen über Mitternacht')
-
 for (const [label, item] of Object.entries({ nightRide, themeRide, rental, spring, twoDays, doctorRide })) {
   await check(`unverändert: ${label}`, item, [])
 }
@@ -228,6 +226,29 @@ const add = (changes: Partial<Record<Parameters<typeof change>[1], string>>): St
   (dialog) => dialog.addPassengerField(),
   ...Object.entries(changes).map(([field, value]): Step => (dialog) => dialog.updatePassengerField(dialog.activeRideForm!.passengers.at(-1)!.id, field as 'name', value)),
 ]
+
+// F07: the order of the passengers. Only somebody who moves a passenger puts all of them in order, otherwise the
+// server keeps what it has.
+const move = (id: number, to: number): Step => (dialog) => dialog.movePassenger(id, to)
+const inOrder = (order: Record<number, number>, from: BackendFahrtDto): BackendFahrtDto =>
+  ({ ...from, teilnehmer: from.teilnehmer!.map(item => ({ ...item, teilstrecken: item.teilstrecken!.map(segment => ({ ...segment, reihenfolge: order[item.id] ?? null })) })) })
+const sorted = inOrder({ 51: 1, 52: 2 }, twoDays)
+const idsOf = (from: BackendFahrtDto) => mapBackendRideToCalendarRide(from).passengers.map(({ id }) => id)
+// The server has put them in order already, also those with the same pickup time.
+const swappedRide = { ...twoDays, teilnehmer: [...twoDays.teilnehmer!].reverse() }
+assertEqual([idsOf(twoDays), idsOf(swappedRide)], [[51, 52], [52, 51]], 'Reihenfolge vom Server')
+await check('unverändert: festgelegte Reihenfolge', sorted, [])
+assertEqual([twoDays, sorted].map(from => mapBackendRideToCalendarRide(from).stored?.hasFixedPassengerOrder), [false, true], 'festgelegte Reihenfolge erkannt')
+await check('Fahrgast nach oben', twoDays, [move(52, 0)], { teilnehmer: { 51: { reihenfolge: 2 }, 52: { reihenfolge: 1 } } })
+await check('Fahrgast nach unten', nightRide, [move(21, 2)], { teilnehmer: { 21: { reihenfolge: 3 }, 22: { reihenfolge: 1 }, 23: { reihenfolge: 2 } } })
+await check('hin und zurück legt die gezeigte Reihenfolge fest', twoDays, [move(52, 0), move(52, 1)], { teilnehmer: { 51: { reihenfolge: 1 }, 52: { reihenfolge: 2 } } })
+await check('auf denselben Platz ist nichts verschoben', twoDays, [move(52, 1), move(51, -1), move(99, 0)])
+await check('neuer Fahrgast an erster Stelle', twoDays, [...add({ name: 'Dora Neu', time: '09:00', destinationAddress: 'Rathaus' }), move(53, 0)], {
+  teilnehmer: { 51: { reihenfolge: 2 }, 52: { reihenfolge: 3 } },
+  added: { vorname: 'Dora', nachname: 'Neu', startzeit: `${day}09:00:00`, zieladresse: 'Rathaus', reihenfolge: 1 },
+})
+const sortedNew = await save(null, [...add({ name: 'Dora Neu', time: '09:00' }), move(2, 0)])
+assertEqual(sortedNew.sent?.teilnehmer.map(({ nachname, reihenfolge }) => [nachname, reihenfolge]), [['Neu', 1], ['', 2]], 'Reihenfolge einer neuen Fahrt')
 
 // One passenger, and nobody else.
 await check('Telefonnummer', nightRide, [change(22, 'phone', '+49 000 999')], { teilnehmer: { 22: { telefonnummer: '+49 000 999' } } })

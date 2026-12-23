@@ -194,6 +194,7 @@ function createRideFormState(): RideFormState {
     remarks: '',
     tour: '',
     passengers: [createEmptyPassenger(1)],
+    passengerOrder: 'pickup',
     series: createEmptySeriesForm(),
     seriesScope: 'single',
     includeChangedDates: false,
@@ -235,6 +236,7 @@ export function toRideForm(ride: CalendarRide): RideFormState {
     passengers: ride.passengers.length > 0
       ? ride.passengers
       : applyThemeDestinationToPassengers([createEmptyPassenger(1)], themeDestination),
+    passengerOrder: ride.stored?.hasFixedPassengerOrder ? 'fixed' : 'pickup',
     // A series is created with its first ride; a ride of a series changes this date unless chosen otherwise.
     loadedRide: ride,
   }

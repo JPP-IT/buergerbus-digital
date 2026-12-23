@@ -7,11 +7,14 @@ namespace BuergerbusAPI.Services;
 
 public class FooterService
 {
+    private const string LogEntity = "FooterLink";
     private readonly AppDbContext db;
+    private readonly AuditService audit;
 
-    public FooterService(AppDbContext db)
+    public FooterService(AppDbContext db, AuditService audit)
     {
         this.db = db;
+        this.audit = audit;
     }
 
     public async Task<List<AdminFooterLinkDto>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -36,7 +39,7 @@ public class FooterService
         return link is null ? null : ToAdminDto(link);
     }
 
-    public async Task<(bool Ok, string? Error, AdminFooterLinkDto? Link)> CreateAsync(CreateFooterLinkRequest request, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error, AdminFooterLinkDto? Link)> CreateAsync(CreateFooterLinkRequest request, int? userId, CancellationToken cancellationToken = default)
     {
         var normalizedLabel = request.Label?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedLabel))
@@ -70,12 +73,13 @@ public class FooterService
         };
 
         db.FooterLinks.Add(entity);
+        audit.Add("Created", LogEntity, "Success", userId, entity.Id.ToString(), metadata: new { label = entity.Label });
         await db.SaveChangesAsync(cancellationToken);
 
         return (true, null, await GetByIdAsync(entity.Id, cancellationToken));
     }
 
-    public async Task<(bool Ok, string? Error, AdminFooterLinkDto? Link)> UpdateAsync(Guid id, UpdateFooterLinkRequest request, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error, AdminFooterLinkDto? Link)> UpdateAsync(Guid id, UpdateFooterLinkRequest request, int? userId, CancellationToken cancellationToken = default)
     {
         var entity = await db.FooterLinks.FirstOrDefaultAsync(link => link.Id == id, cancellationToken);
         if (entity is null)
@@ -108,13 +112,17 @@ public class FooterService
         entity.IsActive = request.IsActive;
         entity.OpenInNewTab = request.OpenInNewTab;
         entity.UpdatedAt = DateTime.UtcNow;
+        if (audit.ChangedFields(entity) is { Length: > 0 } changes)
+        {
+            audit.Add("Updated", LogEntity, "Success", userId, id.ToString(), metadata: new { label = entity.Label, changes });
+        }
 
         await db.SaveChangesAsync(cancellationToken);
 
         return (true, null, await GetByIdAsync(entity.Id, cancellationToken));
     }
 
-    public async Task<(bool Ok, string? Error)> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error)> DeleteAsync(Guid id, int? userId, CancellationToken cancellationToken = default)
     {
         var entity = await db.FooterLinks.FirstOrDefaultAsync(link => link.Id == id, cancellationToken);
         if (entity is null)
@@ -123,6 +131,7 @@ public class FooterService
         }
 
         db.FooterLinks.Remove(entity);
+        audit.Add("Deleted", LogEntity, "Success", userId, id.ToString(), metadata: new { label = entity.Label });
         await db.SaveChangesAsync(cancellationToken);
 
         return (true, null);

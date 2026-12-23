@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
@@ -197,6 +199,285 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
             admin => [admin.PutAsJsonAsync($"/api/v1/users/{user}/initiative", new UpdateInitiativeRequest(api.Data.InitiativeB))]));
 
         Assert.Equal(api.Data.InitiativeA, await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.InitiativeId).SingleAsync()));
+    }
+
+    // The database looks up the initiative and the account for every entry in the log. So whoever still has to write one
+    // must not wait for somebody who already waits for them.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task AnInitiativeIsDeletedWhileOneOfItsAddressesIsSaved()
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var address = await AddAddressAsync(initiative);
+
+        Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Zieladressen WHERE Id = {address} FOR UPDATE"),
+            admin => [admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            db => AddEntryAsync(db, initiative)));
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task AnInitiativeIsSavedWhileTheAccountOfTheAdminIsChanged()
+    {
+        var own = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == TestAccounts.AdminA.Email).Select(user => user.Id).SingleAsync());
+        var initiative = await api.AddDeletableInitiativeAsync();
+
+        Assert.Equal([HttpStatusCode.OK], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {own} FOR UPDATE"),
+            admin => [RenameAsync(admin, initiative)],
+            db => AddEntryAsync(db, initiative)));
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task SeveralAdminsCanSaveTheSameInitiativeAtOnce()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiative = await api.AddDeletableInitiativeAsync();
+        for (var round = 0; round < 5; round++)
+        {
+            Assert.All(await TogetherAsync([.. Enumerable.Range(0, 4).Select(_ => RenameAsync(admin, initiative))]),
+                status => Assert.Equal(HttpStatusCode.OK, status));
+        }
+    }
+
+    // The deletion has begun and waits, either for the first account of the initiative or with everything locked. Then
+    // another admin of the initiative comes.
+    [MariaDbTheory]
+    [InlineData("rename", false, HttpStatusCode.OK)]
+    [InlineData("password", false, HttpStatusCode.OK)]
+    [InlineData("reject", false, HttpStatusCode.NotFound)]
+    [InlineData("rename", true, HttpStatusCode.NotFound)]
+    [InlineData("password", true, HttpStatusCode.Unauthorized)]
+    [InlineData("reject", true, HttpStatusCode.NotFound)]
+    [Trait("Anforderung", "P6")]
+    public async Task AnInitiativeIsDeletedWhileOneOfItsAdminsIsWorking(string what, bool isLocked, HttpStatusCode expected)
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (first, _) = await AddAdminAsync(initiative);
+        var (_, email) = await AddAdminAsync(initiative);
+        var request = await AddRentalRequestAsync(initiative, first);
+        await api.WithDbAsync(db =>
+        {
+            db.AdminNotifications.Add(new AdminNotification { Id = Guid.NewGuid(), Title = "Test", Message = "Test", InitiativeId = initiative, CreatedByUserId = first });
+            return db.SaveChangesAsync();
+        });
+        using var admin = await api.LoginAsync(email, SeededApiFixture.Password);
+        Task<HttpResponseMessage>? other = null;
+
+        Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
+            db => isLocked
+                ? db.Database.ExecuteSqlAsync($"SELECT Id FROM AdminNotifications WHERE InitiativeId = {initiative} FOR UPDATE")
+                : db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {first} FOR UPDATE"),
+            deleting => [deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            async db =>
+            {
+                await SeededApiFixture.SomebodyWaitsAsync(db);
+                other = what switch
+                {
+                    "rename" => RenameAsync(admin, initiative),
+                    "password" => admin.PostAsJsonAsync("/api/v1/auth/change-password", new ChangePasswordRequest(SeededApiFixture.Password, "Own new password 1!")),
+                    _ => RejectAsync(admin, request)
+                };
+                await Task.WhenAny(other, Task.Delay(expected == HttpStatusCode.OK ? 10_000 : 500));
+            }));
+
+        using var answer = await other!;
+        // On a slow machine the initiative is gone before the sign-in is checked. Then the sign-in is not valid anymore.
+        if (expected == HttpStatusCode.OK || answer.StatusCode != HttpStatusCode.Unauthorized)
+            await ApiAssert.StatusAsync(expected, answer);
+    }
+
+    // Whoever has locked something of the initiative may still delete it, move it away or decide about it.
+    [MariaDbTheory]
+    [InlineData("passenger")]
+    [InlineData("vehicle")]
+    [InlineData("address")]
+    [InlineData("request")]
+    [Trait("Anforderung", "P6")]
+    public async Task AnInitiativeIsDeletedWhileSomethingLeavesIt(string what)
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (guest, _) = await AddAdminAsync(initiative);
+        var (vehicle, passenger, address, request) = (await AddVehicleAsync(8), await AddRegularPassengerAsync(), await AddAddressAsync(initiative), await AddRentalRequestAsync(initiative, guest));
+        await MoveAsync(vehicle, passenger, initiative);
+
+        Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
+            db => what switch
+            {
+                "passenger" => db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE Id = {passenger} FOR UPDATE"),
+                "vehicle" => RideOccupancyService.LockVehicleAsync(db, vehicle),
+                "address" => db.Database.ExecuteSqlAsync($"SELECT Id FROM Zieladressen WHERE Id = {address} FOR UPDATE"),
+                _ => db.Database.ExecuteSqlAsync($"SELECT Id FROM Mietanfragen WHERE Id = {request} FOR UPDATE")
+            },
+            admin => [admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            db => what switch
+            {
+                "passenger" => db.Fahrgaeste.Where(item => item.Id == passenger).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)),
+                "vehicle" => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)),
+                "address" => db.Zieladressen.Where(item => item.Id == address).ExecuteDeleteAsync(),
+                _ => db.Mietanfragen.Where(item => item.Id == request).ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, MietanfrageStatus.Abgelehnt))
+            }));
+    }
+
+    // Something new needs the initiative first and only then, for the entry in the log, the account.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task AnInitiativeIsDeletedWhileOneOfItsAdminsEntersSomethingNew()
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (admin, _) = await AddAdminAsync(initiative);
+
+        Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {initiative} LOCK IN SHARE MODE"),
+            deleting => [deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {admin} LOCK IN SHARE MODE")));
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task OnlyOneOfTwoAdminsDeletesTheInitiative()
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (first, _) = await AddAdminAsync(initiative);
+
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.Conflict], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {first} FOR UPDATE"),
+            admin => [admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}"), admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")]));
+    }
+
+    // Accounts without the admin role keep it from being deleted. Whoever works on one of them is not disturbed.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task ADeletionThatIsRefusedWaitsForNoAccount()
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (user, _) = await AddDriverAsync();
+        await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, initiative)));
+        Task<HttpResponseMessage>? deletion = null;
+
+        Assert.Equal([HttpStatusCode.Conflict], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {user} FOR UPDATE"),
+            admin => [deletion = admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            _ => deletion!.WaitAsync(TimeSpan.FromSeconds(10))));
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task ADeletionGivesUpWhenTheInitiativeStaysInUse()
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        Task<HttpResponseMessage>? deletion = null;
+
+        Assert.Equal([HttpStatusCode.Conflict], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {initiative} LOCK IN SHARE MODE"),
+            admin => [deletion = admin.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            _ => deletion!.WaitAsync(TimeSpan.FromSeconds(25))));
+    }
+
+    // The deletion waits for the first admin and has already locked the one who is invited.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task AnAdminIsInvitedAgainWhileTheInitiativeIsDeleted()
+    {
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (invited, _, _) = await api.InviteAsync();
+        var (last, _) = await AddAdminAsync(initiative);
+        await api.WithDbAsync(async db =>
+        {
+            var admin = await db.Rollen.Where(role => role.Rollenname == AuthUtils.AdminRole).Select(role => role.Id).SingleAsync();
+            await db.BenutzerRollen.Where(role => role.BenutzerId == invited).ExecuteUpdateAsync(set => set.SetProperty(role => role.RolleId, admin));
+            return await db.Benutzer.Where(user => user.Id == invited).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, initiative));
+        });
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        Task<HttpResponseMessage>? invitation = null;
+
+        Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {last} FOR UPDATE"),
+            deleting => [deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}")],
+            async db =>
+            {
+                await SeededApiFixture.SomebodyWaitsAsync(db);
+                await Task.WhenAny(invitation = admin.PostAsync($"/api/v1/users/{invited}/invitation", null), Task.Delay(500));
+            }));
+
+        using var answer = await invitation!;
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, answer);
+    }
+
+    // The mail about it takes a moment, and what it is about is stored before.
+    [MariaDbTheory]
+    [InlineData("ask", HttpStatusCode.OK)]
+    [InlineData("accept", HttpStatusCode.NotFound)]
+    [InlineData("reject", HttpStatusCode.OK)]
+    [Trait("Anforderung", "F16")]
+    public async Task ARentalRequestIsAnsweredWhenTheInitiativeIsDeletedRightAfterIt(string what, HttpStatusCode expected)
+    {
+        var deleting = await api.ClientAsync(TestAccounts.AdminA);
+        var initiative = await api.AddDeletableInitiativeAsync();
+        var (guest, email) = await AddAdminAsync(initiative);
+        var (vehicle, request) = (await AddVehicleAsync(8), await AddRentalRequestAsync(initiative, guest));
+        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, initiative)));
+        using var admin = await api.LoginAsync(email, SeededApiFixture.Password);
+        var day = DateTime.Today.AddDays(90);
+
+        Assert.Equal([expected], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM EmailOutbox FOR UPDATE"),
+            _ =>
+            [
+                what switch
+                {
+                    "ask" => admin.PostAsJsonAsync("/api/v1/rental-requests", new CreateMietanfrageRequest(vehicle, day, day.AddDays(1), "Vereinsausflug", 8, "Testverein", null, "+49 000 111", null)),
+                    "accept" => admin.PostAsJsonAsync($"/api/v1/rental-requests/{request}/accept", new AcceptMietanfrageRequest(vehicle, null)),
+                    _ => RejectAsync(admin, request)
+                }
+            ],
+            async db =>
+            {
+                await SeededApiFixture.SomebodyWaitsAsync(db);
+                using var deleted = await deleting.DeleteAsync($"/api/v1/admin/initiatives/{initiative}");
+                await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
+            }));
+    }
+
+    private async Task<(int Id, string Email)> AddAdminAsync(int initiative)
+    {
+        var added = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == added.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, initiative)));
+        return added;
+    }
+
+    private Task<int> AddAddressAsync(int initiative) => api.WithDbAsync(async db =>
+    {
+        var added = new Zieladresse { InitiativeId = initiative, Bezeichnung = "Testziel", Adresse = "Teststraße 1" };
+        db.Zieladressen.Add(added);
+        await db.SaveChangesAsync();
+        return added.Id;
+    });
+
+    private Task<int> AddRentalRequestAsync(int initiative, int guest) => api.WithDbAsync(async db =>
+    {
+        var added = new Mietanfrage
+        {
+            InitiativeId = initiative, GastId = guest, Von = DateTime.Today.AddDays(60), Bis = DateTime.Today.AddDays(61), Zweck = "Vereinsausflug",
+            Personenzahl = 8, Mieter = "Testverein", Telefon = "+49 000 111", Status = MietanfrageStatus.Offen, AngelegtAm = DateTime.UtcNow
+        };
+        db.Mietanfragen.Add(added);
+        await db.SaveChangesAsync();
+        return added.Id;
+    });
+
+    private static Task<HttpResponseMessage> RejectAsync(HttpClient admin, int request)
+        => admin.PostAsJsonAsync($"/api/v1/rental-requests/{request}/reject", new RejectMietanfrageRequest(null));
+
+    private static Task<HttpResponseMessage> RenameAsync(HttpClient admin, int initiative)
+        => admin.PutAsJsonAsync($"/api/v1/admin/initiatives/{initiative}", new UpdateInitiativeDetailsRequest($"Test {Guid.NewGuid():N}", null));
+
+    private static Task AddEntryAsync(AppDbContext db, int initiative)
+    {
+        db.AuditLogs.Add(new AuditLog { Action = "Updated", EntityType = "Test", Result = "Success", TimestampUtc = DateTime.UtcNow, InitiativeId = initiative });
+        return db.SaveChangesAsync();
     }
 
     private async Task<FahrtenDto> PlanRideAsync(int vehicle, int passenger, DateTime start, string status = "Offen", bool withEnd = true, int? driver = null)

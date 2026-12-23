@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Menu, Search, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -8,6 +8,7 @@ import {
   getFahrzeuge,
   updateFahrzeug,
 } from '../services/fahrzeugApi'
+import { NotFoundError } from '../services/fahrtApi'
 import { fetchInitiatives } from '../services/users'
 import {
   createSchaden,
@@ -34,6 +35,7 @@ import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import VehicleFormDialog from '../features/vehicles/components/VehicleFormDialog'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
+import { ui } from '../design/ui'
 import VehicleTable from '../features/vehicles/components/VehicleTable'
 import type { FahrzeugTab } from '../features/vehicles/types'
 import {
@@ -57,6 +59,16 @@ const vehicleFormFields: FahrzeugFieldConfig[] = [
 
 const schadenStatusOptions = ['Offen', 'In Bearbeitung', 'Behoben', 'Nicht reparierbar']
 
+// A list with what the server has saved: a changed entry stays where it is, a new one comes first.
+function withSaved<T extends { id: number }>(list: T[], saved: T) {
+  return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...list]
+}
+
+function newestFirst<T>(list: T[], dateOf: (item: T) => string) {
+  const timeOf = (item: T) => new Date(dateOf(item)).getTime() || 0
+  return [...list].sort((first, second) => timeOf(second) - timeOf(first))
+}
+
 function FahrzeuginfosPage() {
   const navigate = useNavigate()
   const { currentUser } = useAuth()
@@ -68,6 +80,7 @@ function FahrzeuginfosPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalMode, setModalMode] = useState<FahrzeugFormMode>('create')
@@ -90,11 +103,10 @@ function FahrzeuginfosPage() {
   const [schadenFormError, setSchadenFormError] = useState('')
   const [wartungSuccessMessage, setWartungSuccessMessage] = useState('')
   const [schadenSuccessMessage, setSchadenSuccessMessage] = useState('')
-  const [isWartungSaving, setIsWartungSaving] = useState(false)
-  const [isSchadenSaving, setIsSchadenSaving] = useState(false)
   const [editingWartungId, setEditingWartungId] = useState<number | null>(null)
   const [editingSchadenId, setEditingSchadenId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
+  const latestReload = useRef(0)
 
   const selectedVehicle = useMemo(
     () => vehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
@@ -103,15 +115,6 @@ function FahrzeuginfosPage() {
 
   useEffect(() => {
     let isActive = true
-
-    setEditingWartungId(null)
-    setEditingSchadenId(null)
-    setWartungFormData(createEmptyWartungForm())
-    setSchadenFormData(createEmptySchadenForm())
-    setWartungFormError('')
-    setSchadenFormError('')
-    setWartungSuccessMessage('')
-    setSchadenSuccessMessage('')
 
     async function loadVehicles() {
       setIsLoading(true)
@@ -144,12 +147,23 @@ function FahrzeuginfosPage() {
     }
   }, [canViewInitiativeOptions, currentUser?.id])
 
+  // The server works out the open damages and the next maintenance of the list. Without an answer the list keeps what
+  // was saved.
+  async function reloadVehicles() {
+    const reload = ++latestReload.current
+    const loaded = await getFahrzeuge().catch(() => null)
+    if (loaded && reload === latestReload.current) setVehicles(loaded)
+  }
+
   useEffect(() => {
     let isActive = true
 
     async function loadVehicleDetails(vehicleId: number, userId: number) {
       setDetailsLoading(true)
       setDetailsError('')
+      // Those of the vehicle before must not be changed from here.
+      setWartungen([])
+      setSchaeden([])
 
       try {
         const [loadedWartungen, loadedSchaeden] = await Promise.all([
@@ -197,23 +211,35 @@ function FahrzeuginfosPage() {
     setSelectedVehicleId(isChecked ? vehicleId : null)
   }
 
+  // Nothing of the form that was open before may end up at this vehicle.
+  function openDialog(mode: FahrzeugFormMode, data: FahrzeugFormData) {
+    setModalMode(mode)
+    setFormData(data)
+    setFormError('')
+    setSuccessMessage('')
+    setDeleteError('')
+    setActiveTab('stammdaten')
+    setEditingWartungId(null)
+    setWartungFormData(createEmptyWartungForm())
+    setWartungFormError('')
+    setWartungSuccessMessage('')
+    setEditingSchadenId(null)
+    setSchadenFormData(createEmptySchadenForm())
+    setSchadenFormError('')
+    setSchadenSuccessMessage('')
+    setIsModalOpen(true)
+  }
+
   function openCreateVehicleModal() {
     if (isCrudRestricted) {
       return
     }
 
     const defaultInitiativeId = currentUser?.initiative?.id ?? initiativen[0]?.id ?? null
-    setModalMode('create')
-    setFormData({
+    openDialog('create', {
       ...createEmptyVehicleForm(),
       initiativeId: defaultInitiativeId ? String(defaultInitiativeId) : '',
     })
-    setFormError('')
-    setSuccessMessage('')
-    setActiveTab('stammdaten')
-    setWartungFormData(createEmptyWartungForm())
-    setSchadenFormData(createEmptySchadenForm())
-    setIsModalOpen(true)
   }
 
   function openEditVehicleModal() {
@@ -226,21 +252,12 @@ function FahrzeuginfosPage() {
       return
     }
 
-    setModalMode('edit')
-    setFormData(toVehicleFormData(selectedVehicle))
-    setFormError('')
-    setSuccessMessage('')
-    setActiveTab('stammdaten')
-    setWartungFormData(createEmptyWartungForm())
-    setSchadenFormData(createEmptySchadenForm())
-    setWartungFormError('')
-    setSchadenFormError('')
-    setIsModalOpen(true)
+    openDialog('edit', toVehicleFormData(selectedVehicle))
   }
 
+  // Not while something is saved: nobody would see a refusal, and opened again the form would still have the old values.
   function closeModal() {
-    setIsModalOpen(false)
-    setFormError('')
+    if (!isSaving) setIsModalOpen(false)
   }
 
   function handleFieldChange(fieldName: keyof FahrzeugFormData, value: string) {
@@ -309,24 +326,23 @@ function FahrzeuginfosPage() {
       status: formData.status.trim() ? formData.status.trim() : null,
     }
 
+    const isCreating = modalMode === 'create'
+    if (!isCreating && !selectedVehicle) {
+      setFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+
     setIsSaving(true)
 
     try {
-      if (modalMode === 'create') {
-        const createdVehicle = await createFahrzeug(currentUser?.id, request)
-        const refreshedVehicles = await getFahrzeuge()
-        setVehicles(refreshedVehicles)
-        setSelectedVehicleId(createdVehicle.id)
-        setSuccessMessage('Fahrzeug wurde erfolgreich angelegt.')
-      } else if (selectedVehicle) {
-        const updatedVehicle = await updateFahrzeug(selectedVehicle.id, currentUser?.id, request)
-        const refreshedVehicles = await getFahrzeuge()
-        setVehicles(refreshedVehicles)
-        setSelectedVehicleId(updatedVehicle.id)
-        setSuccessMessage('Fahrzeug wurde erfolgreich gespeichert.')
-      }
-
-      closeModal()
+      const saved = isCreating || !selectedVehicle
+        ? await createFahrzeug(currentUser?.id, request)
+        : await updateFahrzeug(selectedVehicle.id, currentUser?.id, request)
+      setVehicles((previous) => withSaved(previous, saved))
+      setSelectedVehicleId(saved.id)
+      setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
+      setIsModalOpen(false)
+      void reloadVehicles()
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gespeichert werden.')
     } finally {
@@ -340,29 +356,38 @@ function FahrzeuginfosPage() {
     }
 
     if (!selectedVehicle) {
-      setLoadError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
+      setDeleteError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
       return
     }
 
     if (!currentUser?.id) {
-      setLoadError('Benutzerkontext fehlt.')
+      setDeleteError('Benutzerkontext fehlt.')
       return
     }
 
+    const { id } = selectedVehicle
+    const remove = () => {
+      setVehicles((previous) => previous.filter((item) => item.id !== id))
+      setSelectedVehicleId((current) => (current === id ? null : current))
+      void reloadVehicles()
+    }
+    setSuccessMessage('')
+    setDeleteError('')
+
     try {
-      await deleteFahrzeug(selectedVehicle.id, currentUser.id)
-      const refreshedVehicles = await getFahrzeuge()
-      setVehicles(refreshedVehicles)
-      setSelectedVehicleId(null)
+      await deleteFahrzeug(id, currentUser.id)
+      remove()
       setSuccessMessage('Fahrzeug wurde gelöscht.')
-    } catch {
-      setLoadError('Das Fahrzeug konnte nicht gelöscht werden.')
+    } catch (err) {
+      // Somebody else was faster.
+      if (err instanceof NotFoundError) remove()
+      setDeleteError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gelöscht werden.')
     }
   }
 
   function requestDeleteVehicle() {
     if (!selectedVehicle) {
-      setLoadError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
+      setDeleteError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
       return
     }
     setIsDeleteConfirmationOpen(true)
@@ -383,7 +408,7 @@ function FahrzeuginfosPage() {
   }
 
   function startEditWartung(wartung: Wartung) {
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -406,7 +431,7 @@ function FahrzeuginfosPage() {
   }
 
   function startEditSchaden(schaden: Schaden) {
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -439,18 +464,8 @@ function FahrzeuginfosPage() {
     },
     [searchQuery, vehicles],
   )
-  const sortedSchaeden = useMemo(
-    () =>
-      [...schaeden].sort((first, second) => {
-        const firstDate = new Date(first.entstandenAm)
-        const secondDate = new Date(second.entstandenAm)
-        const firstValue = Number.isNaN(firstDate.getTime()) ? 0 : firstDate.getTime()
-        const secondValue = Number.isNaN(secondDate.getTime()) ? 0 : secondDate.getTime()
-
-        return secondValue - firstValue
-      }),
-    [schaeden],
-  )
+  const sortedWartungen = useMemo(() => newestFirst(wartungen, (wartung) => wartung.letzterTermin), [wartungen])
+  const sortedSchaeden = useMemo(() => newestFirst(schaeden, (schaden) => schaden.entstandenAm), [schaeden])
 
   async function handleSaveWartung(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -484,7 +499,7 @@ function FahrzeuginfosPage() {
       return
     }
 
-    setIsWartungSaving(true)
+    setIsSaving(true)
 
     try {
       const request = {
@@ -495,24 +510,18 @@ function FahrzeuginfosPage() {
         kosten,
       }
 
-      if (editingWartungId) {
-        const updatedWartung = await updateWartung(editingWartungId, currentUser.id, request)
-        setWartungen((previous) =>
-          previous.map((item) => (item.id === updatedWartung.id ? updatedWartung : item)),
-        )
-        setWartungSuccessMessage('Wartung wurde erfolgreich aktualisiert.')
-      } else {
-        const newWartung = await createWartung(selectedVehicle.id, currentUser.id, request)
-        setWartungen((previous) => [newWartung, ...previous])
-        setWartungSuccessMessage('Wartung wurde erfolgreich angelegt.')
-      }
-
+      const saved = editingWartungId
+        ? await updateWartung(editingWartungId, currentUser.id, request)
+        : await createWartung(selectedVehicle.id, currentUser.id, request)
+      setWartungen((previous) => withSaved(previous, saved))
+      setWartungSuccessMessage(editingWartungId ? 'Wartung wurde erfolgreich aktualisiert.' : 'Wartung wurde erfolgreich angelegt.')
       setEditingWartungId(null)
       setWartungFormData(createEmptyWartungForm())
+      void reloadVehicles()
     } catch (err) {
       setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
     } finally {
-      setIsWartungSaving(false)
+      setIsSaving(false)
     }
   }
 
@@ -546,7 +555,7 @@ function FahrzeuginfosPage() {
       return
     }
 
-    setIsSchadenSaving(true)
+    setIsSaving(true)
 
     try {
       const request = {
@@ -556,24 +565,18 @@ function FahrzeuginfosPage() {
         status: schadenFormData.status,
       }
 
-      if (editingSchadenId) {
-        const updatedSchaden = await updateSchaden(editingSchadenId, currentUser.id, request)
-        setSchaeden((previous) =>
-          previous.map((item) => (item.id === updatedSchaden.id ? updatedSchaden : item)),
-        )
-        setSchadenSuccessMessage('Schaden wurde erfolgreich aktualisiert.')
-      } else {
-        const newSchaden = await createSchaden(selectedVehicle.id, currentUser.id, request)
-        setSchaeden((previous) => [newSchaden, ...previous])
-        setSchadenSuccessMessage('Schaden wurde erfolgreich angelegt.')
-      }
-
+      const saved = editingSchadenId
+        ? await updateSchaden(editingSchadenId, currentUser.id, request)
+        : await createSchaden(selectedVehicle.id, currentUser.id, request)
+      setSchaeden((previous) => withSaved(previous, saved))
+      setSchadenSuccessMessage(editingSchadenId ? 'Schaden wurde erfolgreich aktualisiert.' : 'Schaden wurde erfolgreich angelegt.')
       setEditingSchadenId(null)
       setSchadenFormData(createEmptySchadenForm())
+      void reloadVehicles()
     } catch (err) {
       setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
     } finally {
-      setIsSchadenSaving(false)
+      setIsSaving(false)
     }
   }
 
@@ -637,6 +640,12 @@ function FahrzeuginfosPage() {
               onVehicleSelection={handleVehicleSelection}
             />
           </div>
+          {/* Next to the buttons, so that it is in sight when one of them was just pressed. */}
+          {deleteError ? (
+            <div role="alert" className={`mt-4 rounded-lg border px-4 py-3 text-sm ${ui.danger}`}>
+              {deleteError}
+            </div>
+          ) : null}
           {!isCrudRestricted ? (
             <div className="mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3 md:flex md:justify-end">
               <button
@@ -687,8 +696,6 @@ function FahrzeuginfosPage() {
           initativen={initiativen}
           isCrudRestricted={isCrudRestricted}
           isSaving={isSaving}
-          isSchadenSaving={isSchadenSaving}
-          isWartungSaving={isWartungSaving}
           mode={modalMode}
           schadenFormData={schadenFormData}
           schadenFormError={schadenFormError}
@@ -701,7 +708,7 @@ function FahrzeuginfosPage() {
           vehicleFormFields={vehicleFormFields}
           wartungFormData={wartungFormData}
           wartungFormError={wartungFormError}
-          wartungen={wartungen}
+          wartungen={sortedWartungen}
           wartungSuccessMessage={wartungSuccessMessage}
           onCancelEditSchaden={cancelEditSchaden}
           onCancelEditWartung={cancelEditWartung}

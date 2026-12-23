@@ -182,10 +182,11 @@ public static class AdminNotificationEndpoints
         .RequireAuthorization("AdminOnly");
 
         app.MapPost("/api/v1/admin/cleanup/temporary-participants", async (
+            HttpContext httpContext,
             ITemporaryParticipantCleanupService cleanupService,
             CancellationToken cancellationToken) =>
         {
-            var count = await cleanupService.CleanupAsync(cancellationToken);
+            var count = await cleanupService.CleanupAsync(AuthUtils.GetUserId(httpContext.User), cancellationToken);
 
             return Results.Ok(new
             {

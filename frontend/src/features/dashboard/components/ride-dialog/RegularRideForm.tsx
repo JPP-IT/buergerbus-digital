@@ -71,6 +71,7 @@ type RegularRideFormProps = {
 
   addPassengerField: () => void;
   removePassengerField: (passengerId: number) => void;
+  movePassenger: (passengerId: number, toIndex: number) => void;
 };
 
 export function RegularRideForm({
@@ -94,6 +95,7 @@ export function RegularRideForm({
   setFollowingDay,
   addPassengerField,
   removePassengerField,
+  movePassenger,
 }: RegularRideFormProps) {
   const [isDriverDropdownOpen, setIsDriverDropdownOpen] = useState(false);
   const driverSearchRef = useRef<HTMLDivElement>(null);
@@ -369,6 +371,7 @@ export function RegularRideForm({
         setFollowingDay={setFollowingDay}
         addPassengerField={addPassengerField}
         removePassengerField={removePassengerField}
+        movePassenger={movePassenger}
       />
     </>
   );

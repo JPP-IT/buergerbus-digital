@@ -13,6 +13,8 @@ namespace BuergerbusAPI.Endpoints;
 /// </summary>
 public static class ZieladresseEndpoints
 {
+    // In the log only with its number, because the name of a place can tell who lives there.
+    private const string LogEntity = "TargetAddress";
     private const string NotFoundMessage = "Diese Zieladresse gibt es nicht mehr.";
 
     public static IEndpointRouteBuilder MapZieladresseEndpoints(this IEndpointRouteBuilder app)
@@ -34,7 +36,7 @@ public static class ZieladresseEndpoints
         })
         .RequireAuthorization();
 
-        app.MapPost("/api/v1/target-addresses", async (SaveZieladresseRequest request, HttpContext httpContext, AppDbContext db) =>
+        app.MapPost("/api/v1/target-addresses", async (SaveZieladresseRequest request, HttpContext httpContext, AppDbContext db, AuditService audit) =>
         {
             var (initiative, error) = await CheckAsync(request, httpContext.User, db);
             if (initiative is null)
@@ -44,14 +46,17 @@ public static class ZieladresseEndpoints
 
             var address = new Zieladresse { Bezeichnung = string.Empty, Adresse = string.Empty };
             Apply(request, initiative, address);
+            await using var transaction = await db.Database.BeginTransactionAsync();
             db.Zieladressen.Add(address);
             await db.SaveChangesAsync();
+            await audit.WriteAsync("Created", LogEntity, "Success", AuthUtils.GetUserId(httpContext.User), address.Id.ToString(), address.InitiativeId);
+            await transaction.CommitAsync();
 
             return Results.Ok(ToDto(address, initiative));
         })
         .RequireAuthorization();
 
-        app.MapPut("/api/v1/target-addresses/{id:int}", async (int id, SaveZieladresseRequest request, HttpContext httpContext, AppDbContext db) =>
+        app.MapPut("/api/v1/target-addresses/{id:int}", async (int id, SaveZieladresseRequest request, HttpContext httpContext, AppDbContext db, AuditService audit) =>
         {
             var (initiative, error) = await CheckAsync(request, httpContext.User, db);
             if (initiative is null)
@@ -59,17 +64,19 @@ public static class ZieladresseEndpoints
                 return error!;
             }
 
-            // Somebody may be deleting the address at this moment.
             await using var transaction = await db.Database.BeginTransactionAsync();
-            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Zieladressen WHERE Id = {id} FOR UPDATE");
-
-            var address = await db.Zieladressen.FirstOrDefaultAsync(item => item.Id == id);
+            var address = await LockAsync(db, id);
             if (address is null)
             {
                 return Results.NotFound(NotFoundMessage);
             }
 
             Apply(request, initiative, address);
+            if (audit.ChangedFields(address) is { Length: > 0 } changes)
+            {
+                audit.Add("Updated", LogEntity, "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), address.InitiativeId, new { changes });
+            }
+
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
@@ -77,19 +84,37 @@ public static class ZieladresseEndpoints
         })
         .RequireAuthorization();
 
-        app.MapDelete("/api/v1/target-addresses/{id:int}", async (int id, HttpContext httpContext, AppDbContext db) =>
+        app.MapDelete("/api/v1/target-addresses/{id:int}", async (int id, HttpContext httpContext, AppDbContext db, AuditService audit) =>
         {
             if (!AuthUtils.CanManageTargetAddresses(httpContext.User))
             {
                 return Results.Forbid();
             }
 
-            var deleted = await db.Zieladressen.Where(item => item.Id == id).ExecuteDeleteAsync();
-            return deleted == 0 ? Results.NotFound(NotFoundMessage) : Results.NoContent();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var address = await LockAsync(db, id);
+            if (address is null)
+            {
+                return Results.NotFound(NotFoundMessage);
+            }
+
+            db.Zieladressen.Remove(address);
+            audit.Add("Deleted", LogEntity, "Success", AuthUtils.GetUserId(httpContext.User), id.ToString(), address.InitiativeId);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return Results.NoContent();
         })
         .RequireAuthorization();
 
         return app;
+    }
+
+    // Somebody else may be changing or deleting the address at this moment.
+    private static async Task<Zieladresse?> LockAsync(AppDbContext db, int id)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT Id FROM Zieladressen WHERE Id = {id} FOR UPDATE");
+        return await db.Zieladressen.FirstOrDefaultAsync(item => item.Id == id);
     }
 
     // The initiative the address will belong to, or the reason why it cannot be saved.

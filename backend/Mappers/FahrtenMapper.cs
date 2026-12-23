@@ -10,12 +10,8 @@ public static class FahrtenMapper
     {
         var teilnehmer = (f.Teilnehmer ?? new List<FahrtTeilnehmer>())
             .Select(ToDto)
-            // The pickup time belongs to the first route segment, the way there.  IDs reflect
-            // insertion order and must not determine the order shown to staff.
-            .OrderBy(tp => tp.Teilstrecken.FirstOrDefault()?.Startzeit ?? DateTime.MaxValue)
-            .ThenBy(tp => tp.Nachname)
-            .ThenBy(tp => tp.Vorname)
-            .ThenBy(tp => tp.Id)
+            // Both belong to the first route segment, the way there.
+            .OrderBy(tp => PassengerOrder.Of(tp.Teilstrecken.FirstOrDefault()?.Reihenfolge, tp.Teilstrecken.FirstOrDefault()?.Startzeit, tp.Nachname, tp.Vorname, tp.Id))
             .ToList();
 
         return new FahrtenDto(

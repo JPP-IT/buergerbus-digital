@@ -89,6 +89,7 @@ export type CalendarRide = {
   // the account is deleted.
   changedAt: string | null
   changedByName: string | null
+  // In the order of the ride: the one somebody has put them in, otherwise by pickup.
   passengers: PassengerForm[]
   occupancy?: RideOccupancy | null
   remarks: string
@@ -103,7 +104,11 @@ export type CalendarRide = {
   // The server left out all personal data, because it is not the driver's own ride.
   isOverview: boolean
   // What the server has and the calendar does not show.
-  stored?: { destination: string }
+  stored?: {
+    destination: string
+    // Somebody has put the passengers in order (F07).
+    hasFixedPassengerOrder: boolean
+  }
   // Only in the calendar of the guests, which shows occupied vehicles instead of rides.
   vehicleColor?: string
 }
@@ -116,7 +121,11 @@ export type RideSeriesInfo = {
 }
 
 // A ride while it is edited, before the server has answered.
-export type CalendarRideDraft = Omit<CalendarRide, 'version' | 'changedAt' | 'changedByName' | 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored' | 'series'> & { destination: string }
+export type CalendarRideDraft = Omit<CalendarRide, 'version' | 'changedAt' | 'changedByName' | 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored' | 'series'> & {
+  destination: string
+  // Somebody was moved in the form: the order of the passengers is saved too.
+  savesPassengerOrder?: boolean
+}
 
 // One change of a ride as the server describes it (F13). Without both values only the field is known, because
 // the server does not keep them; without one of them the field was or is empty.

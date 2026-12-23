@@ -189,7 +189,9 @@ public static partial class UserEndpoints
     }
 
     // Names and admins are counted before saving. Whoever does that takes this lock first and keeps it until the commit.
-    private static Task LockAccountRulesAsync(AppDbContext db)
+    // So does everybody who changes an account: the entry in the log needs the own one too, and two admins who change
+    // each other would wait for each other.
+    internal static Task LockAccountRulesAsync(AppDbContext db)
         => db.Database.ExecuteSqlAsync($"SELECT Id FROM Rollen ORDER BY Id FOR UPDATE");
 
     private const string LastAdminMessage = "Es muss immer einen aktiven Admin geben. Eingeladene zählen erst, wenn sie ihr Passwort gesetzt haben.";
@@ -228,6 +230,9 @@ public static partial class UserEndpoints
                 return Results.Forbid();
             }
 
+            // Before the account is read: it moves when its initiative is deleted.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LockAccountRulesAsync(db);
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
             {
@@ -251,14 +256,13 @@ public static partial class UserEndpoints
 
             // Earlier invitations stay valid until they expire or the account becomes active,
             // so it does not matter which of the mails is opened.
-            await using var transaction = await db.Database.BeginTransactionAsync();
             if (!await TryInviteAsync(db, notificationService, loggerFactory.CreateLogger("UserEndpoints"), user))
             {
                 return Results.Problem("Die Einladung konnte nicht erzeugt werden.");
             }
 
-            await transaction.CommitAsync();
             await audit.WriteAsync("InvitationSentAgain", "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername });
+            await transaction.CommitAsync();
 
             return Results.NoContent();
         })
@@ -335,7 +339,6 @@ public static partial class UserEndpoints
             {
                 return Results.NotFound("Benutzer wurde nicht gefunden.");
             }
-            var previousUsername = user.Nutzername;
             var previousActive = user.Aktiv;
             var previousDriverActive = user.Fahrer?.Aktiv;
             // Benutzername prüfen und sicherstellen, dass er eindeutig ist
@@ -364,6 +367,7 @@ public static partial class UserEndpoints
             var username = request.Username.Trim();
 
             await using var transaction = await db.Database.BeginTransactionAsync();
+            await LockAccountRulesAsync(db);
 
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
@@ -378,7 +382,6 @@ public static partial class UserEndpoints
                     return Results.BadRequest(NameIsOtherEmailMessage);
                 }
 
-                await LockAccountRulesAsync(db);
                 if (await IsLoginNameInUseAsync(db, username.ToLowerInvariant(), exceptUserId: id))
                 {
                     return Results.BadRequest("Benutzername ist bereits vergeben.");
@@ -402,13 +405,16 @@ public static partial class UserEndpoints
             }
 
             if (user.Aktiv && request.Aktiv == false
-                && user.BenutzerRollen.Any(br => string.Equals(br.Rolle?.Rollenname, AuthUtils.AdminRole, StringComparison.OrdinalIgnoreCase)))
+                && user.BenutzerRollen.Any(br => string.Equals(br.Rolle?.Rollenname, AuthUtils.AdminRole, StringComparison.OrdinalIgnoreCase))
+                && !await HasOtherAdminAsync(db, id))
             {
-                await LockAccountRulesAsync(db);
-                if (!await HasOtherAdminAsync(db, id))
-                {
-                    return Results.BadRequest(LastAdminMessage);
-                }
+                return Results.BadRequest(LastAdminMessage);
+            }
+
+            // Somebody may be deleting the account at this moment. The rules are locked before it, as when deleting.
+            if ((await db.Database.SqlQuery<int>($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE").ToListAsync()).Count == 0)
+            {
+                return Results.NotFound("Benutzer wurde nicht gefunden.");
             }
 
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
@@ -470,23 +476,24 @@ public static partial class UserEndpoints
                 }
             }
 
-            // Änderungen dauerhaft in der Datenbank speichern
+            // Änderungen dauerhaft in der Datenbank speichern, nur zusammen mit dem Protokolleintrag
+            var changes = audit.ChangedFields(user, user.Fahrer).ToList();
+            if (user.Fahrer?.Id == 0 && !changes.Contains("Fahrerprofil"))
+            {
+                changes.Add("Fahrerprofil");
+            }
+
+            if (changes.Count > 0)
+            {
+                audit.Add(request.Fahrer is not null ? "DriverUpdated" : "Updated", request.Fahrer is not null ? "Driver" : "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername, changes, active = user.Aktiv, driverActive = user.Fahrer?.Aktiv, previousDriverActive });
+            }
+
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
             if (previousActive != user.Aktiv)
             {
                 await refreshSessions.RevokeAllAsync(user.Id, "user_status_changed");
-            }
-
-            var changedFields = new List<string>();
-            if (!string.Equals(previousUsername, user.Nutzername, StringComparison.Ordinal)) changedFields.Add("Benutzername");
-            if (previousActive != user.Aktiv) changedFields.Add("Kontostatus");
-            if (request.Fahrer is not null) changedFields.Add("Fahrerprofil");
-            if (changedFields.Count == 0) changedFields.Add("Profilangaben");
-            if (changedFields.Count > 0)
-            {
-                await audit.WriteAsync(request.Fahrer is not null ? "DriverUpdated" : "Updated", request.Fahrer is not null ? "Driver" : "User", "Success", AuthUtils.GetUserId(principal), user.Id.ToString(), user.InitiativeId, new { username = user.Nutzername, changes = changedFields, driverActive = user.Fahrer?.Aktiv, previousDriverActive });
             }
 
             return Results.Ok(UserMapper.CreateUserProfile(user));
