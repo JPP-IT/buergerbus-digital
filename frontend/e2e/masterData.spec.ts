@@ -217,6 +217,26 @@ for (const kind of kinds) {
     await expect(dialog.getByRole('article')).toHaveCount(1)
   })
 
+  for (const isKnown of [false, true]) {
+    test(`${kind.path}: an entry saved while the list is on its way is there once, also when the list ${isKnown ? 'has it' : 'does not have it yet'}`, { tag: '@F13' }, async ({ page }) => {
+      const { goOn, allowed } = hold()
+      await openVehicles(page, async (route, key) => {
+        if (key !== `GET vehicles/1/${kind.path}`) return
+        await allowed
+        if (isKnown) return
+        await route.fulfill({ json: [kind.entry] })
+        return true
+      })
+      const dialog = await editVehicle(page, 1, kind.tab)
+      const form = await fillEntry(page, kind, 'Gerade eingetragen')
+      await form.getByRole('button', { name: kind.add }).click()
+      await expect(dialog.getByText(kind.saved)).toBeVisible()
+      goOn()
+
+      await expect(dialog.getByRole('article')).toHaveText([/Gerade eingetragen/, new RegExp(kind.entry[kind.text as never])])
+    })
+  }
+
   test(`${kind.path}: nothing of another vehicle is shown when it cannot be loaded`, { tag: '@F13' }, async ({ page }) => {
     await openVehicles(page, async (route, key) => {
       if (key !== 'GET vehicles/2/damages') return

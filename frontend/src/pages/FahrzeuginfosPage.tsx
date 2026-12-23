@@ -64,6 +64,11 @@ function withSaved<T extends { id: number }>(list: T[], saved: T) {
   return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...list]
 }
 
+// A list as it was when the page asked for it. What was saved here meanwhile may be missing in it.
+function withSavedMeanwhile<T extends { id: number }>(loaded: T[], saved: T[]) {
+  return [...loaded, ...saved.filter(({ id }) => !loaded.some((item) => item.id === id))]
+}
+
 function newestFirst<T>(list: T[], dateOf: (item: T) => string) {
   const timeOf = (item: T) => new Date(dateOf(item)).getTime() || 0
   return [...list].sort((first, second) => timeOf(second) - timeOf(first))
@@ -172,8 +177,8 @@ function FahrzeuginfosPage() {
         ])
 
         if (isActive) {
-          setWartungen(loadedWartungen)
-          setSchaeden(loadedSchaeden)
+          setWartungen((saved) => withSavedMeanwhile(loadedWartungen, saved))
+          setSchaeden((saved) => withSavedMeanwhile(loadedSchaeden, saved))
         }
       } catch {
         if (isActive) {
