@@ -1,4 +1,4 @@
-import { CalendarOff } from 'lucide-react'
+import { Ban, CalendarOff } from 'lucide-react'
 import { rideStatusLegend } from '../../../config/rideStatusConfig'
 
 // Drivers see only the own absences, so the sign does not speak of the others.
@@ -11,6 +11,10 @@ export function StatusLegend({ isFahrer }: { isFahrer: boolean }) {
           {status.label}
         </div>
       ))}
+      <div className="inline-flex items-center gap-2 text-sm text-slate-500">
+        <Ban className="h-4 w-4 shrink-0 text-amber-800" aria-hidden="true" />
+        Fahrzeug gesperrt
+      </div>
       <div className="inline-flex items-center gap-2 text-sm text-slate-500">
         <CalendarOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {isFahrer ? 'Du bist abwesend' : 'Fahrer abwesend'}

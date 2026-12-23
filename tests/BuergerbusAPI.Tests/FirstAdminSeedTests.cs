@@ -3,6 +3,7 @@ using BuergerbusAPI.Data;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -116,7 +117,7 @@ public sealed class FirstAdminSeedTests(SeededApiFixture api) : IClassFixture<Se
         await PrepareAsync(firstAdminExists: true, otherAdminIsActive: false);
         await api.WithDbAsync(db => db.Benutzer.Where(user => user.Email == Email)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.Aktiv, false)));
-        using var log = new WarningLog();
+        using var log = new StartLog(LogLevel.Warning);
         api.Host.Services.GetRequiredService<ILoggerFactory>().AddProvider(log);
 
         await RestartAsync();
@@ -124,6 +125,25 @@ public sealed class FirstAdminSeedTests(SeededApiFixture api) : IClassFixture<Se
         Assert.Empty(await RolesOfFirstAdminAsync());
         Assert.False((await FirstAdminAsync()).Aktiv);
         Assert.Contains(log.Messages, message => message.Contains("SEED_ADMIN_EMAIL"));
+    }
+
+    // The address stays in the application, the log of the server names the account by its number.
+    [MariaDbTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Anforderung", "P6")]
+    public async Task TheServerLogContainsNoAddress(bool firstAdminExists)
+    {
+        await PrepareAsync(firstAdminExists, otherAdminIsActive: false);
+        var log = new StartLog(LogLevel.Information);
+        await using var host = api.Host.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging
+            .AddProvider(log).AddFilter<StartLog>(null, LogLevel.Information)));
+
+        _ = host.Server;
+
+        var id = (await FirstAdminAsync()).Id;
+        Assert.Contains(log.Messages, message => message.StartsWith("Seed") && message.Contains($"Konto {id} "));
+        Assert.DoesNotContain(log.Messages, message => message.Contains(Email));
     }
 
     private Task<Benutzer> FirstAdminAsync()
@@ -153,13 +173,13 @@ public sealed class FirstAdminSeedTests(SeededApiFixture api) : IClassFixture<Se
             return await db.AuditLogs.ExecuteDeleteAsync();
         });
 
-    private sealed class WarningLog : ILoggerProvider, ILogger
+    private sealed class StartLog(LogLevel lowest) : ILoggerProvider, ILogger
     {
         public ConcurrentBag<string> Messages { get; } = [];
 
         public ILogger CreateLogger(string categoryName) => this;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= lowest;
         public void Dispose() { }
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)

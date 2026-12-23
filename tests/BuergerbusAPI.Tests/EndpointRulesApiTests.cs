@@ -21,6 +21,7 @@ namespace BuergerbusAPI.Tests;
 public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
     private const string Allowed = "erlaubt";
+    private const string Period = "from=2030-07-01&to=2030-07-31";
 
     private static readonly string[] Admins = [AuthUtils.AdminRole];
     private static readonly string[] Planners = [AuthUtils.AdminRole, AuthUtils.DisponentRole];
@@ -83,7 +84,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("DELETE /api/v1/duty-times/{id:int}", PlannersAndDrivers) { Path = [of => of.DutyTimeAsync()] },
 
         new("GET /api/v1/vehicles", Everybody),
-        new("GET /api/v1/vehicles/occupancy", Everybody),
+        new("GET /api/v1/vehicles/occupancy", Everybody) { FixedQuery = Period },
         new("POST /api/v1/vehicles", Planners) { Body = Vehicle },
         new("PUT /api/v1/vehicles/{id:int}", Planners) { Path = [of => of.VehicleAsync()], Body = Vehicle },
         new("DELETE /api/v1/vehicles/{id:int}", Planners) { Path = [of => of.VehicleAsync()] },
@@ -96,13 +97,23 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/damages/{id:int}", Planners) { Path = [of => of.DamageAsync()], Body = Damage },
         new("DELETE /api/v1/damages/{id:int}", Planners) { Path = [of => of.DamageAsync()] },
 
+        new("GET /api/v1/blocked-periods", PlannersAndDrivers),
+        new("POST /api/v1/vehicles/{fahrzeugId:int}/blocked-periods", Planners) { Path = [of => of.VehicleAsync()], Body = BlockedPeriod },
+        new("PUT /api/v1/blocked-periods/{id:int}", Planners) { Path = [of => of.BlockedPeriodAsync()], Body = BlockedPeriod },
+        new("DELETE /api/v1/blocked-periods/{id:int}", Planners) { Path = [of => of.BlockedPeriodAsync()] },
+
         new("GET /api/v1/passengers", Planners) { Query = of => $"initiativeId={of.InitiativeId}" },
         new("POST /api/v1/passengers", Planners) { Body = Passenger },
         new("GET /api/v1/passengers/{id:int}", Planners) { Path = [of => of.PassengerAsync()] },
         new("PUT /api/v1/passengers/{id:int}", Planners) { Path = [of => of.PassengerAsync()], Body = Passenger },
         new("DELETE /api/v1/passengers/{id:int}", Planners) { Path = [of => of.PassengerAsync()] },
 
-        new("GET /api/v1/rides", PlannersAndDrivers),
+        new("GET /api/v1/target-addresses", Planners),
+        new("POST /api/v1/target-addresses", Planners) { Body = TargetAddress },
+        new("PUT /api/v1/target-addresses/{id:int}", Planners) { Path = [of => of.TargetAddressAsync()], Body = TargetAddress },
+        new("DELETE /api/v1/target-addresses/{id:int}", Planners) { Path = [of => of.TargetAddressAsync()] },
+
+        new("GET /api/v1/rides", PlannersAndDrivers) { FixedQuery = Period },
         new("POST /api/v1/rides", Planners) { Body = of => of.NewRide() },
         new("GET /api/v1/rides/{id:int}", PlannersAndDrivers) { Path = [of => of.RideAsync()] },
         new("PUT /api/v1/rides/{id:int}", Planners) { Path = [of => of.RideAsync()], Body = of => of.NewRide() },
@@ -149,7 +160,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/admin/email/templates/{type}", Admins) { Path = [MailType], Body = _ => EmailTemplateService.Default("TripUpdated") },
         new("POST /api/v1/admin/email/templates/{type}/reset", Admins) { Path = [MailType] },
         new("POST /api/v1/admin/email/templates/{type}/preview", Admins) { Path = [MailType] },
-        new("POST /api/v1/admin/email/templates/{type}/test-send", Admins) { Path = [MailType], Query = _ => "email=test@example.invalid" },
+        new("POST /api/v1/admin/email/templates/{type}/test-send", Admins) { Path = [MailType], Body = _ => new TestMailRequest("test@example.invalid") },
 
         new("POST /api/v1/admin/cleanup/temporary-participants", Admins),
         new("GET /api/v1/admin/settings", Admins),
@@ -172,7 +183,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
     // Calls that can move something to another initiative.
     private static readonly string[] Moves =
-        ["PUT /api/v1/users/{id:int}/initiative", "PUT /api/v1/vehicles/{id:int}", "PUT /api/v1/passengers/{id:int}"];
+        ["PUT /api/v1/users/{id:int}/initiative", "PUT /api/v1/vehicles/{id:int}", "PUT /api/v1/passengers/{id:int}", "PUT /api/v1/target-addresses/{id:int}"];
 
     public static TheoryData<string> AllRules => [.. Rules.Select(rule => rule.Name)];
 
@@ -310,8 +321,12 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
     private static object Damage(Sample _) => new CreateSchadenRequest("Testschaden", new DateTime(2026, 5, 1), null, "Offen");
 
+    private static object BlockedPeriod(Sample _) => new SperrzeitRequest(new DateTime(2027, 5, 1), new DateTime(2027, 5, 3), "Testwerkstatt");
+
     private static object Passenger(Sample of)
         => new CreateFahrgastDto("Testgast", "Rechte", "Teststraße 1, 00000 Testort", null, null, null, null, null, null, null, true, of.InitiativeId);
+
+    private static object TargetAddress(Sample of) => new SaveZieladresseRequest("Testklinik", "Teststraße 5, 00000 Testort", null, of.InitiativeId);
 
     private static object Notice(Sample of)
         => new AdminNotificationRequestDto("Testhinweis", "Testtext", AdminNotificationAudience.All, of.InitiativeId, default, DateTime.UtcNow, null, true);
@@ -327,6 +342,9 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         // One value for each {placeholder} of the endpoint, in the same order.
         public Func<Sample, Task<string>>[] Path { get; init; } = [];
         public Func<Sample, string>? Query { get; init; }
+
+        // What a call always needs and what names no initiative.
+        public string? FixedQuery { get; init; }
         public Func<Sample, object>? Body { get; init; }
 
         // A body that depends on the values of the path, for example on the day of a ride.
@@ -350,7 +368,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             }
 
             var body = BodyAsync is not null ? await BodyAsync(forBody, [.. values]) : Body?.Invoke(forBody);
-            return new HttpRequestMessage(HttpMethod.Parse(parts[0]), $"{path}?{Query?.Invoke(forBody)}")
+            return new HttpRequestMessage(HttpMethod.Parse(parts[0]), $"{path}?{FixedQuery ?? Query?.Invoke(forBody)}")
             {
                 Content = body is null ? null : JsonContent.Create(body)
             };
@@ -404,6 +422,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
             Fahrzeug = NewVehicle(), InitiativeId = InitiativeId, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1)
         }, damage => damage.Id);
 
+        public Task<string> BlockedPeriodAsync() => AddAsync(new Sperrzeit
+        {
+            Fahrzeug = NewVehicle(), InitiativeId = InitiativeId, Grund = "Testwerkstatt", Von = new DateTime(2026, 5, 1), Bis = new DateTime(2026, 5, 2)
+        }, block => block.Id);
+
         public Task<string> PassengerAsync() => AddAsync(new Fahrgast
         {
             Vorname = "Testgast", Nachname = "Rechte", Adresse = "Teststraße 1, 00000 Testort", Aktiv = true,
@@ -442,6 +465,11 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
                 FahrerId = DriverId, InitiativeId = InitiativeId, Wochentag = time.Wochentage![0], Von = time.Von, Bis = time.Bis
             }, item => item.Id);
         }
+
+        public Task<string> TargetAddressAsync() => AddAsync(new Zieladresse
+        {
+            Bezeichnung = "Testklinik", Adresse = "Teststraße 5, 00000 Testort", InitiativeId = InitiativeId
+        }, address => address.Id);
 
         // Every ride gets its own day, so drivers and vehicles never overlap.
         public CreateFahrtRequest NewRide(int? driverId = null)

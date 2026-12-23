@@ -5,12 +5,13 @@ import type { BackendFahrtDto, BackendFahrtWriteDto } from './dashboardState'
 import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
 import type { RideHistoryEntry } from '../types/DashboardRide'
 
-// Another ride that needs the same vehicle or driver at the same time, or an absence of the driver, which has no
-// fahrtId (F04). Termin is the date of a series it concerns.
+// Another ride that needs the same vehicle or driver at the same time, a time in which the vehicle is blocked (F19) or
+// an absence of the driver (F04). Termin is the date of a series it concerns.
 export type RideOverlap = {
   // Plätze: the rides of one tour take more seats together than the vehicle has.
-  art: 'Fahrzeug' | 'Fahrer' | 'Plätze' | 'Abwesenheit'
+  art: 'Fahrzeug' | 'Fahrer' | 'Plätze' | 'Sperrzeit' | 'Abwesenheit'
   hinweis: string
+  // Null for a blocked period and for an absence.
   fahrtId: number | null
   startzeit: string
   ende: string
@@ -122,10 +123,6 @@ export async function sendJson<T>(url: string, method: string, data: unknown, fa
    CREATE
 ========================= */
 
-function buildInitiativeQuery(initiativeId?: number | null) {
-  return initiativeId ? `?initiativeId=${initiativeId}` : ''
-}
-
 export function createFahrt(data: BackendFahrtWriteDto, options?: WriteOptions): Promise<BackendFahrtDto> {
   return sendJson(withQuery(`${API_BASE_URL}/api/v1/rides`, { ...options }), 'POST', data, 'Die Fahrt konnte nicht gespeichert werden.')
 }
@@ -142,8 +139,10 @@ export function createFahrtSerie(
    GET ALL
 ========================= */
 
-export async function getFahrten(initiativeId?: number | null): Promise<BackendFahrtDto[]> {
-  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides${buildInitiativeQuery(initiativeId)}`)
+/** The rides of the days a calendar shows, as "YYYY-MM-DD" and both included. */
+export async function getFahrten({ from, to }: { from: string; to: string }, initiativeId?: number | null): Promise<BackendFahrtDto[]> {
+  const query = new URLSearchParams({ from, to, ...(initiativeId ? { initiativeId: String(initiativeId) } : {}) })
+  const res = await apiFetch(`${API_BASE_URL}/api/v1/rides?${query}`)
 
   if (!res.ok) {
     throw await readError(res, 'Die Fahrten konnten nicht geladen werden.')

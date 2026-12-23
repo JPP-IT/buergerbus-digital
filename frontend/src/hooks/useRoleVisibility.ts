@@ -55,6 +55,7 @@ export function useRoleVisibility() {
       isGast: isGuestOnly,
       canManageDataCrud: isStaff,
       canManagePassengers: isStaff,
+      canManageTargetAddresses: isStaff,
       // Guests see the occupancy of the vehicles instead.
       canViewRides: isStaff || effectiveRole === 'fahrer',
       // Drivers receive only their own entry.

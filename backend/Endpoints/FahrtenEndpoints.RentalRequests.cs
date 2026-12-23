@@ -255,7 +255,7 @@ public static partial class FahrtenEndpoints
         {
             null => (null, Results.NotFound(RentalRequestNotFound)),
             MietanfrageStatus.Offen => (request, null),
-            var status => (null, Results.Conflict($"Diese Mietanfrage wurde inzwischen schon {(status == MietanfrageStatus.Angenommen ? "angenommen" : "abgelehnt")}."))
+            var status => (null, Results.Conflict($"Diese Mietanfrage wurde inzwischen schon {(status == MietanfrageStatus.Abgelehnt ? "abgelehnt" : "angenommen")}."))
         };
     }
 
@@ -265,6 +265,27 @@ public static partial class FahrtenEndpoints
         request.Antwort = RentalRequestRules.Clean(answer);
         request.BearbeitetAm = DateTime.UtcNow;
         request.BearbeitetVonUserId = userId;
+    }
+
+    // An accepted request follows its rental in the calendar, where the disposition may move it or give it another
+    // vehicle. If it is deleted or not planned any more before it is over, the request is cancelled and keeps what was
+    // planned last. A rental that has taken place may be cleared away. Called with the rental locked, before it is stored.
+    private static async Task FollowRentalAsync(AppDbContext db, Fahrten ride, bool isDeleted = false)
+    {
+        var request = await db.Mietanfragen.FirstOrDefaultAsync(item => item.FahrtId == ride.Id);
+        if (request is null)
+            return;
+
+        if (!isDeleted && IsRentalRide(ride.Fahrttyp) && !IsDraft(ride.Status) && !IsCancelledRideStatus(ride.Status))
+        {
+            request.Status = MietanfrageStatus.Angenommen;
+            request.FahrzeugId = ride.FahrzeugId;
+            (request.Von, request.Bis) = (ride.Startzeit, ride.Endzeit ?? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit));
+        }
+        else if (request.Bis > RideTimes.LocalNow())
+        {
+            request.Status = MietanfrageStatus.Entfallen;
+        }
     }
 
     // Without names, purpose and contact, because the log is kept longer.

@@ -52,6 +52,7 @@ function FahrgastinfosPage() {
   const [initiativesError, setInitiativesError] = useState('')
   const [initiativeFilterId, setInitiativeFilterId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
 
   const selectedGuest = guests.find((entry) => entry.id === selectedGuestId) ?? null
   const filteredGuests = sortGuestsByLastName(
@@ -186,12 +187,15 @@ function FahrgastinfosPage() {
         }
       }
 
+      setIsSaving(true)
       const savedGuest = await updateFahrgast(selectedGuest.id, payload)
       setGuests((prev) => prev.map((entry) => (entry.id === selectedGuest.id ? savedGuest : entry)))
 
       setIsEditModalOpen(false)
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Fahrgast konnte nicht gespeichert werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -263,6 +267,7 @@ function FahrgastinfosPage() {
         }
       }
 
+      setIsSaving(true)
       const savedGuest = await createFahrgast(payload)
 
       setGuests((prev) => [...prev, savedGuest])
@@ -270,6 +275,8 @@ function FahrgastinfosPage() {
       setIsCreateModalOpen(false)
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Fahrgast konnte nicht angelegt werden.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -386,6 +393,7 @@ function FahrgastinfosPage() {
           form={editForm}
           initiatives={initiatives}
           isAdmin={isAdmin}
+          isSaving={isSaving}
           nonAdminInitiativeName={selectedGuest?.initiativeName ?? currentUser?.initiative?.name ?? '-'}
           submitClassName="px-5 sm:py-2.5"
           submitLabel="Änderungen speichern"
@@ -406,6 +414,7 @@ function FahrgastinfosPage() {
           initiatives={initiatives}
           initiativesError={initiativesError}
           isAdmin={isAdmin}
+          isSaving={isSaving}
           nonAdminInitiativeName={currentUser?.initiative?.name ?? '-'}
           submitClassName="px-5 sm:py-2.5"
           submitLabel="Gast anlegen"

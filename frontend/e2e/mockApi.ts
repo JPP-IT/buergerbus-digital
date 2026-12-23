@@ -270,6 +270,24 @@ type RentalRequest = ReturnType<typeof rentalRequest>
 // F04: when the driver cannot drive. A whole day ends at midnight of the next one.
 export type Absence = { id: number; fahrerId: number; von: string; bis: string; art: string }
 
+// F03: addresses the disposition uses again and again.
+export const initiatives = [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Nachbarinitiative Oberdorf' }]
+  .map(entry => ({ ...entry, beschreibung: null, angelegtAm: '2026-01-01T00:00:00Z', geaendertAm: null }))
+
+export function targetAddress(id: number, bezeichnung: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    bezeichnung,
+    adresse: 'Bahnhofstraße 45, 12345 Musterstadt',
+    hinweise: null as string | null,
+    initiativeId: 1,
+    initiativeName: 'Testinitiative',
+    ...overrides,
+  }
+}
+
+type TargetAddress = ReturnType<typeof targetAddress>
+
 // A day of the calendar a number of days from today.
 export function dayFromToday(days: number) {
   const [year, month, day] = today().split('-').map(Number)
@@ -277,8 +295,10 @@ export function dayFromToday(days: number) {
 }
 
 // role 'disponent' plans the rides: the day plan shows editing and deleting. role 'gast' only sees the calendar
-// and the own rental requests.
-type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' }
+// and the own rental requests. role 'admin' looks after all initiatives.
+type MockOptions = { signedIn?: boolean; notices?: unknown[]; role?: 'fahrer' | 'disponent' | 'gast' | 'admin' }
+
+type BlockedPeriod = { id: number; fahrzeugId: number; von: string; bis: string; grund: string | null }
 
 type Change = { feld: string; alt: string | null; neu: string | null; fahrgast: string | null }
 
@@ -289,10 +309,14 @@ export type MockApi = {
   deleteRide: (id: number) => void
   // F16: when the vehicle is needed, and what guests have asked for, newest first.
   occupancy: { fahrzeugId: number; von: string; bis: string }[]
+  // F19: when the vehicle is not available.
+  blockedPeriods: BlockedPeriod[]
   rentalRequests: RentalRequest[]
   // F04: the drivers, only one unless a test adds others, and their absences.
   drivers: typeof drivers
   absences: Absence[]
+  // F03: what the server sends, for the disposition only the addresses of its own initiative.
+  targetAddresses: TargetAddress[]
 }
 
 export const colleague = 'Vera Vertretung'
@@ -324,9 +348,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     },
     deleteRide,
     occupancy: [],
+    blockedPeriods: [],
     rentalRequests: [],
     drivers: drivers.map(entry => ({ ...entry, dienstzeiten: [...entry.dienstzeiten] })),
     absences: [],
+    targetAddresses: [],
   }
 
   const json = (route: Route, body: unknown, status = 200) =>
@@ -370,13 +396,19 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
-    if (key === 'GET /api/v1/rides') return json(route, rides)
+    // F10: only what lies in the days asked for, both included.
+    const from = searchParams.get('from') ?? ''
+    const to = searchParams.get('to') ?? ''
+    if (key === 'GET /api/v1/rides') {
+      if (!from || !to) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
+      return json(route, rides.filter(entry => entry.datum.slice(0, 10) <= to && (entry.datumBis ?? entry.datum).slice(0, 10) >= from))
+    }
     if (key === 'GET /api/v1/drivers') {
-      const withInactive = role === 'disponent' && searchParams.get('includeInactive') === 'true'
+      const withInactive = (role === 'disponent' || role === 'admin') && searchParams.get('includeInactive') === 'true'
       return json(route, state.drivers.filter(({ aktiv }) => aktiv || withInactive))
     }
     if (key === `GET /api/v1/users/${driver.id}`) return json(route, profile)
-    if (key === 'PUT /api/v1/drivers/7' && role === 'disponent') {
+    if (key === 'PUT /api/v1/drivers/7' && (role === 'disponent' || role === 'admin')) {
       const sent = request.postDataJSON() as { telefonnummer: string; bemerkung: string }
       if (/[^\d\s+()/-]/.test(sent.telefonnummer)) {
         return json(route, 'Die Telefonnummer darf nur Ziffern, Leerzeichen und die Zeichen + ( ) / - enthalten.', 400)
@@ -387,8 +419,43 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, state.drivers[0])
     }
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
-    if (key === 'GET /api/v1/passengers' && role === 'disponent') return json(route, [])
-    if (key === 'GET /api/v1/vehicles/occupancy') return json(route, state.occupancy)
+    const isAdmin = role === 'admin'
+    if (key === 'GET /api/v1/passengers' && (isAdmin || role === 'disponent')) return json(route, [])
+    if (key === 'GET /api/v1/vehicles/occupancy') {
+      if (!from) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
+      return json(route, state.occupancy.filter(entry => (!to || entry.von.slice(0, 10) <= to) && entry.bis > `${from}T00:00:00`))
+    }
+
+    // F19: only planning sees the reason, guests see nothing. Blocking a vehicle names its rides first.
+    if (key === 'GET /api/v1/blocked-periods' && role !== 'gast') {
+      return json(route, state.blockedPeriods.map(block => ({ ...block, grund: role === 'fahrer' ? null : block.grund })))
+    }
+    const blockedPeriod = pathname.match(/^\/api\/v1\/(?:vehicles\/(\d+)\/)?blocked-periods(?:\/(\d+))?$/)
+    if (blockedPeriod && method !== 'GET' && (role === 'disponent' || role === 'admin')) {
+      const [vehicleId, id] = blockedPeriod.slice(1).map(Number)
+      const target = state.blockedPeriods.find(entry => entry.id === id)
+      if (id && !target) return json(route, 'Sperrzeit wurde nicht gefunden.', 404)
+      if (method === 'DELETE') {
+        state.blockedPeriods = state.blockedPeriods.filter(entry => entry !== target)
+        return route.fulfill({ status: 204 })
+      }
+      const sent = request.postDataJSON() as { von: string; bis: string; grund: string }
+      const planned = rides.filter(({ startzeit, geplantesEnde }) => startzeit < sent.bis && geplantesEnde > sent.von)
+      const isSamePeriod = target?.von === sent.von && target.bis === sent.bis
+      if (planned.length > 0 && !isSamePeriod && searchParams.get('confirmOverlaps') !== 'true') {
+        return json(route, {
+          title: 'Mögliche Überschneidung',
+          detail: 'In diesem Zeitraum ist das Fahrzeug schon eingeplant.',
+          ueberschneidungen: planned.map(({ id: rideId, titel, startzeit, geplantesEnde }) => ({
+            art: 'Fahrzeug', hinweis: `Fahrt „${titel}“ am ${startzeit.slice(0, 10).split('-').reverse().join('.')} von ${startzeit.slice(11, 16)} bis ${geplantesEnde.slice(11, 16)} Uhr`, fahrtId: rideId, startzeit, ende: geplantesEnde, termin: null,
+          })),
+        }, 409)
+      }
+      if (target) return json(route, Object.assign(target, sent))
+      const added = { id: 900 + state.blockedPeriods.length, fahrzeugId: vehicleId, ...sent }
+      state.blockedPeriods.push(added)
+      return json(route, added, 201)
+    }
 
     if (key === 'GET /api/v1/rental-requests' && role === 'disponent') return json(route, state.rentalRequests)
     if (key === 'GET /api/v1/rental-requests/mine' && role === 'gast') return json(route, state.rentalRequests)
@@ -460,6 +527,26 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       if (index < 0) return json(route, 'Diese Dienstzeit gibt es nicht mehr.', 404)
       dutyTimes.splice(index, 1)
       return route.fulfill({ status: 204 })
+    }
+
+    if (key === 'GET /api/v1/admin/initiatives' && isAdmin) return json(route, initiatives)
+    const addressId = pathname.match(/^\/api\/v1\/target-addresses(?:\/(\d+))?$/)?.[1]
+    if (pathname.startsWith('/api/v1/target-addresses') && (isAdmin || role === 'disponent')) {
+      if (method === 'GET') return json(route, state.targetAddresses)
+      const target = state.targetAddresses.find(entry => entry.id === Number(addressId))
+      if (addressId && !target) return json(route, 'Diese Zieladresse gibt es nicht mehr.', 404)
+      if (method === 'DELETE') {
+        state.targetAddresses = state.targetAddresses.filter(entry => entry !== target)
+        return route.fulfill({ status: 204 })
+      }
+      const sent = request.postDataJSON() as { bezeichnung: string; initiativeId?: number }
+      const initiative = initiatives.find(({ id }) => id === (isAdmin ? sent.initiativeId : 1))
+      if (!initiative) return json(route, 'Bitte wähle eine Initiative aus.', 400)
+      const saved = { ...sent, initiativeId: initiative.id, initiativeName: initiative.name }
+      if (target) return json(route, Object.assign(target, saved))
+      const added = targetAddress(600 + state.targetAddresses.length, sent.bezeichnung, saved)
+      state.targetAddresses.push(added)
+      return json(route, added)
     }
 
     // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.

@@ -155,7 +155,7 @@ public sealed class AuthenticationApiTests(SeededApiFixture api) : IClassFixture
         {
             Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
             refreshCookie = refreshed.Headers.GetValues("Set-Cookie")
-                .Single(value => value.StartsWith("buergerbus_refresh=", StringComparison.Ordinal))
+                .Single(value => value.StartsWith("__Secure-buergerbus_refresh=", StringComparison.Ordinal))
                 .Split(';')[0];
             var renewed = await refreshed.Content.ReadFromJsonAsync<RefreshTokenResponseDto>();
             Assert.False(string.IsNullOrWhiteSpace(renewed?.Token));

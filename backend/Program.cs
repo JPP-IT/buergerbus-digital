@@ -7,12 +7,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
-using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using System.Text.Json.Serialization;
 
@@ -22,6 +22,7 @@ using System.Text.Json.Serialization;
 /// und führt das initiale Datenbank-Seeding aus.
 /// </summary>
 
+const string livenessPath = "/health/live";
 const string readinessPath = "/health/ready";
 
 if (args is ["--healthcheck"])
@@ -32,6 +33,9 @@ if (args is ["--healthcheck"])
 var builder = WebApplication.CreateBuilder(args);
 
 ValidateJwtConfiguration(builder);
+
+// Everything the application accepts is text, so no request needs more. The default would be 30 MB.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
 
 var rawConnectionString = builder.Configuration.GetConnectionString("Default");
 var connectionString = ExpandEnvPlaceholders(rawConnectionString);
@@ -47,6 +51,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(2));
 
 builder.Services.AddScoped<IPasswordHasher<Benutzer>, PasswordHasher<Benutzer>>();
+// What OWASP recommends for this method. Older hashes are renewed at the next login.
+builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 220_000);
 builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<RefreshSessionService>();
 builder.Services.AddScoped<AuditService>();
@@ -81,6 +87,7 @@ builder.Services.AddHostedService<TemporaryParticipantCleanupBackgroundService>(
 builder.Services.AddHostedService<RetentionCleanupBackgroundService>();
 builder.Services.AddHostedService<EmailBackgroundWorker>();
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -158,6 +165,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            // The application checks its own tokens, so the clocks hardly differ.
+            ClockSkew = TimeSpan.FromSeconds(30),
 
             ValidIssuer = builder.Configuration["JWT_ISSUER"],
             ValidAudience = builder.Configuration["JWT_AUDIENCE"],
@@ -171,7 +181,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             {
                 var userIdValue = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                 var versionValue = context.Principal?.FindFirst("authVersion")?.Value;
-                if (!int.TryParse(userIdValue, out var userId) || !int.TryParse(versionValue, out var version))
+                var sessionValue = context.Principal?.FindFirst(JwtService.SessionClaim)?.Value;
+                if (!int.TryParse(userIdValue, out var userId) || !int.TryParse(versionValue, out var version)
+                    || !Guid.TryParse(sessionValue, out var session))
                 {
                     context.Fail("Ungültiges Zugriffstoken.");
                     return;
@@ -179,7 +191,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                 // Nobody is logged in yet at this point, so the filter for the initiative would hide the account.
-                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId);
+                // The token also ends with the login it belongs to, for example when the person logs out.
+                var now = DateTime.UtcNow;
+                var user = await db.Benutzer.AcrossInitiatives().AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId
+                    && db.RefreshSessions.Any(login => login.FamilyId == session && login.RevokedAtUtc == null && login.ExpiresAtUtc > now));
                 if (user is null || !user.Aktiv || user.AuthVersion != version)
                 {
                     context.Fail("Sitzung ist nicht mehr gültig.");
@@ -205,6 +220,7 @@ builder.Services.AddAuthorization(options =>
 // limits per account and per link are in AuthAttemptLimiter. Behind a reverse proxy the
 // address comes from the forwarded headers of the configured proxy.
 builder.Services.AddSingleton<AuthAttemptLimiter>();
+builder.Services.AddSingleton<BackgroundWork>();
 builder.Services.AddRateLimiter(options =>
 {
     options.OnRejected = async (context, _) => await TooManyAttemptsResult.From(context.Lease).ExecuteAsync(context.HttpContext);
@@ -214,7 +230,7 @@ builder.Services.AddRateLimiter(options =>
 
     static RateLimitPartition<string> PerClientAddress(HttpContext context, TimeSpan window)
         => RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            ClientConnection.Of(context),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = window, QueueLimit = 0 });
 });
 
@@ -238,8 +254,22 @@ if (builder.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 } proxyAdd
     forwardedHeaders.KnownProxies.Add(proxyIp);
     app.UseForwardedHeaders(forwardedHeaders);
 }
+else if (!app.Environment.IsDevelopment())
+{
+    app.Logger.LogWarning(
+        "ReverseProxy:KnownProxy ist nicht gesetzt. Hinter einem Reverse Proxy zählen die Anmeldegrenzen je Client-Adresse dann für alle zusammen.");
+}
 
-// The container checks readiness over local HTTP, including in Production.
+// An unexpected failure is in the log. The answer only says that something went wrong; in Development
+// the page with the details takes its place.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler();
+}
+
+// The container checks readiness over local HTTP, including in Production. The reverse proxy passes on
+// both paths for the monitoring: live answers as long as the application runs, ready needs the database too.
+app.UseHealthChecks(livenessPath, new HealthCheckOptions { Predicate = _ => false });
 app.UseHealthChecks(readinessPath);
 
 // Configure the HTTP request pipeline.
@@ -253,6 +283,13 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
 }
+
+// Answers contain personal data and tokens; the browser must not keep them on a shared computer.
+app.Use((context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return next(context);
+});
 
 app.UseRouting();
 
@@ -278,6 +315,7 @@ app.MapRoleEndpoints();
 app.MapInitiativeEndpoints();
 app.MapFahrzeugServiceEndpoints();
 app.MapFahrgastEndpoints();
+app.MapZieladresseEndpoints();
 app.MapFahrerEndpoints();
 app.MapAbwesenheitEndpoints();
 app.MapDienstzeitEndpoints();
@@ -341,6 +379,12 @@ static void ValidateJwtConfiguration(WebApplicationBuilder builder)
     if (string.IsNullOrWhiteSpace(secret) || secret.Trim().Length < 32)
     {
         throw new InvalidOperationException("JWT_SECRET is missing or invalid.");
+    }
+
+    // Whoever knows the key can sign in as anybody.
+    if (ExampleValues.Contains(secret))
+    {
+        throw new InvalidOperationException("JWT_SECRET is an example value from a template. Generate an own one.");
     }
 
     var issuer = builder.Configuration["JWT_ISSUER"];

@@ -23,6 +23,9 @@ public static class RideSeries
         if (rule.Ende.HasValue == rule.Anzahl.HasValue)
             return "Bitte für die Serie entweder ein Enddatum oder eine Anzahl von Terminen angeben.";
 
+        if (InputRules.IsFarAway(start) || InputRules.IsFarAway(rule.Ende))
+            return "Eine Serie ist nur zwischen 2020 und 2100 möglich. Bitte prüfe das Datum.";
+
         if (rule.Ende.HasValue && rule.Ende.Value.Date < start.Date)
             return "Das Enddatum der Serie darf nicht vor dem ersten Termin liegen.";
 

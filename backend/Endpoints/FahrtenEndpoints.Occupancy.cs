@@ -13,7 +13,9 @@ public static partial class FahrtenEndpoints
         app.MapGet("/api/v1/vehicles/occupancy", async (
             HttpContext httpContext,
             AppDbContext db,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            DateOnly? from,
+            DateOnly? to
         ) =>
         {
             var user = httpContext.User;
@@ -22,9 +24,18 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            if (CalendarPeriod.ReadOpenEnded(from, to, out var period) is { } periodError)
+            {
+                return Results.BadRequest(periodError);
+            }
+
+            // Every time of a ride lies before the end of the day after its date, so an older one without an end cannot
+            // reach the period, see RideConflictService. The exact end needs the passengers and is checked below.
+            var earliestOpenStart = period.Start > DateTime.MinValue.AddDays(3) ? period.Start.AddDays(-3) : DateTime.MinValue;
             var rides = await db.Fahrten
                 .AsNoTracking()
-                .Where(ride => ride.FahrzeugId != null && ride.Startzeit != default)
+                .Where(ride => ride.FahrzeugId != null && ride.Startzeit != default && ride.Startzeit < period.End &&
+                    (ride.Startzeit >= earliestOpenStart || ride.Endzeit > period.Start || ride.DatumBis >= period.Start))
                 .OrderBy(ride => ride.Startzeit)
                 .ThenBy(ride => ride.Id)
                 .Select(ride => new
@@ -38,6 +49,14 @@ public static partial class FahrtenEndpoints
                     Legs = ride.Teilstrecken.Select(segment => new { segment.Startzeit, segment.Terminzeit, segment.Endzeit }).ToList()
                 })
                 .ToListAsync();
+            // A blocked vehicle is taken for a guest like any other, without the reason (F19).
+            var blocks = await db.Sperrzeiten
+                .AsNoTracking()
+                .Where(block => block.Von < period.End && block.Bis > period.Start)
+                .OrderBy(block => block.Von)
+                .ThenBy(block => block.Id)
+                .Select(block => new FahrzeugBelegungDto(block.FahrzeugId, block.Von, block.Bis))
+                .ToListAsync();
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
 
             return Results.Ok(rides
@@ -48,9 +67,11 @@ public static partial class FahrtenEndpoints
                     ride.Endzeit > ride.Startzeit
                         ? ride.Endzeit.Value
                         : IsRentalRide(ride.Fahrttyp)
-                            ? (ride.DatumBis ?? ride.Startzeit).Date.AddDays(1)
+                            ? RideTimes.EndOfDay(ride.DatumBis ?? ride.Startzeit)
                             : RideTimes.PlannedEnd(ride.Startzeit, null, ride.Legs.Select(segment =>
-                                new RideLegTimes(segment.Startzeit, segment.Terminzeit, segment.Endzeit)), defaultDuration))));
+                                new RideLegTimes(segment.Startzeit, segment.Terminzeit, segment.Endzeit)), defaultDuration)))
+                .Where(entry => entry.Bis > period.Start)
+                .Concat(blocks));
         })
         .RequireAuthorization();
     }

@@ -14,8 +14,10 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "F14")]
 public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFixture<SeededApiFixture>
 {
+    private static readonly string SeededRides = CalendarPaths.Rides(TestData.FirstDay, TestData.LastDay);
+
     [MariaDbTheory]
-    [InlineData("/api/v1/rides")]
+    [InlineData("/api/v1/rides?from=2030-07-15&to=2030-07-16")]
     [InlineData("/api/v1/passengers")]
     [InlineData("/api/v1/users?page=1&pageSize=100")]
     [InlineData("/api/v1/vehicles")]
@@ -41,7 +43,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     {
         var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
 
-        using var response = await client.GetAsync($"/api/v1/rides?initiativeId={api.Data.InitiativeB}");
+        using var response = await client.GetAsync($"{SeededRides}&initiativeId={api.Data.InitiativeB}");
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
         var initiatives = await ReadInitiativeIdsAsync(response);
@@ -142,8 +144,8 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
 
-        var all = await admin.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
-        var onlyB = await admin.GetFromJsonAsync<FahrtenDto[]>($"/api/v1/rides?initiativeId={api.Data.InitiativeB}");
+        var all = await admin.GetFromJsonAsync<FahrtenDto[]>(SeededRides);
+        var onlyB = await admin.GetFromJsonAsync<FahrtenDto[]>($"{SeededRides}&initiativeId={api.Data.InitiativeB}");
         var initiatives = await admin.GetFromJsonAsync<InitiativeDetailsDto[]>("/api/v1/admin/initiatives");
 
         Assert.NotNull(all);
@@ -172,7 +174,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             rideId = (await created.Content.ReadFromJsonAsync<FahrtenDto>())!.Id;
         }
 
-        var rides = await dispatcher.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await dispatcher.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(request.Fahrt.Datum));
         var detail = await dispatcher.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{rideId}");
 
         Assert.Equal(TestAccounts.AdminA.Name, Assert.Single(rides!, ride => ride.Id == rideId).AngelegtVonUserName);
@@ -293,7 +295,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     }
 
     [MariaDbFact]
-    public async Task VehicleMovedToAnotherInitiativeKeepsItsMaintenanceAndDamages()
+    public async Task VehicleMovedToAnotherInitiativeKeepsItsMaintenanceDamagesAndBlockedPeriods()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
@@ -309,6 +311,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             {
                 db.Wartungen.Add(new Wartungen { Fahrzeug = item, InitiativeId = api.Data.InitiativeA, Ort = "Testwerkstatt", LetzterTermin = new DateTime(2026, 5, 1) });
                 db.Schaeden.Add(new Schaden { Fahrzeug = item, InitiativeId = api.Data.InitiativeA, Beschreibung = "Testschaden", Status = "Offen", Enstanden_Am = new DateTime(2026, 5, 1) });
+                db.Sperrzeiten.Add(new Sperrzeit { Fahrzeug = item, InitiativeId = api.Data.InitiativeA, Grund = "Testwerkstatt", Von = new DateTime(2026, 5, 1), Bis = new DateTime(2026, 5, 2) });
             }
 
             await db.SaveChangesAsync();
@@ -321,10 +324,13 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         await ApiAssert.StatusAsync(HttpStatusCode.OK, moved);
         Assert.Single((await dispatcher.GetFromJsonAsync<WartungDto[]>($"/api/v1/vehicles/{vehicleId}/maintenance"))!);
         Assert.Single((await dispatcher.GetFromJsonAsync<SchadenDto[]>($"/api/v1/vehicles/{vehicleId}/damages"))!);
+        Assert.Single((await dispatcher.GetFromJsonAsync<SperrzeitDto[]>("/api/v1/blocked-periods"))!, item => item.FahrzeugId == vehicleId);
         // The records of the other vehicles stay where they are.
         Assert.Equal([api.Data.InitiativeA], await api.WithDbAsync(db => db.Wartungen
             .Where(item => item.FahrzeugId == api.Data.VehicleA).Select(item => item.InitiativeId).Distinct().ToListAsync()));
         Assert.Equal([api.Data.InitiativeA], await api.WithDbAsync(db => db.Schaeden
+            .Where(item => item.FahrzeugId == api.Data.VehicleA).Select(item => item.InitiativeId).Distinct().ToListAsync()));
+        Assert.Equal([api.Data.InitiativeA], await api.WithDbAsync(db => db.Sperrzeiten
             .Where(item => item.FahrzeugId == api.Data.VehicleA).Select(item => item.InitiativeId).Distinct().ToListAsync()));
     }
 
@@ -400,16 +406,16 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
             new { InitiativeId = ownAccount ? api.Data.InitiativeB : api.Data.InitiativeA });
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
-        using var response = await client.GetAsync("/api/v1/rides");
+        using var response = await client.GetAsync(SeededRides);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
     }
 
     [MariaDbFact]
-    public async Task AccountOfADeletedInitiativeHasToLogInAgain()
+    public async Task AdminOfADeletedInitiativeHasToLogInAgain()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var initiativeId = await api.AddDeletableInitiativeAsync();
-        var (id, email) = await api.CreateExtraAccountAsync();
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
         await MoveAccountAsync(id, initiativeId);
         using var formerLogin = await api.LoginAsync(email, SeededApiFixture.Password);
 
@@ -420,6 +426,61 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         using var newLogin = await api.LoginAsync(email, SeededApiFixture.Password);
         using var profile = await newLogin.GetAsync("/api/v1/users/me");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, profile);
+    }
+
+    [MariaDbTheory]
+    [InlineData(1, "Dieser Initiative ist noch 1 Konto ohne Admin-Rolle zugeordnet.")]
+    [InlineData(2, "Dieser Initiative sind noch 2 Konten ohne Admin-Rolle zugeordnet.")]
+    public async Task InitiativeWithAccountsIsNotDeleted(int accounts, string reason)
+    {
+        // Somewhere else, these people would see the data of others.
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await api.AddDeletableInitiativeAsync();
+        var ids = new List<int>();
+        foreach (var role in new[] { AuthUtils.AdminRole, AuthUtils.GastRole, AuthUtils.FahrerRole }.Take(accounts + 1))
+        {
+            var (id, _) = await api.CreateExtraAccountAsync(role);
+            await MoveAccountAsync(id, initiativeId);
+            ids.Add(id);
+        }
+
+        var preview = await admin.GetFromJsonAsync<InitiativeDeletePreviewDto>($"/api/v1/admin/initiatives/{initiativeId}/delete-preview");
+        using var refused = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, refused);
+        Assert.StartsWith(reason, await refused.Content.ReadFromJsonAsync<string>());
+        Assert.False(preview!.CanDelete);
+        Assert.StartsWith(reason, preview.Reason);
+        Assert.Equal(accounts + 1, await api.WithDbAsync(db => db.Benutzer.CountAsync(user => ids.Contains(user.Id) && user.InitiativeId == initiativeId)));
+
+        foreach (var id in ids.Skip(1))
+            await MoveAccountAsync(id, api.Data.InitiativeA);
+        preview = await admin.GetFromJsonAsync<InitiativeDeletePreviewDto>($"/api/v1/admin/initiatives/{initiativeId}/delete-preview");
+        using var deleted = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+
+        Assert.True(preview!.CanDelete);
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
+    }
+
+    [MariaDbFact]
+    public async Task AccountAssignedWhileItsInitiativeIsDeletedIsNotMovedAlong()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await api.AddDeletableInitiativeAsync();
+        var (id, _) = await api.CreateExtraAccountAsync();
+
+        using var response = await api.WithDbAsync(async db =>
+        {
+            await using var assignment = await db.Database.BeginTransactionAsync();
+            await db.Benutzer.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, initiativeId));
+            var deletion = admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+            await Task.WhenAny(deletion, Task.Delay(500));
+            await assignment.CommitAsync();
+            return await deletion;
+        });
+
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, response);
+        Assert.Equal(initiativeId, await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.InitiativeId).SingleAsync()));
     }
 
     [MariaDbFact]

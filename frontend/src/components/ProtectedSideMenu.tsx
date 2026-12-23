@@ -5,6 +5,7 @@ import {
   Mail,
   LogOut,
   MapPin,
+  MapPinned,
   Settings,
   ScrollText,
   UserRound,
@@ -34,6 +35,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
   const {
     canManageInitiatives,
     canManageRoleAssignments,
+    canManageTargetAddresses,
     canViewRentalRequests,
     isAdmin,
     isFahrer,
@@ -50,6 +52,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
     { icon: UserRound, label: 'Fahrerinfos', path: '/fahrerinfos', visible: !isFahrer && !isGast },
     { icon: Bus, label: 'Fahrzeuginfos', path: '/fahrzeuginfos', visible: !isGast },
     { icon: UserRoundPlus, label: 'Fahrgastinfos', path: '/fahrgastinfos', visible: !isFahrer && !isGast },
+    { icon: MapPinned, label: 'Zieladressen', path: '/zieladressen', visible: canManageTargetAddresses },
     { icon: MapPin, label: 'Initiativen', path: '/initiativen', visible: canManageInitiatives },
     { icon: Settings, label: 'Rollenverteilung', path: '/rollenverteilung', visible: canManageRoleAssignments },
     { icon: Bell, label: 'Benachrichtigungen', path: '/admin/benachrichtigungen', visible: isAdmin },

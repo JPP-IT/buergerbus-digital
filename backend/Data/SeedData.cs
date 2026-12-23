@@ -22,6 +22,11 @@ public static class SeedData
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger("SeedAdminUser");
 
+        // Before waiting for the database, so an example value shows at once.
+        var seedEmail = ReadSeedValue(scope.ServiceProvider, "SEED_ADMIN_EMAIL", "admin@example.com");
+        var seedPassword = ReadSeedValue(scope.ServiceProvider, "SEED_ADMIN_PASSWORD", "Admin123!");
+        var seedInitiativeName = ReadSeedValue(scope.ServiceProvider, "SEED_INITIATIVE_NAME", "Default");
+
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<Benutzer>>();
 
@@ -54,18 +59,6 @@ public static class SeedData
                 delayMs = Math.Min(delayMs * 2, 10_000);
             }
         }
-
-        var email = Environment.GetEnvironmentVariable("SEED_ADMIN_EMAIL")
-                    ?? "admin@example.com";
-
-        var password = Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD")
-                       ?? "Admin123!";
-
-        var initiativeName = Environment.GetEnvironmentVariable("SEED_INITIATIVE_NAME")
-                             ?? "Default";
-
-        var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
-        ValidateProductionSeedConfiguration(env, email, password, initiativeName);
 
         var now = DateTime.UtcNow;
 
@@ -110,7 +103,7 @@ public static class SeedData
         {
             initiative = new Initiativen
             {
-                Name = initiativeName,
+                Name = Require(seedInitiativeName, "SEED_INITIATIVE_NAME"),
                 AngelegtAm = DateTime.UtcNow,
             };
 
@@ -129,6 +122,8 @@ public static class SeedData
             return;
         }
 
+        var email = Require(seedEmail, "SEED_ADMIN_EMAIL");
+        var password = Require(seedPassword, "SEED_ADMIN_PASSWORD");
         var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
         var user = await db.Benutzer
             .Include(u => u.BenutzerRollen)
@@ -167,8 +162,8 @@ public static class SeedData
                 metadata: new { username = user.Nutzername, role = adminRole.Rollenname });
 
             logger.LogInformation(
-                "Seed-Admin-Benutzer {Email} wurde erstellt (InitiativeId={InitiativeId}).",
-                email,
+                "Seed: Admin-Konto {UserId} wurde erstellt (InitiativeId={InitiativeId}).",
+                user.Id,
                 user.InitiativeId
             );
         }
@@ -183,8 +178,8 @@ public static class SeedData
                 metadata: new { username = user.Nutzername, previousRoles, roles = previousRoles.Append(adminRole.Rollenname).Order() });
 
             logger.LogInformation(
-                "Seed: Benutzer {Email} wurde Rolle {RoleName} zugeordnet.",
-                user.Email,
+                "Seed: Konto {UserId} wurde Rolle {RoleName} zugeordnet.",
+                user.Id,
                 adminRole.Rollenname
             );
         }
@@ -268,34 +263,22 @@ public static class SeedData
         await db.SaveChangesAsync();
     }
 
-    private static void ValidateProductionSeedConfiguration(
-        IWebHostEnvironment env,
-        string seedAdminEmail,
-        string seedAdminPassword,
-        string seedInitiativeName)
+    // The seed values count only until there is an initiative and an admin. Development has values of its own;
+    // everywhere else a missing value stops the start as soon as it is needed.
+    private static string? ReadSeedValue(IServiceProvider services, string key, string developmentValue)
     {
-        if (!env.IsProduction())
-        {
-            return;
-        }
+        var value = services.GetRequiredService<IConfiguration>()[key];
+        if (services.GetRequiredService<IWebHostEnvironment>().IsDevelopment())
+            return value ?? developmentValue;
 
-        if (string.IsNullOrWhiteSpace(seedAdminEmail)
-            || string.IsNullOrWhiteSpace(seedAdminPassword)
-            || string.Equals(seedAdminPassword, "Admin123!", StringComparison.Ordinal)
-            || ContainsChangeMe(seedAdminEmail)
-            || ContainsChangeMe(seedAdminPassword)
-            || ContainsChangeMe(seedInitiativeName))
-        {
-            throw new SeedConfigurationException(
-                "Production requires real SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD and SEED_INITIATIVE_NAME values."
-            );
-        }
+        if (ExampleValues.Contains(value))
+            throw new SeedConfigurationException($"{key} is an example value from a template. Outside Development it needs an own value.");
+
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    private static bool ContainsChangeMe(string? value)
-    {
-        return value?.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) == true;
-    }
+    private static string Require(string? value, string key)
+        => value ?? throw new SeedConfigurationException($"{key} is missing. The first start needs it to create the initiative and the admin.");
 }
 
 public sealed class SeedConfigurationException : InvalidOperationException

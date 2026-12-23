@@ -215,6 +215,11 @@ public static partial class FahrtenEndpoints
                 return (null, refusal);
             }
 
+            if (!isNew)
+            {
+                await FollowRentalAsync(db, ride);
+            }
+
             await db.SaveChangesAsync();
             var userId = AuthUtils.GetUserId(httpContext.User);
             if (isNew)
@@ -329,8 +334,8 @@ public static partial class FahrtenEndpoints
             int? regularId = regular is { Id: > 0 } ? regular.Id : null;
             passenger.FahrgastId = regularId;
             passenger.Fahrgast = regular;
-            passenger.Vorname = regular?.Vorname ?? request.Vorname.Trim();
-            passenger.Nachname = regular?.Nachname ?? request.Nachname.Trim();
+            passenger.Vorname = regular?.Vorname ?? request.Vorname?.Trim() ?? string.Empty;
+            passenger.Nachname = regular?.Nachname ?? request.Nachname?.Trim() ?? string.Empty;
             passenger.Adresse = regular?.Adresse ?? (string.IsNullOrWhiteSpace(request.Adresse) ? null : request.Adresse.Trim());
             passenger.IstTemporaer = regular is null;
             passenger.AlsStammgastGespeichert = isSameRegular ? passenger.AlsStammgastGespeichert : regular is not null && !request.FahrgastId.HasValue;
@@ -347,8 +352,8 @@ public static partial class FahrtenEndpoints
         passenger.Hinweise = notes;
         passenger.HatBegleitperson = request.HatBegleitperson;
         passenger.Hilfsmittel = string.IsNullOrWhiteSpace(request.Hilfsmittel) ? null : request.Hilfsmittel.Trim();
-        segment.Abholadresse = request.Abholadresse.Trim();
-        segment.Zieladresse = request.Zieladresse.Trim();
+        segment.Abholadresse = request.Abholadresse?.Trim() ?? string.Empty;
+        segment.Zieladresse = request.Zieladresse?.Trim() ?? string.Empty;
         segment.Startzeit = request.Startzeit;
         segment.Terminzeit = request.Terminzeit;
         segment.Endzeit = request.Endzeit;
@@ -430,7 +435,7 @@ public static partial class FahrtenEndpoints
     {
         Vorname = request.Vorname.Trim(),
         Nachname = request.Nachname.Trim(),
-        Adresse = (string.IsNullOrWhiteSpace(request.Adresse) ? request.Abholadresse : request.Adresse).Trim(),
+        Adresse = (string.IsNullOrWhiteSpace(request.Adresse) ? request.Abholadresse : request.Adresse)?.Trim() ?? string.Empty,
         Telefonnummer = phone,
         Festnetznummer = landline,
         Handynummer = mobile,

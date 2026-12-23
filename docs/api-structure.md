@@ -13,13 +13,30 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Dienstzeiten | `/api/v1/drivers/{driverId}/duty-times`, `/api/v1/duty-times/{id}` | `DienstzeitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
+| Sperrzeiten | `/api/v1/blocked-periods`, `/api/v1/blocked-periods/{id}`, `/api/v1/vehicles/{fahrzeugId}/blocked-periods` | `FahrtenEndpoints.BlockedPeriods.cs` | lesen Admin/Disponent, Fahrer ohne Grund; eintragen, ändern und löschen Admin/Disponent |
 | Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/drivers/{driverId}`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
+| Zieladressen | `/api/v1/target-addresses`, `/api/v1/target-addresses/{id}` | `ZieladresseEndpoints.cs` | Admin/Disponent; die Initiative wählt nur ein Admin |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
 | Rundmails | `/api/v1/admin/broadcast-emails` | `AdminNotificationEndpoints.cs` | AdminOnly |
 | Administration | `/api/v1/admin/audit-logs`, `/api/v1/admin/settings`, `/api/v1/admin/pages`, `/api/v1/admin/footer-links`, `/api/v1/admin/cleanup/temporary-participants` | jeweilige `Admin*Endpoints.cs` | AdminOnly |
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
+
+## Zeitraum des Kalenders (F10)
+
+Der Kalender lädt nur die Tage, die er zeigt. Wie viel der Server liest und antwortet, hängt deshalb nicht davon ab, wie viele Fahrten eine Initiative schon hatte.
+
+| Aufruf | Zeitraum |
+| --- | --- |
+| `GET /api/v1/rides?from=2027-03-01&to=2027-04-11` | `from` und `to` sind Pflicht |
+| `GET /api/v1/vehicles/occupancy?from=2027-03-01&to=2027-04-11` | `from` ist Pflicht, ohne `to` kommt alles ab diesem Tag |
+
+- `from` und `to` sind Kalendertage (`JJJJ-MM-TT`), beide gehören dazu. Der Zeitraum ist höchstens 366 Tage lang. Fehlt er, ist er zu lang oder endet er vor dem Beginn, antwortet der Server mit `400`.
+- Eine Vermietung über mehrere Tage kommt, sobald einer ihrer Tage im Zeitraum liegt. Jede andere Fahrt gehört zu dem Tag, an dem sie beginnt, auch wenn sie nach Mitternacht endet.
+- Die Belegung enthält jede Zeit, die in den Zeitraum hineinreicht, auch die einer Fahrt vom Vorabend und eine Sperrzeit.
+- Einen Aufruf ohne Zeitraum gibt es nicht. Wer Fahrten auswerten will, braucht dafür einen eigenen Endpunkt, der zählt statt alles zu laden.
+- Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`).
 
 ## Fahrgäste einer Fahrt
 
@@ -32,6 +49,7 @@ Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort
 | `DELETE /api/v1/participants/{id}` | Fahrgast entfernen, außer dem letzten einer veröffentlichten Fahrt |
 | `PUT /api/v1/rides/{id}` | Fahrt mit allen Fahrgästen speichern |
 
+- Eine Fahrt hat höchstens 50 Fahrgäste, auch als Entwurf und an jedem Termin einer Serie, sonst antwortet der Server mit `400`. Ältere Fahrten mit mehr Fahrgästen lassen sich weiter lesen und ändern, nur nicht vergrößern.
 - Beim Speichern der ganzen Fahrt gehört zu jedem vorhandenen Fahrgast seine `id`. Ohne `id` ist er neu, und wer in der Liste fehlt, wird entfernt. Haken und Reihenfolge bleiben, wenn sie nicht in der Anfrage stehen.
 - Sitzt unter derselben `id` danach jemand anderes, ist der Haken weg. Eine Korrektur am Vor- oder Nachnamen behält ihn. Wird ein Stammgast gewählt, behält er ihn nur, wenn der ganze Name gleich ist.
 - Telefonnummer, Abholzeit, Termin- bzw. Ankunftszeit (`terminzeit`), Ausstiegszeit, `rueckfahrt`, `hatBegleitperson` und `hilfsmittel` immer mitsenden, leer heißt gelöscht. Ohne `rueckfahrt` entfällt also eine gespeicherte Rückfahrt. `adresse` ist nur die Anschrift für einen neuen Stammgast.
@@ -60,9 +78,47 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 - `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
 - `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
 
-Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Ist der Fahrer in der Zeit abwesend, steht das ebenfalls dort, mit `art` „Abwesenheit“ und ohne `fahrtId`, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung prüft bisher nur Abwesenheiten, das Eintragen als Fahrer prüft nichts davon.
+Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Ohne `fahrtId` stehen darin auch eine Sperrzeit des Fahrzeugs mit `art` „Sperrzeit“, siehe [Sperrzeiten](#sperrzeiten), und eine Abwesenheit des Fahrers mit `art` „Abwesenheit“, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung prüft bisher nur Abwesenheiten, das Eintragen als Fahrer prüft nichts davon.
 
 `tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
+
+## Pflichtangaben und Höchstlängen
+
+Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `400` und einem Satz ab, den die Oberfläche anzeigt. Die Grenzen stehen in `InputRules`, für die Eingabefelder in `frontend/src/config/inputLimits.ts`. Beim Ändern gelten sie nur für geänderte Angaben: Ältere Einträge mit längeren Texten lassen sich weiter speichern.
+
+### Fahrten, Stammgäste, Zieladressen und Fahrzeuge
+
+| Angabe | Pflicht | Datum |
+| --- | --- | --- |
+| Fahrt als Entwurf | Titel und Datum | 2020 bis 2100, auch alle Zeiten der Fahrgäste |
+| veröffentlichte Fahrt | zusätzlich Fahrttyp, Abfahrt, Ziel, Fahrzeug und mindestens ein Fahrgast mit Vorname, Nachname, Abhol- und Zieladresse | wie beim Entwurf |
+| Vermietung | Titel, Datum, Beginn und Fahrzeug, keine Fahrgäste | wie beim Entwurf |
+| Serie | wie die Fahrt, dazu die Regel | alle Termine 2020 bis 2100 |
+| Stammgast | Vorname und Nachname, die Adresse darf fehlen | |
+| Zieladresse | Bezeichnung und Adresse, bei Admins auch die Initiative | |
+| Fahrzeug | Kennzeichen, Bezeichnung, 1 bis 8 Plätze, Betriebsaufnahme, Initiative | Betriebsaufnahme 1990 bis 2100 |
+| Wartung | letzter Termin und Ort | 2020 bis 2100 |
+| Schaden | Beschreibung, Status und wann er entstanden ist | 2020 bis 2100 |
+| Sperrzeit | Beginn, Ende und Grund | 2020 bis 2100 |
+
+- Einzeilige Texte wie Namen, Adressen, Telefonnummern, Titel und Ziel haben höchstens 200 Zeichen. Bemerkungen, Hinweise, der Grund einer Wartung und die Beschreibung eines Schadens haben höchstens 1000, das Hilfsmittel und der Grund einer Sperrzeit 200 und die Tour 60.
+- An einer Fahrt mit älterem Datum lassen sich auch die Zeiten dieses Tages noch ändern.
+
+### Verwaltung
+
+| Bereich | Pflichtangaben | Höchstens Zeichen |
+| --- | --- | --- |
+| Konto anlegen | Name, E-Mail, Rolle, Initiative | Name 100, E-Mail 254 |
+| Profil ändern | Benutzername | Benutzername 100; Bemerkung 1000; Postleitzahl, Telefonnummer und Führerscheinklasse 50; Vorname, Nachname, Straße und Ort 200 |
+| Mitteilung auf der Startseite | Titel, Nachricht; Zielgruppe und Priorität nur mit bekanntem Wert | Titel 150, Nachricht 4000 |
+| Rundmail | Betreff, Nachricht, Typ | Betreff 150, Nachricht 4000, Typ 50 |
+| Mailvorlage | alles außer dem Abschluss | Betreff 250, jeder andere Text 4000 |
+| Seite | Slug, Titel, Inhalt | Slug und Titel 200, Inhalt 100000 |
+| Footer-Link | Label, Link-Typ, dazu die interne Seite oder die externe URL | Label 200, externe URL 2000 |
+
+Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammern. Eine Testmail nennt ihre Adresse im Anfragetext, nicht in der Aufrufadresse.
+
+Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle Rollen. Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
 
 ## Mehrere Personen gleichzeitig (F13)
 
@@ -81,9 +137,10 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Ein Haken erhöht den Stand der Fahrt nicht, damit Fahrer die Planung nicht stören. Nur wer einen Haken entfernen würde, den er nicht gesehen hat, wird abgelehnt.
 - Bei einer Serie zählt zusätzlich der Stand aller Termine, die geändert oder gelöscht werden. Der Hinweis nennt diese Termine.
 - Zwei Fahrer übernehmen dieselbe Fahrt: Der erste bekommt sie, der zweite einen Hinweis. Wer die Fahrt schon hat, bekommt noch einmal dieselbe Antwort.
-- Wird ein Fahrzeug, ein Fahrerkonto oder ein Stammgast gelöscht, zählt das als Änderung jeder betroffenen Fahrt. Verliert eine Fahrt dabei ihren Fahrer, ist sie wieder offen. Fahrten einer anderen Initiative, aus der das Fahrzeug oder der Stammgast stammt, bekommen den neuen Stand, aber keinen Eintrag im Verlauf.
-- Ohne neuen Stand bleiben: die nächtliche Anonymisierung (ältere Formulare lehnt der Server hier am Fahrgast ab) und das Löschen einer ganzen Initiative.
-- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
+- Wird ein Fahrzeug, ein Fahrerkonto oder ein Stammgast gelöscht, zählt das als Änderung jeder betroffenen Fahrt. Verliert eine Fahrt dabei ihren Fahrer, ist sie wieder offen. Das gilt auch für Fahrten einer anderen Initiative, aus der das Fahrzeug oder der Stammgast stammt. Ihr Eintrag im Protokoll gehört zur Initiative der Fahrt.
+- Das Löschen eines Stammgasts steht immer auch selbst im Änderungsprotokoll (`Deleted`, `Passenger`), mit seiner Nummer und ohne Namen, auch wenn er in keiner Fahrt war.
+- Ohne neuen Stand bleibt die nächtliche Anonymisierung. Ältere Formulare lehnt der Server hier am Fahrgast ab.
+- Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer einen Fahrer einplant, sperrt vor der Serie dessen Konto gegen Änderungen, damit es nicht gleichzeitig die Initiative wechselt. Wer ein Konto löscht, sperrt nach den Fahrten Benutzer und Fahrer. Sonst können zwei Anfragen aufeinander warten.
 
 **Verlauf.** `GET /api/v1/rides/{id}/history` zeigt Admins und Disponenten die letzten 200 Änderungen, neueste zuerst: `zeitpunkt`, `person`, `art` (`Angelegt`, `Geaendert`) und je Angabe `feld`, `alt`, `neu` und `fahrgast`. Mit `?since=<version>` kommt nur, was seit diesem Stand geschehen ist. `geaendertAm` und `geaendertVon` an der Fahrt nennen die letzte Änderung ohne Haken.
 
@@ -107,17 +164,37 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 | `POST /api/v1/rental-requests/{id}/accept` | annehmen, legt die Vermietung im Kalender an |
 | `POST /api/v1/rental-requests/{id}/reject` | ablehnen |
 
-- Pflicht sind `fahrzeugId`, `von`, `bis`, `zweck`, `personenzahl` (1 bis 100), `mieter` und `telefon`. `ansprechperson` und `bemerkung` sind freiwillig. Die Antwort geht an die E-Mail-Adresse des Kontos.
+- Pflicht sind `fahrzeugId`, `von`, `bis`, `zweck`, `personenzahl` (1 bis 100), `mieter` und `telefon`. `ansprechperson` und `bemerkung` sind freiwillig. Die Bemerkung hat höchstens 600 Zeichen, weil sie mit Zweck, Personenzahl und Kontakt zur Bemerkung der Vermietung wird. Die Antwort geht an die E-Mail-Adresse des Kontos.
 - **Freie Zeiten:** Der Gast gibt den genauen Zeitraum mit Uhrzeit an. Ist das Fahrzeug darin eingeplant, antwortet der Server mit `409` und nennt die belegten Zeiten. Der Rest des Tages bleibt frei. Grundlage ist dieselbe Belegung wie im Kalender. Zeiträume sind halboffen: Eine Miete darf beginnen, wenn die vorige Fahrt endet.
-- Gesperrt ist das Fahrzeug erst mit dem Annehmen, genau für den angenommenen Zeitraum. Offene Anfragen belegen es nicht, sonst könnte jeder Gast ohne Freigabe Zeiten sperren. Mehrere Gäste können dieselbe Zeit anfragen, die Disposition wählt aus.
+- Belegt ist das Fahrzeug erst mit dem Annehmen, genau für den angenommenen Zeitraum. Offene Anfragen belegen es nicht, sonst könnte jeder Gast ohne Freigabe Zeiten sperren. Mehrere Gäste können dieselbe Zeit anfragen, die Disposition wählt aus.
 - Der Beginn liegt in der Zukunft und höchstens zwei Jahre voraus. Je Konto sind höchstens zehn Anfragen offen, dieselbe nur einmal.
 - **Annehmen:** Vermietung und Entscheidung werden zusammen gespeichert oder gar nicht. Es gelten die Prüfungen einer Fahrt, also auch der Hinweis auf Überschneidungen mit `409` und `?confirmOverlaps=true`. Mit `fahrzeugId`, `von` und `bis` ändert die Disposition Fahrzeug und Zeitraum, ohne sie gilt, was der Gast angefragt hat. Geprüft wird der geänderte Zeitraum. Er steht danach an der Anfrage, und die Mail an den Gast nennt auch den angefragten. Mieter wird der Titel, Zweck, Personenzahl und Kontakt stehen in den Bemerkungen.
 - Entschieden wird einmal. Kommt eine zweite Entscheidung, antwortet der Server mit `409`.
-- Wird die Vermietung später gelöscht, bleibt die Anfrage angenommen und `fahrtId` ist leer. Wird das Fahrzeug gelöscht, bleibt die Anfrage ohne Fahrzeug stehen.
+- **Spätere Änderungen im Kalender:** Die angenommene Anfrage übernimmt Zeitraum und Fahrzeug der Vermietung, sobald die Disposition sie im Kalender ändert. Gast und Disposition sehen also den neuen Stand. Wird die Vermietung vor ihrem Ende gelöscht, zum Entwurf oder zu einer anderen Fahrt, ist der Status `Entfallen`, und die Anfrage behält, was zuletzt geplant war. Aus einem Entwurf lässt sie sich wieder einplanen, dann ist die Anfrage wieder `Angenommen`. Eine Vermietung, die schon vorbei ist, darf aus dem Kalender gelöscht werden, die Anfrage bleibt `Angenommen`. Der Gast bekommt zu späteren Änderungen keine Mail, die Disposition gibt selbst Bescheid.
+- Wird die Vermietung gelöscht, ist `fahrtId` leer. Wird das Fahrzeug gelöscht, bleibt die Anfrage ohne Fahrzeug stehen.
 - **E-Mails:** Über eine neue Anfrage bekommen alle aktiven Disponenten der Initiative eine Mail, ohne Zweck und Kontaktdaten. Gibt es keine, geht sie an die Admins. Der Gast bekommt eine Mail zur Entscheidung, mit `antwort`, wenn eine angegeben ist. Die Vorlagen heißen `RentalRequestReceived`, `RentalRequestAccepted` und `RentalRequestRejected`.
 - Im Änderungsprotokoll stehen nur Nummern und der Zeitraum, keine Namen, kein Zweck und keine Kontaktdaten.
 
 Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
+
+## Sperrzeiten
+
+In einer Sperrzeit steht ein Fahrzeug nicht zur Verfügung, zum Beispiel wegen der Werkstatt (F19).
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `GET /api/v1/blocked-periods` | alle Sperrzeiten der Initiative nach Beginn, auch vergangene |
+| `POST /api/v1/vehicles/{fahrzeugId}/blocked-periods` | Sperrzeit eintragen |
+| `PUT /api/v1/blocked-periods/{id}` | Zeitraum und Grund ändern |
+| `DELETE /api/v1/blocked-periods/{id}` | Sperrzeit löschen |
+
+- Pflicht sind `von`, `bis` und `grund` (höchstens 200 Zeichen). Zeiten sind Uhrzeiten in Deutschland wie bei den Fahrten. Ganze Tage enden um 00:00 Uhr des Folgetags. Ein Beginn in der Vergangenheit ist erlaubt, damit sich eine Sperrzeit nachtragen lässt.
+- **Hinweis beim Sperren:** Ist das Fahrzeug in diesem Zeitraum schon eingeplant, antwortet der Server mit `409` und nennt die Fahrten und Vermietungen in `ueberschneidungen`, wie bei einer Überschneidung (F09). Mit `?confirmOverlaps=true` speichert er trotzdem. Die Fahrten bleiben, wie sie sind. Entwürfe, stornierte Fahrten und Fahrten, die schon vorbei sind, zählen nicht. Wer nur den Grund ändert, wird nicht noch einmal gefragt.
+- **Hinweis beim Planen:** Eine Sperrzeit verhindert keine Fahrt. Fahrten, Serien, Fahrzeugzuweisung und das Annehmen einer Mietanfrage nennen sie als Hinweis und lassen sich bestätigen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die Sperrzeit endet.
+- **Gäste:** Eine Sperrzeit steht in `/api/v1/vehicles/occupancy` wie eine Fahrt, nur mit Fahrzeug, Beginn und Ende. Eine Mietanfrage in dieser Zeit lehnt der Server ab wie bei einem belegten Fahrzeug.
+- Sperrzeiten eines Fahrzeugs dürfen sich überschneiden. Denselben Zeitraum gibt es nur einmal, ein zweites Eintragen lehnt der Server mit `409` ab.
+- Eine Sperrzeit wird mit ihrem Fahrzeug gelöscht und wechselt mit ihm die Initiative.
+- Im Änderungsprotokoll stehen Fahrzeug und Zeitraum (`BlockedPeriod`), nicht der Grund.
 
 ## Fahrerliste
 

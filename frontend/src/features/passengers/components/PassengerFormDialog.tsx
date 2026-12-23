@@ -4,6 +4,7 @@ import type { FahrgastFormData } from '../../../types/Fahrgast'
 import type { Initiative } from '../../../types/Initiative'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
 import { ui } from '../../../design/ui'
+import { NO_AUTOFILL } from '../../../utils/autofill'
 
 type PassengerFormDialogProps = {
   error: string
@@ -11,6 +12,7 @@ type PassengerFormDialogProps = {
   initiatives: Initiative[]
   initiativesError?: string
   isAdmin: boolean
+  isSaving: boolean
   nonAdminInitiativeName: string
   submitLabel: string
   title: string
@@ -27,6 +29,7 @@ export function PassengerFormDialog({
   initiatives,
   initiativesError = '',
   isAdmin,
+  isSaving,
   nonAdminInitiativeName,
   submitLabel,
   title,
@@ -39,7 +42,9 @@ export function PassengerFormDialog({
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose)
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSubmit()
+    if (!isSaving) {
+      onSubmit()
+    }
   }
 
   return (
@@ -68,12 +73,6 @@ export function PassengerFormDialog({
 
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
           <div className="grid min-h-0 grid-cols-1 gap-4 overflow-y-auto px-4 py-5 sm:grid-cols-2 sm:px-6">
-            {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:col-span-2">
-                {error}
-              </p>
-            ) : null}
-
             {initiativesError && isAdmin ? (
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:col-span-2">
                 {initiativesError}
@@ -85,6 +84,7 @@ export function PassengerFormDialog({
               <input
                 type="text"
                 required
+                autoComplete={NO_AUTOFILL}
                 value={form.vorname ?? ''}
                 onChange={(event) => onFieldChange('vorname', event.target.value)}
                 className={ui.field}
@@ -96,6 +96,7 @@ export function PassengerFormDialog({
               <input
                 type="text"
                 required
+                autoComplete={NO_AUTOFILL}
                 value={form.nachname ?? ''}
                 onChange={(event) => onFieldChange('nachname', event.target.value)}
                 className={ui.field}
@@ -106,6 +107,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Adresse</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.adresse ?? ''}
                 onChange={(event) => onFieldChange('adresse', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -116,6 +118,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</label>
               <input
                 type="email"
+                autoComplete={NO_AUTOFILL}
                 value={form.email ?? ''}
                 onChange={(event) => onFieldChange('email', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -126,6 +129,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Telefonnummer</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.telefonnummer ?? ''}
                 onChange={(event) => onFieldChange('telefonnummer', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -136,6 +140,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Festnetznummer</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.festnetznummer ?? ''}
                 onChange={(event) => onFieldChange('festnetznummer', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -146,6 +151,7 @@ export function PassengerFormDialog({
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Handynummer</label>
               <input
                 type="text"
+                autoComplete={NO_AUTOFILL}
                 value={form.handynummer ?? ''}
                 onChange={(event) => onFieldChange('handynummer', event.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm sm:py-2"
@@ -227,17 +233,26 @@ export function PassengerFormDialog({
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex-row sm:justify-end sm:px-6 sm:pb-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className={ui.secondaryButton}
-            >
-              Abbrechen
-            </button>
-            <button type="submit" className={`${ui.primaryButton} ${submitClassName}`}>
-              {submitLabel}
-            </button>
+          {/* The message is next to the button, because the fields are scrolled. */}
+          <div className="max-h-[60dvh] shrink-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6 sm:pb-4">
+            {error ? (
+              <p role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className={ui.secondaryButton}
+              >
+                Abbrechen
+              </button>
+              {/* While saving only marked, so that the focus stays on it. */}
+              <button type="submit" aria-disabled={isSaving || undefined} className={`${ui.primaryButton} ${submitClassName} aria-disabled:opacity-60`}>
+                {isSaving ? 'Speichern...' : submitLabel}
+              </button>
+            </div>
           </div>
         </form>
       </section>

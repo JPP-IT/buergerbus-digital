@@ -38,7 +38,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     {
         var driver = await api.ClientAsync(TestAccounts.FahrerA);
 
-        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var rides = await driver.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(TestData.FirstDay, TestData.LastDay));
 
         Assert.NotNull(rides);
         Assert.Contains(rides, ride => ride.Id == api.Data.RideA1);
@@ -52,7 +52,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
         var guest = await api.ClientAsync(TestAccounts.GastA);
 
         // The same answer for ids that do not exist, otherwise guests could count rides and passengers.
-        foreach (var path in new[] { "/api/v1/rides", $"/api/v1/rides/{api.Data.RideA1}", "/api/v1/rides/999999" })
+        foreach (var path in new[] { CalendarPaths.Rides(TestData.FirstDay), $"/api/v1/rides/{api.Data.RideA1}", "/api/v1/rides/999999" })
         {
             using var response = await guest.GetAsync(path);
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -68,13 +68,27 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     public async Task NobodyReadsAnotherProfileThroughTheOwnOne(string accountKey)
     {
         var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
-        var (id, email) = await api.CreateExtraAccountAsync();
+        var (id, _) = await api.CreateExtraAccountAsync();
 
         using var byId = await client.GetAsync($"/api/v1/users/me?userId={id}");
-        var byEmail = await client.GetFromJsonAsync<UserProfileDto>($"/api/v1/users/me?email={email}");
 
         Assert.Equal(HttpStatusCode.Forbidden, byId.StatusCode);
-        Assert.NotEqual(id, byEmail!.Id);
+    }
+
+    // What stands in the address of a request ends up in logs, so people are not looked up by their e-mail address there.
+    [MariaDbTheory]
+    [InlineData("admin.a")]
+    [InlineData("fahrer.a")]
+    [InlineData("gast.a")]
+    public async Task TheOwnProfileIsNotFoundByAnEmailAddress(string accountKey)
+    {
+        var account = TestAccounts.ByKey(accountKey);
+        var client = await api.ClientAsync(account);
+        var (_, email) = await api.CreateExtraAccountAsync();
+
+        var profile = await client.GetFromJsonAsync<UserProfileDto>($"/api/v1/users/me?email={email}");
+
+        Assert.Equal(account.Email, profile!.Email);
     }
 
     [MariaDbTheory]

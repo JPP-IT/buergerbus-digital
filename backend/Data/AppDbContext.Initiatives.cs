@@ -16,7 +16,8 @@ public partial class AppDbContext
     internal const string InitiativeFilter = "Initiative";
     private const string InitiativeColumn = "InitiativeId";
 
-    private bool IsLimited => initiativeScope?.IsLimited ?? false;
+    private bool worksAcrossInitiatives;
+    private bool IsLimited => !worksAcrossInitiatives && (initiativeScope?.IsLimited ?? false);
     private int OwnInitiativeId => initiativeScope?.InitiativeId ?? 0;
 
     private void AddInitiativeFilters(ModelBuilder modelBuilder)
@@ -75,6 +76,23 @@ public partial class AppDbContext
             var initiative = entry.Property(InitiativeColumn);
             if (IsOtherInitiative(initiative.CurrentValue) || IsOtherInitiative(initiative.OriginalValue))
                 throw new InvalidOperationException($"{entry.Metadata.ClrType.Name} gehört zu einer anderen Initiative.");
+        }
+    }
+
+    /// <summary>
+    /// Hebt die Grenze auf, solange die Aktion läuft. Nur für Folgen, die eine Änderung in Fahrten anderer
+    /// Initiativen hat, zum Beispiel wenn dort ein gelöschtes Fahrzeug eingeplant war.
+    /// </summary>
+    internal async Task AcrossInitiativesAsync(Func<Task> action)
+    {
+        worksAcrossInitiatives = true;
+        try
+        {
+            await action();
+        }
+        finally
+        {
+            worksAcrossInitiatives = false;
         }
     }
 

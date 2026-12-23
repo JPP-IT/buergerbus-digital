@@ -1,4 +1,5 @@
-export type FooterLinkType = 1 | 2
+// The names the server uses.
+export type FooterLinkType = 'InternalPage' | 'ExternalUrl'
 
 export interface PublicFooterLink {
   label: string

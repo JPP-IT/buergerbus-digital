@@ -1,5 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react'
 import type { FormEvent } from 'react'
+import { MIN_PASSWORD_LENGTH } from '../../../utils/password'
 import type { PasswordFormData } from '../types'
 
 type PasswordChangeFormProps = {
@@ -36,7 +37,7 @@ export function PasswordChangeForm({
       <div className="mb-4">
         <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Passwort ändern</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Verwenden Sie ein neues Passwort mit mindestens 6 Zeichen.
+          Verwenden Sie ein neues Passwort mit mindestens {MIN_PASSWORD_LENGTH} Zeichen.
         </p>
       </div>
 

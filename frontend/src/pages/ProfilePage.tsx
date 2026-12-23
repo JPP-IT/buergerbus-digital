@@ -10,7 +10,7 @@ import { ThemeSettings } from '../features/profile/components/ThemeSettings'
 import type { PasswordFormData, ProfileFormData } from '../features/profile/types'
 import { formatDateInput } from '../features/profile/utils'
 import { changePassword, updateUserProfile } from '../services/profile'
-import { isPasswordLongEnough } from '../utils/password'
+import { isPasswordLongEnough, passwordTooShort } from '../utils/password'
 import { useAuth } from '../context/AuthContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import type { UserProfile } from '../types/UserProfile'
@@ -192,9 +192,7 @@ function ProfilePage() {
   async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const currentPassword = passwordForm.currentPassword.trim()
-    const newPassword = passwordForm.newPassword.trim()
-    const confirmNewPassword = passwordForm.confirmNewPassword.trim()
+    const { currentPassword, newPassword, confirmNewPassword } = passwordForm
 
     if (!currentPassword || !newPassword || !confirmNewPassword) {
       setChangePasswordError('Bitte alle Passwortfelder ausfüllen.')
@@ -212,7 +210,7 @@ function ProfilePage() {
     }
 
     if (!isPasswordLongEnough(newPassword)) {
-      setChangePasswordError('Das neue Passwort muss mindestens 6 Zeichen lang sein.')
+      setChangePasswordError(passwordTooShort)
       return
     }
 

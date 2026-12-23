@@ -11,7 +11,8 @@ Der Dashboard-Hook `useDashboardData` lud die Fahrgastliste bei jeder Anmeldung.
 | Berechtigung | Rollen | Geschützte Daten |
 | --- | --- | --- |
 | `canManagePassengers` | Admin, Disponent | Fahrgäste |
-| `canViewRides` | Admin, Disponent, Fahrer | Fahrten |
+| `canManageTargetAddresses` | Admin, Disponent | Zieladressen |
+| `canViewRides` | Admin, Disponent, Fahrer | Fahrten, Sperrzeiten der Fahrzeuge (Fahrer ohne Grund) |
 | `canViewDrivers` | Admin, Disponent, Fahrer (nur eigener Eintrag) | Fahrerliste |
 | `canViewRentalRequests` | Admin, Disponent (alle der Initiative), Gast (nur eigene) | Mietanfragen |
 | `canViewInitiativeOptions` | Admin, Disponent | Initiativen-Optionsliste |
@@ -27,7 +28,7 @@ Die Werte werden erst nach abgeschlossener Authentifizierungsinitialisierung aus
 - Fahrer laden auf dem Dashboard keine Fahrgäste mehr.
 - Fahrer laden auf der Fahrzeugseite keine Initiativen-Optionsliste mehr.
 - Fahrer laden auf der Fahrzeugseite keine Wartungen und Schäden.
-- Gäste laden auf dem Dashboard weder Fahrten noch die Fahrerliste, sondern die Belegung der Fahrzeuge.
+- Gäste laden auf dem Dashboard weder Fahrten noch Sperrzeiten noch die Fahrerliste, sondern die Belegung der Fahrzeuge.
 - Gäste erreichen neben dem Kalender nur „Meine Mietanfragen“, Fahrer diese Seite nicht.
 - Die Seite „Fahrerinfos“ ist nur für Admins und Disponenten erreichbar, auch per Direkt-URL. Dort ändern sie Telefonnummer, Anschrift, Bemerkung, Abwesenheiten und Dienstzeiten der aktiven Fahrer; inaktive sehen sie nur. Die Seite mit dem ganzen Profil (`/users/{id}/profile`) bleibt für Disponenten zum Lesen.
 - Abwesenheiten (F04) lädt das eigene Profil nur mit der Rolle Fahrer. Die der anderen Fahrer sehen nur Admins und Disponenten: unter „Fahrerinfos“, in der Fahrerauswahl, im Kalender und im Tagesplan. Fahrer bekommen im Kalender und im Tagesplan nur die eigenen, Gäste keine.

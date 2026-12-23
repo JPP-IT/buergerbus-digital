@@ -1,1 +1,1 @@
-export type FahrzeugTab = 'stammdaten' | 'wartungen' | 'schaeden'
+export type FahrzeugTab = 'stammdaten' | 'wartungen' | 'schaeden' | 'sperrzeiten'

@@ -28,6 +28,16 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            if (RefuseIncomplete(request.Fahrt, request.Teilnehmer) is { } incomplete)
+            {
+                return incomplete;
+            }
+
+            if (request.Teilnehmer.Count > MaxPassengers)
+            {
+                return Results.BadRequest(TooManyPassengers);
+            }
+
             // Nobody is in the ride yet, so there are no ids to keep.
             request = request with { Teilnehmer = request.Teilnehmer.Select(passenger => passenger with { Id = null }).ToList() };
 
@@ -78,9 +88,9 @@ public static partial class FahrtenEndpoints
                         await tripEmailService.SendTripDriverAssignedEmailAsync(ride, assignedDriver, httpContext.User);
                     }
                 }
-                catch (Exception)
+                catch (Exception exception)
                 {
-                    // Swallow to avoid breaking the primary operation
+                    LogFailedMail(httpContext, exception, ride.Id);
                 }
             }
 
@@ -105,6 +115,16 @@ public static partial class FahrtenEndpoints
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
                 return Results.Forbid();
+            }
+
+            if (RefuseIncomplete(request.Fahrt, request.Teilnehmer) is { } incomplete)
+            {
+                return incomplete;
+            }
+
+            if (await RefuseTooManyPassengersAsync(db, id, request.Teilnehmer.Count) is { } tooMany)
+            {
+                return tooMany;
             }
 
             var ride = await LoadRideAsync(db, id, request.Teilnehmer);
@@ -173,9 +193,9 @@ public static partial class FahrtenEndpoints
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // Do not fail the request if email notification fails
+                LogFailedMail(httpContext, exception, ride.Id);
             }
 
             return Results.Ok(saved);
@@ -210,6 +230,7 @@ public static partial class FahrtenEndpoints
             }
 
             AddRideEntry(audit, "Deleted", AuthUtils.GetUserId(httpContext.User), ride, FactsOf(ride));
+            await FollowRentalAsync(db, ride, isDeleted: true);
             db.Fahrten.Remove(ride);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, ride.SerieId);
@@ -261,13 +282,20 @@ public static partial class FahrtenEndpoints
         return IsThemeRide(ride.Fahrttyp) ? "Themenfahrt" : "Offen";
     }
 
+    // The ride is stored, so a mail that fails does not fail the request. Only the id of the ride, no names or addresses.
+    private static void LogFailedMail(HttpContext httpContext, Exception exception, int rideId)
+        => httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger(nameof(FahrtenEndpoints))
+            .LogError(exception, "Fahrt {RideId}: Die Mail an den Fahrer konnte nicht vorbereitet werden.", rideId);
+
     private static void ApplyRideMetadata(Fahrten ride, FahrtMetaDto meta)
     {
         ride.Titel = meta.Titel;
         ride.Datum = meta.Datum;
         ride.DatumBis = meta.DatumBis;
-        ride.Zielort = meta.Zielort;
-        ride.Fahrttyp = meta.Fahrttyp;
+        // Both can be missing in a draft.
+        ride.Zielort = meta.Zielort ?? string.Empty;
+        ride.Fahrttyp = meta.Fahrttyp ?? string.Empty;
         // Only a draft gets here without a departure, see RideTimeValidationService. It is kept at midnight of
         // its day, which the dashboard reads as a draft without departure.
         ride.Startzeit = meta.Startzeit == default ? meta.Datum.Date : meta.Startzeit;
