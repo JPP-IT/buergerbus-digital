@@ -46,6 +46,10 @@ test('what is missing is said', () => {
     [{ ...holiday, dateFrom: '1927-01-12' }, /zwei Jahre/],
   ]
   for (const [form, expected] of errors) assert.match(findAbsenceFormError(form, now) ?? '', expected)
+  // Who is back earlier deletes the entry.
+  const past = { ...holiday, dateFrom: '2027-01-02', dateTo: '2027-01-03' }
+  assert.equal(findAbsenceFormError(past, now), 'Der Zeitraum ist schon vorbei.')
+  assert.equal(findAbsenceFormError(past, now, true), 'Der Zeitraum ist schon vorbei. Ist die Abwesenheit früher zu Ende, lösche sie.')
   // Somebody who is ill since yesterday, and only for today.
   assert.equal(findAbsenceFormError({ ...holiday, dateFrom: '2027-01-03', dateTo: '2027-01-04' }, now), null)
 })

@@ -57,28 +57,23 @@ public static class AbwesenheitEndpoints
                 return Results.BadRequest(error);
             }
 
-            var canManage = AuthUtils.CanManageRides(principal);
-            var userId = AuthUtils.GetUserId(principal);
-            var account = await db.Fahrer
-                .Where(item => item.Id == driverId && (canManage || item.BenutzerId == userId))
-                .Select(item => new { item.BenutzerId, item.Benutzer!.InitiativeId })
-                .FirstOrDefaultAsync();
-            if (account is null)
+            var drivers = DriversFor(principal, db).Where(item => item.Id == driverId);
+            await using var transaction = await LockAsync(db, await drivers.Select(item => item.BenutzerId).FirstOrDefaultAsync());
+            if (await ReadInitiativeAsync(drivers) is not { } initiative)
             {
                 return Results.NotFound("Fahrer wurde nicht gefunden.");
             }
 
-            await using var transaction = await LockAsync(db, account.BenutzerId);
             if (await FindOverlapAsync(db, driverId, request) is { } overlap)
             {
                 return overlap;
             }
 
-            var absence = new Abwesenheit { FahrerId = driverId, InitiativeId = account.InitiativeId };
+            var absence = new Abwesenheit { FahrerId = driverId, InitiativeId = initiative };
             Apply(request, absence);
             db.Abwesenheiten.Add(absence);
             await db.SaveChangesAsync();
-            await WriteEntryAsync(audit, "Created", userId, absence);
+            await WriteEntryAsync(audit, "Created", AuthUtils.GetUserId(principal), absence);
             await transaction.CommitAsync();
 
             return Results.Ok(ToDto(absence));
@@ -94,7 +89,7 @@ public static class AbwesenheitEndpoints
                 return Results.Forbid();
             }
 
-            if (AbsenceRules.Validate(request, RideTimes.LocalNow()) is { } error)
+            if (AbsenceRules.Validate(request, RideTimes.LocalNow(), isChange: true) is { } error)
             {
                 return Results.BadRequest(error);
             }
@@ -166,6 +161,19 @@ public static class AbwesenheitEndpoints
         var userId = AuthUtils.GetUserId(principal);
         return db.Abwesenheiten.Where(item => item.Fahrer!.BenutzerId == userId);
     }
+
+    // For whom somebody may enter absences and duty times. The query filter limits them to the own initiative, except for
+    // admins.
+    internal static IQueryable<Fahrer> DriversFor(ClaimsPrincipal principal, AppDbContext db)
+    {
+        var canManage = AuthUtils.CanManageRides(principal);
+        var userId = AuthUtils.GetUserId(principal);
+        return db.Fahrer.Where(item => canManage || item.BenutzerId == userId);
+    }
+
+    // To be read after the lock, because the account may have moved to another initiative until then.
+    internal static Task<int?> ReadInitiativeAsync(IQueryable<Fahrer> drivers)
+        => drivers.Select(item => (int?)item.Benutzer!.InitiativeId).FirstOrDefaultAsync();
 
     // The driver and the disposition may enter the same holiday at the same moment. The account is locked, because
     // whoever deletes it locks it before the driver.

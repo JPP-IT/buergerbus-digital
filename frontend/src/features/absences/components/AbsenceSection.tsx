@@ -81,7 +81,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
   }
 
   async function save({ id, form }: Draft) {
-    const missing = findAbsenceFormError(form, new Date())
+    const missing = findAbsenceFormError(form, new Date(), id !== null)
     if (missing) {
       setError(missing)
       return

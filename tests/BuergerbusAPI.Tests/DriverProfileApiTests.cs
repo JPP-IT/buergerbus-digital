@@ -19,19 +19,46 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
     [Theory]
     [InlineData("+49 (123) 45/67-8", null)]
     [InlineData("0123 456 abends", "Die Telefonnummer darf nur Ziffern, Leerzeichen und die Zeichen + ( ) / - enthalten.")]
-    [InlineData("012345678901234567890123456789012345678901234567890", "Die Telefonnummer darf höchstens 50 Zeichen lang sein.")]
+    [InlineData("012345678901234567890123456789012345678901234567890", "Das Feld „Telefonnummer“ darf höchstens 50 Zeichen lang sein.")]
     public void PhoneNumberIsChecked(string phone, string? error)
-        => Assert.Equal(error, DriverProfileRules.Validate(Request with { Telefonnummer = phone }));
+        => Assert.Equal(error, DriverProfileRules.Validate(Request with { Telefonnummer = phone }, Stored()));
 
     [Fact]
     public void LengthsAreChecked()
     {
-        Assert.Null(DriverProfileRules.Validate(new(null, null, null, null, null)));
-        Assert.Null(DriverProfileRules.Validate(new(null, new('a', 200), new('1', 10), new('b', 100), new('c', 1000))));
-        Assert.Equal("Die Straße darf höchstens 200 Zeichen lang sein.", DriverProfileRules.Validate(Request with { Strasse = new('a', 201) }));
-        Assert.Equal("Die Postleitzahl darf höchstens 10 Zeichen lang sein.", DriverProfileRules.Validate(Request with { Postleitzahl = new('1', 11) }));
-        Assert.Equal("Der Ort darf höchstens 100 Zeichen lang sein.", DriverProfileRules.Validate(Request with { Ort = new('b', 101) }));
-        Assert.Equal("Die Bemerkung darf höchstens 1000 Zeichen lang sein.", DriverProfileRules.Validate(Request with { Bemerkung = new('c', 1001) }));
+        Assert.Null(DriverProfileRules.Validate(new(null, null, null, null, null), Stored()));
+        // As much as in the own profile.
+        Assert.Null(DriverProfileRules.Validate(new(null, new('a', 200), new('1', 50), new('b', 200), new('c', 1000)), Stored()));
+        AssertTooLong("Straße", 200, Request with { Strasse = new('a', 201) });
+        AssertTooLong("Postleitzahl", 50, Request with { Postleitzahl = new('1', 51) });
+        AssertTooLong("Ort", 200, Request with { Ort = new('b', 201) });
+        AssertTooLong("Bemerkung", 1000, Request with { Bemerkung = new('c', 1001) });
+
+        static void AssertTooLong(string field, int length, UpdateFahrerRequest request)
+            => Assert.Equal($"Das Feld „{field}“ darf höchstens {length} Zeichen lang sein.", DriverProfileRules.Validate(request, Stored()));
+    }
+
+    private static Fahrer Stored() => new() { Benutzer = new() { Nutzername = "", Email = "", PasswortHash = "" } };
+
+    // The user administration checks only the length of a phone number, and older entries can be longer than allowed now.
+    [MariaDbFact]
+    public async Task OlderEntriesMayStayWhileOthersChange()
+    {
+        var sender = await api.ClientAsync(TestAccounts.DisponentA);
+        var (phone, city, remark) = ("0123 456 abends", new string('b', 220), new string('c', 1100));
+        var driver = await CreateDriverAsync(user => (user.Telefonnummer, user.Ort, user.Bemerkung) = (phone, city, remark));
+        var unchanged = Request with { Telefonnummer = phone, Ort = city, Bemerkung = remark };
+
+        using var saved = await sender.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", unchanged);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        var user = await ReadAsync(driver.UserId);
+        Assert.Equal((phone, Request.Strasse, city, remark), (user.Telefonnummer, user.Strasse, user.Ort, user.Fahrer!.Bemerkung));
+
+        foreach (var request in new[] { unchanged with { Telefonnummer = "0123 456 morgens" }, unchanged with { Ort = city + "b" } })
+        {
+            using var refused = await sender.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", request);
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, refused);
+        }
     }
 
     [MariaDbTheory]

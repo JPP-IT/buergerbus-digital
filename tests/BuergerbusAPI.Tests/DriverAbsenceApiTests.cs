@@ -30,6 +30,11 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
     public void PeriodIsChecked(string from, string to, string? error)
         => Assert.Equal(error, AbsenceRules.Validate(new(DateTime.Parse(from), DateTime.Parse(to), AbwesenheitsArt.Urlaub), Now));
 
+    [Fact]
+    public void AChangeThatEndsInThePastPointsToDeleting()
+        => Assert.Equal("Der Zeitraum ist schon vorbei. Ist die Abwesenheit früher zu Ende, lösche sie.",
+            AbsenceRules.Validate(new(Now.AddDays(-3), Now.AddDays(-1), AbwesenheitsArt.Krank), Now, isChange: true));
+
     [Theory]
     [InlineData(null)]
     [InlineData((AbwesenheitsArt)99)]
