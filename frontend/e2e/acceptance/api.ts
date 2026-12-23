@@ -50,7 +50,7 @@ async function createAccount(role: 'Disponent' | 'Fahrer', initiativeId: number,
   await asAdmin('POST', '/api/v1/users', { name, email: account.email, roleId, initiativeId })
 
   // Nobody can set a password for somebody else, so the invitation is accepted like a person would do it.
-  const link = (await waitForMail(account.email)).match(/\/konto-aktivieren\?token=([\w%-]+)/)
+  const link = (await waitForMail(account.email)).match(/\/konto-aktivieren#token=([\w%-]+)/)
   if (!link) throw new Error(`Die Einladung an ${account.email} enthält keinen Link.`)
   const response = await fetch(`${backendUrl}/api/v1/auth/reset-password`, {
     method: 'POST',

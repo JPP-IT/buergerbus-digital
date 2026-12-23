@@ -44,6 +44,7 @@ public static class PasswordResetTokenHelper
         _ => "Der Link ist abgelaufen. Bitte fordere über „Passwort vergessen“ einen neuen an."
     };
 
+    // Browsers keep everything after "#" to themselves, so the token appears in no server log.
     private static string BuildLink(string frontendUrl, string page, string token)
-        => $"{frontendUrl.TrimEnd('/')}/{page}?token={Uri.EscapeDataString(token)}";
+        => $"{frontendUrl.TrimEnd('/')}/{page}#token={Uri.EscapeDataString(token)}";
 }

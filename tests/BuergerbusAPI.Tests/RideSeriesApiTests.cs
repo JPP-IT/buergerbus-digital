@@ -55,9 +55,16 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         return new UpdateFahrtSerieRequest(form.Fahrt, form.Teilnehmer, includeChanged);
     }
 
+    // As the calendar shows them. No series here is longer than a year.
     private async Task<List<FahrtenDto>> RidesOfSeriesAsync(int seriesId)
-        => [.. (await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides"))!
-            .Where(ride => ride.SerieId == seriesId).OrderBy(ride => ride.Datum)];
+    {
+        var first = await api.WithDbAsync(db => db.Fahrten.Where(ride => ride.SerieId == seriesId).MinAsync(ride => (DateTime?)ride.Datum));
+        if (first is not { } day)
+            return [];
+
+        var rides = await (await DispatcherAsync()).GetFromJsonAsync<List<FahrtenDto>>(CalendarPaths.Rides(day, day.AddDays(365)));
+        return [.. rides!.Where(ride => ride.SerieId == seriesId).OrderBy(ride => ride.Datum)];
+    }
 
     [MariaDbFact]
     public async Task AWeeklySeriesCreatesTheExpectedRides()
@@ -894,7 +901,7 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
             new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2)));
         var ids = series.Fahrten.Select(ride => ride.Id).ToList();
 
-        var seen = (await (await api.ClientAsync(TestAccounts.FahrerA)).GetFromJsonAsync<List<FahrtenDto>>("/api/v1/rides"))!
+        var seen = (await (await api.ClientAsync(TestAccounts.FahrerA)).GetFromJsonAsync<List<FahrtenDto>>(CalendarPaths.Rides(departure, departure.AddDays(1))))!
             .Where(ride => ids.Contains(ride.Id)).ToList();
 
         Assert.Equal(2, seen.Count);

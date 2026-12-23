@@ -48,8 +48,9 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(
     const dialog = dialogRef.current
     if (!dialog) return
 
+    // Without what is only hidden, such as the fields of another tab: it cannot take the focus.
     const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector))
-      .filter((element) => !element.hasAttribute('disabled'))
+      .filter((element) => element.getClientRects().length > 0)
     if (focusable.length === 0) {
       event.preventDefault()
       dialog.focus()

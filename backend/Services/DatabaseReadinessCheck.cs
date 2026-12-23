@@ -16,7 +16,8 @@ internal sealed class DatabaseReadinessCheck(AppDbContext db) : IHealthCheck
             return HealthCheckResult.Unhealthy();
         }
 
-        return await db.Database.CanConnectAsync(cancellationToken)
+        // The driver ends the attempt only after its own limit of 15 seconds.
+        return await db.Database.CanConnectAsync(cancellationToken).WaitAsync(cancellationToken)
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Unhealthy();
     }

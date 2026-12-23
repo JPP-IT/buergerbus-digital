@@ -13,7 +13,10 @@ nicht im Code. Wer eine Frist verkürzt, bestätigt das vorher. Jede Änderung s
 | Mailverlauf (`EmailOutbox`, versendet, gescheitert oder abgebrochen) | Tage ab dem Anlegen | 180 | 1–3650 |
 | Anmeldesitzungen (`RefreshSessions`) | fest 30 Tage nach Ablauf | – | – |
 | Links für Einladung und neues Passwort (`PasswordResetTokens`) | fest 30 Tage nach Ablauf | – | – |
-| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert | 7 | 1–365 |
+| Einmalige Fahrgäste (`FahrtTeilnehmer` ohne Stammgast) | Tage nach einer abgeschlossenen Fahrt, dann anonymisiert, gezählt wie unten beschrieben | 7 | 1–365 |
+
+Protokolle der Container (Anwendung, Webserver, Datenbank) löscht Docker nach Größe, nicht nach Tagen:
+höchstens fünf Dateien mit je 10 MB je Container.
 
 Alles bis auf die einmaligen Fahrgäste löscht `RetentionCleanupService`. Die einmaligen Fahrgäste
 anonymisiert `TemporaryParticipantCleanupService`, heute nur bei Fahrten mit Status „Abgeschlossen“.
@@ -27,12 +30,20 @@ Auch für **Abwesenheiten der Fahrer** (`Abwesenheiten`, F04) gibt es noch keine
 nicht mehr, sie bleiben aber gespeichert, auch mit der Art „Krank“. Gelöscht werden sie mit dem Konto des Fahrers.
 Dasselbe gilt für seine **Dienstzeiten** (`Dienstzeiten`, F04), die bis dahin gelten oder gelöscht werden.
 
+Auch für **Sperrzeiten** (`Sperrzeiten`, F19) gibt es keine Frist. Sie nennen Fahrzeug, Zeitraum und Grund und sollen
+keine Namen enthalten, darauf weist das Formular hin. Gelöscht werden sie von Hand, mit dem Fahrzeug oder mit der Initiative.
+
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
 setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;
 unter „Fahrgastinfos“ lassen sie sich wieder aktiv setzen. Auch dieser Dienst liest die Frist direkt aus der
 Datenbank. Eine kürzere Frist braucht keine Rückfrage.
 
+- **Einmalige Fahrgäste:** Die Frist zählt ab dem Abschluss der Fahrt oder ab ihrem geplanten Ende, je nachdem, was
+  später liegt. Sind alle Fahrgäste schon vor der Fahrt abgehakt, bleiben ihre Daten also trotzdem bis nach der Fahrt.
+  Ohne Endzeit gilt das geplante Ende wie im Kalender. Wird eine Initiative gelöscht, zählen ihre Stammgäste in Fahrten
+  anderer Initiativen ab dann als einmalige Fahrgäste. Ist die Frist einer solchen Fahrt schon vorbei, entfernt der
+  nächste Löschlauf die Namen.
 - **Hinweise im Dashboard:** Mit Enddatum zählt die Frist ab dem Enddatum. Ohne Enddatum bleibt ein Hinweis,
   solange er eingeschaltet ist; ausgeschaltet zählt sie ab der letzten Änderung oder ab seinem Beginn, je
   nachdem, was später liegt. Ein ausgeschaltet vorbereiteter Hinweis für später bleibt also stehen.
@@ -66,7 +77,8 @@ nach einer Übernahme) keine Tabelle lange.
 
 Ein Lauf, der etwas gelöscht hat, schreibt `RETENTION_CLEANUP` mit der Anzahl je Datenart ins
 Änderungsprotokoll. Scheitert eine Datenart, laufen die anderen weiter; der Eintrag hat dann das Ergebnis
-`failure` und nennt sie unter `failed`, der nächste Lauf versucht es erneut. Wird die Anwendung mitten im Lauf
+`failure` und nennt sie unter `failed`. Nach einem Fehler folgt der nächste Lauf nach einer Stunde, dann nach
+jeweils der doppelten Zeit bis höchstens einen Tag (`DailyRun`). Wird die Anwendung mitten im Lauf
 beendet, lautet das Ergebnis `cancelled`. Gezählt wird immer, was schon endgültig gelöscht ist.
 
 Bestehende Datenbanken bekommen bei der Migration die Startwerte (nicht 0). Fehlt ein Wert trotzdem, gilt der

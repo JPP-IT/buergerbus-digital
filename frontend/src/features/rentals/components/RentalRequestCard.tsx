@@ -8,6 +8,7 @@ const statusLook: Record<RentalRequestStatus, string> = {
   Offen: ui.attention,
   Angenommen: ui.success,
   Abgelehnt: ui.danger,
+  Entfallen: ui.danger,
 }
 
 type RentalRequestCardProps = {
@@ -49,8 +50,12 @@ export function RentalRequestCard({ request, isPlanning, showInitiative, onDecid
         {request.antwort ? <Entry label={isPlanning ? 'Nachricht an den Gast' : 'Nachricht der Disposition'} isWide>{request.antwort}</Entry> : null}
       </dl>
 
-      {isPlanning && request.status === 'Angenommen' && request.fahrtId === null ? (
-        <p className="mt-3 text-sm text-slate-600">Die Vermietung wurde inzwischen aus dem Kalender gelöscht.</p>
+      {request.status === 'Entfallen' ? (
+        <p className="mt-3 text-sm text-slate-700">
+          {isPlanning
+            ? 'Die Vermietung war angenommen, ist im Kalender aber nicht mehr eingeplant. Der Gast bekommt dazu keine E-Mail, bitte gib ihm Bescheid.'
+            : 'Die Vermietung war angenommen, findet aber nicht mehr statt. Bei Fragen wende dich bitte an deine Bürgerbus-Initiative.'}
+        </p>
       ) : null}
 
       {isPlanning && isOpen ? (

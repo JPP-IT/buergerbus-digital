@@ -32,7 +32,8 @@ public sealed class DriverAbsenceCheckTests(SeededApiFixture api) : IClassFixtur
     [InlineData("Der ausgewählte Fahrer ist in diesem Zeitraum abwesend.", RideConflictService.Seats, RideConflictService.Absence)]
     [InlineData("Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.", RideConflictService.Absence, RideConflictService.Driver)]
     [InlineData("Das ausgewählte Fahrzeug ist in diesem Zeitraum bereits belegt.", RideConflictService.Absence, RideConflictService.Vehicle)]
-    public void SummaryNamesTheAbsenceOnlyWithoutAnotherRide(string expected, params string[] kinds)
+    [InlineData("Das ausgewählte Fahrzeug ist in diesem Zeitraum gesperrt.", RideConflictService.Absence, RideConflictService.Blocked)]
+    public void SummaryNamesTheAbsenceOnlyWithoutAnythingElse(string expected, params string[] kinds)
         => Assert.Equal(expected, RideConflictService.Summary(kinds.Select(kind => new RideOverlapDto(kind, "", null, Day, Day.AddHours(1)))));
 
     // The driver is absent from 10:00 to 14:00.
@@ -117,6 +118,23 @@ public sealed class DriverAbsenceCheckTests(SeededApiFixture api) : IClassFixtur
         Assert.Empty(await FindAsync(ride with { Endzeit = At("08:00") }));
         // The vehicle is driven by whoever rents it.
         Assert.Empty(await FindAsync(ride with { Fahrttyp = "Vermietung" }, isRental: true));
+    }
+
+    [MariaDbFact]
+    public async Task ABlockedVehicleAndTheAbsenceAreBothNamed()
+    {
+        var driverId = await CreateDriverAsync();
+        await AddAbsenceAsync(driverId, At("10:00"), At("14:00"));
+        await api.WithDbAsync(db =>
+        {
+            db.Sperrzeiten.Add(new Sperrzeit { FahrzeugId = api.Data.VehicleA, InitiativeId = api.Data.InitiativeA, Von = At("09:00"), Bis = At("12:00"), Grund = "Werkstatt" });
+            return db.SaveChangesAsync();
+        });
+        var ride = Ride(driverId, At("11:00")) with { FahrzeugId = api.Data.VehicleA };
+
+        Assert.Equal([RideConflictService.Blocked, RideConflictService.Absence], (await FindAsync(ride)).Select(item => item.Art));
+        Assert.Equal([RideConflictService.Blocked], (await FindAsync(ride with { FahrerId = null })).Select(item => item.Art));
+        Assert.Equal([RideConflictService.Absence], (await FindAsync(ride with { Startzeit = At("12:00") })).Select(item => item.Art));
     }
 
     private static DateTime Parse(string time) => DateTime.ParseExact(time, "yyyy-MM-dd HH:mm", null);

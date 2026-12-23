@@ -13,7 +13,6 @@ public static partial class UserEndpoints
         app.MapGet("/api/v1/users/me", async (
             HttpContext httpContext,
             int? userId,
-            string? email,
             AppDbContext db
         ) =>
         {
@@ -35,23 +34,16 @@ public static partial class UserEndpoints
 
                 // Non-admins can only load their own profile.
                 userId = tokenUserId.Value;
-                email = null;
             }
             else
             {
-                if (userId is null && string.IsNullOrWhiteSpace(email))
+                // For admins, default to own profile if nothing was provided.
+                userId ??= tokenUserId;
+                if (userId is null)
                 {
-                    // For admins, default to own profile if nothing was provided.
-                    userId = tokenUserId;
-                }
-
-                if (userId is null && string.IsNullOrWhiteSpace(email))
-                {
-                    return Results.BadRequest("userId oder email ist erforderlich.");
+                    return Results.BadRequest("userId ist erforderlich.");
                 }
             }
-
-            var normalizedEmail = email?.Trim().ToLowerInvariant();
 
             var user = await db.Benutzer
                 .Include(u => u.Initiative)
@@ -59,9 +51,7 @@ public static partial class UserEndpoints
                     .ThenInclude(br => br.Rolle)
                 .Include(u => u.Fahrer)
                 .AsNoTracking()
-                .FirstOrDefaultAsync(u =>
-                    (userId.HasValue && u.Id == userId.Value)
-                    || (!string.IsNullOrWhiteSpace(normalizedEmail) && u.Email.ToLower() == normalizedEmail));
+                .FirstOrDefaultAsync(u => u.Id == userId);
 
             if (user is null)
             {
@@ -98,7 +88,7 @@ public static partial class UserEndpoints
                 return Results.Forbid();
             }
 
-            page = Math.Max(1, page == 0 ? 1 : page);
+            page = InputRules.PageNumber(page);
             pageSize = Math.Clamp(pageSize == 0 ? 25 : pageSize, 1, 100);
 
             var query = db.Benutzer.AsNoTracking();

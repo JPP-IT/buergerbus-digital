@@ -157,7 +157,7 @@ public sealed class SeededApiFixture : IAsyncLifetime
 
     internal static string ReadLinkToken(string mailText)
     {
-        var match = Regex.Match(mailText, @"(?:reset-password|konto-aktivieren)\?token=([A-Za-z0-9_%-]+)");
+        var match = Regex.Match(mailText, @"(?:reset-password|konto-aktivieren)#token=([A-Za-z0-9_%-]+)");
         Assert.True(match.Success, "Die Mail enthält keinen Link mit Token.");
         return Uri.UnescapeDataString(match.Groups[1].Value);
     }
@@ -169,9 +169,16 @@ public sealed class SeededApiFixture : IAsyncLifetime
     }
 
     // The database refuses only this log entry, so everything before it is stored as usual.
-    internal async Task<T> WithoutLogEntryAsync<T>(string action, Func<Task<T>> run)
+    internal Task<T> WithoutLogEntryAsync<T>(string action, Func<Task<T>> run)
+        => WithRefusedInsertAsync("AuditLogs", $"NEW.Action = '{action}'", run);
+
+    // The database refuses only the mail to this address.
+    internal Task<T> WithoutMailToAsync<T>(string recipient, Func<Task<T>> run)
+        => WithRefusedInsertAsync("EmailOutbox", $"NEW.Recipient = '{recipient}'", run);
+
+    private async Task<T> WithRefusedInsertAsync<T>(string table, string condition, Func<Task<T>> run)
     {
-        var trigger = $"CREATE TRIGGER TestRefusesEntry BEFORE INSERT ON AuditLogs FOR EACH ROW IF NEW.Action = '{action}' THEN SIGNAL SQLSTATE '45000'; END IF";
+        var trigger = $"CREATE TRIGGER TestRefusesEntry BEFORE INSERT ON {table} FOR EACH ROW IF {condition} THEN SIGNAL SQLSTATE '45000'; END IF";
         await WithDbAsync(db => db.Database.ExecuteSqlRawAsync(trigger));
         try
         {

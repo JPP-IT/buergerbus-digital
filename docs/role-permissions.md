@@ -22,8 +22,10 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Dienstzeiten der Fahrer (F04) | alle der Initiative, eintragen und löschen | nur die eigenen, eintragen und löschen | nein (403) |
 | `GET /api/v1/vehicles` | vollständig | ohne interne Bemerkung | nur Bezeichnung, Kennzeichen und ob es aktiv ist |
 | Belegung der Fahrzeuge, `GET /api/v1/vehicles/occupancy` | ja | ja | ja |
+| Sperrzeiten der Fahrzeuge (F19), `GET /api/v1/blocked-periods` | ja, eintragen, ändern und löschen | nur lesen, ohne Grund | nein (403), als belegte Zeit im Kalender |
 | Mietanfragen (F16) | alle der Initiative, ändern, annehmen und ablehnen | nur die eigenen, in der Oberfläche nicht angeboten | stellen, nur die eigenen sehen |
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
+| Zieladressen (F03) | ja, die Initiative wählt nur ein Admin | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
 | Telefonnummer, Anschrift und Bemerkung eines Fahrers ändern, `PUT /api/v1/drivers/{id}` (F04) | alle Fahrer der Initiative | nein (403), im eigenen Profil ja | nein (403) |
 | Alle anderen Angaben fremder Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |
@@ -55,17 +57,33 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 - Alte Fahrten ohne Teilstrecke haben die Abholadresse nur beim Fahrgast. Nur dann bekommt der Fahrer sie von dort.
 - Die Übersicht und der Fahrgast für Fahrer nennen in `FahrtenEndpoints.Visibility.cs` jedes Feld einzeln. Wer ein Feld ergänzt, entscheidet dort, wer es sieht. Hinweise zum Fahrgast, die Fahrer brauchen, bekommen ein eigenes Feld und kommen nicht aus den Stammdaten. So stehen Handy- und Festnetznummer und die Hinweise (F02) an der Fahrt: Der Fahrtdialog übernimmt sie beim Auswählen eines Stammgasts aus den Fahrgastinfos, Änderungen dort gelten nur für diese Fahrt.
 
+## Tagesansicht und Druck (F10)
+
+Die Tagesansicht zeigt unter „Tagesplan“ zu jeder Fahrt alles, was die Tabelle oben erlaubt, ohne dass sie geöffnet wird. Der Druck nimmt dieselben Daten und fragt vorher, wofür das Blatt gedacht ist.
+
+| Auswahl beim Drucken | Admin, Disponent | Fahrer | Gast |
+| --- | --- | --- | --- |
+| Fahrten | alle, die eines Fahrers oder die ohne Fahrer | die eigenen (vorausgewählt) oder alle, fremde nur als Übersicht | kein Tagesplan, kein Druck |
+| Mit Fahrgastdaten | ja | nur eigene Fahrten | nein |
+| Ohne personenbezogene Daten | ja | ja | nein |
+
+- „Ohne personenbezogene Daten“ zeigt jede Fahrt so, wie Fahrer fremde Fahrten sehen (`withoutPersonalData` in `dayPlan.ts`). Wer der Übersicht im Server ein Feld ergänzt, prüft auch diese Stelle.
+- Entwürfe werden nicht gedruckt. Bei „Alle Fahrten“ steht auf dem Blatt, wie viele es gibt.
+- Ist das Fahrzeug einer Fahrt in dieser Zeit gesperrt (F19), steht im Tagesplan und auf jedem Ausdruck „Fahrzeug gesperrt“, nie der Grund.
+- Vor dem Drucken lädt die Oberfläche den Tag und die Sperrzeiten neu. Auf dem Blatt stehen Initiative, Auswahl und der Zeitpunkt des Stands.
+
 ## Was Gäste sehen
 
 Gäste sehen im Kalender, wann welches Fahrzeug belegt ist, und nichts über die Fahrt dahinter. `GET /api/v1/vehicles/occupancy` liefert je Eintrag nur Fahrzeug, Beginn und Ende. Wer dort ein Feld ergänzt, zeigt es allen Gästen.
 
 - Entwürfe, stornierte Fahrten und Fahrten ohne Fahrzeug stehen nicht darin.
+- Eine Sperrzeit (F19) steht darin wie eine Fahrt. Ein Gast sieht also nur, dass das Fahrzeug belegt ist, nicht warum.
 - Fehlt das geplante Ende, gilt ein Fahrzeug für die übliche Fahrtdauer aus den Einstellungen als belegt, mindestens aber bis zur letzten Ankunfts- oder Abholzeit. Bei einer Vermietung gilt es bis zum Ende des letzten Tages. Das Ende fehlt nur bei älteren Fahrten. Haken ändern die geplanten Zeiten nicht mehr.
 - Die Oberfläche zeigt je Fahrzeug eine Farbe. Ein Klick auf einen Tag öffnet die Tagesansicht.
 
 ## Mietanfragen
 
-Gäste fragen ein Fahrzeug für einen genauen Zeitraum an, in dem es frei ist (F16). Die Disposition kann ihn ändern und muss ihn freigeben, erst dann ist das Fahrzeug gesperrt. Den Ablauf und die Regeln beschreibt [api-structure.md](api-structure.md#mietanfragen).
+Gäste fragen ein Fahrzeug für einen genauen Zeitraum an, in dem es frei ist (F16). Die Disposition kann ihn ändern und muss ihn freigeben, erst dann ist das Fahrzeug belegt. Den Ablauf und die Regeln beschreibt [api-structure.md](api-structure.md#mietanfragen).
 
 - Ein Gast sieht nur die eigenen Anfragen, ihren Stand und die Nachricht der Disposition, aber nicht, wer entschieden hat.
 - Ist das Fahrzeug belegt, nennt die Antwort nur die belegten Zeiten. Mehr als im Kalender erfährt ein Gast nicht.

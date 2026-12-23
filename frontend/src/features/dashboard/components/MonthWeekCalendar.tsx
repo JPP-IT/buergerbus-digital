@@ -1,4 +1,7 @@
+import { Ban } from "lucide-react";
+
 import type { CalendarRide } from "../../../types/DashboardRide";
+import type { BlockOfDay } from "../../vehicles/blockedPeriods";
 import type { CalendarDay } from "../utils/calendarViewUtils";
 import { formatCalendarDayLabel } from "../utils/calendarViewUtils";
 import { isSameDay, toDateKey } from "../utils/dateUtils";
@@ -18,6 +21,11 @@ type MonthWeekCalendarProps = {
   selectedView: CalendarView;
   selectedDate: Date;
   ridesByDay: Map<string, CalendarRide[]>;
+  // The rides are still on their way or could not be loaded: a day without any may well have some.
+  isIncomplete: boolean;
+  // The vehicles that are not available on a day (F19).
+  getDayBlocks: (day: Date) => BlockOfDay[];
+  // Who is absent and when (F04).
   absences: NamedAbsence[];
   openDayDialog: (date: Date) => void;
 };
@@ -43,13 +51,19 @@ function describeRide(ride: CalendarRide, day: Date) {
 }
 
 // What a screen reader announces for a day: the full date, the number of rides and, where the
-// calendar shows titles, time and title of each ride, then the absent drivers. The visible short forms
-// beside it are hidden from it, so that nothing is read twice. In the month the name leaves out the visible
+// calendar shows titles, time and title of each ride, then the absent drivers and the blocked vehicles. The visible
+// short forms beside it are hidden from it, so that nothing is read twice. In the month the name leaves out the visible
 // times (WCAG 2.5.3).
-function DayName({ day, rides, withRides, absences }: { day: Date; rides: CalendarRide[]; withRides: boolean; absences: NamedAbsence[] }) {
+function DayName({ day, rides, blocks, absences, withRides, isIncomplete }: { day: Date; rides: CalendarRide[]; blocks: BlockOfDay[]; absences: NamedAbsence[]; withRides: boolean; isIncomplete: boolean }) {
   return (
     <span className="sr-only">
-      {formatCalendarDayLabel(day, rides.length, withRides ? rides.map((ride) => describeRide(ride, day)) : [], describeAbsentDrivers(absences, day))}
+      {formatCalendarDayLabel(
+        day,
+        isIncomplete ? null : rides.length,
+        withRides ? rides.map((ride) => describeRide(ride, day)) : [],
+        blocks.map((block) => `${block.vehicle.bezeichnung} (${block.time})`),
+        describeAbsentDrivers(absences, day),
+      )}
     </span>
   );
 }
@@ -67,12 +81,31 @@ function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; tit
   );
 }
 
+// The name of a vehicle that is not available, in full, because names often differ only at their end. The week also
+// has room for the time. In a narrow column it uses the padding of the day, and the sign needs a wide one.
+function BlockedVehicleMark({ block, withTime }: { block: BlockOfDay; withTime: boolean }) {
+  return (
+    <span
+      className="block rounded-md border border-amber-300 bg-amber-50 px-1 py-0.5 text-xs font-semibold leading-tight text-amber-900 sm:-mx-2 xl:mx-0"
+      title={`${block.vehicle.bezeichnung} gesperrt: ${block.time}${block.reason ? `, ${block.reason}` : ""}`}
+    >
+      <span className="flex min-w-0 items-center gap-1">
+        <Ban className="hidden h-3 w-3 shrink-0 xl:block" />
+        <span className="min-w-0 hyphens-auto break-words">{block.vehicle.bezeichnung}</span>
+      </span>
+      {withTime ? <span className="mt-0.5 block">gesperrt {block.time}</span> : null}
+    </span>
+  );
+}
+
 // Below 1024 px a seven-column week leaves too little room for a title: the week is then a list
 // of days, with time and title of each ride readable (F15).
 function WeekAgenda({
   activeCalendarDays,
   selectedDate,
   ridesByDay,
+  isIncomplete,
+  getDayBlocks,
   absences,
   openDayDialog,
 }: Omit<MonthWeekCalendarProps, "selectedView">) {
@@ -80,6 +113,7 @@ function WeekAgenda({
     <ul className="mt-4 space-y-2 lg:hidden">
       {activeCalendarDays.map((day) => {
         const ridesForDay = ridesByDay.get(toDateKey(day.date)) ?? [];
+        const blocks = getDayBlocks(day.date);
         const absencesOfDay = findAbsencesOnDay(absences, day.date);
         const isSelected = isSameDay(day.date, selectedDate);
 
@@ -90,12 +124,20 @@ function WeekAgenda({
               onClick={() => openDayDialog(day.date)}
               className={`flex min-h-11 w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition ${dayCellClassName(day, isSelected)}`}
             >
-              <DayName day={day.date} rides={ridesForDay} withRides absences={absencesOfDay} />
+              <DayName day={day.date} rides={ridesForDay} blocks={blocks} absences={absencesOfDay} withRides isIncomplete={isIncomplete} />
               <span aria-hidden="true" className={`text-sm font-semibold ${isSelected ? "text-[#0053a0]" : "text-slate-700"}`}>
                 {weekdayShortFormatter.format(day.date)}
               </span>
+              {blocks.map((block) => (
+                <span key={block.id} aria-hidden="true" className="flex min-w-0 items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-sm text-amber-900">
+                  <Ban className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="min-w-0 break-words">
+                    <span className="font-semibold">{block.vehicle.bezeichnung} gesperrt:</span> {block.time}{block.reason ? `, ${block.reason}` : ""}
+                  </span>
+                </span>
+              ))}
               {ridesForDay.length === 0 ? (
-                <span aria-hidden="true" className="text-sm text-slate-500">Keine Fahrten</span>
+                <span aria-hidden="true" className="text-sm text-slate-500">{isIncomplete ? "–" : "Keine Fahrten"}</span>
               ) : (
                 ridesForDay.map((ride) => (
                   <span key={ride.id} aria-hidden="true" className="flex min-w-0 items-start gap-2 text-sm text-slate-700">
@@ -124,6 +166,8 @@ export function MonthWeekCalendar({
   selectedView,
   selectedDate,
   ridesByDay,
+  isIncomplete,
+  getDayBlocks,
   absences,
   openDayDialog,
 }: MonthWeekCalendarProps) {
@@ -136,6 +180,8 @@ export function MonthWeekCalendar({
           activeCalendarDays={activeCalendarDays}
           selectedDate={selectedDate}
           ridesByDay={ridesByDay}
+          isIncomplete={isIncomplete}
+          getDayBlocks={getDayBlocks}
           absences={absences}
           openDayDialog={openDayDialog}
         />
@@ -160,6 +206,9 @@ export function MonthWeekCalendar({
           const absencesOfDay = findAbsencesOnDay(absences, day.date);
           const visibleMarkers = ridesForDay.slice(0, 3);
           const hiddenMarkers = ridesForDay.length - visibleMarkers.length;
+          const blocks = getDayBlocks(day.date);
+          const visibleBlocks = blocks.slice(0, isWeek ? undefined : 2);
+          const hiddenBlocks = blocks.length - visibleBlocks.length;
 
           return (
             <button
@@ -172,8 +221,8 @@ export function MonthWeekCalendar({
                   : "min-h-24 sm:min-h-32"
               } ${dayCellClassName(day, isSelected)}`}
             >
-              <DayName day={day.date} rides={ridesForDay} withRides={isWeek} absences={absencesOfDay} />
-              {/* On a phone the sign takes a second line if several drivers are absent. */}
+              <DayName day={day.date} rides={ridesForDay} blocks={blocks} absences={absencesOfDay} withRides={isWeek} isIncomplete={isIncomplete} />
+              {/* On a phone the signs take a second line if they do not fit beside the day. */}
               <span className="flex flex-wrap items-center justify-between gap-x-0.5">
                 <span
                   aria-hidden="true"
@@ -187,11 +236,12 @@ export function MonthWeekCalendar({
                 >
                   {dayLabel}
                 </span>
-                {isWeek ? (
-                  <AbsentDriverNames absences={absencesOfDay} day={day.date} />
-                ) : (
-                  <AbsenceSign absences={absencesOfDay} day={day.date} />
-                )}
+                <span className="flex flex-wrap items-center gap-0.5">
+                  {isWeek ? null : <AbsenceSign absences={absencesOfDay} day={day.date} />}
+                  {/* Phones: only the sign; the day itself names the vehicles. From 1280 px it stands at the name. */}
+                  {blocks.length > 0 ? <Ban className="h-4 w-4 shrink-0 text-amber-800 xl:hidden" aria-hidden="true" /> : null}
+                </span>
+                {isWeek ? <AbsentDriverNames absences={absencesOfDay} day={day.date} /> : null}
               </span>
 
               {/* Phones: a dot per ride; the times would be too small to read. */}
@@ -207,6 +257,12 @@ export function MonthWeekCalendar({
               ) : null}
 
               <div className="hidden space-y-1 sm:block" aria-hidden="true">
+                {visibleBlocks.map((block) => (
+                  <BlockedVehicleMark key={block.id} block={block} withTime={isWeek} />
+                ))}
+                {hiddenBlocks > 0 ? (
+                  <span className="block text-xs font-semibold text-amber-800">+{hiddenBlocks} gesperrt</span>
+                ) : null}
                 {visibleMarkers.map((ride) => {
                   if (selectedView === "Monat") {
                     return (

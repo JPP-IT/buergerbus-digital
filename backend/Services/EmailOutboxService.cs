@@ -8,10 +8,12 @@ public sealed class EmailOutboxService(AppDbContext db, AuditService audit)
 {
     public async Task<EmailOutbox> EnqueueAsync(string emailType, string recipient, string? recipientName, string subject, string htmlBody, Guid? notificationId = null, Guid? notificationRecipientId = null, int? initiativeId = null, CancellationToken ct = default)
     {
+        // Names from before the limits and subjects with filled-in names can be longer than the columns.
         var item = new EmailOutbox
         {
-            Id = Guid.NewGuid(), EmailType = emailType, Recipient = recipient, RecipientName = recipientName,
-            Subject = subject, TemplateName = "HtmlBody", TemplateDataJson = JsonSerializer.Serialize(new { htmlBody }),
+            Id = Guid.NewGuid(), EmailType = emailType, Recipient = recipient,
+            RecipientName = recipientName is null ? null : InputRules.Shorten(recipientName, InputRules.TextLength),
+            Subject = InputRules.Shorten(subject, InputRules.SubjectLength), TemplateName = "HtmlBody", TemplateDataJson = JsonSerializer.Serialize(new { htmlBody }),
             Status = "Pending", CreatedAtUtc = DateTime.UtcNow, NextAttemptUtc = DateTime.UtcNow,
             NotificationId = notificationId, NotificationRecipientId = notificationRecipientId, InitiativeId = initiativeId
         };

@@ -43,7 +43,7 @@ public sealed class RideOccupancyApiTests(SeededApiFixture fixture) : IClassFixt
         Assert.True(Assert.Single(detail.Teilnehmer, participant => participant.Vorname == "Ada").HatBegleitperson);
         Assert.Equal("Rollator", Assert.Single(detail.Teilnehmer, participant => participant.Vorname == "Rita").Hilfsmittel);
 
-        var calendar = await dispatcher.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var calendar = await dispatcher.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(start));
         Assert.NotNull(calendar);
         var calendarRide = Assert.Single(calendar, ride => ride.Id == created.Id);
         Assert.NotNull(calendarRide.Belegung);
@@ -51,7 +51,7 @@ public sealed class RideOccupancyApiTests(SeededApiFixture fixture) : IClassFixt
         Assert.Equal("Rollator", Assert.Single(calendarRide.Teilnehmer, participant => participant.Vorname == "Rita").Hilfsmittel);
 
         var driver = await fixture.ClientAsync(TestAccounts.FahrerA);
-        var driverCalendar = await driver.GetFromJsonAsync<FahrtenDto[]>("/api/v1/rides");
+        var driverCalendar = await driver.GetFromJsonAsync<FahrtenDto[]>(CalendarPaths.Rides(start));
         Assert.NotNull(driverCalendar);
         var driverRide = Assert.Single(driverCalendar, ride => ride.Id == created.Id);
         Assert.True(driverRide.NurUebersicht);
@@ -75,11 +75,11 @@ public sealed class RideOccupancyApiTests(SeededApiFixture fixture) : IClassFixt
         Assert.Equal("Rollator", Assert.Single(assignedRide.Teilnehmer, participant => participant.Vorname == "Rita").Hilfsmittel);
 
         var guest = await fixture.ClientAsync(TestAccounts.GastA);
-        using var guestCalendar = await guest.GetAsync("/api/v1/rides");
+        using var guestCalendar = await guest.GetAsync(CalendarPaths.Rides(start));
         await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, guestCalendar);
         using var guestDetail = await guest.GetAsync($"/api/v1/rides/{created.Id}");
         await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, guestDetail);
-        var guestOccupancy = await guest.GetFromJsonAsync<JsonElement[]>("/api/v1/vehicles/occupancy");
+        var guestOccupancy = await guest.GetFromJsonAsync<JsonElement[]>(CalendarPaths.Occupancy(start));
         Assert.NotNull(guestOccupancy);
         var guestVehicle = Assert.Single(guestOccupancy, item => item.GetProperty("fahrzeugId").GetInt32() == vehicleId);
         Assert.Equal(["fahrzeugId", "von", "bis"], guestVehicle.EnumerateObject().Select(property => property.Name));

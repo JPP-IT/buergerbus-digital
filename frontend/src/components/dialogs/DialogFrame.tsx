@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useDialogAccessibility } from './useDialogAccessibility'
 
@@ -9,6 +9,11 @@ import { useDialogAccessibility } from './useDialogAccessibility'
 export function DialogFrame({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const titleId = useId()
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, true, { closeOnEscape: false })
+
+  // A button such as "Erneut versuchen" goes with its message. The focus stays in the dialog.
+  useEffect(() => {
+    if (document.activeElement === document.body) dialogRef.current?.focus()
+  })
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-2 backdrop-blur-sm sm:p-4">

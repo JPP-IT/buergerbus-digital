@@ -1,4 +1,9 @@
-import { addDays, startOfWeek } from "./dateUtils";
+import { addDays, startOfWeek, toDateKey } from "./dateUtils.ts";
+
+export type CalendarView = "Monat" | "Woche" | "Tag";
+
+/** The first and the last day as "YYYY-MM-DD", both included. */
+export type CalendarPeriod = { from: string; to: string };
 
 export type CalendarDay = {
   date: Date;
@@ -55,6 +60,19 @@ export function buildWeekDays(selectedDate: Date): CalendarDay[] {
   return days;
 }
 
+/** The days a view shows. The month has the days of its neighbours that fill its first and last weeks. */
+export function buildCalendarDays(view: CalendarView, currentMonth: Date, selectedDate: Date): CalendarDay[] {
+  if (view === "Monat") return buildMonthDays(currentMonth);
+  if (view === "Woche") return buildWeekDays(selectedDate);
+  return [{ date: selectedDate, isCurrentMonth: true }];
+}
+
+/** What a view needs from the server: exactly the days it shows. */
+export function getVisiblePeriod(view: CalendarView, currentMonth: Date, selectedDate: Date): CalendarPeriod {
+  const days = buildCalendarDays(view, currentMonth, selectedDate);
+  return { from: toDateKey(days[0].date), to: toDateKey(days[days.length - 1].date) };
+}
+
 export function formatMonthHeading(date: Date) {
   const heading = monthFormatter.format(date);
   return heading.charAt(0).toUpperCase() + heading.slice(1);
@@ -66,12 +84,23 @@ export function formatDialogHeading(date: Date) {
 }
 
 // The name of a day in the calendar for a screen reader. The week also names each ride, as "09:00 – 10:00 Uhr
-// Arztfahrt", because the label takes the place of what the day shows (F15). Absent drivers come last (F04).
-export function formatCalendarDayLabel(date: Date, rideCount: number, rideNames: string[] = [], absentDrivers = "") {
-  const rides = rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
+// Arztfahrt", because the label takes the place of what the day shows (F15). Without a count (null) it is not known
+// yet how many rides there are. Absent drivers come after them (F04), blocked vehicles last, as "Gesperrt: Bürgerbus 1
+// (ganztägig)" (F19).
+export function formatCalendarDayLabel(
+  date: Date,
+  rideCount: number | null,
+  rideNames: string[] = [],
+  blockedVehicles: string[] = [],
+  absentDrivers = "",
+) {
+  const rides = rideCount === null
+    ? "noch nicht geladen"
+    : rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
   const names = rideNames.length > 0 ? `: ${rideNames.join("; ")}` : "";
   const absent = absentDrivers ? `, abwesend: ${absentDrivers}` : "";
-  return `${dayDialogFormatter.format(date)}, ${rides}${names}${absent}`;
+  const blocked = blockedVehicles.length > 0 ? `. Gesperrt: ${blockedVehicles.join("; ")}` : "";
+  return `${dayDialogFormatter.format(date)}, ${rides}${names}${absent}${blocked}`;
 }
 
 export function formatHourLabel(hour: number) {

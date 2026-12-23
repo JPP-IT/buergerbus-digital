@@ -1,4 +1,6 @@
+import { NO_AUTOFILL } from '../../../utils/autofill'
 import type { ProfileFormData } from '../types'
+import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { formatRoleLabel } from '../utils'
 import { DriverInfoSection } from './DriverInfoSection'
 
@@ -82,6 +84,7 @@ export function ProfileInfoCard({
             id="username"
             type="text"
             value={formData.username}
+            maxLength={INPUT_LIMITS.username}
             onChange={(e) => onInputChange('username', e.target.value)}
             className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           />
@@ -115,47 +118,50 @@ export function ProfileInfoCard({
         </div>
 
         <div>
-          <label htmlFor="firstName" className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700">
             Vorname
+            <input
+              type="text"
+              autoComplete={NO_AUTOFILL}
+              value={formData.firstName}
+              maxLength={INPUT_LIMITS.text}
+              onChange={(e) => onInputChange('firstName', e.target.value)}
+              placeholder="z. B. Max"
+              className="mt-1 font-normal min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            />
           </label>
-          <input
-            id="firstName"
-            type="text"
-            value={formData.firstName}
-            onChange={(e) => onInputChange('firstName', e.target.value)}
-            placeholder="z. B. Max"
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-          />
         </div>
 
         <div>
-          <label htmlFor="lastName" className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700">
             Nachname
+            <input
+              type="text"
+              autoComplete={NO_AUTOFILL}
+              value={formData.lastName}
+              maxLength={INPUT_LIMITS.text}
+              onChange={(e) => onInputChange('lastName', e.target.value)}
+              placeholder="z. B. Mustermann"
+              className="mt-1 font-normal min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            />
           </label>
-          <input
-            id="lastName"
-            type="text"
-            value={formData.lastName}
-            onChange={(e) => onInputChange('lastName', e.target.value)}
-            placeholder="z. B. Mustermann"
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-          />
         </div>
 
         <div>
-          <label htmlFor="phone" className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700">
             Telefonnummer
+            <input
+              type="tel"
+              autoComplete={NO_AUTOFILL}
+              value={formData.phone}
+              maxLength={INPUT_LIMITS.shortText}
+              onChange={(e) => onInputChange('phone', e.target.value)}
+              placeholder="+49 170 1002003"
+              className={`mt-1 font-normal min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15 ${
+                phoneError ? 'border-red-400' : 'border-slate-300'
+              }`}
+            />
           </label>
-          <input
-            id="phone"
-            type="tel"
-            value={formData.phone}
-            onChange={(e) => onInputChange('phone', e.target.value)}
-            placeholder="+49 170 1002003"
-            className={`mt-1 min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15 ${
-              phoneError ? 'border-red-400' : 'border-slate-300'
-            }`}
-          />
           {phoneError && <p className="mt-1 text-xs text-red-600">{phoneError}</p>}
         </div>
 
@@ -163,46 +169,49 @@ export function ProfileInfoCard({
       </div>
 
       <div className="mt-4">
-        <label htmlFor="street" className="block text-xs font-semibold text-slate-700">
+        <label className="block text-xs font-semibold text-slate-700">
           Straße
+          <input
+            type="text"
+            autoComplete={NO_AUTOFILL}
+            value={formData.street}
+            maxLength={INPUT_LIMITS.text}
+            onChange={(e) => onInputChange('street', e.target.value)}
+            placeholder="Musterstraße 123"
+            className="mt-1 font-normal min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+          />
         </label>
-        <input
-          id="street"
-          type="text"
-          value={formData.street}
-          onChange={(e) => onInputChange('street', e.target.value)}
-          placeholder="Musterstraße 123"
-          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2 mt-4">
         <div>
-          <label htmlFor="postCode" className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700">
             Postleitzahl
+            <input
+              type="text"
+              autoComplete={NO_AUTOFILL}
+              value={formData.postCode}
+              maxLength={INPUT_LIMITS.shortText}
+              onChange={(e) => onInputChange('postCode', e.target.value)}
+              placeholder="12345"
+              className="mt-1 font-normal min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            />
           </label>
-          <input
-            id="postCode"
-            type="text"
-            value={formData.postCode}
-            onChange={(e) => onInputChange('postCode', e.target.value)}
-            placeholder="12345"
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-          />
         </div>
 
         <div>
-          <label htmlFor="city" className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700">
             Ort
+            <input
+              type="text"
+              autoComplete={NO_AUTOFILL}
+              value={formData.city}
+              maxLength={INPUT_LIMITS.text}
+              onChange={(e) => onInputChange('city', e.target.value)}
+              placeholder="Berlin"
+              className="mt-1 font-normal min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            />
           </label>
-          <input
-            id="city"
-            type="text"
-            value={formData.city}
-            onChange={(e) => onInputChange('city', e.target.value)}
-            placeholder="Berlin"
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-          />
         </div>
       </div>
 
@@ -213,6 +222,7 @@ export function ProfileInfoCard({
         <textarea
           id="remarks"
           value={formData.remarks}
+          maxLength={INPUT_LIMITS.remark}
           onChange={(e) => onInputChange('remarks', e.target.value)}
           placeholder="Bemerkungen..."
           rows={3}

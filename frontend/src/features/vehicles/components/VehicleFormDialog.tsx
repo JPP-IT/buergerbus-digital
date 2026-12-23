@@ -9,6 +9,7 @@ import type { Schaden, SchadenFormData } from '../../../types/Schaden'
 import type { InitiativeSummary } from '../../../types/UserProfile'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import type { FahrzeugTab } from '../types'
+import BlockedPeriodSection from './BlockedPeriodSection'
 import DamageSection from './DamageSection'
 import MaintenanceSection from './MaintenanceSection'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
@@ -35,6 +36,8 @@ interface VehicleFormDialogProps {
   schadenSuccessMessage: string
   submitLabel: string
   title: string
+  // Null while the vehicle is new.
+  vehicleId: number | null
   vehicleFormFields: FahrzeugFieldConfig[]
   wartungFormData: WartungFormData
   wartungFormError: string
@@ -75,6 +78,7 @@ function VehicleFormDialog({
   schadenSuccessMessage,
   submitLabel,
   title,
+  vehicleId,
   vehicleFormFields,
   wartungFormData,
   wartungFormError,
@@ -144,6 +148,7 @@ function VehicleFormDialog({
             {renderTabButton('stammdaten', 'Stammdaten')}
             {renderTabButton('wartungen', 'Wartungen')}
             {renderTabButton('schaeden', 'Schäden')}
+            {renderTabButton('sperrzeiten', 'Sperrzeiten')}
           </div>
 
           <div className="mt-4">
@@ -241,12 +246,6 @@ function VehicleFormDialog({
                   )
                 })}
 
-                {formError ? (
-                  <p className="col-span-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2 md:col-span-3" role="alert">
-                    {formError}
-                  </p>
-                ) : null}
-
               </form>
             ) : null}
 
@@ -302,11 +301,24 @@ function VehicleFormDialog({
                 )}
               </div>
             ) : null}
+
+            {/* The tab of a new vehicle cannot be opened. Only hidden, so that a look at another tab leaves the entries. */}
+            {vehicleId !== null ? (
+              <div hidden={activeTab !== 'sperrzeiten'}>
+                <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} />
+              </div>
+            ) : null}
           </div>
         </div>
 
         {activeTab === 'stammdaten' ? (
-          <div className="grid shrink-0 grid-cols-1 gap-2 border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex sm:justify-end sm:px-6 sm:pb-4">
+          <div className="grid max-h-[60dvh] shrink-0 grid-cols-1 gap-2 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex sm:flex-wrap sm:justify-end sm:px-6 sm:pb-4">
+            {/* Next to the button, because the fields are scrolled. */}
+            {formError ? (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:w-full" role="alert">
+                {formError}
+              </p>
+            ) : null}
             <button
               type="button"
               onClick={onClose}

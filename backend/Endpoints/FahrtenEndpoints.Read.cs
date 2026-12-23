@@ -16,7 +16,9 @@ public static partial class FahrtenEndpoints
             HttpContext httpContext,
             AppDbContext db,
             SystemSettingsService settings,
-            int? initiativeId
+            int? initiativeId,
+            DateOnly? from,
+            DateOnly? to
         ) =>
         {
             var user = httpContext.User;
@@ -31,8 +33,14 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            var query = BuildAccessFilteredQuery(db, user, initiativeId);
-            var fahrten = await query
+            if (CalendarPeriod.Read(from, to, out var period) is { } periodError)
+            {
+                return Results.BadRequest(periodError);
+            }
+
+            // Datum is the day a ride starts. A rental can go on for several days, it belongs to each of them.
+            var fahrten = await BuildAccessFilteredQuery(db, user, initiativeId)
+                .Where(f => f.Datum < period.End && (f.Datum >= period.Start || f.DatumBis >= period.Start))
                 .OrderBy(f => f.Datum)
                 .ThenBy(f => f.Startzeit)
                 .ThenBy(f => f.Id)
@@ -64,8 +72,6 @@ public static partial class FahrtenEndpoints
                 .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Teilstrecken)
                         .ThenInclude(t => t.Fahrgast)
-                .Include(f => f.Teilstrecken)
-                    .ThenInclude(t => t.Fahrgast)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(f => f.Id == id);
 
@@ -161,6 +167,8 @@ public static partial class FahrtenEndpoints
     {
         var initiativeId = AuthUtils.GetInitiativeId(principal);
 
+        // The route segments only by way of their passengers. Next to them, every passenger would be read once for
+        // every segment of the ride. In several queries, a change in between could leave rides without passengers.
         var query = db.Fahrten
             .Include(f => f.Fahrzeug)
             .Include(f => f.Serie)
@@ -169,8 +177,6 @@ public static partial class FahrtenEndpoints
             .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Teilstrecken)
                     .ThenInclude(t => t.Fahrgast)
-            .Include(f => f.Teilstrecken)
-                .ThenInclude(t => t.Fahrgast)
             .AsNoTracking();
 
         if (AuthUtils.IsAdmin(principal))

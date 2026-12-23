@@ -5,8 +5,10 @@ import { getFahrzeugBelegung, getFahrzeuge } from '../../../services/fahrzeugApi
 import { sendRentalRequest } from '../../../services/rentalRequestApi'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../../../types/FahrzeugBelegung'
+import { NO_AUTOFILL } from '../../../utils/autofill'
+import { toDateKey } from '../../dashboard/utils/dateUtils'
 import {
-  createRentalRequestForm, describePeriods, findFormError, findOccupancyOfDays, findTakenPeriods, maxPersons,
+  createRentalRequestForm, describePeriods, findFormError, findOccupancyOfDays, findTakenPeriods, formatPeriod, maxPersons,
   rentableVehicles, toRentalRequestInput, type RentalRequestForm,
 } from '../utils'
 import { Field, PeriodFields, Required } from './PeriodFields'
@@ -27,13 +29,14 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
   const [vehicles, setVehicles] = useState<Fahrzeug[] | null>(null)
   const [occupancy, setOccupancy] = useState<FahrzeugBelegung[]>([])
   const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState('')
   const [isSending, setIsSending] = useState(false)
 
   useEffect(() => {
     let isActive = true
     // Loaded anew, because the calendar behind the dialog may be hours old.
-    void Promise.all([getFahrzeuge(), getFahrzeugBelegung()])
+    void Promise.all([getFahrzeuge(), getFahrzeugBelegung({ from: toDateKey(new Date()) })])
       .then(([loaded, taken]) => {
         if (!isActive) return
         const rentable = rentableVehicles(loaded)
@@ -45,7 +48,12 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
         if (isActive) setLoadError(messageOf(reason, 'Die Fahrzeuge konnten nicht geladen werden.'))
       })
     return () => { isActive = false }
-  }, [])
+  }, [loadAttempt])
+
+  function reload() {
+    setLoadError('')
+    setLoadAttempt((attempt) => attempt + 1)
+  }
 
   const takenPeriods = findTakenPeriods(form.vehicleId, form, occupancy)
   const occupied = findOccupancyOfDays(form.vehicleId, form, occupancy)
@@ -78,7 +86,7 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
       isSubmitDisabled={takenPeriods.length > 0 || !vehicles?.length}
       onClose={onClose}
       onSubmit={() => void submit()}
-      notice={loadError ? <RentalError>{loadError}</RentalError>
+      notice={loadError ? <RentalError onRetry={reload}>{loadError}</RentalError>
         : takenPeriods.length > 0 ? (
           <RentalError>Das Fahrzeug ist in dieser Zeit schon belegt: {describePeriods(takenPeriods)}. Bitte wähle eine andere Zeit oder ein anderes Fahrzeug.</RentalError>
         )
@@ -98,10 +106,16 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
         {vehicles?.length === 0 ? <p className="text-sm text-slate-700 sm:col-span-2">Zurzeit gibt es kein Fahrzeug, das du mieten kannst.</p> : null}
 
         <PeriodFields period={form} now={new Date()} onChange={change} />
-        {occupied.length > 0 && takenPeriods.length === 0 ? (
-          <p role="status" className={`rounded-xl border px-4 py-3 text-sm sm:col-span-2 ${ui.attention}`}>
-            Zu diesen Zeiten ist das Fahrzeug schon belegt: {describePeriods(occupied)}.
-          </p>
+        {occupied.length > 0 ? (
+          <div role="status" className={`rounded-xl border px-4 py-3 text-sm sm:col-span-2 ${ui.attention}`}>
+            <p>Zu diesen Zeiten ist das Fahrzeug schon belegt:</p>
+            {/* All of them, to find a free time in between. Several days may have many, the keyboard scrolls them too. */}
+            <div role="group" aria-label="Belegte Zeiten" tabIndex={0} className="mt-1 max-h-[30dvh] overflow-y-auto">
+              <ul className="list-disc space-y-1 pl-5">
+                {occupied.map(({ von, bis }) => <li key={von + bis}>{formatPeriod(von, bis)}</li>)}
+              </ul>
+            </div>
+          </div>
         ) : null}
 
         <Field label="Zweck" isRequired>
@@ -111,16 +125,16 @@ export function RentalRequestDialog({ initialDate = null, onClose, onSent }: Ren
           <input type="number" inputMode="numeric" min={1} max={maxPersons} value={form.persons} onChange={(event) => change({ persons: event.target.value })} required className={ui.field} />
         </Field>
         <Field label="Name oder Verein" isRequired>
-          <input value={form.renter} maxLength={100} onChange={(event) => change({ renter: event.target.value })} required className={ui.field} />
+          <input autoComplete={NO_AUTOFILL} value={form.renter} maxLength={100} onChange={(event) => change({ renter: event.target.value })} required className={ui.field} />
         </Field>
         <Field label="Verantwortliche Person">
-          <input value={form.responsible} maxLength={100} onChange={(event) => change({ responsible: event.target.value })} className={ui.field} />
+          <input autoComplete={NO_AUTOFILL} value={form.responsible} maxLength={100} onChange={(event) => change({ responsible: event.target.value })} className={ui.field} />
         </Field>
         <Field label="Telefon für Rückfragen" isRequired isWide>
-          <input type="tel" value={form.phone} maxLength={50} onChange={(event) => change({ phone: event.target.value })} required autoComplete="tel" className={ui.field} />
+          <input type="tel" value={form.phone} maxLength={50} onChange={(event) => change({ phone: event.target.value })} required autoComplete={NO_AUTOFILL} className={ui.field} />
         </Field>
         <Field label="Bemerkung" isWide>
-          <textarea value={form.remarks} rows={3} maxLength={1000} onChange={(event) => change({ remarks: event.target.value })} className={ui.field} />
+          <textarea value={form.remarks} rows={3} maxLength={600} onChange={(event) => change({ remarks: event.target.value })} className={ui.field} />
         </Field>
       </div>
     </RentalDialog>

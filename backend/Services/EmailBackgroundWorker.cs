@@ -1,6 +1,8 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.Models;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
+using System.Net.Sockets;
 using System.Text.Json;
 
 namespace BuergerbusAPI.Services;
@@ -9,13 +11,20 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
 {
     private static readonly TimeSpan[] RetryDelays = [TimeSpan.Zero, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(30), TimeSpan.FromHours(2)];
 
+    public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(10);
+
+    // MaxEmailsPerMinute counts for this period and not for each run, whether a mail was accepted or not.
+    public TimeSpan LimitPeriod { get; init; } = TimeSpan.FromMinutes(1);
+
+    private readonly Queue<DateTime> recentAttempts = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await ProcessBatchAsync(stoppingToken); }
             catch (Exception ex) { logger.LogError(ex, "Fehler im E-Mail-Outbox-Worker."); }
-            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+            await Task.Delay(Interval, stoppingToken);
         }
     }
 
@@ -25,18 +34,22 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().GetAsync(ct);
         var now = DateTime.UtcNow;
+        while (recentAttempts.TryPeek(out var oldest) && oldest <= now - LimitPeriod) recentAttempts.Dequeue();
+        var remaining = Math.Clamp(settings.MaxEmailsPerMinute, 1, 500) - recentAttempts.Count;
+        if (remaining <= 0) return;
         var due = await db.EmailOutbox.Where(item => (item.Status == "Pending" && item.NextAttemptUtc <= now) || (item.Status == "Processing" && item.ProcessingStartedAtUtc < now.AddMinutes(-5)))
-            .OrderBy(item => item.CreatedAtUtc).Take(Math.Clamp(settings.MaxEmailsPerMinute, 1, 500)).ToListAsync(ct);
+            .OrderBy(item => item.CreatedAtUtc).Take(remaining).ToListAsync(ct);
         foreach (var item in due)
         {
             item.Status = "Processing"; item.ProcessingStartedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
+            recentAttempts.Enqueue(DateTime.UtcNow);
             await SendAsync(scope, item.Id, settings.MaxEmailAttempts, ct);
         }
         // The mail history is deleted by the daily retention cleanup.
     }
 
-    private static async Task SendAsync(IServiceScope scope, Guid id, int maxAttempts, CancellationToken ct)
+    private async Task SendAsync(IServiceScope scope, Guid id, int maxAttempts, CancellationToken ct)
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var email = await db.EmailOutbox.FirstAsync(item => item.Id == id, ct);
@@ -54,7 +67,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         }
         catch (Exception ex)
         {
-            scope.ServiceProvider.GetRequiredService<ILogger<EmailBackgroundWorker>>().LogWarning(ex, "E-Mail-Outbox-Eintrag {EmailId} konnte nicht versendet werden.", id);
+            logger.LogWarning("E-Mail-Outbox-Eintrag {EmailId} konnte nicht versendet werden: {Failure}", id, DescribeFailure(ex));
             email.Attempts++;
             email.LastError = "SMTP-Versand fehlgeschlagen.";
             if (email.Attempts >= Math.Clamp(maxAttempts, 1, 5))
@@ -74,6 +87,14 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
             }
         }
     }
+
+    // Without the text of the exception, because mail servers repeat the address in their answer.
+    private static string DescribeFailure(Exception ex) => ex switch
+    {
+        SmtpCommandException command => $"{nameof(SmtpCommandException)} {(int)command.StatusCode}",
+        SocketException socket => $"{nameof(SocketException)} {socket.SocketErrorCode}",
+        _ => ex.GetType().Name
+    };
 
     private static async Task UpdateNotificationAsync(AppDbContext db, EmailOutbox email, string recipientStatus, CancellationToken ct)
     {

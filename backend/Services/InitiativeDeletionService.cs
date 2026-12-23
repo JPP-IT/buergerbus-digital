@@ -1,5 +1,6 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Endpoints;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,10 +11,12 @@ public class InitiativeDeletionService
     private const string DefaultInitiativeName = "Default";
 
     private readonly AppDbContext db;
+    private readonly AuditService audit;
 
-    public InitiativeDeletionService(AppDbContext db)
+    public InitiativeDeletionService(AppDbContext db, AuditService audit)
     {
         this.db = db;
+        this.audit = audit;
     }
 
     public async Task<InitiativeDeletePreviewDto?> GetDeletePreviewAsync(int id, CancellationToken cancellationToken = default)
@@ -40,6 +43,8 @@ public class InitiativeDeletionService
             .SelectMany(item => item.Teilstrecken)
             .CountAsync(cancellationToken);
         var rentalRequests = await db.Mietanfragen.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
+        var blockedPeriods = await db.Sperrzeiten.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
+        var targetAddresses = await db.Zieladressen.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
         var notices = await db.AdminNotifications.AsNoTracking().CountAsync(item => item.InitiativeId == id, cancellationToken);
 
         var affected = new InitiativeDeletePreviewAffectedDto(
@@ -51,24 +56,26 @@ public class InitiativeDeletionService
             passengers,
             rideSegments,
             notices,
-            rentalRequests
+            rentalRequests,
+            blockedPeriods,
+            targetAddresses
         );
 
         var reason = isDefault
             ? "Die Standard-Initiative kann nicht gelöscht werden."
-            : null;
+            : await FindRemainingAccountsAsync(id, cancellationToken);
 
         return new InitiativeDeletePreviewDto(
             initiative.Id,
             initiative.Name,
-            !isDefault,
+            reason is null,
             isDefault,
             reason,
             affected
         );
     }
 
-    public async Task<(bool Ok, string? Error)> DeleteAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<(bool Ok, string? Error)> DeleteAsync(int id, int? userId, CancellationToken cancellationToken = default)
     {
         var initiative = await db.Initiativen.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (initiative is null)
@@ -91,14 +98,29 @@ public class InitiativeDeletionService
             return (false, "Die Default-Initiative wurde nicht gefunden.");
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var initiativeId = initiative.Id;
+        var defaultInitiativeId = defaultInitiative.Id;
+
+        await FahrtenEndpoints.LockRidesAsync(db,
+            ride => ride.InitiativeId == initiativeId || ride.Fahrzeug!.InitiativeId == initiativeId
+                || ride.Teilnehmer.Any(passenger => passenger.Fahrgast!.InitiativeId == initiativeId),
+            async () =>
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrgaeste WHERE InitiativeId = {initiativeId} ORDER BY Id FOR UPDATE", cancellationToken);
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Fahrzeuge WHERE InitiativeId = {initiativeId} ORDER BY Id FOR UPDATE", cancellationToken);
+                // Waits for accounts that are being assigned, and new ones wait for the deletion.
+                await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {initiativeId} FOR UPDATE", cancellationToken);
+            });
+        await using var transaction = db.Database.CurrentTransaction!;
 
         try
         {
-            var initiativeId = initiative.Id;
-            var defaultInitiativeId = defaultInitiative.Id;
+            if (await FindRemainingAccountsAsync(initiativeId, cancellationToken) is { } remainingAccounts)
+            {
+                return (false, remainingAccounts);
+            }
 
-            // Open logins still name the deleted initiative and therefore end here.
+            // Only admins are left. Open logins still name the deleted initiative and therefore end here.
             await db.Benutzer
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteUpdateAsync(
@@ -135,9 +157,15 @@ public class InitiativeDeletionService
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);
 
+            await db.Sperrzeiten
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteDeleteAsync(cancellationToken);
+
             await db.Mietanfragen
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);
+
+            await FahrtenEndpoints.ReleaseFromInitiativeAsync(db, audit, userId, initiativeId);
 
             await db.Fahrten
                 .Where(item => item.InitiativeId == initiativeId)
@@ -148,6 +176,10 @@ public class InitiativeDeletionService
                 .ExecuteDeleteAsync(cancellationToken);
 
             await db.Fahrgaeste
+                .Where(item => item.InitiativeId == initiativeId)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            await db.Zieladressen
                 .Where(item => item.InitiativeId == initiativeId)
                 .ExecuteDeleteAsync(cancellationToken);
 
@@ -166,6 +198,21 @@ public class InitiativeDeletionService
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    // Admins see all initiatives anyway. Everybody else would get to see the data of the default initiative,
+    // so somebody has to decide where these accounts belong.
+    private async Task<string?> FindRemainingAccountsAsync(int id, CancellationToken cancellationToken)
+    {
+        var accounts = await db.Benutzer.CountAsync(
+            item => item.InitiativeId == id && !item.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.AdminRole),
+            cancellationToken);
+        return accounts switch
+        {
+            0 => null,
+            1 => "Dieser Initiative ist noch 1 Konto ohne Admin-Rolle zugeordnet. Bitte ordne es vorher einer anderen Initiative zu oder lösche es.",
+            _ => $"Dieser Initiative sind noch {accounts} Konten ohne Admin-Rolle zugeordnet. Bitte ordne sie vorher einer anderen Initiative zu oder lösche sie."
+        };
     }
 
     private static bool IsDefaultInitiative(Initiativen initiative)

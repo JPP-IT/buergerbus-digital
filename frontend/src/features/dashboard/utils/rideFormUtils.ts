@@ -2,6 +2,7 @@ import type { CalendarRide, PassengerForm, PassengerTimeField, RideType } from '
 import type { FollowingDayTarget, RentalFormState, RideFormState, RideFormType } from '../types/rideFormTypes'
 import { toDateInputValue } from './dateUtils.ts'
 import {
+  addDaysToDate,
   getPlannedRideEnd,
   isDateValue,
   isOnFollowingDay,
@@ -160,6 +161,16 @@ export function getPlannedEndOfForm(ride: RideFormState, defaultDurationMinutes:
     legs,
     defaultDurationMinutes,
   )
+}
+
+/** When the ride needs its vehicle while it is entered. Before the departure is known, that can be any time of the day. */
+export function getPeriodOfForm(ride: RideFormState, defaultDurationMinutes: number): { from: RideTimestamp; to: RideTimestamp } | null {
+  if (!isDateValue(ride.date)) return null
+
+  const end = getPlannedEndOfForm(ride, defaultDurationMinutes)
+  return end
+    ? { from: `${ride.date}T${getDepartureTime(ride)}:00`, to: end }
+    : { from: `${ride.date}T00:00:00`, to: `${addDaysToDate(ride.date, 1)}T00:00:00` }
 }
 
 export function applyThemeDestinationToPassengers(passengers: PassengerForm[], destination: string) {

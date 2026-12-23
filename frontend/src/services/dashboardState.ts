@@ -1,5 +1,3 @@
-import { API_BASE_URL } from '../config/apiConfig'
-import { apiFetch } from './httpClient'
 import type {
   CalendarRide,
   CalendarRideDraft,
@@ -14,12 +12,6 @@ import { toPassengerWriteDto } from '../features/dashboard/utils/rideEditing'
 import { getDepartureTime, hasPassengerDraftContent } from '../features/dashboard/utils/rideFormUtils'
 import { dateOfTimestamp, getExplicitDay, toRideTimestamp } from '../features/dashboard/utils/rideTimes'
 import type { SeriesRuleDto } from '../features/dashboard/utils/rideSeries'
-
-type DashboardStateSnapshot = {
-  rides: CalendarRide[]
-  completedPassengerKeys: string[]
-  nextRideId: number
-}
 
 export type BackendFahrtDto = {
   id: number
@@ -394,49 +386,6 @@ export function mapCalendarRideToBackendWriteDto(ride: CalendarRideDraft, initia
     },
     teilnehmer: writablePassengers.map((passenger) => toPassengerWriteDto(passenger, rideDate, departureTime)),
   }
-}
-
-async function tryLoadFromBackend(
-  fahrerListe: FahrerListItem[],
-  initiativeId?: number | null,
-): Promise<CalendarRide[] | null> {
-  try {
-    const query = initiativeId ? `?initiativeId=${initiativeId}` : ''
-    const res = await apiFetch(`${API_BASE_URL}/api/v1/rides${query}`)
-    if (!res.ok) return null
-
-    const data: BackendFahrtDto[] = await res.json()
-
-    return data.map((dto) =>
-      mapBackendRideToCalendarRide(dto, fahrerListe)
-    )
-  } catch {
-    return null
-  }
-}
-
-/* =========================
-   PUBLIC API (FRONTEND)
-========================= */
-
-export async function loadDashboardState(
-  fahrerListe: FahrerListItem[],
-  initiativeId?: number | null,
-): Promise<DashboardStateSnapshot> {
-  const backend = await tryLoadFromBackend(fahrerListe, initiativeId)
-
-  if (!backend) return { rides: [], completedPassengerKeys: [], nextRideId: 1 }
-
-  return {
-    rides: backend,
-    completedPassengerKeys: [],
-    nextRideId:
-      backend.reduce((m, r) => Math.max(m, r.id), 0) + 1,
-  }
-}
-
-export async function saveDashboardState(state: DashboardStateSnapshot): Promise<void> {
-  void state
 }
 
 export function removeLegacyDashboardStorage(): void {

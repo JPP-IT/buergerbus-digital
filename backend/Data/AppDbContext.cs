@@ -49,9 +49,13 @@ namespace BuergerbusAPI.Data
         public DbSet<Fahrzeug> Fahrzeuge { get; set; }
         public DbSet<Wartungen> Wartungen { get; set; }
         public DbSet<Schaden> Schaeden { get; set; }
+        public DbSet<Sperrzeit> Sperrzeiten { get; set; }
 
         // Fahrgäste
         public DbSet<Fahrgast> Fahrgaeste { get; set; }
+
+        // Wiederverwendbare Zieladressen
+        public DbSet<Zieladresse> Zieladressen { get; set; }
 
         // Initiative (Mandanten / Landkreise)
         public DbSet<Initiativen> Initiativen { get; set; }
@@ -148,6 +152,17 @@ namespace BuergerbusAPI.Data
                 .WithMany(f => f.Schaeden)
                 .HasForeignKey(s => s.FahrzeugId);
 
+            // Fahrzeug -> Sperrzeiten (1:n), F19. They go with the vehicle.
+
+            modelBuilder.Entity<Sperrzeit>(entity =>
+            {
+                entity.ToTable("Sperrzeiten");
+                entity.Property(item => item.Grund).HasMaxLength(Sperrzeit.MaxGrundLength);
+                entity.HasIndex(item => new { item.FahrzeugId, item.Von });
+                entity.HasOne(item => item.Fahrzeug).WithMany().HasForeignKey(item => item.FahrzeugId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(item => item.Initiative).WithMany().HasForeignKey(item => item.InitiativeId);
+            });
+
             // Fahrt -> Teilstrecke (1:n)
 
             modelBuilder.Entity<Teilstrecke>()
@@ -216,10 +231,8 @@ namespace BuergerbusAPI.Data
             modelBuilder.Entity<RefreshSession>(entity =>
             {
                 entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
-                entity.Property(x => x.UserAgentHash).HasMaxLength(64);
-                entity.Property(x => x.IpAddressHash).HasMaxLength(64);
                 entity.Property(x => x.RevokedReason).HasMaxLength(100);
-                entity.HasIndex(x => x.TokenHash).IsUnique(); entity.HasIndex(x => x.UserId); entity.HasIndex(x => x.ExpiresAtUtc);
+                entity.HasIndex(x => x.TokenHash).IsUnique(); entity.HasIndex(x => x.UserId); entity.HasIndex(x => x.ExpiresAtUtc); entity.HasIndex(x => x.FamilyId);
                 entity.HasOne(x => x.Benutzer).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
 
@@ -406,6 +419,18 @@ namespace BuergerbusAPI.Data
                 .HasOne(f => f.Initiative)
                 .WithMany(i => i.Fahrgaeste)
                 .HasForeignKey(f => f.InitiativeId);
+
+            // Initiative -> Zieladressen (1:n)
+
+            modelBuilder.Entity<Zieladresse>(entity =>
+            {
+                entity.Property(z => z.Bezeichnung).HasMaxLength(Zieladresse.MaxBezeichnungLength);
+                entity.Property(z => z.Adresse).HasMaxLength(Zieladresse.MaxAdresseLength);
+                entity.Property(z => z.Hinweise).HasMaxLength(Zieladresse.MaxHinweiseLength);
+                entity.HasOne(z => z.Initiative)
+                    .WithMany()
+                    .HasForeignKey(z => z.InitiativeId);
+            });
 
             // Initiative -> Wartungen (1:n)
 

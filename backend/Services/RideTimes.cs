@@ -69,6 +69,10 @@ public static class RideTimes
         return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utc, Berlin), DateTimeKind.Unspecified);
     }
 
+    /// <summary>The end of the day, that is the beginning of the next one. Older data can hold the last date there is.</summary>
+    public static DateTime EndOfDay(DateTime day)
+        => day.Date < DateTime.MaxValue.Date ? day.Date.AddDays(1) : DateTime.MaxValue;
+
     /// <summary>A clock time that does not exist because the clocks are put forward, as 02:30 on 28 March 2027.</summary>
     public static bool IsSkippedByClockChange(DateTime local)
         => Berlin.IsInvalidTime(DateTime.SpecifyKind(local, DateTimeKind.Unspecified));

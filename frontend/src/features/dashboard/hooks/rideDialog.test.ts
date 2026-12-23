@@ -2,11 +2,13 @@ import { createElement, type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import type { BackendFahrtDto, BackendFahrtWriteDto } from '../../../services/dashboardState'
+import type { BlockedPeriod } from '../../../types/BlockedPeriod'
 import type { Fahrgast } from '../../../types/Fahrgast'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { CalendarRide, RideHistoryEntry, RideStatus } from '../../../types/DashboardRide'
 import type { Absence } from '../../../types/Absence'
 import type { FahrerListItem } from '../../../types/FahrerListItem'
+import type { Zieladresse } from '../../../types/Zieladresse'
 import type { WriteOptions } from '../../../services/fahrtApi'
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from './useRideDialogState'
 
@@ -54,9 +56,14 @@ const guests = [{
   id: 5, vorname: 'Eva Marie', nachname: 'Stamm', adresse: 'Stammweg 5', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt',
 }] as Fahrgast[]
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
+// Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
+const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
+  id: index + 1, bezeichnung, adresse: `${bezeichnung} Neubau`, hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative',
+}))
 const nothing = () => undefined
 
 let canManageAsStaff = true
+let blockedPeriods: BlockedPeriod[] = []
 let answer: (request: string) => Response = () => new Response()
 let sent: BackendFahrtWriteDto | null = null
 let request = ''
@@ -99,7 +106,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, absences: [], hasAbsenceError: false, knownGuests: guests, remarksPlaceholder: '', selectedRideVehicle: null,
+      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -215,7 +222,7 @@ const published = await save(incomplete, [])
 assertEqual([published.sent, published.message, published.isOpen], [null, MISSING_DEPARTURE_ERROR, true], 'Entwurf ohne Abfahrt veröffentlicht')
 await check('unvollständiger Fahrgast bleibt beim Veröffentlichen', incomplete, [(dialog) => dialog.updateRideField('departureTime', '09:00')], { fahrt: { status: 'Offen', startzeit: `${day}09:00:00` } })
 
-const change = (id: number, field: 'name' | 'phone' | 'pickupAddress' | 'destinationAddress' | 'time' | 'appointmentTime' | 'endTime' | 'returnTime' | 'hilfsmittel', value: string): Step => (dialog) => dialog.updatePassengerField(id, field, value)
+const change = (id: number, field: 'name' | 'phone' | 'pickupAddress' | 'destinationAddress' | 'time' | 'appointmentTime' | 'endTime' | 'returnTime' | 'returnPickupAddress' | 'returnDestinationAddress' | 'hilfsmittel', value: string): Step => (dialog) => dialog.updatePassengerField(id, field, value)
 const remove = (id: number): Step => (dialog) => dialog.removePassengerField(id)
 const add = (changes: Partial<Record<Parameters<typeof change>[1], string>>): Step[] => [
   (dialog) => dialog.addPassengerField(),
@@ -269,6 +276,18 @@ await check('neuer Fahrgast einer Themenfahrt', themeRide, add({ name: 'Dora Neu
 await check('Termin', doctorRide, [change(81, 'appointmentTime', '10:00')], { teilnehmer: { 81: { terminzeit: `${day}10:00:00` } } })
 await check('Rückfahrt später', doctorRide, [change(81, 'returnTime', '11:00')],
   { teilnehmer: { 81: { rueckfahrt: { abholadresse: 'Praxis', zieladresse: 'Testweg 81', startzeit: `${day}11:00:00`, endzeit: `${day}10:50:00` } } } })
+// F03: any address can be typed, also one that is close to a saved target address.
+for (const typed of ['Eigener Weg 7, 00000 Testort', 'Rathaus (Hintereingang)', 'rathaus neubau']) {
+  await check(`freie Zieladresse: ${typed}`, nightRide, [change(22, 'destinationAddress', typed)], { teilnehmer: { 22: { zieladresse: typed } } })
+  await check(`freie Adressen der Rückfahrt: ${typed}`, doctorRide, [change(81, 'returnPickupAddress', typed), change(81, 'returnDestinationAddress', `${typed} 2`)],
+    { teilnehmer: { 81: { rueckfahrt: { abholadresse: typed, zieladresse: `${typed} 2`, startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00` } } } })
+  await check(`freies Ziel einer Themenfahrt: ${typed}`, themeRide, [(dialog) => dialog.updateRideField('themeDestination', typed)], { fahrt: { zielort: typed }, teilnehmer: { 31: { zieladresse: typed } } })
+}
+// A ride shows the address it was saved with, whatever has become of the target address since.
+for (const [item, places] of [[nightRide, ['Klinik', 'Rathaus']], [doctorRide, ['Praxis', 'Testweg 81']], [themeRide, ['Marktplatz']]] as const) {
+  const { html } = await save(item, [])
+  assertEqual([...places.map((place) => html.includes(`value="${place}"`)), html.includes('Neubau')], [...places.map(() => true), false], `gespeicherte Adressen bleiben: ${places.join(', ')}`)
+}
 await check('Rückfahrt entfernt', doctorRide, [(dialog) => dialog.updatePassengerField(81, 'hasReturnTrip', false)], { teilnehmer: { 81: { rueckfahrt: null } } })
 
 // The ride, and the passengers only as far as they depend on it.
@@ -666,7 +685,7 @@ assertEqual(/<footer[^>]*>.*<div role="alert"[^>]*>Keine Verbindung\.<\/div>.*Ab
 // A ride that has just been saved is newer than the answer of a reload still on its way. That one is asked for again.
 let data = {} as ReturnType<typeof useDashboardData>
 renderToStaticMarkup(createElement(function Data() {
-  data = useDashboardData({ selectedInitiativeId: 1, canManageInitiatives: false, canManagePassengers: true, canViewRides: true, canViewDrivers: true })
+  data = useDashboardData({ selectedInitiativeId: 1, visiblePeriod: { from: '2026-12-14', to: '2026-12-20' }, canManageInitiatives: false, canManagePassengers: true, canViewRides: true, canViewDrivers: true })
   return null
 }))
 requests = []
@@ -677,14 +696,14 @@ const running = data.reloadFahrten()
 data.setCalendarRides((rides) => rides)
 await running
 await settled()
-assertEqual(requests, Array(2).fill('GET /api/v1/rides?initiativeId=1'), 'laufendes Neuladen wird wiederholt')
+assertEqual(requests, Array(2).fill('GET /api/v1/rides?from=2026-12-14&to=2026-12-20&initiativeId=1'), 'laufendes Neuladen wird wiederholt, nur für die sichtbaren Tage')
 
 // The day: who changed a ride last and its history are only for planning. Drivers see neither.
 const later = async () => undefined
 function day16(item: CalendarRide, view: Partial<ComponentProps<typeof DayDialog>> = {}) {
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
-    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
+    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
     confirmDeleteRide: async () => null, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
@@ -721,6 +740,28 @@ for (const selectedDayRides of [[drivenRide], []]) {
   assertEqual(contains(day16(drivenRide, { selectedDayRides, absencesOfDay: [{ ...sick[0], name: 'Frieda Fahrer' }] }), ['Abwesend</p>', 'Frieda Fahrer: Krank, Mi., 16.12.2026, ab 10:30 Uhr']), [], `${selectedDayRides.length} Fahrten: Abwesende des Tages`)
 }
 assertEqual(day16(drivenRide, { hasAbsenceError: true }).includes('Die Abwesenheiten der Fahrer konnten nicht geladen werden.'), true, 'Abwesenheiten nicht geladen')
+
+// F19: a blocked vehicle is marked in the form and at the rides planned with it, only while it is blocked.
+const optionsOf = (html: string) => [...html.matchAll(/<option value="[34]"[^>]*>([^<]*)</g)].map(([, text]) => text.split(' – ')[3] ?? '')
+const blockedText = 'Das Fahrzeug ist gesperrt:'
+const plannedRide = { ...standardRide, geplantesEnde: `${day}11:00:00` }
+for (const [von, bis, marks, isMarked] of [
+  ['2026-12-16T00:00:00', '2026-12-17T00:00:00', ['gesperrt', ''], true],
+  ['2026-12-16T10:00:00', '2026-12-16T12:00:00', ['zeitweise gesperrt', ''], true],
+  ['2026-12-16T11:00:00', '2026-12-16T12:00:00', ['', ''], false],
+] as const) {
+  blockedPeriods = [{ id: 1, fahrzeugId: 3, von, bis, grund: 'Werkstatt' }]
+  const { html } = await save(standardRide, [])
+  assertEqual([optionsOf(html), html.includes(blockedText), html.includes('(Werkstatt)')], [marks, isMarked, isMarked], `Auswahl, gesperrt ab ${von}`)
+  assertEqual(day16(mapBackendRideToCalendarRide(plannedRide)).includes('Fahrzeug gesperrt'), isMarked, `Tagesplan, gesperrt ab ${von}`)
+}
+blockedPeriods = [{ id: 1, fahrzeugId: 3, von: '2026-12-16T10:00:00', bis: '2026-12-16T12:00:00', grund: null }]
+const newRide = await save(null, [(dialog) => dialog.setRideType('standard')])
+assertEqual([optionsOf(newRide.html)[0], newRide.html.includes(blockedText)], ['zeitweise gesperrt', true], 'Auswahl: ohne Abfahrt zählt der ganze Tag')
+assertEqual(optionsOf((await save(rental, [])).html)[0] !== '', true, 'Auswahl der Vermietung')
+const badges = [plannedRide, { ...plannedRide, status: 'Abgeschlossen', fahrerId: 11 }, { ...plannedRide, fahrzeugId: 4 }].map((item) => day16(mapBackendRideToCalendarRide(item)).includes('Fahrzeug gesperrt'))
+assertEqual(badges, [true, false, false], 'Tagesplan: nicht bei einer gefahrenen Fahrt oder einem anderen Fahrzeug')
+blockedPeriods = []
 
 const showHistory = (entries: RideHistoryEntry[] | null, error: string | null = null) => renderToStaticMarkup(createElement(RideHistoryView, { entries, error, onRetry: nothing }))
 const retention = 'Ältere Einträge werden nach Ablauf der Aufbewahrungsfrist gelöscht.'
