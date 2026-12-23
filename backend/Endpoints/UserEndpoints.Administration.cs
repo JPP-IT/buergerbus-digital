@@ -207,7 +207,7 @@ public static partial class UserEndpoints
 
     // Asked again after waiting for that lock: somebody may just have taken the role away that allows the request, or
     // blocked or deleted the account.
-    private static async Task<bool> IsStillLoggedInAsync(AppDbContext db, ClaimsPrincipal principal)
+    internal static async Task<bool> IsStillLoggedInAsync(AppDbContext db, ClaimsPrincipal principal)
     {
         var id = AuthUtils.GetUserId(principal);
         var version = await db.Benutzer.AcrossInitiatives().Where(user => user.Id == id && user.Aktiv).Select(user => (int?)user.AuthVersion).FirstOrDefaultAsync();
@@ -254,6 +254,11 @@ public static partial class UserEndpoints
             // Before the account is read: it moves when its initiative is deleted.
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
             {
@@ -395,6 +400,10 @@ public static partial class UserEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
 
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))

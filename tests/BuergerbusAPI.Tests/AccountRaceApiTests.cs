@@ -99,6 +99,9 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
     [InlineData("roles")]
     [InlineData("create")]
     [InlineData("delete")]
+    [InlineData("profile")]
+    [InlineData("initiative")]
+    [InlineData("invitation")]
     public async Task ARoleThatIsTakenAwayMeanwhileAllowsNothingAnymore(string request)
     {
         var (id, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole);
@@ -108,8 +111,13 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
         {
             "roles" => SaveRolesAsync(admin, id, AuthUtils.AdminRole, AuthUtils.DisponentRole),
             "create" => admin.PostAsJsonAsync("/api/v1/users", new CreateBenutzerRequest($"Test {Guid.NewGuid():N}", newEmail, api.Data.RoleIds[AuthUtils.AdminRole], api.Data.InitiativeA)),
+            "profile" => admin.PutAsJsonAsync($"/api/v1/users/{otherId}", new Dictionary<string, object?> { ["username"] = $"Test {otherId}", ["aktiv"] = false }),
+            "initiative" => admin.PutAsJsonAsync($"/api/v1/users/{otherId}/initiative", new UpdateInitiativeRequest(api.Data.InitiativeB)),
+            "invitation" => admin.PostAsync($"/api/v1/users/{otherId}/invitation", null),
             _ => admin.DeleteAsync($"/api/v1/users/{otherId}")
         };
+        if (request == "invitation")
+            await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == otherId).ExecuteUpdateAsync(set => set.SetProperty(user => user.AktiviertAm, (DateTime?)null).SetProperty(user => user.PasswortHash, "")));
         var gast = api.Data.RoleIds[AuthUtils.GastRole];
 
         var status = await api.WithDbAsync(async db =>
@@ -127,7 +135,12 @@ public sealed class AccountRaceApiTests(SeededApiFixture api) : IClassFixture<Se
 
         Assert.Equal(HttpStatusCode.Unauthorized, status);
         Assert.Equal([gast], await api.WithDbAsync(db => db.BenutzerRollen.Where(role => role.BenutzerId == id).Select(role => role.RolleId).ToListAsync()));
-        Assert.Equal((false, true), await api.WithDbAsync(async db => (await db.Benutzer.AnyAsync(user => user.Email == newEmail), await db.Benutzer.AnyAsync(user => user.Id == otherId))));
+        Assert.False(await api.WithDbAsync(async db => await db.Benutzer.AnyAsync(user => user.Email == newEmail) || await db.PasswordResetTokens.AnyAsync(token => token.UserId == otherId)));
+        Assert.Equal((true, api.Data.InitiativeA), await api.WithDbAsync(async db =>
+        {
+            var other = await db.Benutzer.SingleAsync(user => user.Id == otherId);
+            return (other.Aktiv, other.InitiativeId);
+        }));
     }
 
     // Whoever has no password yet cannot log in, and the invitation may never arrive.

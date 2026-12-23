@@ -218,6 +218,11 @@ public static class InitiativeEndpoints
             // Waits for a ride that is being planned with this driver, see RideOccupancyService.LockDriverAsync.
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             await UserEndpoints.LockAccountRulesAsync(db);
+            if (!await UserEndpoints.IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
             var user = await db.Benutzer.FirstOrDefaultAsync(u => u.Id == id);
             if (user is null)
