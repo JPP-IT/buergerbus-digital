@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout } from './layout'
@@ -5,7 +7,7 @@ import { buildRides, dayFromToday, mockApi, ride, today, type MockApi } from './
 import { expectReadable } from './readability'
 
 // F10: month, week and day of the calendar, the plan of a day and its printout, on a phone and on a desktop screen
-// (see the projects in playwright.config.ts).
+// (see the projects in playwright.config.ts). F11: who can save which rides as a calendar file.
 
 const OWN_RIDE = 'Arztfahrt und Einkauf mit Rückfahrt'
 
@@ -757,5 +759,103 @@ test.describe('F10 printing the plan of a day', () => {
     await page.emulateMedia({ media: 'print' })
     await expect(card(page, OWN_RIDE)).toBeVisible()
     await expect(sheet(page)).toHaveCount(0)
+  })
+})
+
+test.describe('F11 rides as a file for the own calendar', () => {
+  const ownRidesButton = (page: Page) => page.getByRole('button', { name: 'Meine Fahrten in den Kalender' })
+  const rideButton = (page: Page, title: string) => page.getByRole('dialog').getByRole('button', { name: `In den Kalender: ${title}` })
+
+  async function save(page: Page, button: Locator) {
+    const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+    const content = await readFile(await download.path(), 'utf8')
+    return { fileName: download.suggestedFilename(), rides: content.match(/(?<=UID:fahrt-)\d+/g) }
+  }
+
+  const openDay = async (page: Page, title: string) => {
+    await show(page, 'Tag')
+    await card(page, title).getByRole('button').first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+  }
+
+  test('drivers save all own rides, or one of them', { tag: '@F11' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+
+    expect(await save(page, ownRidesButton(page))).toEqual({ fileName: 'buergerbus-meine-fahrten.ics', rides: ['1'] })
+    await expect(page.getByRole('status').filter({ hasText: 'Die Kalenderdatei mit deinen Fahrten ab heute ist heruntergeladen.' })).toBeVisible()
+    await expectMobileLayout(page)
+
+    await openDay(page, OWN_RIDE)
+    expect(await save(page, rideButton(page, OWN_RIDE))).toEqual({ fileName: 'buergerbus-fahrt-1.ics', rides: ['1'] })
+    await expect(page.getByRole('dialog').getByRole('status')).toContainText('Die Kalenderdatei ist heruntergeladen.')
+    // In the calendar of a driver the ride of somebody else would look like an own one.
+    await expect(page.getByRole('dialog').getByRole('button', { name: /^In den Kalender/ })).toHaveCount(1)
+    await expectMobileLayout(page)
+  })
+
+  test('without own rides nothing is saved', { tag: '@F11' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(1, { fahrerId: null, fahrerEingetragen: false }, [])
+    await page.goto('/dashboard')
+
+    let hasDownload = false
+    page.on('download', () => { hasDownload = true })
+    await ownRidesButton(page).click()
+
+    await expect(page.getByText('Du bist ab heute für keine Fahrt eingetragen.')).toBeVisible()
+    expect(hasDownload).toBe(false)
+  })
+
+  test('the disposition saves every ride that is planned, but no draft', { tag: '@F11' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    // As from the server: the disposition gets every ride in full.
+    for (const id of [2, 3, 4, 5, 6, 7]) api.changeRide(id, { nurUebersicht: false }, [])
+    api.changeRide(3, { status: 'Gespeichert' }, [])
+    await page.goto('/dashboard')
+
+    await openDay(page, OWN_RIDE)
+    await expect(ownRidesButton(page)).toHaveCount(0)
+    await expect(page.getByRole('dialog').getByRole('button', { name: /^In den Kalender/ })).toHaveCount(6)
+    await expect(rideButton(page, 'Fahrt zur Tagespflege')).toHaveCount(0)
+    expect((await save(page, rideButton(page, OWN_RIDE))).rides).toEqual(['1'])
+    await expectMobileLayout(page)
+  })
+
+  test('a ride that is gone is explained in the day', { tag: '@F11' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    await openDay(page, OWN_RIDE)
+
+    api.deleteRide(1)
+    await rideButton(page, OWN_RIDE).click()
+
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Fahrt wurde nicht gefunden.')
+    await expect(page.getByRole('dialog').getByRole('heading', { name: OWN_RIDE })).toHaveCount(0)
+    // The button is gone with its ride, the focus stays in the day.
+    await expect(page.getByRole('dialog')).toBeFocused()
+  })
+
+  test('a ride that somebody else drives by now is not saved', { tag: '@F11' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+    await openDay(page, OWN_RIDE)
+    let hasDownload = false
+    page.on('download', () => { hasDownload = true })
+
+    api.changeRide(1, { fahrerId: null, nurUebersicht: true, teilnehmer: [] }, [])
+    await rideButton(page, OWN_RIDE).click()
+
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Du bist für diese Fahrt nicht als Fahrer eingetragen.')
+    await expect(rideButton(page, OWN_RIDE)).toHaveCount(0)
+    expect(hasDownload).toBe(false)
+  })
+
+  test('guests are not offered a file', { tag: '@F11' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'gast' })
+    await page.goto('/dashboard')
+
+    await expect(page.getByRole('button', { name: 'Mietanfrage stellen' })).toBeVisible()
+    await expect(ownRidesButton(page)).toHaveCount(0)
   })
 })
