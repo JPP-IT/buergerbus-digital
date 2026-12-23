@@ -103,7 +103,7 @@ public static partial class FahrtenEndpoints
         {
             var changes = entry?.Changes ?? [];
             history.Add(new FahrtVerlaufDto(
-                DateTime.SpecifyKind(log.TimestampUtc, DateTimeKind.Utc),
+                log.TimestampUtc,
                 log.UserId is int userId ? users.GetValueOrDefault(userId) : null,
                 log.Action == "Created" ? "Angelegt" : "Geaendert",
                 [.. changes.Select(change => new FahrtAenderungDto(

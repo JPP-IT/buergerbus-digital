@@ -452,6 +452,7 @@ namespace BuergerbusAPI.Data
                 .HasIndex(t => new { t.FahrtId, t.FahrgastId, t.Art })
                 .IsUnique();
 
+            MarkMomentsInUtc(modelBuilder);
             AddInitiativeFilters(modelBuilder);
         }
     }
