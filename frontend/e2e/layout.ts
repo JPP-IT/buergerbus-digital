@@ -68,6 +68,22 @@ export function findSmallTargets(page: Page, { minimum = MIN_TARGET_PX, withDisa
   }, { minimum, withDisabled })
 }
 
+// Fields that a screen reader cannot name. A placeholder does not count: it is gone as soon as something is typed.
+export function findFieldsWithoutName(page: Page) {
+  return page.evaluate(() => {
+    const problems: string[] = []
+    for (const field of document.body.querySelectorAll<HTMLInputElement>('input:not([type=hidden]), select, textarea')) {
+      if (!field.checkVisibility({ visibilityProperty: true })) continue
+      const labelIds = (field.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean)
+      const texts = [...(field.labels ?? []), ...labelIds.map(id => document.getElementById(id))].map(label => label?.textContent)
+      if ([...texts, field.getAttribute('aria-label'), field.title].some(text => text?.trim())) continue
+      const beside = field.previousElementSibling?.textContent || field.placeholder || field.closest('td, dd')?.previousElementSibling?.textContent
+      problems.push(`<${field.tagName.toLowerCase()}> ${(beside ?? '').trim().slice(0, 40)}`)
+    }
+    return problems
+  })
+}
+
 // Visible text below 12 px; the calendar still marks rides with coloured dots, which carry no text.
 export function findSmallText(page: Page, minimum = MIN_TEXT_PX) {
   return page.evaluate((minimum) => {

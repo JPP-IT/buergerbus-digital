@@ -1,20 +1,26 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { findClippedText, findSmallTargets } from './layout'
+import { findClippedText, findFieldsWithoutName, findSmallTargets } from './layout'
 import { dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
 
 // F15: every control of the master data and administration pages and of their dialogs is at least 44 x 44 px, on a
 // phone and in the tables of a tablet held sideways. None of them has a link inside running text, which could stay
 // smaller. The calendar, the rides and the own profile are in mobile.spec.ts.
+// F20: every field on these pages has a name.
 
 let api: MockApi
 // Of the page and all its dialogs, so that one run lists every one of them.
 let tooSmall: Set<string>
+let nameless: Set<string>
 
-test.beforeEach(() => { tooSmall = new Set() })
+test.beforeEach(() => {
+  tooSmall = new Set()
+  nameless = new Set()
+})
 
 test.afterEach(() => {
-  expect([...tooSmall], 'controls at least 44 x 44 px').toEqual([])
+  expect.soft([...tooSmall], 'controls at least 44 x 44 px').toEqual([])
+  expect.soft([...nameless], 'every field has a name').toEqual([])
   expect(api.unhandled, 'every request of the page is answered by the mock').toEqual([])
 })
 
@@ -55,6 +61,7 @@ async function open(page: Page, path: string, answers: Record<string, unknown> =
 async function measure(element: Locator) {
   await expect(element).toBeVisible()
   for (const target of await findSmallTargets(element.page(), { withDisabled: true })) tooSmall.add(target)
+  for (const field of await findFieldsWithoutName(element.page())) nameless.add(field)
 }
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
@@ -113,6 +120,14 @@ test('vehicles', { tag: '@F15' }, async ({ page }) => {
   await measure(dialog.getByRole('combobox', { name: 'Uhrzeit von: Stunde' }))
 })
 
+test('drivers and their form', { tag: '@F15' }, async ({ page }) => {
+  await open(page, '/fahrerinfos')
+  await inList(page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' })).check()
+  await measure(heading(page, 'Fahrerinfos'))
+  await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  await measure(page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' }))
+})
+
 test('target addresses', { tag: '@F15' }, async ({ page }) => {
   await open(page, '/zieladressen')
   api.targetAddresses.push(targetAddress(601, 'Ärztehaus am Markt'))
@@ -145,12 +160,12 @@ test('users and their roles', { tag: '@F15' }, async ({ page }) => {
   await measure(inList(page.getByRole('button', { name: 'Einladung erneut senden' })))
 
   await page.getByRole('button', { name: '+ Benutzer anlegen' }).click()
-  await measure(page.getByRole('region', { name: 'Benutzer anlegen' }))
-  await page.getByRole('button', { name: 'Benutzer anlegen schließen' }).click()
+  await measure(page.getByRole('dialog', { name: 'Benutzer anlegen' }))
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
 
   // The second one is the invited user, who is not an admin yet.
   await page.getByRole('button', { name: 'admin', exact: true }).filter({ visible: true }).last().click()
-  await measure(page.getByRole('region', { name: 'Admin-Rolle bestätigen' }))
+  await measure(page.getByRole('dialog', { name: 'Admin-Rolle bestätigen' }))
 })
 
 test('profile of a user', { tag: '@F15' }, async ({ page }) => {
@@ -180,7 +195,7 @@ test('mails', { tag: '@F15' }, async ({ page }) => {
 
   await page.getByRole('button', { name: 'Details öffnen' }).click()
   await measure(heading(page, 'Versandinformationen'))
-  await page.getByRole('button', { name: 'Schließen' }).click()
+  await page.getByRole('button', { name: 'Schließen', exact: true }).click()
 
   await page.getByLabel('Betreff').fill('Winterfahrplan')
   await page.getByLabel('Nachricht').fill('Ab Januar gelten neue Zeiten.')
@@ -199,12 +214,23 @@ test('templates of the mails', { tag: '@F15' }, async ({ page }) => {
   await measure(heading(page, 'Einladung bearbeiten'))
   await page.getByRole('button', { name: 'Vorschau' }).click()
   await measure(page.getByTitle('Mail-Vorschau'))
-  await page.getByRole('button', { name: 'Vorschau schließen' }).click()
+  await page.getByRole('button', { name: 'Schließen', exact: true }).click()
   await page.getByRole('button', { name: 'Dialog schließen' }).click()
 
   await page.route(url => url.pathname === '/api/v1/admin/email/templates', route => route.fulfill({ status: 503 }))
   await page.reload()
   await measure(page.getByRole('button', { name: 'Erneut laden' }))
+})
+
+test('change log', { tag: '@F15' }, async ({ page }) => {
+  const entry = { id: 7, timestampUtc: '2026-12-01T10:00:00Z', action: 'Deleted', entityType: 'Passenger', entityId: '3', initiativeName: 'Testinitiative', result: 'Success' }
+  await open(page, '/admin/audit-logs', {
+    '/api/v1/admin/audit-logs': { items: [entry], page: 1, pageSize: 25, totalCount: 1 },
+    '/api/v1/admin/audit-logs/7': { ...entry, metadata: {} },
+  })
+  await measure(page.getByRole('row').filter({ hasText: 'Passenger #3' }))
+  await page.getByRole('button', { name: 'Details öffnen' }).click()
+  await measure(page.getByRole('dialog', { name: 'Deleted' }))
 })
 
 test('settings', { tag: '@F15' }, async ({ page }) => {

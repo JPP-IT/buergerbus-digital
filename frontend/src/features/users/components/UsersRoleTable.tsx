@@ -116,9 +116,12 @@ function UsersRoleTable({
         <button
           key={role.id}
           type="button"
+          aria-pressed={isSelected}
           onClick={() => toggleRole(user.id, role.name)}
-          disabled={!canManageUser || savingUserId === user.id || (isDisponent && isAdminRole)}
-          className={`min-h-11 rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 ${
+          disabled={!canManageUser || (isDisponent && isAdminRole)}
+          // While saving only marked, so that the focus stays on it.
+          aria-disabled={savingUserId === user.id || undefined}
+          className={`min-h-11 rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 aria-disabled:opacity-60 ${
             isMobile ? 'whitespace-normal text-left leading-snug' : 'shrink-0'
           } ${
             isSelected
@@ -208,6 +211,7 @@ function UsersRoleTable({
           type="text"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
+          aria-label="Benutzer suchen"
           placeholder="Suche nach Nutzer oder E-Mail ..."
           className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
@@ -242,6 +246,7 @@ function UsersRoleTable({
                     <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Initiative</dt>
                     <dd className="mt-1">
                       <select
+                        aria-label={`Initiative von ${user.username}`}
                         value={user.initiative?.id ?? ''}
                         onChange={(event) => onInitiativeChange(user.id, event.target.value)}
                         className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -329,6 +334,7 @@ function UsersRoleTable({
                     <td className="truncate px-2 py-3 text-slate-700">{user.email}</td>
                     <td className="px-2 py-2">
                       <select
+                        aria-label={`Initiative von ${user.username}`}
                         value={user.initiative?.id ?? ''}
                         onChange={(event) => onInitiativeChange(user.id, event.target.value)}
                         className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"

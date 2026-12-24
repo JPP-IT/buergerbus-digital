@@ -236,6 +236,7 @@ function FahrerinfosPage() {
                   type="text"
                   value={filter.search}
                   onChange={(event) => setChosenFilter({ ...chosenFilter, search: event.target.value })}
+                  aria-label="Fahrer suchen"
                   placeholder="Suche nach Name, Telefonnummer, Bemerkung ..."
                   className="min-h-11 w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                 />

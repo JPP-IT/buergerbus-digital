@@ -137,6 +137,20 @@ test('an end that is no moment is not left out', { tag: '@F08' }, async ({ page 
   expect(saved).toEqual([])
 })
 
+// A field that is only half filled has no value, the same as an empty one.
+test('an end without a time is not left out', { tag: '@F08' }, async ({ page }) => {
+  const { saved, save } = await editNotice(page)
+  const until = page.getByLabel('Gültig bis')
+  await until.fill('')
+  await until.focus()
+  // The same in every language of the browser: the first of January.
+  await page.keyboard.type('01012030')
+  await expect(until).toHaveJSProperty('validity.badInput', true)
+  await save()
+  await expect(page.getByText('Bitte prüfen Sie Titel, Nachricht und Gültigkeitszeitraum.')).toBeVisible()
+  expect(saved).toEqual([])
+})
+
 // The clocks go back at three. The notice begins with the first 02:30 of that night, not with the second one.
 test('a new notice left at its time is valid at once, also in the hour that comes twice', { tag: '@F08' }, async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-10-31T00:30:20Z'))
