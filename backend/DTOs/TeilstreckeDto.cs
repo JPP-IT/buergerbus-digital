@@ -9,6 +9,5 @@ public record TeilstreckeDto(
     int? Reihenfolge,
     string? Status,
     int? FahrgastId,
-    FahrgastDto? Fahrgast,
     string Art = "Hinfahrt",
     DateTime? Terminzeit = null);

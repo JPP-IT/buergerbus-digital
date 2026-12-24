@@ -98,7 +98,6 @@ public static partial class FahrtenEndpoints
             Reihenfolge: segment.Reihenfolge,
             Status: segment.Status,
             FahrgastId: null,
-            Fahrgast: null,
             Art: segment.Art,
             Terminzeit: segment.Terminzeit)).ToList(),
         HatBegleitperson: passenger.HatBegleitperson,

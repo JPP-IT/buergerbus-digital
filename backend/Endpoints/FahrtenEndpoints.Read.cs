@@ -68,10 +68,7 @@ public static partial class FahrtenEndpoints
                 .Include(f => f.Fahrzeug)
                 .Include(f => f.Serie)
                 .Include(f => f.Teilnehmer)
-                    .ThenInclude(tp => tp.Fahrgast)
-                .Include(f => f.Teilnehmer)
                     .ThenInclude(tp => tp.Teilstrecken)
-                        .ThenInclude(t => t.Fahrgast)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(f => f.Id == id);
 
@@ -173,10 +170,7 @@ public static partial class FahrtenEndpoints
             .Include(f => f.Fahrzeug)
             .Include(f => f.Serie)
             .Include(f => f.Teilnehmer)
-                .ThenInclude(tp => tp.Fahrgast)
-            .Include(f => f.Teilnehmer)
                 .ThenInclude(tp => tp.Teilstrecken)
-                    .ThenInclude(t => t.Fahrgast)
             .AsNoTracking();
 
         if (AuthUtils.IsAdmin(principal))
