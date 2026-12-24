@@ -1,6 +1,7 @@
 import type { Fahrzeug, FahrzeugFormData } from '../../types/Fahrzeug'
 import type { SchadenFormData } from '../../types/Schaden'
 import type { WartungFormData } from '../../types/Wartung'
+import { WHOLE_NUMBER } from '../../utils/wholeNumber.ts'
 
 export function createEmptyVehicleForm(): FahrzeugFormData {
   return {
@@ -96,9 +97,6 @@ export function formatKilometerstand(value: number | null | undefined) {
 // The server keeps the mileage as an int.
 export const MAX_KILOMETERSTAND = 2_147_483_647
 
-// Plain digits, or with a dot or a space between the thousands. In German the dot separates the thousands, while
-// Number('123.000') is 123.
-const WHOLE_NUMBER = String.raw`(?:\d+|\d{1,3}(?<gap>[.\s])\d{3}(?:\k<gap>\d{3})*)`
 const KILOMETERSTAND = new RegExp(String.raw`^${WHOLE_NUMBER}(?:\s*km)?$`)
 const KOSTEN = new RegExp(String.raw`^-?${WHOLE_NUMBER}(?:,\d{1,2})?$`)
 
