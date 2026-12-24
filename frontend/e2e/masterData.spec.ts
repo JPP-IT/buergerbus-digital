@@ -385,8 +385,9 @@ test('a mileage that could mean another number is not saved, and the form says h
   ]) {
     await mileageField(dialog).fill('')
     await mileageField(dialog).pressSequentially(text)
-    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await mileageField(dialog).press('Enter')
     await expect(dialog.getByRole('alert')).toHaveText(message)
+    await expect(mileageField(dialog)).toBeFocused()
     await expect(mileageField(dialog)).toHaveValue(text)
   }
   expect(sent).toEqual([])
@@ -510,8 +511,8 @@ for (const kind of kinds) {
     await page.keyboard.up('Home')
     await expect.poll(() => isUncovered(dialog.getByRole('button', { name: tab }))).toBe(true)
     await expect(dialog.getByRole('status')).toBeInViewport({ ratio: 1 })
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
+    // The keyboard is still in the dialog.
+    await expect(dialog.locator(':focus')).toHaveCount(1)
   })
 
   // Nothing moves under the pointer after the first click, neither another entry nor the bar with the buttons.
@@ -751,4 +752,114 @@ test('a failed action does not look like a successful one in the change log', { 
   expect(cancelled).toBe(retry)
   expect(new Set([success, failed, retry]).size, 'successful, failed and unfinished differ').toBe(3)
   await expect(page.getByRole('row').filter({ hasText: 'Benutzer #3' }).getByText('failed', { exact: true })).toHaveClass(/\bbg-rose-50\b/)
+})
+
+// Every field says what it is, and a key pressed by mistake does not throw away what was entered.
+for (const kind of ['vehicle', 'passenger'] as const) {
+  test(`the form of a ${kind} names its fields and stays open`, { tag: '@F20' }, async ({ page }) => {
+    if (kind === 'vehicle') await openVehicles(page)
+    else await openPassengers(page, async route => route.fulfill({ status: 500 }))
+    await page.getByRole('button', { name: kind === 'vehicle' ? 'Fahrzeug hinzufügen' : 'Fahrgast hinzufügen' }).first().click()
+    const dialog = page.getByRole('dialog')
+    const fields = kind === 'vehicle'
+      ? { textbox: ['Kennzeichen', 'Bezeichnung', 'Kilometerstand', 'Betriebsaufnahme', 'Status', 'Bemerkung'], spinbutton: ['Kapazität'], combobox: ['Initiative'] }
+      : { textbox: ['Vorname', 'Nachname', 'Adresse', 'E-Mail', 'Telefonnummer', 'Festnetznummer', 'Handynummer', 'Letzte Nutzung', 'Initiative', 'Hinweise', 'Bemerkungen'], combobox: ['Aktiv'] }
+    for (const [role, labels] of Object.entries(fields)) {
+      await expect(dialog.getByRole(role as 'textbox')).toHaveCount(labels.length)
+      for (const name of labels) await expect(dialog.getByRole(role as 'textbox', { name, exact: true })).toBeVisible()
+    }
+
+    const second = dialog.getByRole('textbox', { name: fields.textbox[1], exact: true })
+    await second.fill('Schon getippt')
+    await second.press('Escape')
+    await expect(second).toHaveValue('Schon getippt')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(dialog).toBeHidden()
+  })
+}
+
+test('saving a vehicle keeps what was begun in its other tabs', { tag: '@F13' }, async ({ page }) => {
+  const { sent } = await openVehicles(page)
+  const dialog = await editVehicle(page, 1, 'Sperrzeiten')
+  await dialog.getByLabel('Grund').fill('Werkstatt')
+  await dialog.getByRole('button', { name: 'Wartungen' }).click()
+  await fillEntry(page, kinds[0], 'Werkstatt Süd')
+  await dialog.getByRole('button', { name: 'Stammdaten' }).click()
+  await dialog.getByRole('textbox').nth(1).fill('Umbenannt')
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+  // The vehicle is saved, and the dialog goes on with the first of them.
+  const notice = dialog.getByRole('alert')
+  await expect(notice).toHaveText('Das Fahrzeug ist gespeichert. Noch nicht gespeichert: Wartung, Sperrzeit.')
+  await expect(notice).toBeInViewport({ ratio: 1 })
+  await expect(dialog.locator(':focus').or(dialog.and(page.locator(':focus')))).toHaveCount(1)
+  // Backwards too, the keyboard does not get behind the dialog.
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  expect(sent).toEqual(['PUT vehicles/1'])
+  await expect(dialog.locator('form').filter({ visible: true }).locator('input[type=text]').nth(1)).toHaveValue('Werkstatt Süd')
+  await dialog.getByRole('button', { name: 'Wartung anlegen' }).click()
+  await expect(dialog.getByRole('status')).toHaveText('Wartung wurde erfolgreich angelegt.')
+  await expect(notice).toHaveText('Das Fahrzeug ist gespeichert. Noch nicht gespeichert: Sperrzeit.')
+  await dialog.getByRole('button', { name: 'Sperrzeiten' }).click()
+  await expect(dialog.getByLabel('Grund')).toHaveValue('Werkstatt')
+  await dialog.getByLabel('Grund').fill('')
+  await expect(notice).toHaveCount(0)
+  // The times of a whole day are not shown and do not count.
+  await dialog.getByRole('checkbox', { name: 'Ganztägig' }).uncheck()
+  await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+  await expect(notice).toBeVisible()
+  await dialog.getByRole('checkbox', { name: 'Ganztägig' }).check()
+  await expect(notice).toHaveCount(0)
+
+  // With nothing left, saving closes the dialog as before. A damage opened, but not changed, is nothing.
+  await dialog.getByRole('button', { name: 'Schäden' }).click()
+  await dialog.getByRole('button', { name: /^Bearbeiten: / }).click()
+  await dialog.getByRole('button', { name: 'Stammdaten' }).click()
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Fahrzeug wurde erfolgreich gespeichert.')).toBeVisible()
+  await expect(card(page, 'Umbenannt')).toHaveCount(1)
+})
+
+test('a damage that was changed stays when the vehicle is saved', { tag: '@F13' }, async ({ page }) => {
+  await openVehicles(page)
+  const dialog = await editVehicle(page, 1, 'Schäden')
+  await dialog.getByRole('button', { name: /^Bearbeiten: / }).click()
+  await dialog.getByLabel('Status').selectOption('Behoben')
+  await dialog.getByRole('button', { name: 'Stammdaten' }).click()
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Das Fahrzeug ist gespeichert. Noch nicht gespeichert: Schaden.')
+  await expect(dialog.getByLabel('Status')).toHaveValue('Behoben')
+  await dialog.getByRole('button', { name: 'Neuer Schaden' }).click()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+})
+
+// What was typed after sending would be neither in the request nor in the message.
+test('nothing changes in the dialog of a vehicle while it is saved', { tag: '@F13' }, async ({ page }) => {
+  const { goOn, allowed } = hold()
+  await openVehicles(page, async (route, key) => {
+    if (key !== 'PUT vehicles/1') return
+    await allowed
+    await route.fulfill({ status: 400, json: 'Dieses Kennzeichen gibt es schon.' })
+    return true
+  })
+  const dialog = await editVehicle(page, 1)
+  const name = dialog.getByRole('textbox', { name: 'Bezeichnung', exact: true })
+  await name.fill('Umbenannt')
+  await name.press('Enter')
+  for (const tab of ['Stammdaten', 'Wartungen', 'Schäden', 'Sperrzeiten']) await expect(dialog.getByRole('button', { name: tab })).toBeDisabled()
+  await expect(name).toBeDisabled()
+  // The only one left for the keyboard.
+  for (const key of ['Shift+Tab', 'Tab']) {
+    await page.keyboard.press(key)
+    await expect(dialog.getByRole('button', { name: 'Speichern...' })).toBeFocused()
+  }
+  goOn()
+
+  await expect(dialog.getByRole('alert')).toHaveText('Dieses Kennzeichen gibt es schon.')
+  await expect(dialog.getByRole('button', { name: 'Änderungen speichern' })).toBeFocused()
+  await expect(name).toHaveValue('Umbenannt')
+  await expect(name).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: 'Wartungen' })).toBeEnabled()
 })
