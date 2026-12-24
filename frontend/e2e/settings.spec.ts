@@ -130,6 +130,6 @@ test.describe('the history of the mails', { tag: '@F12' }, () => {
     // Shortly after midnight in Berlin, and still the evening before in New York.
     await page.clock.setFixedTime(new Date('2027-01-15T23:30:00Z'))
     await openMails(page, [mail, { ...mail, id: 'm2', sentAtUtc: '2027-01-15T22:50:00Z' }])
-    await expect(page.getByRole('article').filter({ hasText: 'Fahrerzuweisung' })).toContainText('Heute1 Mails')
+    await expect(page.getByRole('article').filter({ hasText: 'Fahrerzuweisung' }).getByText('1 Mail', { exact: true })).toBeVisible()
   })
 })

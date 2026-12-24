@@ -602,7 +602,7 @@ for (const isNew of [true, false]) {
     })
     if (isNew) await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
     const dialog = isNew ? page.getByRole('dialog', { name: 'Fahrgast hinzufügen' }) : await editPassenger(page, 'Beispiel')
-    const submit = dialog.getByRole('button', { name: isNew ? 'Gast anlegen' : 'Änderungen speichern' })
+    const submit = dialog.getByRole('button', { name: isNew ? 'Fahrgast anlegen' : 'Änderungen speichern' })
     await dialog.getByRole('textbox').nth(0).fill('Clara')
     await dialog.getByRole('textbox').nth(1).fill('Neumann')
     await submit.click()
@@ -629,7 +629,7 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
     return route.fulfill({ status: 204 })
   })
   await card(page, 'Musterfrau').getByRole('button', { name: 'Details' }).click()
-  await page.getByRole('button', { name: 'Gast löschen' }).click()
+  await page.getByRole('button', { name: 'Fahrgast löschen' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Fahrgast löschen' }).click()
   await page.getByRole('button', { name: 'Bearbeiten' }).click()
   const dialog = page.getByRole('dialog', { name: 'Fahrgast bearbeiten' })
@@ -644,7 +644,7 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
 // Of the vehicles and the passengers: why it cannot be deleted, and somebody else was faster.
 for (const [page_, path, button, open] of [
   ['vehicles', '/fahrzeuginfos', 'Fahrzeug löschen', openVehicles],
-  ['passengers', '/fahrgastinfos', 'Gast löschen', null],
+  ['passengers', '/fahrgastinfos', 'Fahrgast löschen', null],
 ] as const) {
   for (const status of [409, 404]) {
     const reason = status === 409 ? 'Das geht gerade nicht. Bitte versuche es später noch einmal.' : 'Diesen Eintrag gibt es nicht mehr.'

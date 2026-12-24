@@ -5,7 +5,7 @@ import { accountStatusLabels, getRoleInactiveClass, getRoleSelectedClass } from 
 const accountStatusClasses: Record<AccountStatus, string> = {
   invited: 'bg-amber-50 text-amber-700',
   active: 'bg-emerald-50 text-emerald-700',
-  inactive: 'bg-slate-100 text-slate-500',
+  inactive: 'bg-slate-100 text-slate-600',
 }
 
 const invitationButtonLabels: Record<InvitationProgress, string> = {
@@ -121,7 +121,7 @@ function UsersRoleTable({
           disabled={!canManageUser || (isDisponent && isAdminRole)}
           // While saving only marked, so that the focus stays on it.
           aria-disabled={savingUserId === user.id || undefined}
-          className={`min-h-11 rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 aria-disabled:opacity-60 ${
+          className={`min-h-11 rounded-full border px-3 py-1 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 aria-disabled:opacity-60 ${
             isMobile ? 'whitespace-normal text-left leading-snug' : 'shrink-0'
           } ${
             isSelected
@@ -144,7 +144,7 @@ function UsersRoleTable({
           {accountStatusLabels[user.accountStatus]}
         </span>
         {user.accountStatus === 'active' && !user.isActive ? (
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
             Fahrer inaktiv
           </span>
         ) : null}
@@ -306,7 +306,7 @@ function UsersRoleTable({
               <th className="px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
               <th className="px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
               <th className="w-48 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
-              <th className="w-84 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
+              <th className="w-92 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
               <th className="w-36 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
             </tr>
           </thead>

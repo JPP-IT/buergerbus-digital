@@ -110,8 +110,8 @@ function MaintenanceSection({
                     </button>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                    <div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <div className="col-span-2">
                       <dt className="text-xs font-semibold uppercase text-slate-500">
                         Nächster Termin
                       </dt>
@@ -119,21 +119,19 @@ function MaintenanceSection({
                         {renderNaechsterTermin(wartung.naechsterTermin)}
                       </dd>
                     </div>
-                    <div>
+                    <div className="col-span-2">
                       <dt className="text-xs font-semibold uppercase text-slate-500">Grund</dt>
                       <dd className="mt-1 break-words text-slate-800">{wartung.grund ?? '-'}</dd>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">Ort</dt>
-                        <dd className="mt-1 break-words text-slate-800">{wartung.ort}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">Kosten</dt>
-                        <dd className="mt-1 text-slate-800">
-                          {wartung.kosten === null ? '-' : formatCurrency(wartung.kosten)}
-                        </dd>
-                      </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">Ort</dt>
+                      <dd className="mt-1 break-words text-slate-800">{wartung.ort}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">Kosten</dt>
+                      <dd className="mt-1 text-slate-800">
+                        {wartung.kosten === null ? '-' : formatCurrency(wartung.kosten)}
+                      </dd>
                     </div>
                   </dl>
                 </article>
@@ -291,7 +289,7 @@ function MaintenanceSection({
             className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
               isCrudRestricted || isSaving
                 ? 'cursor-not-allowed bg-blue-400'
-                : 'bg-blue-500 hover:bg-blue-600'
+                : 'bg-[#0053a0] hover:bg-[#004783]'
             }`}
           >
             {isSaving ? 'Speichern...' : editingWartungId ? 'Änderungen speichern' : 'Wartung anlegen'}

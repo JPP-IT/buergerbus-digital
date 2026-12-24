@@ -52,7 +52,7 @@ export function NotificationFormDialog({ notification, initiatives, onClose, onS
     const isUntilIncomplete = untilRef.current?.validity.badInput
     const isPeriodWrong = !validFromUtc || validFrom < FIRST_MOMENT || isUntilIncomplete || (validUntil && !validUntilUtc) || (validUntilUtc && new Date(validUntilUtc) <= new Date(validFromUtc))
     if (!title || !message || title.length > INPUT_LIMITS.title || message.length > INPUT_LIMITS.message || isPeriodWrong) {
-      setError('Bitte prüfen Sie Titel, Nachricht und Gültigkeitszeitraum.')
+      setError('Bitte prüfe Titel, Nachricht und Gültigkeitszeitraum.')
       return
     }
 

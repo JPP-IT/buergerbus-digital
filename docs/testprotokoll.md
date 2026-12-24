@@ -245,6 +245,7 @@ cd frontend; npx playwright install chromium; npm run test:mobile
 | Kalender | Monat, Woche und Tag: Status der Fahrten, Uhrzeiten, Tage anderer Monate und „+N“ mit mindestens 4,5 : 1; im Tag Stunden und Titel ab einer Stunde Dauer in 16 px | ⬜ | F20.3, automatisiert getestet |
 | Tagesdialog und Fahrt anlegen | Tagesdialog und Formular „Neue Fahrt erstellen“ mit mindestens 4,5 : 1, Hinweise wie „Mit Rückfahrt“ auch im dunklen Design lesbar | ⬜ | F20.3, automatisiert getestet |
 | Eigene Fahrt und Profil | Die Fahrgäste der eigenen Fahrt und die Profilseite mit mindestens 4,5 : 1 und Grundschrift 16 px | ⬜ | F20.3, automatisiert getestet |
+| Stammdaten und Verwaltung | Alle Seiten im Seitenmenü und ihre Fenster mit mindestens 4,5 : 1 und Grundschrift 16 px | ⬜ | F20.3, automatisiert getestet |
 | Dunkles Design | Alle Fälle oben auch im dunklen Design | ⬜ | F20.3, automatisiert getestet |
 | Fehlermeldungen | Ohne Verbindung steht „Keine Verbindung zum Server …“ statt eines Fehlertexts des Browsers; bei einem Fehler des Servers steht dabei „Bitte versuche es in ein paar Minuten noch einmal.“; HTML einer Fehlerseite erscheint nicht als Meldung | ⬜ | F20.3, Unit-Tests in `src/services/errorMessage.test.ts` |
 | Bildschirm und Augen | Die Ansichten oben mit einem echten Gerät bei Tageslicht und mit einer Bildschirmlupe angesehen | ⬜ | F20.4, manuell |
@@ -340,6 +341,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Jahr bei „Gültig ab“ oder „Gültig bis“ eintippen | Es bleibt das eingetippte Jahr. Ein Beginn vor dem Jahr 2000 wird nicht gespeichert | ⬜ | F08, automatisiert getestet |
 | Fenster für Initiative, Benutzer, Mitteilung, Rundmail und E-Mail-Vorlage nur mit der Tastatur bedienen | Der Fokus bleibt im Fenster und kehrt nach dem Schließen und nach dem Speichern zu dem Knopf zurück, der es geöffnet hat. Die Escape-Taste verwirft keine Eingaben | ⬜ | F20, automatisiert getestet |
 | Dieselben Fenster am PC im Browser auf 300 % vergrößern | Alle Felder und Knöpfe lassen sich durch Scrollen erreichen | ⬜ | F20, automatisiert getestet |
+| Seitenmenü mit der Tastatur öffnen, mit Tab durchgehen und mit Escape schließen | Der Fokus bleibt im Menü und kehrt danach zum Knopf „Navigation öffnen“ zurück | ⬜ | F20, automatisiert getestet |
 | Bei „Jetzt senden“ (Rundmail) oder „Mitteilung erstellen“ doppelt klicken | Es wird nur einmal verschickt oder angelegt. Lehnt der Server ab, steht der Grund im Fenster | ⬜ | F13, automatisiert getestet |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |

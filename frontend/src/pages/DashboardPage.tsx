@@ -590,7 +590,7 @@ function DashboardPage() {
         setSelectedInitiativeId={setSelectedInitiativeId}
         initiativeListe={initiativeListe}
         openSideMenu={() => setIsSideMenuOpen(true)}
-        openProfile={() => navigate(isGast ? "/dashboard" : "/profil")}
+        openProfile={isGast ? undefined : () => navigate("/profil")}
       />
 
       {/* Narrow margins on phones, so that a day of the month stays at least 44 px wide. */}

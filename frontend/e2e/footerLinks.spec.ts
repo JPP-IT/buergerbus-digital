@@ -26,7 +26,7 @@ async function servePages(target: Page | BrowserContext) {
 
 async function openMenu(page: Page) {
   await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-  return page.getByRole('complementary', { name: 'Seitliche Navigation' })
+  return page.getByRole('dialog', { name: 'Navigation' })
 }
 
 const calendar = (page: Page) => page.getByRole('button', { name: 'Tag', exact: true })
