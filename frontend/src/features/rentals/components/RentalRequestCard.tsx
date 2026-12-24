@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { ui } from '../../../design/ui'
 import type { RentalRequest, RentalRequestStatus } from '../../../types/RentalRequest'
 import { toTelHref } from '../../dashboard/utils/phoneLink'
-import { formatMoment, formatPeriod } from '../utils'
+import { formatPeriod } from '../utils'
+import { formatMomentDay } from '../../../utils/berlinTime'
 
 const statusLook: Record<RentalRequestStatus, string> = {
   Offen: ui.attention,
@@ -42,9 +43,9 @@ export function RentalRequestCard({ request, isPlanning, showInitiative, onDecid
         {request.ansprechperson ? <Entry label="Verantwortliche Person">{request.ansprechperson}</Entry> : null}
         <Entry label="Telefon">{isPlanning && phoneHref ? <a href={phoneHref} className={linkClass}>{request.telefon}</a> : request.telefon}</Entry>
         {isPlanning && request.email ? <Entry label="E-Mail"><a href={`mailto:${request.email}`} className={linkClass}>{request.email}</a></Entry> : null}
-        <Entry label="Angefragt am">{formatMoment(request.angelegtAm)}</Entry>
+        <Entry label="Angefragt am">{formatMomentDay(request.angelegtAm)}</Entry>
         {request.bearbeitetAm ? (
-          <Entry label="Entschieden am">{formatMoment(request.bearbeitetAm)}{request.bearbeitetVon ? ` von ${request.bearbeitetVon}` : ''}</Entry>
+          <Entry label="Entschieden am">{formatMomentDay(request.bearbeitetAm)}{request.bearbeitetVon ? ` von ${request.bearbeitetVon}` : ''}</Entry>
         ) : null}
         {request.bemerkung ? <Entry label="Bemerkung" isWide>{request.bemerkung}</Entry> : null}
         {request.antwort ? <Entry label={isPlanning ? 'Nachricht an den Gast' : 'Nachricht der Disposition'} isWide>{request.antwort}</Entry> : null}

@@ -23,6 +23,18 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
 
+## Zeiten in den Antworten (F08)
+
+Es gibt zwei Arten von Zeiten:
+
+| Art | Beispiel | Bedeutung |
+| --- | --- | --- |
+| Zeitpunkt | `2027-07-01T08:00:00Z` | Wann etwas geschehen ist oder ab wann eine Mitteilung gilt. Immer UTC, immer mit `Z`. |
+| Geplante Zeit oder Datum | `2027-07-01T10:00:00` | Uhrzeit in Europe/Berlin, ohne Zeitzone, so wie sie eingegeben wurde: Fahrten, Mietanfragen, Sperrzeiten, Abwesenheiten, Serien, Wartungen, Schäden. |
+
+- MariaDB speichert keine Zeitzone. Welche Spalten Zeitpunkte sind, steht nur in `AppDbContext.Times.cs`. Eine neue Spalte gilt als Zeitpunkt, wenn sie dort nicht als Uhrzeit genannt ist. `StoredTimesApiTests` prüft die Liste.
+- Die Oberfläche rechnet Zeitpunkte nur in `src/utils/berlinTime.ts` um, immer nach Europe/Berlin, auch auf einem Gerät mit anderer Zeitzone. Für geplante Zeiten sind `RideTimes.cs` und `rideTimes.ts` zuständig.
+
 ## Zeitraum des Kalenders (F10)
 
 Der Kalender lädt nur die Tage, die er zeigt. Wie viel der Server liest und antwortet, hängt deshalb nicht davon ab, wie viele Fahrten eine Initiative schon hatte.

@@ -334,6 +334,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | ------------------------------- | ---------------------------------- | -------- | --------- |
 | Admin-Benachrichtigungen öffnen | Seite lädt korrekt                 | ⬜       |           |
 | Benachrichtigung senden         | Empfänger werden korrekt ermittelt | ⬜       |           |
+| Mitteilung öffnen und unverändert speichern | „Gültig ab“ und „Gültig bis“ bleiben gleich, im Sommer wie im Winter | ⬜ | F08, automatisiert getestet |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |

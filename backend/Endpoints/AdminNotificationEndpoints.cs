@@ -120,7 +120,7 @@ public static class AdminNotificationEndpoints
 
         app.MapGet("/api/v1/admin/email/dashboard", async (AppDbContext db, SystemSettingsService settings, CancellationToken ct) =>
         {
-            var today = DateTime.UtcNow.Date;
+            var today = RideTimes.ToUtc(RideTimes.LocalNow().Date);
             var active = await settings.GetAsync(ct);
             return Results.Ok(new EmailDashboardDto(
                 await db.EmailOutbox.CountAsync(x => x.Status == "Pending", ct),

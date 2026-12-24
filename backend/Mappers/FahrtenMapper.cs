@@ -44,7 +44,7 @@ public static class FahrtenMapper
             SerieEinzelnGeaendert: f.SerieId.HasValue && f.SerieEinzelnGeaendert,
             Serie: f.SerieId.HasValue && serie is not null ? RideSeries.ToDto(serie) : null,
             Version: RideVersion.Of(f, serie),
-            GeaendertAm: f.GeaendertAm is { } changedAt ? DateTime.SpecifyKind(changedAt, DateTimeKind.Utc) : null,
+            GeaendertAm: f.GeaendertAm,
             GeaendertVon: geaendertVonUserName
         );
     }

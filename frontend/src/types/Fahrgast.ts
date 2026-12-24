@@ -1,3 +1,5 @@
+import { toClockInput } from '../utils/berlinTime.ts'
+
 export interface FahrgastBackendDto {
   id?: number
   Id?: number
@@ -114,7 +116,7 @@ export function normalizeFahrgastFormData(guest: {
     festnetznummer: normalizeFahrgastText(guest.festnetznummer),
     handynummer: normalizeFahrgastText(guest.handynummer),
     hinweise: normalizeFahrgastText(guest.hinweise),
-    letzteNutzung: normalizeFahrgastText(guest.letzteNutzung).slice(0, 10),
+    letzteNutzung: toClockInput(normalizeFahrgastText(guest.letzteNutzung)).slice(0, 10),
     aktiv: guest.aktiv === false ? 'false' : 'true',
     initiativeId: guest.initiativeId != null ? String(guest.initiativeId) : '',
   }
