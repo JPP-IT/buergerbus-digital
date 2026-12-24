@@ -121,6 +121,60 @@ public sealed class DailyOverviewApiTests(SeededApiFixture fixture) : MailApiTes
         Assert.Empty(await MailsAsync(driver.Email));
     }
 
+    // The server was away over noon. It is still about today, but only about what is left of it.
+    [MariaDbFact]
+    public async Task AfterAnOutageItIsStillAboutTheSameDay()
+    {
+        var driver = await AddDriverWithMailAsync();
+        await ChooseAsync(driver.Email, "11:00");
+        var day = NextStart().Date;
+        foreach (var start in new[] { day.AddHours(9), day.AddHours(16), day.AddDays(1).AddHours(17) })
+            await AddRideAsync(api.Data.InitiativeA, start, ride => ride.FahrerId = driver.Driver);
+
+        await SendAsync(day.AddHours(13));
+
+        var mail = Assert.Single(await MailsAsync(driver.Email));
+        Assert.Equal($"Tagesübersicht für {DailyOverview.NameOf(day)}", mail.Subject);
+        AssertInOrder(mail.Text, "▸ Deine Fahrten: 1", "16:00 Uhr");
+        Assert.DoesNotMatch("09:00|17:00", mail.Text);
+    }
+
+    // Whoever is entered in a ride later gets a mail about it anyway.
+    [MariaDbFact]
+    public async Task WhatIsPlannedAfterAnEmptyOverviewBringsNoLateOne()
+    {
+        var driver = await AddDriverWithMailAsync();
+        await ChooseAsync(driver.Email, "07:00");
+        var day = NextStart().Date;
+
+        await SendAsync(day.AddHours(7));
+        await AddRideAsync(api.Data.InitiativeA, day.AddHours(16), ride => ride.FahrerId = driver.Driver);
+        await SendAsync(day.AddHours(10));
+
+        Assert.Empty(await MailsAsync(driver.Email));
+        Assert.Equal(day.AddHours(7), await DoneUntilAsync(driver.User));
+    }
+
+    [MariaDbFact]
+    public async Task ARequestIsInItUntilItIsAnswered()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var planner = await AddMemberAsync(initiative, AuthUtils.DisponentRole);
+        await ChooseAsync(planner.Email, "07:00");
+        var request = await AskAsync(await api.LoginAsync((await AddMemberAsync(initiative, AuthUtils.GastRole)).Email, SeededApiFixture.Password), vehicle, 3);
+        await ForgetMailsAsync();
+        var day = NextStart().Date;
+
+        await SendAsync(day.AddHours(7));
+        AssertInOrder(Assert.Single(await MailsAsync(planner.Email)).Text, "▸ Mietanfragen", "1 Anfrage wartet auf eine Antwort.");
+
+        using (var answered = await (await api.LoginAsync(planner.Email, SeededApiFixture.Password)).PostAsJsonAsync($"/api/v1/rental-requests/{request}/reject", new { }))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, answered);
+        await ForgetMailsAsync();
+        await SendAsync(day.AddDays(1).AddHours(7));
+        Assert.Empty(await MailsAsync(planner.Email));
+    }
+
     [MariaDbFact]
     public async Task TheDispositionSeesItsInitiativeAndTheAdministrationAllOfThem()
     {

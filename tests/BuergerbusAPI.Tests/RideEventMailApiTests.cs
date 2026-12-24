@@ -297,6 +297,95 @@ public sealed class RideEventMailApiTests(SeededApiFixture fixture) : RideApiTes
         Assert.Equal(["TripDriverAssigned", "TripCancelled"], await TypesAsync(driver.Email));
     }
 
+    // The end is optional. A driver who waits for the way back is not through yet.
+    [MariaDbFact]
+    public async Task ARideLastsUntilItsLastPassengerIsOut()
+    {
+        var driver = await AddDriverWithMailAsync();
+        var (still, over) = (await PlanAsync(Tomorrow(), driver.Id, await AddVehicleAsync(8)), await PlanAsync(Tomorrow(), driver.Id, await AddVehicleAsync(8)));
+        await api.WithDbAsync(async db =>
+        {
+            var start = still.Startzeit.AddDays(-3);
+            await db.Teilstrecken.Where(leg => leg.FahrtTeilnehmer!.FahrtId == over.Id).ExecuteUpdateAsync(set => set.SetProperty(leg => leg.Startzeit, start));
+            await db.Teilstrecken.Where(leg => leg.FahrtTeilnehmer!.FahrtId == still.Id).ExecuteUpdateAsync(set => set.SetProperty(leg => leg.Endzeit, still.Startzeit));
+            return await db.Fahrten.Where(ride => ride.Id == still.Id || ride.Id == over.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(ride => ride.Datum, start.Date).SetProperty(ride => ride.Startzeit, start).SetProperty(ride => ride.Endzeit, (DateTime?)null));
+        });
+
+        await OkAsync(await DeleteAsync(over.Id));
+        Assert.Equal(["TripDriverAssigned", "TripDriverAssigned"], await TypesAsync(driver.Email));
+        await OkAsync(await DeleteAsync(still.Id));
+        Assert.Equal(["TripDriverAssigned", "TripDriverAssigned", "TripCancelled"], await TypesAsync(driver.Email));
+    }
+
+    // The names come from the history of the ride. One that is called differently there would not be told any more.
+    [MariaDbFact]
+    public async Task ShortlyBeforeTheRideTheDriverIsToldAboutEveryDetail()
+    {
+        var driver = await AddDriverWithMailAsync();
+        var ride = await PlanAsync(Tomorrow(), driver.Id, await AddVehicleAsync(8));
+        await OkAsync(await AddAsync(ride.Id, Passenger("Berta") with { Startzeit = ride.Startzeit }));
+        var (at, regular) = (ride.Startzeit, await AddRegularPassengerAsync());
+        CreateRueckfahrtDto back = new("Geheimziel 1", "Geheimstraße 1", at.AddHours(1), null);
+        (Func<CreateFahrtTeilnehmerDto, CreateFahrtTeilnehmerDto> Change, string Name)[] details =
+        [
+            (anna => anna with { Nachname = "Geheim" }, "Name"),
+            (anna => anna with { Telefonnummer = "+49 000 777" }, "Telefon"),
+            (anna => anna with { Abholadresse = "Geheimweg 1" }, "Abholort"),
+            (anna => anna with { Zieladresse = "Geheimziel 1" }, "Ziel"),
+            (anna => anna with { Startzeit = at.AddMinutes(5) }, "Abholung"),
+            (anna => anna with { Terminzeit = at.AddMinutes(40) }, "Termin/Ankunft"),
+            (anna => anna with { Endzeit = at.AddMinutes(30) }, "Ausstieg"),
+            (anna => anna with { HatBegleitperson = true }, "Begleitperson"),
+            (anna => anna with { Hinweise = "Geheimhinweis" }, "Hinweise für die Fahrt"),
+            (anna => anna with { Rueckfahrt = back }, "Rückfahrt"),
+            (anna => anna with { Rueckfahrt = back = back with { Abholadresse = "Geheimziel 2" } }, "Abholort Rückfahrt"),
+            (anna => anna with { Rueckfahrt = back = back with { Zieladresse = "Geheimstraße 2" } }, "Ziel Rückfahrt"),
+            (anna => anna with { Rueckfahrt = back = back with { Startzeit = at.AddMinutes(70) } }, "Abholung Rückfahrt"),
+            (anna => anna with { Rueckfahrt = back = back with { Endzeit = at.AddMinutes(90) } }, "Ankunft Rückfahrt")
+        ];
+
+        foreach (var (change, name) in details)
+            await AssertToldAsync(request => request with { Teilnehmer = [change(request.Teilnehmer[0]), .. request.Teilnehmer[1..]] }, $"Angaben zu Fahrgästen wurden geändert: {name}");
+        await AssertToldAsync(request => request with { Teilnehmer = [request.Teilnehmer[0] with { Reihenfolge = 7 }, .. request.Teilnehmer[1..]] }, "Reihenfolge der Fahrgäste wurde geändert");
+        await AssertToldAsync(request => request with { Fahrt = request.Fahrt with { Tour = "2" } }, "Fahrzeugtour wurde geändert");
+        await AssertToldAsync(request => request with { Teilnehmer = [.. request.Teilnehmer[..^1], request.Teilnehmer[^1] with { FahrgastId = regular }] }, "1 Fahrgast wurde ersetzt");
+
+        // The master data make no difference on the way.
+        var before = (await MailsAsync(driver.Email)).Length;
+        var stored = Edit(await ReadRideAsync(ride.Id));
+        await SaveAsync(stored with { Teilnehmer = [.. stored.Teilnehmer.Select(item => item.FahrgastId is null ? item with { AlsStammgastSpeichern = true, Adresse = "Geheimweg 3" } : item)] }, ride.Id);
+        Assert.Equal(before, (await MailsAsync(driver.Email)).Length);
+
+        async Task AssertToldAsync(Func<UpdateFahrtRequest, UpdateFahrtRequest> change, string line)
+        {
+            var count = (await MailsAsync(driver.Email)).Length;
+            await SaveAsync(change(Edit(await ReadRideAsync(ride.Id))), ride.Id);
+            var mails = await MailsAsync(driver.Email);
+            Assert.True(mails.Length == count + 1, $"{line}: {mails.Length - count} Mails");
+            Assert.Equal("TripChangedShortNotice", mails[^1].Type);
+            // Nothing else, between the two empty lines, and not who or what.
+            Assert.Contains($"<br /><br />{line}<br /><br />", mails[^1].Text);
+            Assert.DoesNotMatch("Geheim|Anna|Berta|000 777", mails[^1].Text);
+        }
+    }
+
+    // Without a disposition nobody else could know it, and deleting an account does not show its rides.
+    [MariaDbFact]
+    public async Task WhoeverDeletesTheAccountOfADriverIsToldWhichRidesAreOpen()
+    {
+        var driver = await AddDriverWithMailAsync();
+        var ride = await PlanAsync(NextStart(), driver.Id);
+        var admin = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        var client = await api.LoginAsync(admin.Email, SeededApiFixture.Password);
+
+        await WithoutOtherDispatchersAsync(null, async () => await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await client.DeleteAsync($"/api/v1/users/{driver.User}")));
+
+        var open = Assert.Single(await MailsAsync(admin.Email));
+        Assert.Equal(("TripReopened", $"Fahrer gesucht: {ride.Datum:dd.MM.yyyy}"), (open.Type, open.Subject));
+        Assert.Contains("Das Konto des bisherigen Fahrers wurde gelöscht.", open.Text);
+    }
+
     [MariaDbFact]
     public async Task TheRidesOfADeletedAccountAreOpenAgain()
     {

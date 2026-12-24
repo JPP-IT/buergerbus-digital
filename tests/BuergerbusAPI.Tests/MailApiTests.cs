@@ -48,9 +48,9 @@ public abstract class MailApiTests(SeededApiFixture fixture) : RideApiTests(fixt
         return added;
     }
 
-    protected static async Task<int> AskAsync(HttpClient guest, int vehicle, int people)
+    protected static async Task<int> AskAsync(HttpClient guest, int vehicle, int people, int days = 10)
     {
-        var start = RideTimes.LocalNow().Date.AddDays(10).AddHours(9);
+        var start = RideTimes.LocalNow().Date.AddDays(days).AddHours(9);
         using var response = await guest.PostAsJsonAsync("/api/v1/rental-requests",
             new CreateMietanfrageRequest(vehicle, start, start.AddHours(8), "Vereinsausflug", people, "Testverein", null, "+49 000 100", null));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);

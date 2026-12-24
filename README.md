@@ -455,12 +455,13 @@ dotnet run
 
 # Tests
 
-Die Tests liegen in `tests/BuergerbusAPI.Tests` und nutzen nur künstliche Testdaten. Ist `BUERGERBUS_TEST_MARIADB` nicht gesetzt, laufen nur die Tests ohne Datenbank; die Datenbanktests werden übersprungen.
+Die Tests liegen in `tests/BuergerbusAPI.Tests` und nutzen nur künstliche Testdaten. Ist `BUERGERBUS_TEST_MARIADB` nicht gesetzt, laufen nur die Tests ohne Datenbank; die Datenbanktests werden übersprungen. Ohne `BUERGERBUS_TEST_MAILPIT` wird nur der Versand an ein Postfach übersprungen (`MailDeliveryTests`).
 
-Für alle Tests eine leere MariaDB 11.4 starten:
+Für alle Tests eine leere MariaDB 11.4 und das Testpostfach Mailpit starten:
 
 ```bash
 docker run -d --name buergerbus-test-db -p 127.0.0.1:3307:3306 -e MARIADB_ROOT_PASSWORD=nur-lokal-test mariadb:11.4.14
+docker run -d --name buergerbus-test-mail -p 127.0.0.1:1027:1025 -p 127.0.0.1:8027:8025 axllent/mailpit:v1.34.1
 ```
 
 Dann die Tests ab dem Repository-Stamm starten:
@@ -468,10 +469,11 @@ Dann die Tests ab dem Repository-Stamm starten:
 ```bash
 export BUERGERBUS_TEST_MARIADB="Server=127.0.0.1;Port=3307;User ID=root;Password=nur-lokal-test"
 export BUERGERBUS_TEST_MARIADB_REQUIRED=true
+export BUERGERBUS_TEST_MAILPIT="SmtpPort=1027;WebPort=8027"
 dotnet test backend/BuergerbusAPI.sln -c Release
 ```
 
-Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`. Außerdem baut und startet sie die Container-Images für Backend und Frontend. Hat ein Paket im Backend eine bekannte Sicherheitslücke, schlägt der Bau fehl. Für das Frontend meldet das ein eigener Job `audit` ab der Stufe hoch, damit eine neu bekannte Lücke nicht jeden Pull Request aufhält.
+Die Datenbanktests legen eigene Datenbanken `buergerbus_test_…` an (eine je Testklasse, in `MariaDbSmokeTests` eine je Testfall) und löschen sie am Ende wieder. Die Verbindung muss auf `localhost` zeigen. Für das Postfach nennt die Variable nur die Ports: Die Tests verschicken Mails nur an diesen Rechner und nur an erfundene Adressen unter `example.invalid`. Mit `BUERGERBUS_TEST_MARIADB_REQUIRED=true` schlagen die Datenbanktests fehl, statt übersprungen zu werden. So laufen sie auch in der Pipeline (`.github/workflows/ci.yml`) bei jedem Pull Request und bei jedem Push nach `dev` und `main`. Außerdem baut und startet sie die Container-Images für Backend und Frontend. Hat ein Paket im Backend eine bekannte Sicherheitslücke, schlägt der Bau fehl. Für das Frontend meldet das ein eigener Job `audit` ab der Stufe hoch, damit eine neu bekannte Lücke nicht jeden Pull Request aufhält.
 
 Neue Tests tragen die Nummer ihrer Anforderung. Alle Tests zu einer Anforderung, hier F01 (Einladung und Anmeldung):
 
@@ -479,10 +481,10 @@ Neue Tests tragen die Nummer ihrer Anforderung. Alle Tests zu einer Anforderung,
 dotnet test backend/BuergerbusAPI.sln -c Release --filter "Anforderung=F01"
 ```
 
-Zum Schluss die Testdatenbank entfernen:
+Zum Schluss Testdatenbank und Postfach entfernen:
 
 ```bash
-docker rm -f buergerbus-test-db
+docker rm -f buergerbus-test-db buergerbus-test-mail
 ```
 
 ## Frontend
@@ -534,13 +536,7 @@ Fünf Abläufe klickt Playwright so durch, wie es später Menschen tun: in der g
 | 6 | Abholung, Termin und Rückfahrt mit eigener Zeit speichern, ändern und anzeigen | F08 |
 | 9 | Plätze bei mehreren Ein- und Ausstiegen; Überbelegung wird abgelehnt | F05 |
 
-MariaDB wie oben starten und `BUERGERBUS_TEST_MARIADB` setzen, dazu das Postfach:
-
-```bash
-docker run -d --name buergerbus-test-mail -p 127.0.0.1:1027:1025 -p 127.0.0.1:8027:8025 axllent/mailpit:v1.34.1
-```
-
-Dann die Tests starten:
+MariaDB und Postfach wie [oben](#tests) starten und `BUERGERBUS_TEST_MARIADB` setzen, dann die Tests starten:
 
 ```bash
 cd frontend

@@ -81,6 +81,30 @@ public sealed class BroadcastApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.Equal(0, await CountMailsAsync(subject));
     }
 
+    [MariaDbTheory]
+    [InlineData("Fahrer", "Fahrer")]
+    [InlineData("Fahrer,Disponent", "Fahrer,Disponent")]
+    [InlineData(null, "Fahrer,Disponent,Gast,Admin")]
+    [Trait("Anforderung", "F12")]
+    public async Task ABroadcastReachesOnlyActiveAccountsWithTheChosenRoles(string? chosen, string expected)
+    {
+        var accounts = new Dictionary<string, string>();
+        foreach (var role in new[] { AuthUtils.FahrerRole, AuthUtils.DisponentRole, AuthUtils.GastRole, AuthUtils.AdminRole })
+        {
+            accounts[(await api.CreateExtraAccountAsync(role)).Email] = role;
+            var blocked = await api.CreateExtraAccountAsync(role);
+            await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == blocked.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)));
+            accounts[blocked.Email] = $"{role}, gesperrt";
+        }
+
+        var subject = NewSubject();
+        using var response = await SendAsync(subject, roles: chosen?.Split(','));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        var reached = await api.WithDbAsync(db => db.EmailOutbox.Where(mail => mail.Subject == subject && accounts.Keys.Contains(mail.Recipient)).Select(mail => mail.Recipient).ToListAsync());
+        Assert.Equal(expected.Split(',').Order(StringComparer.Ordinal), reached.Select(email => accounts[email]).Order(StringComparer.Ordinal));
+    }
+
     // Whoever names single people expects the mail to reach only them.
     [MariaDbFact]
     public async Task UnknownRecipientFieldsAreRefused()

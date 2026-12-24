@@ -457,6 +457,105 @@ public sealed class MailBundleApiTests : MailApiTests
         Assert.False(await api.WithDbAsync(db => db.WaitingNews.AnyAsync(item => item.InitiativeId == initiative)));
     }
 
+    // All other tests of this kind are about requests.
+    [MariaDbFact]
+    public async Task ARideWithoutADriverGoesToTheNextDispatcher()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var (first, driver) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(initiative, AuthUtils.FahrerRole));
+        var start = NextStart();
+        var ride = await api.WithDbAsync(async db =>
+        {
+            var added = new Fahrten
+            {
+                Titel = "Testfahrt", InitiativeId = initiative, Datum = start.Date, Startzeit = start, Zielort = "Testziel", Fahrttyp = "standard", Status = "Zugewiesen", FahrzeugId = vehicle,
+                FahrerId = await db.Fahrer.Where(item => item.BenutzerId == driver.Id).Select(item => item.Id).SingleAsync(), AngelegtAm = DateTime.UtcNow, AngelegtVonUserId = first.Id
+            };
+            db.Fahrten.Add(added);
+            await db.SaveChangesAsync();
+            return added.Id;
+        });
+
+        await OkAsync(await (await api.LoginAsync(driver.Email, SeededApiFixture.Password)).DeleteAsync($"/api/v1/rides/{ride}/self-registration"));
+        Assert.Equal(1, await WaitingAsync(first.Id));
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == first.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)));
+        var next = await AddMemberAsync(initiative, AuthUtils.DisponentRole);
+        await SendAsync(AnHour);
+        await SendAsync(AnHour);
+
+        Assert.Empty(await MailsAsync(first.Email));
+        var mail = Assert.Single(await MailsAsync(next.Email));
+        Assert.Equal(("TripReopened", $"Fahrer gesucht: {start:dd.MM.yyyy}"), (mail.Type, mail.Subject));
+        Assert.Contains("Der bisherige Fahrer hat sich abgemeldet.", mail.Text);
+        Assert.False(await api.WithDbAsync(db => db.WaitingNews.AnyAsync(item => item.InitiativeId == initiative)));
+    }
+
+    // Somebody else waits for a message as well, but about another request.
+    [MariaDbFact]
+    public async Task AnotherRequestDoesNotKeepBackWhatIsHandedOver()
+    {
+        var ((initiative, vehicle), (other, otherVehicle)) = (await AddInitiativeAsync(), await AddInitiativeAsync());
+        var (first, elsewhere) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(other, AuthUtils.DisponentRole));
+        await AskAsync(await api.LoginAsync((await AddMemberAsync(initiative, AuthUtils.GastRole)).Email, SeededApiFixture.Password), vehicle, 31);
+        await AskAsync(await api.LoginAsync((await AddMemberAsync(other, AuthUtils.GastRole)).Email, SeededApiFixture.Password), otherVehicle, 32);
+        await MakeOlderAsync(first.Id, AnHour);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == first.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)));
+        var next = await AddMemberAsync(initiative, AuthUtils.DisponentRole);
+
+        await SendAsync(TimeSpan.Zero);
+        await SendAsync(TimeSpan.Zero);
+
+        Assert.Contains("Personen: 31", Assert.Single(await MailsAsync(next.Email)).Text);
+        Assert.Empty(await MailsAsync(elsewhere.Email));
+        Assert.Equal(1, await WaitingAsync(elsewhere.Id));
+        await SendAsync(AnHour);
+    }
+
+    // They are still responsible, so it does not go to the administration either.
+    [MariaDbFact]
+    public async Task ARequestThatIsDeselectedMeanwhileIsNotSent()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var (planner, admin) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await api.CreateExtraAccountAsync(AuthUtils.AdminRole));
+        await AskAsync(await api.LoginAsync((await AddMemberAsync(initiative, AuthUtils.GastRole)).Email, SeededApiFixture.Password), vehicle, 33);
+        Assert.Equal(1, await WaitingAsync(planner.Id));
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == planner.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.AbgewaehlteMails, Mailarten.Mietanfragen)));
+
+        await SendAsync(AnHour);
+
+        Assert.Empty(await MailsAsync(planner.Email));
+        Assert.Empty(await MailsAsync(admin.Email));
+        Assert.False(await api.WithDbAsync(db => db.WaitingNews.AnyAsync(item => item.InitiativeId == initiative)));
+    }
+
+    // Nothing is sent here in between, so these mails have left by themselves.
+    [MariaDbFact]
+    public async Task WhatBeginsSoonDoesNotWait()
+    {
+        var driver = await AddDriverWithMailAsync();
+        var request = Request(RideTimes.LocalNow().Date.AddDays(1).AddHours(9), Passenger("Anna"));
+        request = request with { Fahrt = request.Fahrt with { FahrerId = driver.Driver, FahrzeugId = await AddVehicleAsync(8) } };
+        using (var series = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/ride-series?confirmOverlaps=true",
+            new CreateFahrtSerieRequest(request.Fahrt, request.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 6))))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, series);
+
+        // One ride of tomorrow is enough for the whole series.
+        Assert.Equal([("TripDriverAssigned", true)], (await MailsAsync(driver.Email)).Select(mail => (mail.Type, mail.IsUrgent)));
+        Assert.Equal(0, await WaitingAsync(driver.User));
+
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var planner = await AddMemberAsync(initiative, AuthUtils.DisponentRole);
+        var guest = await api.LoginAsync((await AddMemberAsync(initiative, AuthUtils.GastRole)).Email, SeededApiFixture.Password);
+        await AskAsync(guest, vehicle, 34);
+        Assert.Empty(await MailsAsync(planner.Email));
+        await AskAsync(guest, vehicle, 35, days: 1);
+        var mail = Assert.Single(await MailsAsync(planner.Email));
+        Assert.Equal(("RentalRequestReceived", true), (mail.Type, mail.IsUrgent));
+        Assert.Contains("Personen: 35", mail.Text);
+        Assert.Equal(1, await WaitingAsync(planner.Id));
+        await SendAsync(AnHour);
+    }
+
     [MariaDbFact]
     public async Task WhatSomebodyElseKnowsAsWellIsNotHandedOver()
     {

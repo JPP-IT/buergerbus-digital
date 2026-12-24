@@ -335,5 +335,28 @@ public sealed class SettledNewsTests
         // These list every ride with its time and never name the destination.
         Assert.Equal(1, Groups(New(RideEvents.Cancelled, day), New(RideEvents.Cancelled, next.AddHours(1), "Klinik")));
         Assert.Equal(2, Groups(New(RideEvents.Cancelled, day), New(RideEvents.DriverRemoved, next)));
+        // This one names the time of the departure, but not the destination either.
+        Assert.Equal(1, Groups(New(RideEvents.ChangedAtShortNotice, day), New(RideEvents.ChangedAtShortNotice, next, "Klinik")));
+        Assert.Equal(2, Groups(New(RideEvents.ChangedAtShortNotice, day), New(RideEvents.ChangedAtShortNotice, next.AddHours(1))));
+    }
+
+    // A vehicle or a series that is deleted, or a driver who is blocked, can concern all of them at once.
+    [Fact]
+    public void RidesOfDifferentPeopleNeverShareAMail()
+    {
+        var (first, second) = (new RideEvent(RideEvents.Cancelled, Ride, Driver), new RideEvent(RideEvents.Cancelled, Later with { RideId = 2 }, OtherDriver));
+        Assert.Equal([[first], [second]], RideEvents.GroupsOf([first, second]));
+
+        // For the disposition there is no driver, but each initiative has its own.
+        var (open, elsewhere) = (new RideEvent(RideEvents.Reopened, Open, null, RideEvents.DriverBlocked), new RideEvent(RideEvents.Reopened, Open with { RideId = 2, InitiativeId = 2 }, null, RideEvents.DriverBlocked));
+        Assert.Equal([[open], [elsewhere]], RideEvents.GroupsOf([open, elsewhere]));
+        Assert.Single(RideEvents.GroupsOf([open, open with { Ride = Open with { RideId = 3 } }]));
+    }
+
+    [Fact]
+    public void OneChangeAtShortNoticeIsEnough()
+    {
+        var soon = At(Now.AddDays(1)) with { VehicleId = 4 };
+        AssertOnly(RideEvents.ChangedAtShortNotice, soon, "Datum: 20.05.2035 → 11.05.2035\nFahrzeug wurde geändert", ToTheDriver(Ride, Ride with { VehicleId = 4 }, soon));
     }
 }

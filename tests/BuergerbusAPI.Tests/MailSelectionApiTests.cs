@@ -78,6 +78,33 @@ public sealed class MailSelectionApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(Mailarten.Keine, await StoredAsync(id));
     }
 
+    // The two switches of the administration stand next to each other everywhere.
+    [MariaDbTheory]
+    [InlineData(false, true, "NeueFahrten")]
+    [InlineData(true, false, "EigeneAnmeldungen")]
+    public async Task EachSwitchOfTheAdministrationHidesOnlyItsOwnMail(bool assignments, bool registrations, string hidden)
+    {
+        const string settings = "/api/v1/admin/settings";
+        var (_, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var (driver, admin) = (await api.LoginAsync(email, SeededApiFixture.Password), await api.ClientAsync(TestAccounts.AdminA));
+        var all = (await ReadAsync(driver)).Select(kind => kind.Art).ToList();
+        var before = (await admin.GetFromJsonAsync<SystemSettingsDto>(settings))!;
+        try
+        {
+            using (var saved = await admin.PutAsJsonAsync(settings, before with { EnableDriverAssignmentEmails = assignments, EnableSelfRegistrationEmails = registrations }))
+                await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+
+            var shown = (await admin.GetFromJsonAsync<SystemSettingsDto>(settings))!;
+            Assert.Equal((assignments, registrations), (shown.EnableDriverAssignmentEmails, shown.EnableSelfRegistrationEmails));
+            Assert.Equal([hidden], all.Except((await ReadAsync(driver)).Select(kind => kind.Art)));
+        }
+        finally
+        {
+            using var restored = await admin.PutAsJsonAsync(settings, before);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, restored);
+        }
+    }
+
     [MariaDbFact]
     public async Task SavingTheProfileOrOtherRolesLeaveTheSelection()
     {

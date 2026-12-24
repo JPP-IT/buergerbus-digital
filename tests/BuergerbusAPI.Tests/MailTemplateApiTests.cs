@@ -121,6 +121,51 @@ public sealed class MailTemplateApiTests(SeededApiFixture api) : IClassFixture<S
 
     [MariaDbFact]
     [Trait("Anforderung", "F12")]
+    public async Task AnOwnTextIsWhatTheMailSays()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        foreach (var definition in EmailTemplateService.Definitions)
+        {
+            var own = definition.DefaultTemplate with
+            {
+                Subject = "Eigener Betreff", Heading = "Eigene Überschrift", Intro = "Eigene Einleitung", Closing = "Eigener Abschluss", Signature = "Eigene Signatur", Footer = "Eigene Fußzeile",
+                // Every placeholder that is offered has to be filled.
+                Body = string.Join("\n", definition.AllowedPlaceholders.Select(name => $"{name}: {{{{{name}}}}}"))
+            };
+            await SaveAsync(own, HttpStatusCode.OK);
+            try
+            {
+                using var preview = await admin.PostAsync($"/api/v1/admin/email/templates/{definition.Type}/preview", null);
+                var mail = (await preview.Content.ReadFromJsonAsync<RenderedEmail>())!;
+                Assert.Equal("Eigener Betreff", mail.Subject);
+                Assert.All([own.Heading, own.Intro, own.Closing, own.Signature, own.Footer], text => Assert.Contains(text, WebUtility.HtmlDecode(mail.Html)));
+                Assert.DoesNotContain("{{", mail.Html);
+                Assert.All(definition.AllowedPlaceholders, name => Assert.Matches($"{name}: (<a |[^\\s<])", mail.Html));
+            }
+            finally
+            {
+                await ResetAsync(definition.Type);
+            }
+
+            Assert.NotEqual("Eigener Betreff", (await api.WithScopeAsync(services => services.GetRequiredService<EmailTemplateService>()
+                .RenderAsync(definition.Type, EmailTemplateService.SampleContext(definition.Type)))).Subject);
+        }
+    }
+
+    // It would stand in every mail as it is. The destination is only meant for the mails that may name it.
+    [MariaDbTheory]
+    [InlineData("Hallo {{RecipentName}},", "Diese Nachricht wurde automatisch erstellt.")]
+    [InlineData("Ziel: {{Destination}}", "Diese Nachricht wurde automatisch erstellt.")]
+    [InlineData("Hallo {{RecipientName}},", "{{Team}}")]
+    [Trait("Anforderung", "F12")]
+    public async Task APlaceholderNobodyFillsIsRefused(string intro, string footer)
+    {
+        await SaveAsync(EmailTemplateService.Default(RideEvents.Cancelled) with { Intro = intro, Footer = footer }, HttpStatusCode.BadRequest, "Unbekannter Platzhalter.");
+        Assert.False(await api.WithDbAsync(db => db.EmailTemplates.AnyAsync(item => item.TemplateType == RideEvents.Cancelled)));
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "F12")]
     public async Task TheHeadingsInABundleAreBold()
     {
         var mail = await api.WithScopeAsync(services => services.GetRequiredService<EmailTemplateService>()
