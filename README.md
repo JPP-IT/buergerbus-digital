@@ -277,6 +277,8 @@ location / {
 
 `Strict-Transport-Security` (HSTS) kann nur dieser Proxy setzen, weil nur er HTTPS spricht. Die übrigen Sicherheits-Kopfzeilen kommen vom Anwendungs-Nginx. Der eingebaute Caddy setzt HSTS selbst.
 
+Schalte am Proxy keine Komprimierung für `/api` ein. Was sich gefahrlos komprimieren lässt, komprimiert die Anwendung selbst, siehe [Antworten und Protokolle](docs/security-implementation.md#antworten-und-protokolle).
+
 Die Zugriffsprüfung am Anwendungs-Nginx verwendet die Quell-IP, die tatsächlich im Container ankommt. Prüfe bei NAT die vom Container gesehene Adresse und beschränke den Zielport per Firewall auf den zentralen Proxy. ASP.NET verarbeitet die Client-IP und das Schema ausschließlich von seinem unmittelbar angeschlossenen, konfigurierten Proxy. [ASP.NET-Core-Dokumentation zu Reverse Proxys](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 
 ### Überwachung
@@ -576,7 +578,7 @@ tests/start-restore.sh
 
 ## Container-Images
 
-`tests/start-images.sh` startet die beiden Images für den Server mit `docker-compose.yml` und einer Wegwerf-Datenbank und fragt `/health/live` und die Startseite ab. Es braucht Docker und räumt danach auf. Nur bei einem Fehler zeigt es die Protokolle der Container.
+`tests/start-images.sh` startet die beiden Images für den Server mit `docker-compose.yml` und einer Wegwerf-Datenbank und fragt `/health/live`, die Startseite und deren Skript ab. Es braucht Docker und räumt danach auf. Nur bei einem Fehler zeigt es die Protokolle der Container.
 
 ```bash
 docker build --tag buergerbus-backend backend

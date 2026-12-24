@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
+using System.IO.Compression;
 using System.Net;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -90,6 +92,11 @@ builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+// The rides of a month shrink to about a tenth. The browser always talks HTTPS, so it has to be allowed for that.
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+// About a third of the size at the default level, for a few milliseconds more.
+builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
 
 builder.Services.AddOpenApi(options =>
 {
@@ -283,6 +290,10 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
 }
+
+// The size of a compressed answer can give away a secret that stands next to text of somebody else. Tokens only come
+// in answers to POST and PUT, so only GET is compressed, see docs/security-implementation.md.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method), branch => branch.UseResponseCompression());
 
 // Answers contain personal data and tokens; the browser must not keep them on a shared computer.
 app.Use((context, next) =>
