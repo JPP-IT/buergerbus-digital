@@ -3057,6 +3057,6 @@ test.describe('F03 no addresses or persons from the device', () => {
     await page.route(url => url.pathname in lists, route => route.fulfill({ json: lists[new URL(route.request().url()).pathname] }))
     await page.goto('/rollenverteilung')
     await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
-    expect(await deviceFields(page.getByRole('region', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
+    expect(await deviceFields(page.getByRole('dialog', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
   })
 })

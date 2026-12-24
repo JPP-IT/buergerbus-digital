@@ -34,7 +34,7 @@ test.describe('Scenario 1: account from the invitation to the first login', () =
       await page.getByRole('button', { name: 'Rollenverteilung' }).click()
       await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
 
-      const form = page.getByRole('region', { name: 'Benutzer anlegen' })
+      const form = page.getByRole('dialog', { name: 'Benutzer anlegen' })
       await form.getByRole('combobox').first().selectOption({ label: 'Fahrer' })
       await form.getByRole('textbox').first().fill(invited.name)
       await form.getByRole('textbox').nth(1).fill(invited.email)

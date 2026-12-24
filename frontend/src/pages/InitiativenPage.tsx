@@ -49,6 +49,8 @@ function InitiativenPage() {
   // The initiative the dialog asks about: the preview of another one may arrive late.
   const previewedId = useRef<number | null>(null)
 
+  // The list stays while it is loaded again. So load it before the dialog closes: then it never offers what it was
+  // before, and the button that opened the dialog gets the focus back.
   const loadInitiatives = useCallback(async () => {
     setIsLoading(true)
     setLoadError(null)
@@ -184,8 +186,8 @@ function InitiativenPage() {
         beschreibung: editForm.beschreibung.trim(),
       })
 
-      setIsEditModalOpen(false)
       await loadInitiatives()
+      setIsEditModalOpen(false)
       setSuccessMessage('Initiative wurde erfolgreich aktualisiert.')
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Initiative konnte nicht aktualisiert werden.')
@@ -256,8 +258,8 @@ function InitiativenPage() {
 
     try {
       await deleteInitiative(initiativeToDelete.id)
-      setIsDeleteModalOpen(false)
       await loadInitiatives()
+      setIsDeleteModalOpen(false)
       setSuccessMessage('Initiative wurde gelöscht.')
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Initiative konnte nicht gelöscht werden.')
@@ -295,9 +297,9 @@ function InitiativenPage() {
         beschreibung: createForm.beschreibung.trim(),
       })
 
+      await loadInitiatives()
       setIsCreateModalOpen(false)
       setCreateForm(createEmptyForm())
-      await loadInitiatives()
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Initiative konnte nicht erstellt werden.')
     } finally {
@@ -317,7 +319,7 @@ function InitiativenPage() {
       <InitiativeMembersSection
         initiatives={initiatives}
         canManageInitiatives={canManageInitiatives}
-        isLoading={isLoading}
+        isLoading={isLoading && initiatives.length === 0}
         loadError={loadError}
         successMessage={successMessage}
         onCreate={openCreateModal}

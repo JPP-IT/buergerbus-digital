@@ -98,7 +98,7 @@ function ZieladressenPage() {
           <div className="border-b border-slate-200 p-4 sm:p-6">
             <h1 className="text-3xl font-bold tracking-tight text-slate-800 sm:text-4xl">Zieladressen</h1>
 
-            <PassengerSearchBar searchQuery={search} onSearchQueryChange={setSearch} placeholder="Suche nach Bezeichnung, Adresse, Hinweisen ..." />
+            <PassengerSearchBar searchQuery={search} onSearchQueryChange={setSearch} label="Zieladressen suchen" placeholder="Suche nach Bezeichnung, Adresse, Hinweisen ..." />
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:max-w-4xl">
               <label className="text-sm font-semibold text-slate-700">
                 Bezeichnung sortieren

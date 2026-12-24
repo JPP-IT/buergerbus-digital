@@ -1,13 +1,18 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Eye, Menu, Pencil, RotateCcw, Save, Send, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Eye, Menu, Pencil, RotateCcw, Save, Send } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { DialogFrame } from '../components/dialogs/DialogFrame'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { INPUT_LIMITS } from '../config/inputLimits'
+import { ui } from '../design/ui'
+import { RentalError } from '../features/rentals/components/RentalDialog'
 import { apiFetch } from '../services/httpClient'
 import { readErrorMessage } from '../services/errorMessage'
 import { formatMoment } from '../utils/berlinTime'
 
 type Template = { id: number; templateType: string; displayName: string; description: string; allowedPlaceholders: string[]; requiredPlaceholders: string[]; subject: string; heading: string; intro: string; body: string; closing: string; signature: string; footer: string; updatedAtUtc: string }
+// "change" is saving and resetting.
+type Action = 'change' | 'preview' | 'test'
 type Preview = { subject: string; html: string; plainText: string }
 
 const contentFields: (keyof Template)[] = ['subject', 'heading', 'intro', 'body', 'closing']
@@ -31,10 +36,12 @@ export default function EmailTemplatesPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const running = useRef(new Set<Action>())
+  const previewRequest = useRef<AbortController | null>(null)
 
   const load = async () => {
     setLoading(true)
-    setError('')
     try {
       const response = await apiFetch('/api/v1/admin/email/templates')
       if (!response.ok) throw new Error('Vorlagen konnten nicht geladen werden.')
@@ -48,27 +55,69 @@ export default function EmailTemplatesPage() {
 
   useEffect(() => { void load() }, [])
 
+  const openTemplate = (template: Template) => {
+    setError('')
+    setNotice('')
+    setEdit(template)
+  }
+
+  const closeTemplate = () => {
+    if (isSaving) return
+    previewRequest.current?.abort()
+    setEdit(null)
+  }
+
+  // A second click while the first one is on its way would send it again. A change closes the window, so nothing else
+  // starts during it; a test mail on its way does not keep anybody from saving.
+  const run = async (name: Action, action: () => Promise<void>) => {
+    if (running.current.has(name) || running.current.has('change')) return
+    running.current.add(name)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+    } catch (exception) {
+      if (exception instanceof DOMException && exception.name === 'AbortError') return
+      setError(exception instanceof Error ? exception.message : 'Das hat nicht geklappt. Bitte versuche es noch einmal.')
+    } finally {
+      running.current.delete(name)
+      if (name === 'change') setIsSaving(false)
+    }
+  }
+
+  // Without a preview still on its way: it would lie over the list later on.
+  const startChange = () => {
+    previewRequest.current?.abort()
+    setIsSaving(true)
+  }
+
+  // In this order the list never offers what it was before, and the button that opened the window gets the focus back.
+  const finishChange = async (message: string) => {
+    await load()
+    setNotice(message)
+    setEdit(null)
+  }
+
   const save = async () => {
     if (!edit) return
+    startChange()
     const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit) })
     if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorlage konnte nicht gespeichert werden.')); return }
-    setNotice('Vorlage gespeichert.')
-    setEdit(null)
-    await load()
+    await finishChange('Vorlage gespeichert.')
   }
 
   const reset = async (type: string) => {
     if (!confirm('Vorlage auf den Standard zurücksetzen?')) return
+    startChange()
     const response = await apiFetch(`/api/v1/admin/email/templates/${type}/reset`, { method: 'POST' })
     if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorlage konnte nicht zurückgesetzt werden.')); return }
-    setNotice('Standardvorlage aktiviert.')
-    setEdit(null)
-    await load()
+    await finishChange('Standardvorlage aktiviert.')
   }
 
   const showPreview = async () => {
     if (!edit) return
-    const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/preview`, { method: 'POST' })
+    const { signal } = previewRequest.current = new AbortController()
+    const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/preview`, { method: 'POST', signal })
     if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorschau konnte nicht geladen werden.')); return }
     setPreview(await response.json())
   }
@@ -93,8 +142,8 @@ export default function EmailTemplatesPage() {
         <p className="mt-2 text-sm text-slate-500">Automatische E-Mails bearbeiten, prüfen und als Test versenden.</p>
       </header>
 
-      {error ? <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => void load()} className="min-h-11 rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold">Erneut laden</button></div> : null}
-      {notice ? <p className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
+      {error && !edit ? <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => { setError(''); void load() }} className="min-h-11 rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold">Erneut laden</button></div> : null}
+      {notice && !edit ? <p className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:rounded-3xl">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-6">
@@ -102,18 +151,44 @@ export default function EmailTemplatesPage() {
           <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">{items.length} Vorlagen</span>
         </div>
         <div className="p-4 sm:p-6">
-          {loading ? <div className="space-y-3">{[1, 2, 3].map((row) => <div key={row} className="h-20 animate-pulse rounded-xl bg-slate-100" />)}</div> : null}
+          {loading && items.length === 0 ? <div className="space-y-3">{[1, 2, 3].map((row) => <div key={row} className="h-20 animate-pulse rounded-xl bg-slate-100" />)}</div> : null}
           {!loading && items.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center"><p className="font-semibold text-slate-800">Keine Vorlagen gefunden</p><p className="mt-1 text-sm text-slate-500">Die Übersicht wird angezeigt, sobald Vorlagen verfügbar sind.</p></div> : null}
-          {!loading && items.length > 0 ? <>
-            <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[760px] border-collapse text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-slate-600"><th className="px-4 py-3 font-semibold">Vorlage</th><th className="px-4 py-3 font-semibold">Betreff</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Letzte Änderung</th><th className="px-4 py-3 text-right font-semibold">Aktionen</th></tr></thead><tbody>{items.map((item) => <tr key={item.templateType} className="border-b border-slate-100 transition hover:bg-slate-50"><td className="px-4 py-4"><span className="block font-semibold text-slate-800">{item.displayName}</span><span className="mt-1 block text-xs text-slate-500">{item.description}</span></td><td className="max-w-xl px-4 py-4 text-slate-700"><span className="block truncate">{item.subject || 'Standardvorlage'}</span></td><td className="px-4 py-4"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{item.id > 0 ? 'Angepasst' : 'Standard'}</span></td><td className="whitespace-nowrap px-4 py-4 text-slate-600">{formatUpdatedAt(item.updatedAtUtc)}</td><td className="px-4 py-4 text-right"><button type="button" onClick={() => setEdit(item)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"><Pencil className="h-4 w-4" />Bearbeiten</button></td></tr>)}</tbody></table></div>
-            <div className="space-y-3 md:hidden">{items.map((item) => <article key={item.templateType} className="rounded-2xl border border-slate-200 p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-800">{item.displayName}</h3><p className="mt-1 text-xs text-slate-500">{item.description}</p></div><span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{item.id > 0 ? 'Angepasst' : 'Standard'}</span></div><p className="mt-4 text-sm text-slate-700">{item.subject || 'Standardvorlage'}</p><p className="mt-2 text-xs text-slate-500">{formatUpdatedAt(item.updatedAtUtc)}</p><button type="button" onClick={() => setEdit(item)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"><Pencil className="h-4 w-4" />Bearbeiten</button></article>)}</div>
+          {items.length > 0 ? <>
+            <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[760px] border-collapse text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-slate-600"><th className="px-4 py-3 font-semibold">Vorlage</th><th className="px-4 py-3 font-semibold">Betreff</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Letzte Änderung</th><th className="px-4 py-3 text-right font-semibold">Aktionen</th></tr></thead><tbody>{items.map((item) => <tr key={item.templateType} className="border-b border-slate-100 transition hover:bg-slate-50"><td className="px-4 py-4"><span className="block font-semibold text-slate-800">{item.displayName}</span><span className="mt-1 block text-xs text-slate-500">{item.description}</span></td><td className="max-w-xl px-4 py-4 text-slate-700"><span className="block truncate">{item.subject || 'Standardvorlage'}</span></td><td className="px-4 py-4"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{item.id > 0 ? 'Angepasst' : 'Standard'}</span></td><td className="whitespace-nowrap px-4 py-4 text-slate-600">{formatUpdatedAt(item.updatedAtUtc)}</td><td className="px-4 py-4 text-right"><button type="button" onClick={() => openTemplate(item)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"><Pencil className="h-4 w-4" />Bearbeiten</button></td></tr>)}</tbody></table></div>
+            <div className="space-y-3 md:hidden">{items.map((item) => <article key={item.templateType} className="rounded-2xl border border-slate-200 p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-800">{item.displayName}</h3><p className="mt-1 text-xs text-slate-500">{item.description}</p></div><span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{item.id > 0 ? 'Angepasst' : 'Standard'}</span></div><p className="mt-4 text-sm text-slate-700">{item.subject || 'Standardvorlage'}</p><p className="mt-2 text-xs text-slate-500">{formatUpdatedAt(item.updatedAtUtc)}</p><button type="button" onClick={() => openTemplate(item)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"><Pencil className="h-4 w-4" />Bearbeiten</button></article>)}</div>
           </> : null}
         </div>
       </section>
     </div>
 
-    {edit ? <div className="fixed inset-0 z-40 overflow-y-auto bg-slate-900/50 p-3 sm:p-6"><section className="mx-auto my-3 w-full max-w-6xl rounded-2xl bg-white shadow-xl"><header className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 sm:p-6"><div><p className="text-sm font-semibold uppercase tracking-[.2em] text-[#0053a0]">E-Mail-Vorlage</p><h2 className="mt-1 text-xl font-bold text-slate-800">{edit.displayName} bearbeiten</h2><p className="mt-1 text-sm text-slate-500">Inhalte, Betreff und Platzhalter dieser automatischen E-Mail anpassen.</p></div><button type="button" onClick={() => setEdit(null)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Dialog schließen"><X className="h-5 w-5" /></button></header><div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_260px]"><div className="space-y-6"><FieldGroup title="Inhalt" fields={contentFields} edit={edit} onChange={setEdit} /><FieldGroup title="Absender" fields={senderFields} edit={edit} onChange={setEdit} /><section className="rounded-2xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-800">Testmail senden</h3><p className="mt-1 text-sm text-slate-500">Sendet die Vorlage an die angegebene E-Mail-Adresse.</p><div className="mt-3 flex flex-wrap gap-3"><input type="email" value={test} maxLength={INPUT_LIMITS.email} onChange={(event) => setTest(event.target.value)} placeholder="name@beispiel.de" className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm outline-none focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15" /><button type="button" disabled={!test} onClick={() => void sendTest()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"><Send className="h-4 w-4" />Testmail senden</button></div></section></div><aside className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><h3 className="font-semibold text-slate-800">Platzhalter</h3><p className="mt-1 text-sm text-slate-500">Ein Klick fügt den Platzhalter am Ende des Haupttexts ein.</p><div className="mt-4 flex flex-wrap gap-2">{edit.allowedPlaceholders.map((placeholder) => <button key={placeholder} type="button" onClick={() => setEdit({ ...edit, body: `${edit.body}${edit.body ? ' ' : ''}{{${placeholder}}}` })} className="min-h-11 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">{`{{${placeholder}}}`}</button>)}</div>{edit.requiredPlaceholders.length > 0 ? <p className="mt-4 text-xs text-slate-500">Erforderlich: {edit.requiredPlaceholders.map((placeholder) => `{{${placeholder}}}`).join(', ')}</p> : null}</aside></div><footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-5 sm:p-6"><button type="button" onClick={() => void reset(edit.templateType)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50"><RotateCcw className="h-4 w-4" />Standard wiederherstellen</button><div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={() => void showPreview()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Eye className="h-4 w-4" />Vorschau</button><button type="button" onClick={() => void save()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0053a0] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"><Save className="h-4 w-4" />Speichern</button></div></footer></section></div> : null}
-    {preview ? <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 p-3 sm:p-6"><section className="mx-auto my-3 w-full max-w-4xl rounded-2xl bg-white shadow-xl"><header className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 sm:p-6"><div><p className="text-sm font-semibold uppercase tracking-[.2em] text-[#0053a0]">Vorschau</p><h2 className="mt-1 text-xl font-bold text-slate-800">{preview.subject}</h2></div><button type="button" onClick={() => setPreview(null)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Vorschau schließen"><X className="h-5 w-5" /></button></header><div className="space-y-4 p-5 sm:p-6"><iframe title="Mail-Vorschau" sandbox="" srcDoc={preview.html} className="h-80 w-full rounded-xl border border-slate-200" /><pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm text-slate-700">{preview.plainText}</pre></div><footer className="flex justify-end border-t border-slate-200 p-5 sm:p-6"><button type="button" onClick={() => setPreview(null)} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Schließen</button></footer></section></div> : null}
+    {edit ? <DialogFrame title={`${edit.displayName} bearbeiten`} width="max-w-6xl" onClose={closeTemplate}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <p className="text-sm text-slate-500">Inhalte, Betreff und Platzhalter dieser automatischen E-Mail anpassen.</p>
+        {/* The answer belongs to what was sent, so nothing changes until it is there. */}
+        <fieldset disabled={isSaving} className="mt-4 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+          <div className="space-y-6"><FieldGroup title="Inhalt" fields={contentFields} edit={edit} onChange={setEdit} /><FieldGroup title="Absender" fields={senderFields} edit={edit} onChange={setEdit} />
+            <section className="rounded-2xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-800">Testmail senden</h3><p className="mt-1 text-sm text-slate-500">Sendet die Vorlage an die angegebene E-Mail-Adresse.</p><div className="mt-3 flex flex-wrap gap-3"><input type="email" value={test} maxLength={INPUT_LIMITS.email} onChange={(event) => setTest(event.target.value)} aria-label="Empfänger der Testmail" placeholder="name@beispiel.de" className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm outline-none focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15" /><button type="button" disabled={!test} onClick={() => void run('test', sendTest)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"><Send className="h-4 w-4" />Testmail senden</button></div></section></div>
+          <aside className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><h3 className="font-semibold text-slate-800">Platzhalter</h3><p className="mt-1 text-sm text-slate-500">Ein Klick fügt den Platzhalter am Ende des Haupttexts ein.</p><div className="mt-4 flex flex-wrap gap-2">{edit.allowedPlaceholders.map((placeholder) => <button key={placeholder} type="button" onClick={() => setEdit({ ...edit, body: `${edit.body}${edit.body ? ' ' : ''}{{${placeholder}}}` })} className="min-h-11 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">{`{{${placeholder}}}`}</button>)}</div>{edit.requiredPlaceholders.length > 0 ? <p className="mt-4 text-xs text-slate-500">Erforderlich: {edit.requiredPlaceholders.map((placeholder) => `{{${placeholder}}}`).join(', ')}</p> : null}</aside>
+        </fieldset>
+      </div>
+      <div className="max-h-[60dvh] shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
+        {error ? <RentalError>{error}</RentalError> : null}
+        {notice ? <p role="status" className={`mb-3 rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" onClick={() => void run('change', () => reset(edit.templateType))} aria-disabled={isSaving || undefined} className="inline-flex aria-disabled:opacity-60 min-h-11 items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50"><RotateCcw className="h-4 w-4" />Standard wiederherstellen</button>
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={() => void run('preview', showPreview)} aria-disabled={isSaving || undefined} className={`inline-flex items-center gap-2 aria-disabled:opacity-60 ${ui.secondaryButton}`}><Eye className="h-4 w-4" />Vorschau</button>
+            <button type="button" onClick={() => void run('change', save)} aria-disabled={isSaving || undefined} className={`inline-flex items-center gap-2 aria-disabled:opacity-60 ${ui.primaryButton}`}><Save className="h-4 w-4" />Speichern</button>
+          </div>
+        </div>
+      </div>
+    </DialogFrame> : null}
+    {preview ? <DialogFrame title={`Vorschau: ${preview.subject}`} width="max-w-4xl" onClose={() => setPreview(null)}>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6"><iframe title="Mail-Vorschau" sandbox="" srcDoc={preview.html} className="h-80 w-full rounded-xl border border-slate-200" /><pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm text-slate-700">{preview.plainText}</pre></div>
+      <div className="flex shrink-0 flex-col border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex-row sm:justify-end sm:px-6">
+        <button type="button" onClick={() => setPreview(null)} className={ui.secondaryButton}>Schließen</button>
+      </div>
+    </DialogFrame> : null}
     <ProtectedSideMenu isOpen={menu} onClose={() => setMenu(false)} />
   </main>
 }

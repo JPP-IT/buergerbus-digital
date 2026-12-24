@@ -659,6 +659,7 @@ function FahrzeuginfosPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Fahrzeuge suchen"
                 placeholder="Suche nach Kennzeichen, Bezeichnung, Initiative ..."
                 className="min-h-11 w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
               />

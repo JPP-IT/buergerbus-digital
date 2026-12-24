@@ -1,14 +1,27 @@
 import { useEffect, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useDialogAccessibility } from './useDialogAccessibility'
+import { useAnswerInSight } from './useAnswerInSight'
+
+type DialogFrameProps = {
+  title: string
+  // Class of the greatest width.
+  width?: string
+  onClose: () => void
+  children: ReactNode
+}
 
 /**
  * The frame of a dialog with a form: on a phone it fills the screen, and only a part of its content scrolls.
+ * On a very low screen, such as one that is zoomed in to 300 %, header and buttons would leave no room for that part,
+ * so there the dialog scrolls as a whole.
  * Escape does not close it, because all entries would be gone.
  */
-export function DialogFrame({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function DialogFrame({ title, width = 'max-w-2xl', onClose, children }: DialogFrameProps) {
   const titleId = useId()
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, true, { closeOnEscape: false })
+
+  useAnswerInSight(dialogRef)
 
   // A button such as "Erneut versuchen" goes with its message. The focus stays in the dialog.
   useEffect(() => {
@@ -24,7 +37,7 @@ export function DialogFrame({ title, onClose, children }: { title: string; onClo
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)]"
+        className={`flex max-h-[calc(100dvh-1rem)] w-full ${width} flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)] [@media(max-height:20rem)]:block [@media(max-height:20rem)]:overflow-y-auto`}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
           <h2 id={titleId} className="min-w-0 break-words text-xl font-bold text-slate-800">{title}</h2>

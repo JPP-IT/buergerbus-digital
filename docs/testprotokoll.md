@@ -338,6 +338,9 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Benachrichtigung senden         | Empfänger werden korrekt ermittelt | ⬜       |           |
 | Mitteilung öffnen und unverändert speichern | „Gültig ab“ und „Gültig bis“ bleiben gleich, im Sommer wie im Winter | ⬜ | F08, automatisiert getestet |
 | Jahr bei „Gültig ab“ oder „Gültig bis“ eintippen | Es bleibt das eingetippte Jahr. Ein Beginn vor dem Jahr 2000 wird nicht gespeichert | ⬜ | F08, automatisiert getestet |
+| Fenster für Initiative, Benutzer, Mitteilung, Rundmail und E-Mail-Vorlage nur mit der Tastatur bedienen | Der Fokus bleibt im Fenster und kehrt nach dem Schließen und nach dem Speichern zu dem Knopf zurück, der es geöffnet hat. Die Escape-Taste verwirft keine Eingaben | ⬜ | F20, automatisiert getestet |
+| Dieselben Fenster am PC im Browser auf 300 % vergrößern | Alle Felder und Knöpfe lassen sich durch Scrollen erreichen | ⬜ | F20, automatisiert getestet |
+| Bei „Jetzt senden“ (Rundmail) oder „Mitteilung erstellen“ doppelt klicken | Es wird nur einmal verschickt oder angelegt. Lehnt der Server ab, steht der Grund im Fenster | ⬜ | F13, automatisiert getestet |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |
