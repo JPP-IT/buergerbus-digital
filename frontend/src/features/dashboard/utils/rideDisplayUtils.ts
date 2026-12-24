@@ -180,11 +180,14 @@ export const REGISTERED = 'eingetragen'
 
 /**
  * Who drives, or only whether there is somebody: drivers do not get the name for the rides of others. Empty for a
- * rental, which needs no driver, and in the calendar of the guests, who do not learn whether there is one.
+ * rental, which needs no driver, for a completed ride without one, which needs none any more, and in the calendar of
+ * the guests, who do not learn whether there is one.
  */
-export function getRideDriver(ride: Pick<CalendarRide, 'type' | 'driverName' | 'hasDriver' | 'vehicleColor'>) {
+export function getRideDriver(ride: Pick<CalendarRide, 'type' | 'status' | 'driverName' | 'hasDriver' | 'vehicleColor'>) {
   if (ride.vehicleColor) return ''
-  return ride.driverName || (ride.hasDriver ? REGISTERED : ride.type === 'rental' ? '' : 'noch keiner')
+  if (ride.driverName) return ride.driverName
+  if (ride.hasDriver) return REGISTERED
+  return ride.type === 'rental' || ride.status === 'completed' ? '' : 'noch keiner'
 }
 
 // Status and type functions

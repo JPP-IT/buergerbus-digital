@@ -136,7 +136,7 @@ export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], blocke
       vehicle: vehicle ? `${vehicle.bezeichnung} (${vehicle.kennzeichen})` : ride.fahrzeugId === null ? 'Kein Fahrzeug' : REGISTERED,
       isVehicleBlocked: hasBlockedVehicle(blockedPeriods, ride),
       driver: getRideDriver(ride),
-      isWithoutDriver: !ride.hasDriver && !isRental,
+      isWithoutDriver: !ride.hasDriver && !isRental && ride.status !== 'completed',
       tour: ride.tour?.trim() ?? '',
       seats: describeSeats(ride),
       passengerCount: ride.passengerCount ?? ride.passengers.length,

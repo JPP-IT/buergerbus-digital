@@ -38,6 +38,8 @@ test('a ride tells time, type, driver, vehicle, tour, seats and remarks', () => 
 test('what is missing is said', () => {
   const plan = planOf({ driverName: '', fahrerId: null, hasDriver: false, status: 'open', fahrzeugId: null, time: '', endTime: null, plannedEnd: null })
   assert.deepEqual([plan.driver, plan.isWithoutDriver, plan.vehicle, plan.timeRange, plan.seats], ['noch keiner', true, 'Kein Fahrzeug', 'Ohne Uhrzeit', ''])
+  const completed = planOf({ driverName: '', fahrerId: null, hasDriver: false, status: 'completed' })
+  assert.deepEqual([completed.driver, completed.isWithoutDriver], ['', false])
   // A vehicle that is not in the list, for example because that could not be loaded, is not a missing one.
   assert.equal(planOf({ fahrzeugId: 99 }).vehicle, 'eingetragen')
   // Of the ride of another driver only that there is one.
