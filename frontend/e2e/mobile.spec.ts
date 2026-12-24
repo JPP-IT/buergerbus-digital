@@ -542,6 +542,8 @@ test.describe('F19 blocked vehicles', () => {
     await expect(question).toBeHidden()
     await expect(dialog).toBeVisible()
     await list.getByRole('button', { name: 'Löschen' }).click()
+    // The browser may draw the next frame before the question is gone.
+    await page.evaluate(() => { window.requestAnimationFrame = callback => { callback(performance.now()); return 0 } })
     await question.getByRole('button', { name: 'Sperrzeit löschen' }).click()
     await expect(list).toContainText('Keine Sperrzeiten eingetragen.')
     await expect(list).toBeFocused()

@@ -126,6 +126,45 @@ for (const { title, path, opener, prepare, closesOnEscape = false } of windows) 
   })
 }
 
+// Safari passes over buttons with the Tab key, unless the settings of the Mac say otherwise. The key then leads to the
+// bar of the browser and from there to the page, but not to what is behind the dialog.
+test('the keyboard does not get behind a dialog where the Tab key passes over buttons', { tag: '@F20' }, async ({ page }) => {
+  await open(page, '/initiativen')
+  await button(page, 'Bearbeiten').click()
+  const dialog = page.getByRole('dialog', { name: 'Initiative bearbeiten' })
+  await expect(dialog).toBeVisible()
+  await dialog.locator('button').evaluateAll(buttons => buttons.forEach(element => { (element as HTMLElement).tabIndex = -1 }))
+  const fields = dialog.locator('input, select, textarea').filter({ visible: true })
+  const isBehind = () => page.evaluate(() => document.activeElement !== document.body && !document.activeElement?.closest('[aria-modal="true"]'))
+  for (const [field, key] of [[fields.last(), 'Tab'], [fields.first(), 'Shift+Tab']] as const) {
+    await field.focus()
+    for (let press = 0; press < 4; press++) {
+      await page.keyboard.press(key)
+      expect(await isBehind(), `the focus is behind the dialog after ${key}`).toBe(false)
+    }
+  }
+})
+
+test('the keyboard stays in a question that lies over a form', { tag: '@F20' }, async ({ page }) => {
+  await open(page, '/rollenverteilung')
+  await button(page, '+ Benutzer anlegen').click()
+  const form = await fillUser(page, 'Admin')
+  await button(form, 'Benutzer anlegen').click()
+  const question = page.getByRole('dialog', { name: 'Admin-Rolle bestätigen' })
+  await expect(question).toBeVisible()
+  // As in Safari, see above.
+  await page.getByRole('dialog').locator('button').evaluateAll(buttons => buttons.forEach(element => { (element as HTMLElement).tabIndex = -1 }))
+  const isInForm = () => form.evaluate(element => element.contains(document.activeElement))
+  for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    expect(await isInForm(), `the focus is in the form after ${key}`).toBe(false)
+  }
+
+  await page.keyboard.press('Escape')
+  await expect(question).toHaveCount(0)
+  await expect.poll(isInForm).toBe(true)
+})
+
 test('the preview of a template lies over its form and gives the keyboard back to it', { tag: '@F20' }, async ({ page }) => {
   await open(page, '/admin/email/templates', (route, key) =>
     key.endsWith('/preview') ? route.fulfill({ json: { subject: 'Willkommen an Bord', html: '<p>Hallo</p>', plainText: 'Hallo' } }) : undefined)
