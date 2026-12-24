@@ -431,6 +431,8 @@ for (const { title, path, opener, last, prepare } of windows) {
     await expect(button(page, opener)).toBeVisible()
     await prepare?.(page)
     await button(page, opener).click()
+    // Text is wider on some systems, and WCAG 1.4.12 asks for this much space between the letters. So the buttons wrap.
+    await page.addStyleTag({ content: '* { letter-spacing: 0.12em !important; word-spacing: 0.16em !important }' })
     const dialog = page.getByRole('dialog', { name: title, exact: true })
     const isSeen = (element: Locator) => element.evaluate(node => new Promise<boolean>(resolve => {
       new IntersectionObserver((entries, observer) => { observer.disconnect(); resolve(entries[0].intersectionRatio > 0.99) }).observe(node)

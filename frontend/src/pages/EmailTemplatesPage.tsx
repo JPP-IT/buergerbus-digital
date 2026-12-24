@@ -171,7 +171,7 @@ export default function EmailTemplatesPage() {
           <aside className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><h3 className="font-semibold text-slate-800">Platzhalter</h3><p className="mt-1 text-sm text-slate-500">Ein Klick fügt den Platzhalter am Ende des Haupttexts ein.</p><div className="mt-4 flex flex-wrap gap-2">{edit.allowedPlaceholders.map((placeholder) => <button key={placeholder} type="button" onClick={() => setEdit({ ...edit, body: `${edit.body}${edit.body ? ' ' : ''}{{${placeholder}}}` })} className="min-h-11 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">{`{{${placeholder}}}`}</button>)}</div>{edit.requiredPlaceholders.length > 0 ? <p className="mt-4 text-xs text-slate-500">Erforderlich: {edit.requiredPlaceholders.map((placeholder) => `{{${placeholder}}}`).join(', ')}</p> : null}</aside>
         </fieldset>
       </div>
-      <div className="max-h-[60dvh] shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
+      <div className="max-h-[60dvh] [@media(max-height:20rem)]:max-h-none shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
         {error ? <RentalError>{error}</RentalError> : null}
         {notice ? <p role="status" className={`mb-3 rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-3">

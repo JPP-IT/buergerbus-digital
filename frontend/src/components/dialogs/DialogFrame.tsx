@@ -14,7 +14,7 @@ type DialogFrameProps = {
 /**
  * The frame of a dialog with a form: on a phone it fills the screen, and only a part of its content scrolls.
  * On a very low screen, such as one that is zoomed in to 300 %, header and buttons would leave no room for that part,
- * so there the dialog scrolls as a whole.
+ * so there the dialog scrolls as a whole, and nothing in it by itself: the wheel would stay in that part.
  * Escape does not close it, because all entries would be gone.
  */
 export function DialogFrame({ title, width = 'max-w-2xl', onClose, children }: DialogFrameProps) {
