@@ -22,8 +22,9 @@ export function RideTypeTabs({
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
+          aria-pressed={rideType === "standard"}
           onClick={() => onRideTypeChange("standard")}
-          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${rideTypeButtonClassName(
+          className={`inline-flex min-h-11 items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${rideTypeButtonClassName(
             rideType,
             "standard",
           )}`}
@@ -33,8 +34,9 @@ export function RideTypeTabs({
 
         <button
           type="button"
+          aria-pressed={rideType === "theme"}
           onClick={() => onRideTypeChange("theme")}
-          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${rideTypeButtonClassName(
+          className={`inline-flex min-h-11 items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${rideTypeButtonClassName(
             rideType,
             "theme",
           )}`}
@@ -45,8 +47,9 @@ export function RideTypeTabs({
 
         <button
           type="button"
+          aria-pressed={rideType === "rental"}
           onClick={() => onRideTypeChange("rental")}
-          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${rideTypeButtonClassName(
+          className={`inline-flex min-h-11 items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition ${rideTypeButtonClassName(
             rideType,
             "rental",
           )}`}

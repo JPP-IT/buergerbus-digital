@@ -9,7 +9,7 @@ import {
   type CalendarView,
 } from "../utils/calendarViewUtils";
 import { normalizeName } from "../utils/nameUtils";
-import { compareRidesOnDay } from "../utils/rideDisplayUtils";
+import { compareRidesOnDay, getLastDay } from "../utils/rideDisplayUtils";
 
 type UseDashboardCalendarModelParams = {
   calendarRides: CalendarRide[];
@@ -57,7 +57,7 @@ export function useDashboardCalendarModel({
 
         if (ride.type === "rental" && ride.dateBis) {
           let current = normalizeDate(new Date(ride.date));
-          const end = normalizeDate(new Date(ride.dateBis));
+          const end = normalizeDate(getLastDay(ride));
 
           while (current.getTime() <= end.getTime()) {
             addToDay(current);

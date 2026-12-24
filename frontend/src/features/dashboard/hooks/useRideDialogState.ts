@@ -305,6 +305,7 @@ export function useRideDialogState({
       clearRideMessages();
       setRideInEditId(null);
       setRideInEdit(null);
+      setRideType("standard");
       resetRideForms();
       resetRentalForm(dateValue);
       setRideFormsByType((currentState) => ({

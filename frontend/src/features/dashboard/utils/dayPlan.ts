@@ -4,7 +4,7 @@ import type { Fahrzeug } from '../../../types/Fahrzeug'
 import { hasBlockedVehicle } from '../../vehicles/blockedPeriods.ts'
 import { isSameDay, toDateKey } from './dateUtils.ts'
 import { getPassengerPhones, type PassengerPhone } from './passengerPhones.ts'
-import { compareRidesOnDay, formatTripTimeRange, getRideCalendarDisplayTime, getRideDriver, REGISTERED } from './rideDisplayUtils.ts'
+import { compareRidesOnDay, formatTripTimeRange, getLastDay, getRideCalendarDisplayTime, getRideDriver, REGISTERED } from './rideDisplayUtils.ts'
 import { formatTimeLabels, getPassengerTimeLabels, getReturnTripSummary, RIDE_TIME_LABELS } from './rideTimeLabels.ts'
 import { dateOfTimestamp, isOnFollowingDay, isTimeValue } from './rideTimes.ts'
 import { getRentalEndTime, getRentalStartTime } from './timeUtils.ts'
@@ -114,10 +114,7 @@ function describeSeats({ occupancy }: CalendarRide) {
 export function getRidesOfDay(rides: CalendarRide[], day: Date) {
   const key = toDateKey(day)
   return rides
-    .filter(ride => {
-      const lastDay = ride.type === 'rental' && ride.dateBis ? ride.dateBis : ride.date
-      return toDateKey(ride.date) <= key && key <= toDateKey(lastDay)
-    })
+    .filter(ride => toDateKey(ride.date) <= key && key <= toDateKey(getLastDay(ride)))
     .sort((left, right) => compareRidesOnDay(left, right, day))
 }
 

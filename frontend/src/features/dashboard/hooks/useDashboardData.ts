@@ -33,12 +33,16 @@ type UseDashboardDataParams = {
   canViewDrivers: boolean;
 };
 
+// Without it, vehicles that are missing look like there are none.
+export type VehiclesState = "loading" | "loaded" | "failed";
+
 type UseDashboardDataResult = {
   calendarRides: CalendarRide[];
   setCalendarRides: Dispatch<SetStateAction<CalendarRide[]>>;
   fahrerListe: FahrerListItem[];
   hasFahrerError: boolean;
   fahrzeugListe: Fahrzeug[];
+  vehiclesState: VehiclesState;
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
   // The rides of the days on the screen are still on their way. Until then the calendar shows those it already has.
@@ -77,6 +81,7 @@ export function useDashboardData({
   const [fahrerListe, setFahrerListe] = useState<FahrerListItem[]>([]);
   const [hasFahrerError, setHasFahrerError] = useState(false);
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
+  const [vehiclesState, setVehiclesState] = useState<VehiclesState>("loading");
   const [initiativeListe, setInitiativeListe] = useState<Initiative[]>([]);
 
   const canLoadRides = canViewRides && !(canManageInitiatives && selectedInitiativeId == null);
@@ -258,10 +263,12 @@ export function useDashboardData({
 
         if (!isCancelled) {
           setFahrzeugListe(data);
+          setVehiclesState("loaded");
         }
       } catch {
         if (!isCancelled) {
           setFahrzeugListe([]);
+          setVehiclesState("failed");
         }
       }
     }
@@ -301,6 +308,7 @@ export function useDashboardData({
     fahrerListe,
     hasFahrerError,
     fahrzeugListe,
+    vehiclesState,
     initiativeListe,
     knownGuests,
     isLoadingRides: view !== null && !isLoaded && ridesError === null,

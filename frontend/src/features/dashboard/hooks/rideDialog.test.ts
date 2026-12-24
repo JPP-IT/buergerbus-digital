@@ -106,7 +106,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
+      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -351,6 +351,13 @@ const newRental = await save(null, [
   (dialog) => dialog.setRentalDateFrom('2026-12-08'),
 ])
 assertEqual([newRental.sent?.fahrt.fahrttyp, newRental.sent?.fahrt.datum, newRental.sent?.fahrt.datumBis], ['rental', '2026-12-08', '2026-12-08'], 'neue Vermietung nach einer anderen')
+const rideAfterRental = await save(null, [
+  (dialog) => dialog.loadRideIntoDialog(mapBackendRideToCalendarRide(rental, [])),
+  (dialog) => dialog.openRideDialog('2026-12-05', 3),
+  (dialog) => dialog.updatePassengerField(1, 'name', 'Dora Neu'),
+  (dialog) => dialog.updatePassengerField(1, 'time', '10:00'),
+])
+assertEqual([rideAfterRental.sent?.fahrt.fahrttyp, rideAfterRental.sent?.fahrt.datum], ['standard', '2026-12-05'], 'a new ride after a rental is an ordinary one')
 // The field is also empty while its date does not exist, like 31 November.
 for (const clear of [(dialog: Dialog) => dialog.setRentalDateFrom(''), (dialog: Dialog) => dialog.setRentalDateTo('')]) {
   const incompleteRental = await save(rental, [clear])
