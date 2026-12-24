@@ -16,7 +16,7 @@ import {
 import { dateOfTimestamp, timeOfTimestamp } from "../../utils/rideTimes";
 import { formatAbsencePeriod } from "../../../absences/utils";
 import { BlockedVehicleHint } from "../../../vehicles/components/BlockedVehicleHint";
-import { VehicleOptions } from "./VehicleOptions";
+import { VehicleCountHint, VehicleOptions } from "./VehicleOptions";
 
 import type { FollowingDayTarget, RideFormField, RideFormState } from "../../types/rideFormTypes";
 import type { RideType } from "../../../../types/DashboardRide";
@@ -25,6 +25,7 @@ import type { Fahrgast } from "../../../../types/Fahrgast";
 import type { Absence } from "../../../../types/Absence";
 import type { FahrerListItem } from "../../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
+import type { VehiclesState } from "../../hooks/useDashboardData";
 import type { Zieladresse } from "../../../../types/Zieladresse";
 import { NO_AUTOFILL } from "../../../../utils/autofill";
 
@@ -41,6 +42,7 @@ type RegularRideFormProps = {
   activeRideForm: RideFormState | null;
 
   visibleFahrzeuge: Fahrzeug[];
+  vehiclesState: VehiclesState;
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
   absences: Absence[];
@@ -78,6 +80,7 @@ export function RegularRideForm({
   rideType,
   activeRideForm,
   visibleFahrzeuge,
+  vehiclesState,
   blockedPeriods,
   fahrerListe,
   absences,
@@ -169,15 +172,7 @@ export function RegularRideForm({
         </select>
         <BlockedVehicleHint blocks={blockedPeriods} vehicleId={activeRideForm?.fahrzeugId ?? null} period={period} />
 
-        {visibleFahrzeuge.length === 0 ? (
-          <p className="mt-2 text-sm text-amber-700">
-            Kein Fahrzeug verfügbar.
-          </p>
-        ) : visibleFahrzeuge.length === 1 ? (
-          <p className="mt-2 text-sm text-emerald-700">
-            Ein Fahrzeug wurde automatisch vorausgewählt.
-          </p>
-        ) : null}
+        <VehicleCountHint count={visibleFahrzeuge.length} state={vehiclesState} />
 
         {occupancyPreview?.error ? (
           <p className="mt-2 text-sm font-medium text-red-700">

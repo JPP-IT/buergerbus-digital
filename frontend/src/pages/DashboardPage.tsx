@@ -128,6 +128,7 @@ function DashboardPage() {
     fahrerListe,
     hasFahrerError,
     fahrzeugListe,
+    vehiclesState,
     initiativeListe,
     knownGuests,
     isLoadingRides,
@@ -788,6 +789,7 @@ function DashboardPage() {
         rideChangeNotice={rideChangeNotice}
         closeRideDialog={closeRideDialog}
         visibleFahrzeuge={visibleFahrzeuge}
+        vehiclesState={vehiclesState}
         blockedPeriods={blockedPeriods}
         fahrerListe={fahrerListe}
         absences={absences}

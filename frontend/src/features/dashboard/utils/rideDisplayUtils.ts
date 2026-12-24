@@ -7,6 +7,7 @@ import {
   parseTimeToMinutes,
 } from './timeUtils.ts'
 import {
+  addDays,
   isSameDay,
 } from './dateUtils.ts'
 import { timeOfTimestamp } from './rideTimes.ts'
@@ -49,6 +50,12 @@ function getValidTimes(values: Array<string | null | undefined>) {
 // in between, and from midnight until its end, as in the day view (F15).
 function isPartOfLongerRental(ride: TimeRangeRide, day?: Date): day is Date {
   return ride.type === 'rental' && !!day && !!ride.date && !!ride.dateBis && !isSameDay(ride.date, ride.dateBis)
+}
+
+// The last day a ride takes up. A rental until midnight ends with the day before, not on the day that starts then.
+export function getLastDay(ride: TimeRangeRide & Pick<CalendarRide, 'date'>) {
+  if (ride.type !== 'rental' || !ride.dateBis) return ride.date
+  return isPartOfLongerRental(ride, ride.dateBis) && getTripTimeRange(ride).end === '00:00' ? addDays(ride.dateBis, -1) : ride.dateBis
 }
 
 /**

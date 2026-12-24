@@ -489,6 +489,22 @@ test.describe('F10 plan of the day', () => {
     await expect(page.getByRole('dialog')).toHaveAccessibleName(new RegExp(` ${last[2]}\\. `))
   })
 
+  test('a rental until midnight is not on the day after it', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const rental = ride(30, dayFromToday(-1), '18:00', {
+      titel: 'Vermietung bis Mitternacht', fahrttyp: 'Vermietung', status: 'Vermietung',
+      datumBis: `${today()}T00:00:00`, endzeit: `${today()}T00:00:00`, geplantesEnde: `${today()}T00:00:00`,
+    })
+    await page.route(isRides, route => route.fulfill({ json: [rental, ...buildRides(today()).slice(0, 1)] }))
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await expect(card(page, OWN_RIDE)).toBeVisible()
+    await expect(plan(page).getByRole('article')).toHaveCount(1)
+    await expect(page.getByRole('region', { name: 'Zeitleiste' }).getByRole('button', { name: /Vermietung bis Mitternacht/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Vorheriger Zeitraum' }).click()
+    await expect(card(page, 'Vermietung bis Mitternacht')).toContainText(/^18:00 – 24:00 Uhr/)
+  })
+
   for (const theme of ['light', 'dark'] as const) {
     test(`plan and print dialog are readable in the ${theme} theme`, { tag: '@F10' }, async ({ page }) => {
       test.slow()

@@ -11,6 +11,7 @@ import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { Zieladresse } from "../../../types/Zieladresse";
 import type { WriteOptions } from "../../../services/fahrtApi";
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
+import type { VehiclesState } from "../hooks/useDashboardData";
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from "../hooks/useRideDialogState";
 
 import { RentalRideForm } from "./ride-dialog/RentalRideForm";
@@ -37,6 +38,7 @@ type RideDialogProps = {
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
+  vehiclesState: VehiclesState;
   // To mark the vehicles that are not available.
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
@@ -116,6 +118,7 @@ function OpenRideDialog({
   rideChangeNotice,
   closeRideDialog,
   visibleFahrzeuge,
+  vehiclesState,
   blockedPeriods,
   fahrerListe,
   absences,
@@ -280,6 +283,7 @@ function OpenRideDialog({
               setRentalName={setRentalName}
               rentalVehicleId={rentalVehicleId}
               visibleFahrzeuge={visibleFahrzeuge}
+              vehiclesState={vehiclesState}
               blockedPeriods={blockedPeriods}
               autofillFahrzeug={autofillFahrzeug}
               rentalDateFrom={rentalDateFrom}
@@ -296,6 +300,7 @@ function OpenRideDialog({
               rideType={rideType}
               activeRideForm={activeRideForm}
               visibleFahrzeuge={visibleFahrzeuge}
+              vehiclesState={vehiclesState}
               blockedPeriods={blockedPeriods}
               fahrerListe={fahrerListe}
               absences={absences}

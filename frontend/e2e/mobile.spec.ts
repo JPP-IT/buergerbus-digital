@@ -941,6 +941,21 @@ test.describe('F09 ride form and series', () => {
     await expect(page.getByRole('dialog', { name: 'Fahrt bearbeiten' })).toBeVisible()
   })
 
+  test('the form of a ride says when the vehicles could not be loaded', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === '/api/v1/vehicles', route => route.fulfill({ status: 500 }))
+    await page.goto('/dashboard')
+    await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    for (const type of ['Standardfahrt', 'Vermietung']) {
+      await form.getByRole('button', { name: type }).click()
+      await expect(form.getByRole('button', { pressed: true })).toHaveText([type])
+      await expect(form.getByRole('alert')).toHaveText('Die Fahrzeuge konnten nicht geladen werden. Bitte die Seite neu laden.')
+      await expect(form.getByText('Kein Fahrzeug verfügbar.')).toHaveCount(0)
+    }
+    await expectMobileLayout(page)
+  })
+
   // Sideways on a phone the list of overlaps must not push the button out of the dialog.
   // Who opens the form right after signing in is faster than the vehicles.
   test('a new ride gets the only vehicle even when it arrives after the form opened', { tag: '@F09' }, async ({ page }) => {
@@ -951,7 +966,8 @@ test.describe('F09 ride form and series', () => {
     const day = await openToday(page)
     await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
     const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
-    await expect(form.getByText('Kein Fahrzeug verfügbar.')).toBeVisible()
+    await expect(form.getByText('Die Fahrzeuge werden geladen …')).toBeVisible()
+    await expect(form.getByText('Kein Fahrzeug verfügbar.')).toHaveCount(0)
     await form.getByRole('textbox', { name: 'Bemerkungen' }).fill('Schon getippt')
 
     vehicles.release()
