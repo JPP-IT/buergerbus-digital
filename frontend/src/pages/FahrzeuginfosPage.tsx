@@ -484,7 +484,7 @@ function FahrzeuginfosPage() {
   async function handleSaveWartung(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -552,7 +552,7 @@ function FahrzeuginfosPage() {
   async function handleSaveSchaden(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 

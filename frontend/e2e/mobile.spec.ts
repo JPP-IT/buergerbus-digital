@@ -3002,6 +3002,19 @@ test.describe('F03 no addresses or persons from the device', () => {
     expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Name oder Verein', 'Verantwortliche Person', 'Telefon für Rückfragen'))
   })
 
+  test('nor for the place of a maintenance', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => /^\/api\/v1\/vehicles\/1\/(maintenance|damages)$/.test(url.pathname), route => route.fulfill({ json: [] }))
+    await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
+    await page.goto('/fahrzeuginfos')
+    await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
+    await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrzeugdaten bearbeiten' })
+    await dialog.getByRole('button', { name: 'Wartungen' }).click()
+    await expect(dialog.getByRole('button', { name: 'Wartung anlegen' })).toBeVisible()
+    expect(await deviceFields(dialog)).toEqual(protectedFields('Ort'))
+  })
+
   test('nor in the profile of somebody else', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'admin' })
     await page.route(url => url.pathname === '/api/v1/users/8', route => route.fulfill({ json: { ...driver, id: 8 } }))

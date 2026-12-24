@@ -31,7 +31,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - **F15 Smartphone und Tablet:** Kalender, Tagesplan, eigene Fahrten und Profil lassen sich mit dem Finger bedienen, ebenso Fahrgäste, Fahrzeuge, Zieladressen, Initiativen, Benutzer, Mitteilungen, E-Mail, Einstellungen, Seiten und Footer.
 - **F16 Mietanfragen:** Gäste fragen ein Fahrzeug an, die Disposition nimmt an oder lehnt ab.
 - **F19 Sperrzeiten:** Fahrzeuge lassen sich für einen Zeitraum sperren.
-- **F20 Lesbarkeit:** Größere Schrift, stärkere Kontraste und verständliche Meldungen. Der Kilometerstand eines Fahrzeugs lässt sich auch mit Punkt eingeben (123.000); bisher wurden daraus 123 km. Dasselbe gilt für die Kosten einer Wartung (1.250 oder 1.250,50) und für die Zahlen in den Einstellungen (1.095 Tage).
+- **F20 Lesbarkeit:** Größere Schrift, stärkere Kontraste und verständliche Meldungen. Der Kilometerstand eines Fahrzeugs lässt sich auch mit Punkt eingeben (123.000); bisher wurden daraus 123 km. Dasselbe gilt für die Kosten einer Wartung (1.250 oder 1.250,50) und für die Zahlen in den Einstellungen (1.095 Tage). Wartungen und Schäden lassen sich auch am PC ohne Maus bearbeiten.
 
 ### Betrieb
 
