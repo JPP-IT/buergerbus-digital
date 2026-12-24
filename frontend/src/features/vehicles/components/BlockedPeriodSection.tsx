@@ -12,11 +12,18 @@ import {
   createBlockedPeriodForm, findBlockedPeriodError, formatBlockedPeriod, isBlockOver, sortBlockedPeriods, toBlockedPeriodForm,
   toBlockedPeriodInput, type BlockedPeriodForm,
 } from '../blockedPeriods'
+import { hasSameValues } from '../utils'
 
 const messageOf = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback)
 
+type BlockedPeriodSectionProps = {
+  vehicleId: number
+  // Whether the form has something that is not saved.
+  onBegun: (isBegun: boolean) => void
+}
+
 /** When a vehicle is not available, for example because it is in the workshop (F19). */
-function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
+function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps) {
   const [blocks, setBlocks] = useState<BlockedPeriod[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -52,6 +59,14 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
       })
     return () => { isActive = false }
   }, [vehicleId, loadAttempt])
+
+  // The times of a whole day are neither shown nor saved.
+  const shown = form.isWholeDay ? { ...form, timeFrom: '', timeTo: '' } : form
+  const isBegun = !hasSameValues(shown, editing ? toBlockedPeriodForm(editing) : createBlockedPeriodForm())
+  useEffect(() => {
+    onBegun(isBegun)
+    return () => onBegun(false)
+  }, [isBegun, onBegun])
 
   // The answer to saving stands above the button, which it moves down.
   useEffect(() => {
