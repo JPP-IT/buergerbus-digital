@@ -93,6 +93,40 @@ export function formatKilometerstand(value: number | null | undefined) {
   return `${new Intl.NumberFormat('de-DE').format(value)} km`
 }
 
+// The server keeps the mileage as an int.
+export const MAX_KILOMETERSTAND = 2_147_483_647
+
+// Plain digits, or with a dot or a space between the thousands. In German the dot separates the thousands, while
+// Number('123.000') is 123.
+const WHOLE_NUMBER = String.raw`(?:\d+|\d{1,3}(?<gap>[.\s])\d{3}(?:\k<gap>\d{3})*)`
+const KILOMETERSTAND = new RegExp(String.raw`^${WHOLE_NUMBER}(?:\s*km)?$`)
+const KOSTEN = new RegExp(String.raw`^-?${WHOLE_NUMBER}(?:,\d{1,2})?$`)
+
+// The mileage, also as the list shows it ("123.000 km"). Null for everything that could also mean another number,
+// such as "123,5".
+export function parseKilometerstand(text: string) {
+  const mileage = text.trim()
+  return KILOMETERSTAND.test(mileage) ? Number(mileage.replace(/\D/g, '')) : null
+}
+
+// An amount in euros, also as the list shows it ("1.250,50 €"). A dot before one or two digits can only be meant as
+// a comma. Null for everything that could also mean another amount, such as "1,250".
+export function parseKosten(text: string) {
+  const amount = text.trim().replace(/\s*(?:€|EUR|Euro)$/i, '')
+  if (/^-?\d+\.\d{1,2}$/.test(amount)) return Number(amount)
+  return KOSTEN.test(amount) ? Number(amount.replace(/[.\s]/g, '').replace(',', '.')) : null
+}
+
+// An amount for the form, "1250" or "1250,50", as parseKosten reads it.
+export function toKostenInput(value: number | null) {
+  if (value === null) return ''
+  return new Intl.NumberFormat('de-DE', {
+    useGrouping: false,
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(value)
+}
+
 export function formatCurrency(value: number) {
   return new Intl.NumberFormat('de-DE', {
     style: 'currency',

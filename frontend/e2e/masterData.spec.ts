@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 import { dayFromToday, mockApi, type MockApi } from './mockApi'
 
@@ -110,13 +110,15 @@ async function fillEntry(page: Page, kind: typeof kinds[number], text: string) {
   return form
 }
 
+const mileageField = (dialog: Locator) => dialog.locator('input[inputmode=numeric]')
+
 async function fillNewVehicle(page: Page) {
   await page.getByRole('button', { name: 'Fahrzeug hinzufügen' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Fahrzeug hinzufügen' })
   await dialog.getByRole('textbox').nth(0).fill('XX-BB 103')
   await dialog.getByRole('textbox').nth(1).fill('Bürgerbus 3')
-  await dialog.locator('input[type=number]').nth(0).fill('8')
-  await dialog.locator('input[type=number]').nth(1).fill('10')
+  await dialog.locator('input[type=number]').fill('8')
+  await mileageField(dialog).fill('10')
   await dialog.locator('input[type=date]').fill('2026-01-01')
   return dialog
 }
@@ -356,6 +358,66 @@ for (const isNew of [true, false]) {
     expect(sent).toEqual(Array(2).fill(isNew ? 'POST vehicles' : 'PUT vehicles/2'))
   })
 }
+
+test('a mileage with a dot for the thousands is saved as it is meant', { tag: '@F20' }, async ({ page }) => {
+  const { sent } = await openVehicles(page)
+  const dialog = await editVehicle(page, 2)
+  await mileageField(dialog).fill('')
+  await mileageField(dialog).pressSequentially('123.000')
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(card(page, 'Bürgerbus 2')).toContainText('123.000 km')
+  expect(sent).toEqual(['PUT vehicles/2'])
+})
+
+test('a mileage that could mean another number is not saved, and the form says how to enter it', { tag: '@F20' }, async ({ page }) => {
+  const { sent } = await openVehicles(page)
+  const dialog = await editVehicle(page, 2)
+  for (const [text, message] of [
+    ['123,5', 'Bitte den Kilometerstand in ganzen Kilometern eingeben, zum Beispiel 123000 oder 123.000.'],
+    ['-5', 'Bitte den Kilometerstand in ganzen Kilometern eingeben, zum Beispiel 123000 oder 123.000.'],
+    ['99999999999', 'Der Kilometerstand ist zu hoch. Bitte die Zahl prüfen.'],
+  ]) {
+    await mileageField(dialog).fill('')
+    await mileageField(dialog).pressSequentially(text)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(dialog.getByRole('alert')).toHaveText(message)
+    await expect(mileageField(dialog)).toHaveValue(text)
+  }
+  expect(sent).toEqual([])
+})
+
+test('the costs of a maintenance are saved as they are meant', { tag: '@F20' }, async ({ page }) => {
+  const { entries } = await openVehicles(page)
+  const dialog = await editVehicle(page, 1, 'Wartungen')
+  const costs = dialog.locator('form').filter({ visible: true }).locator('input[inputmode=decimal]')
+  for (const [text, shown, saved, again] of [
+    ['1.250', '1.250,00 €', 1250, '1250'],
+    ['1.250,50', '1.250,50 €', 1250.5, '1250,50'],
+    ['12,50', '12,50 €', 12.5, '12,50'],
+  ] as const) {
+    await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+    await costs.fill('')
+    await costs.pressSequentially(text)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(dialog.getByRole('article')).toContainText(shown)
+    expect(entries.find(({ id }) => id === 11)).toMatchObject({ kosten: saved })
+
+    // Saved again without a change, the amount stays.
+    await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+    await expect(costs).toHaveValue(again)
+    await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(costs).toHaveValue('')
+    expect(entries.find(({ id }) => id === 11)).toMatchObject({ kosten: saved })
+  }
+
+  await dialog.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
+  await costs.fill('1,250')
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+  await expect(dialog.getByText('Bitte die Kosten in Euro eingeben, zum Beispiel 1250 oder 1.250,50.')).toBeVisible()
+  expect(entries.find(({ id }) => id === 11)).toMatchObject({ kosten: 12.5 })
+})
 
 test('a vehicle that is deleted late does not take the choice of another one away', { tag: '@F13' }, async ({ page }) => {
   const { goOn, allowed } = hold()

@@ -42,7 +42,11 @@ import {
   createEmptySchadenForm,
   createEmptyVehicleForm,
   createEmptyWartungForm,
+  MAX_KILOMETERSTAND,
+  parseKilometerstand,
+  parseKosten,
   toDateInputValue,
+  toKostenInput,
   toVehicleFormData,
 } from '../features/vehicles/utils'
 
@@ -51,7 +55,8 @@ const vehicleFormFields: FahrzeugFieldConfig[] = [
   { name: 'bezeichnung', label: 'Bezeichnung', type: 'text' },
   { name: 'initiativeId', label: 'Initiative', type: 'select' },
   { name: 'kapazitaet', label: 'Kapazität', type: 'number' },
-  { name: 'kilometerstand', label: 'Kilometerstand', type: 'number' },
+  // As text, because a number field takes "123.000" for 123.
+  { name: 'kilometerstand', label: 'Kilometerstand', type: 'text', inputMode: 'numeric' },
   { name: 'betriebsaufnahme', label: 'Betriebsaufnahme', type: 'date' },
   { name: 'status', label: 'Status', type: 'text' },
   { name: 'bemerkung', label: 'Bemerkung', type: 'textarea' },
@@ -274,7 +279,7 @@ function FahrzeuginfosPage() {
 
   function validateVehicleForm(data: FahrzeugFormData) {
     const kapazitaet = Number(data.kapazitaet)
-    const kilometerstand = Number(data.kilometerstand)
+    const kilometerstand = parseKilometerstand(data.kilometerstand)
     const initiativeId = Number(data.initiativeId)
 
     if (!data.kennzeichen.trim()) {
@@ -289,8 +294,12 @@ function FahrzeuginfosPage() {
       return 'Kapazität muss zwischen 1 und 8 liegen.'
     }
 
-    if (!Number.isFinite(kilometerstand) || kilometerstand < 0) {
-      return 'Kilometerstand darf nicht negativ sein.'
+    if (kilometerstand === null) {
+      return 'Bitte den Kilometerstand in ganzen Kilometern eingeben, zum Beispiel 123000 oder 123.000.'
+    }
+
+    if (kilometerstand > MAX_KILOMETERSTAND) {
+      return 'Der Kilometerstand ist zu hoch. Bitte die Zahl prüfen.'
     }
 
     if (!data.betriebsaufnahme) {
@@ -324,7 +333,7 @@ function FahrzeuginfosPage() {
       kennzeichen: formData.kennzeichen.trim(),
       bezeichnung: formData.bezeichnung.trim(),
       kapazitaet: Number(formData.kapazitaet),
-      kilometerstand: Number(formData.kilometerstand),
+      kilometerstand: parseKilometerstand(formData.kilometerstand)!,
       betriebsaufnahme: formData.betriebsaufnahme,
       initiativeId: Number(formData.initiativeId),
       bemerkung: formData.bemerkung.trim() ? formData.bemerkung.trim() : null,
@@ -425,7 +434,7 @@ function FahrzeuginfosPage() {
       naechsterTermin: toDateInputValue(wartung.naechsterTermin),
       grund: wartung.grund ?? '',
       ort: wartung.ort,
-      kosten: wartung.kosten === null ? '' : String(wartung.kosten),
+      kosten: toKostenInput(wartung.kosten),
     })
   }
 
@@ -502,9 +511,9 @@ function FahrzeuginfosPage() {
     }
 
     const kostenValue = wartungFormData.kosten.trim()
-    const kosten = kostenValue ? Number(kostenValue) : null
-    if (kostenValue && Number.isNaN(kosten)) {
-      setWartungFormError('Kosten müssen eine Zahl sein.')
+    const kosten = parseKosten(kostenValue)
+    if (kostenValue && kosten === null) {
+      setWartungFormError('Bitte die Kosten in Euro eingeben, zum Beispiel 1250 oder 1.250,50.')
       return
     }
 

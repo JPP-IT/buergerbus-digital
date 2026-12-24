@@ -212,6 +212,7 @@ function VehicleFormDialog({
                       ) : (
                         <input
                           type={field.type}
+                          inputMode={field.inputMode}
                           value={fieldValue}
                           min={isKapazitaet ? 1 : undefined}
                           max={isKapazitaet ? 8 : undefined}

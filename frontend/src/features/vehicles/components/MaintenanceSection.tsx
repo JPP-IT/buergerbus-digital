@@ -212,9 +212,10 @@ function MaintenanceSection({
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700">Kosten</label>
+          {/* As text, because a number field takes "1.250" for 1.25. */}
           <input
-            type="number"
-            step="0.01"
+            type="text"
+            inputMode="decimal"
             value={formData.kosten}
             onChange={(event) => onFieldChange('kosten', event.target.value)}
             className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
