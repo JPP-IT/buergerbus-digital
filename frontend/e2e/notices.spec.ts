@@ -107,15 +107,18 @@ test('a notice cannot begin in a year of two digits', { tag: '@F08' }, async ({ 
 // Without a limit the year takes up to six digits. The time typed right after it would end up in the year.
 test('the time can be typed right after the year', { tag: '@F08' }, async ({ page }) => {
   const { saved, save } = await editNotice(page)
-  const until = page.getByLabel('Gültig bis')
-  await until.focus()
+  // A time in the morning, so it does not matter whether the field asks for AM and PM. That depends on the system.
+  const from = page.getByLabel('Gültig ab')
+  await expect(from).toHaveValue('2027-02-02T10:15')
+  await from.focus()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
-  await page.keyboard.type('20280815')
-  await expect(until).toHaveValue('2028-03-03T08:15')
+  await page.keyboard.type('20280820')
+  await expect(from).toHaveValue('2028-02-02T08:20')
+  await page.getByLabel('Gültig bis').fill('')
   await save()
   await expect.poll(() => saved).toHaveLength(1)
-  expect(saved[0].validUntilUtc).toBe('2028-03-03T07:15:00.000Z')
+  expect(saved[0].validFromUtc).toBe('2028-02-02T07:20:00.000Z')
 })
 
 // Otherwise the notice would never end, without a word about it.
