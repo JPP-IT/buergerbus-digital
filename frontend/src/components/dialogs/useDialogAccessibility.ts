@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 
+// :disabled also finds the fields of a fieldset that is locked as a whole.
 const focusableSelector = [
-  'button:not([disabled])',
+  'button:not(:disabled)',
   '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
+  'input:not(:disabled)',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
 
@@ -59,7 +60,8 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(
 
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
+    // The dialog itself has the focus when the button that had it is gone.
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
       event.preventDefault()
       last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {

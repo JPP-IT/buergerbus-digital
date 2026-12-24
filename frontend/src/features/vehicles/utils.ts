@@ -1,6 +1,6 @@
 import type { Fahrzeug, FahrzeugFormData } from '../../types/Fahrzeug'
-import type { SchadenFormData } from '../../types/Schaden'
-import type { WartungFormData } from '../../types/Wartung'
+import type { Schaden, SchadenFormData } from '../../types/Schaden'
+import type { Wartung, WartungFormData } from '../../types/Wartung'
 import { WHOLE_NUMBER } from '../../utils/wholeNumber.ts'
 
 export function createEmptyVehicleForm(): FahrzeugFormData {
@@ -231,4 +231,28 @@ export function createEmptySchadenForm(): SchadenFormData {
     behobenAm: '',
     status: 'Offen',
   }
+}
+
+export function toWartungFormData(wartung: Wartung): WartungFormData {
+  return {
+    letzterTermin: toDateInputValue(wartung.letzterTermin),
+    naechsterTermin: toDateInputValue(wartung.naechsterTermin),
+    grund: wartung.grund ?? '',
+    ort: wartung.ort,
+    kosten: toKostenInput(wartung.kosten),
+  }
+}
+
+export function toSchadenFormData(schaden: Schaden): SchadenFormData {
+  return {
+    beschreibung: schaden.beschreibung,
+    entstandenAm: toDateInputValue(schaden.entstandenAm),
+    behobenAm: toDateInputValue(schaden.behobenAm),
+    status: schaden.status,
+  }
+}
+
+// Whether a form is as it was when it was opened.
+export function hasSameValues<T extends object>(form: T, opened: T) {
+  return (Object.keys(opened) as Array<keyof T>).every((field) => form[field] === opened[field])
 }

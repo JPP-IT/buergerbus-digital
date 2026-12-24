@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import type {
   FahrzeugFieldConfig,
@@ -34,6 +34,8 @@ interface VehicleFormDialogProps {
   schadenSuccessMessage: string
   submitLabel: string
   title: string
+  // Begun in the other tabs when the vehicle was saved.
+  unsavedEntries: string[]
   // Null while the vehicle is new.
   vehicleId: number | null
   vehicleFormFields: FahrzeugFieldConfig[]
@@ -41,6 +43,7 @@ interface VehicleFormDialogProps {
   wartungFormError: string
   wartungen: Wartung[]
   wartungSuccessMessage: string
+  onBlockedPeriodBegun: (isBegun: boolean) => void
   onCancelEditSchaden: () => void
   onCancelEditWartung: () => void
   onClose: () => void
@@ -74,12 +77,14 @@ function VehicleFormDialog({
   schadenSuccessMessage,
   submitLabel,
   title,
+  unsavedEntries,
   vehicleId,
   vehicleFormFields,
   wartungFormData,
   wartungFormError,
   wartungen,
   wartungSuccessMessage,
+  onBlockedPeriodBegun,
   onCancelEditSchaden,
   onCancelEditWartung,
   onClose,
@@ -93,8 +98,20 @@ function VehicleFormDialog({
   onStartEditWartung,
   onWartungFieldChange,
 }: VehicleFormDialogProps) {
-  const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLDivElement>(onClose)
+  const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLDivElement>(onClose, true, { closeOnEscape: false })
+
+  // The button to save goes with its tab. The focus stays in the dialog.
+  useEffect(() => {
+    if (document.activeElement === document.body) dialogRef.current?.focus()
+  })
+
+  const submitRef = useRef<HTMLButtonElement>(null)
   const isCreateMode = mode === 'create'
+
+  // Sent with Enter from a field, which is locked now and would lose the focus.
+  useLayoutEffect(() => {
+    if (isSaving) submitRef.current?.focus()
+  }, [isSaving])
 
   const renderTabButton = (tab: FahrzeugTab, label: string) => (
     <button
@@ -109,7 +126,7 @@ function VehicleFormDialog({
           ? 'bg-[#0053a0] text-white'
           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
       } ${isCreateMode && tab !== 'stammdaten' ? 'cursor-not-allowed opacity-60' : ''}`}
-      disabled={isCreateMode && tab !== 'stammdaten'}
+      disabled={isSaving || (isCreateMode && tab !== 'stammdaten')}
     >
       {label}
     </button>
@@ -140,6 +157,13 @@ function VehicleFormDialog({
           </button>
         </div>
 
+        {/* Above the part that scrolls. The vehicle itself is saved. */}
+        {unsavedEntries.length > 0 ? (
+          <p role="alert" className={`shrink-0 border-b px-4 py-3 text-sm sm:px-6 ${ui.attention}`}>
+            Das Fahrzeug ist gespeichert. Noch nicht gespeichert: {unsavedEntries.join(', ')}.
+          </p>
+        ) : null}
+
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           <div className="flex flex-wrap gap-2 border-b pb-3">
             {renderTabButton('stammdaten', 'Stammdaten')}
@@ -155,95 +179,98 @@ function VehicleFormDialog({
                 onSubmit={onSaveVehicle}
                 className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3"
               >
-                {vehicleFormFields.map((field) => {
-                  const fieldValue = formData[field.name]
-                  const isTextarea = field.type === 'textarea'
-                  const isSelect = field.type === 'select'
-                  const isKapazitaet = field.name === 'kapazitaet'
-                  const isRequired = ['kennzeichen', 'bezeichnung', 'initiativeId', 'kapazitaet', 'kilometerstand', 'betriebsaufnahme'].includes(field.name)
-                  const selectOptions =
-                    field.name === 'initiativeId'
-                      ? initativen.map((initiative) => ({
-                          label: initiative.name,
-                          value: String(initiative.id),
-                        }))
-                      : field.options ?? []
-                  const fieldSpan = isTextarea ? 'col-span-1 sm:col-span-2 md:col-span-3' : ''
+                {/* The answer belongs to what was sent, so nothing changes until it is there. */}
+                <fieldset disabled={isSaving} className="contents">
+                  {vehicleFormFields.map((field) => {
+                    const fieldValue = formData[field.name]
+                    const isTextarea = field.type === 'textarea'
+                    const isSelect = field.type === 'select'
+                    const isKapazitaet = field.name === 'kapazitaet'
+                    const isRequired = ['kennzeichen', 'bezeichnung', 'initiativeId', 'kapazitaet', 'kilometerstand', 'betriebsaufnahme'].includes(field.name)
+                    const selectOptions =
+                      field.name === 'initiativeId'
+                        ? initativen.map((initiative) => ({
+                            label: initiative.name,
+                            value: String(initiative.id),
+                          }))
+                        : field.options ?? []
+                    const fieldSpan = isTextarea ? 'col-span-1 sm:col-span-2 md:col-span-3' : ''
 
-                  return (
-                    <div key={field.name} className={fieldSpan}>
-                      <label className={ui.label}>
-                        {field.label}{isRequired ? <span className="ml-1 text-rose-700" aria-label="Pflichtfeld">*</span> : null}
-                      </label>
+                    return (
+                      <div key={field.name} className={fieldSpan}>
+                        <label className="block">
+                          <span className={ui.label}>
+                            {field.label}{isRequired ? <span className="ml-1 text-rose-700" aria-hidden="true">*</span> : null}
+                          </span>
+                          {isTextarea ? (
+                            <textarea
+                              value={fieldValue}
+                              onChange={(event) => onFieldChange(field.name, event.target.value)}
+                              rows={4}
+                              maxLength={1000}
+                              aria-describedby="vehicle-remarks-counter"
+                              className={ui.field}
+                            />
+                          ) : isSelect ? (
+                            <select
+                              value={fieldValue}
+                              onChange={(event) => onFieldChange(field.name, event.target.value)}
+                              required={isRequired}
+                              className={ui.field}
+                            >
+                              {field.name === 'initiativeId' ? (
+                                <option value="">Keine Initiative ausgewählt</option>
+                              ) : null}
+                              {field.name === 'initiativeId' && selectOptions.length === 0 ? (
+                                <option value="" disabled>
+                                  Keine Initiativen gefunden
+                                </option>
+                              ) : null}
+                              {selectOptions.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={field.type}
+                              inputMode={field.inputMode}
+                              value={fieldValue}
+                              min={isKapazitaet ? 1 : undefined}
+                              max={isKapazitaet ? 8 : undefined}
+                              required={isRequired}
+                              onChange={(event) => {
+                                if (isKapazitaet) {
+                                  const rawValue = event.target.value
+                                  if (!rawValue) {
+                                    onFieldChange(field.name, '')
+                                    return
+                                  }
 
-                      {isTextarea ? (
-                        <>
-                          <textarea
-                            value={fieldValue}
-                            onChange={(event) => onFieldChange(field.name, event.target.value)}
-                            rows={4}
-                            maxLength={1000}
-                            aria-describedby="vehicle-remarks-counter"
-                            className={ui.field}
-                          />
+                                  const numericValue = Number(rawValue)
+                                  if (Number.isNaN(numericValue)) {
+                                    return
+                                  }
+
+                                  const clampedValue = Math.min(Math.max(numericValue, 1), 8)
+                                  onFieldChange(field.name, String(clampedValue))
+                                  return
+                                }
+
+                                onFieldChange(field.name, event.target.value)
+                              }}
+                              className={ui.field}
+                            />
+                          )}
+                        </label>
+                        {isTextarea ? (
                           <p id="vehicle-remarks-counter" className="mt-1 text-right text-xs text-slate-500">{fieldValue.length}/1000 Zeichen</p>
-                        </>
-                      ) : isSelect ? (
-                        <select
-                          value={fieldValue}
-                          onChange={(event) => onFieldChange(field.name, event.target.value)}
-                          required={isRequired}
-                          className={ui.field}
-                        >
-                          {field.name === 'initiativeId' ? (
-                            <option value="">Keine Initiative ausgewählt</option>
-                          ) : null}
-                          {field.name === 'initiativeId' && selectOptions.length === 0 ? (
-                            <option value="" disabled>
-                              Keine Initiativen gefunden
-                            </option>
-                          ) : null}
-                          {selectOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type={field.type}
-                          inputMode={field.inputMode}
-                          value={fieldValue}
-                          min={isKapazitaet ? 1 : undefined}
-                          max={isKapazitaet ? 8 : undefined}
-                          required={isRequired}
-                          onChange={(event) => {
-                            if (isKapazitaet) {
-                              const rawValue = event.target.value
-                              if (!rawValue) {
-                                onFieldChange(field.name, '')
-                                return
-                              }
-
-                              const numericValue = Number(rawValue)
-                              if (Number.isNaN(numericValue)) {
-                                return
-                              }
-
-                              const clampedValue = Math.min(Math.max(numericValue, 1), 8)
-                              onFieldChange(field.name, String(clampedValue))
-                              return
-                            }
-
-                            onFieldChange(field.name, event.target.value)
-                          }}
-                          className={ui.field}
-                        />
-                      )}
-                    </div>
-                  )
-                })}
-
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </fieldset>
               </form>
             ) : null}
 
@@ -303,7 +330,7 @@ function VehicleFormDialog({
             {/* The tab of a new vehicle cannot be opened. Only hidden, so that a look at another tab leaves the entries. */}
             {vehicleId !== null ? (
               <div hidden={activeTab !== 'sperrzeiten'}>
-                <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} />
+                <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} onBegun={onBlockedPeriodBegun} />
               </div>
             ) : null}
           </div>
@@ -326,10 +353,13 @@ function VehicleFormDialog({
               Abbrechen
             </button>
             <button
+              ref={submitRef}
               type="submit"
               form="vehicle-main-form"
-              disabled={isCrudRestricted || isSaving}
-              className={ui.primaryButton}
+              disabled={isCrudRestricted}
+              // While saving only marked, so that the focus stays on it.
+              aria-disabled={isSaving || undefined}
+              className={`${ui.primaryButton} aria-disabled:opacity-60`}
             >
               {isSaving ? 'Speichern...' : submitLabel}
             </button>
