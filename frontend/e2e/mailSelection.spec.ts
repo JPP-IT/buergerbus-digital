@@ -141,6 +141,45 @@ test('a waiting choice is not saved for somebody else', { tag: '@F12' }, async (
   expect(saved).toEqual(['{"arten":{"Aenderungen":false}}'])
 })
 
+// A time waits a moment for the next step. Somebody else can sign in meanwhile.
+test('a waiting time is not saved for somebody else', { tag: '@F12' }, async ({ page }) => {
+  await page.clock.install()
+  api = await mockApi(page, { signedIn: true })
+  await page.addInitScript(id => localStorage.setItem('bb:account', id), String(driver.id))
+  const next = { ...driver, id: driver.id + 1, email: 'naechste@example.test' }
+  await page.route(url => url.pathname === '/api/v1/auth/login', route =>
+    route.fulfill({ json: { success: true, message: '', user: next, token: 'next-token' } }))
+  let release = () => {}
+  const isReleased = new Promise<void>(resolve => { release = resolve })
+  const saved: string[] = []
+  await page.route(url => url.pathname === '/api/v1/users/me/mail-settings', async route => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    saved.push(route.request().postData() ?? '')
+    await isReleased
+    return route.fallback()
+  })
+  await page.goto('/profil')
+  await mail(page, 'Änderungen').click()
+  await mail(page, 'Tagesübersicht').click()
+  await expect.poll(() => saved.length).toBe(1)
+  await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+  await page.getByRole('button', { name: 'Abmelden' }).click()
+  await page.getByLabel('E-Mail-Adresse').fill(next.email)
+  await page.getByLabel('Passwort', { exact: true }).fill(password)
+
+  await page.clock.pauseAt(new Date(Date.now() + 60_000))
+  const answered = page.waitForResponse(response => response.url().endsWith('/users/me/mail-settings'))
+  release()
+  await (await answered).finished()
+  await page.getByRole('button', { name: 'Login', exact: true }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await page.clock.runFor(1000)
+  await page.clock.resume()
+  await page.waitForTimeout(500)
+
+  expect(saved).toEqual(['{"arten":{"Aenderungen":false}}'])
+})
+
 // The choice has arrived, only the answer has not.
 test('after a lost answer the box shows what the server has', { tag: '@F12' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true })
@@ -176,6 +215,76 @@ test('whoever comes back sees what was still being saved', { tag: '@F12' }, asyn
   await page.goForward()
 
   await expect(mail(page, 'Absagen')).not.toBeChecked()
+})
+
+test('the daily overview is off until somebody chooses a time', { tag: '@F12' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true })
+  const hour = page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')
+  const minute = page.getByLabel('Uhrzeit der Tagesübersicht: Minute')
+  await page.goto('/profil')
+  await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
+  await expect(hour).toHaveCount(0)
+
+  await mail(page, 'Tagesübersicht').click()
+  await expect(hour).toHaveValue('07')
+  await expect(minute).toHaveValue('00')
+  await hour.selectOption('18')
+  await minute.selectOption('30')
+  // There is no overview without a time.
+  await hour.selectOption('')
+  await expect(hour).toHaveValue('18')
+  await expect(page.getByRole('listitem').filter({ has: mail(page, 'Tagesübersicht') }).getByRole('status')).toHaveText('Gespeichert')
+  await expectMobileLayout(page)
+
+  await page.reload()
+  await expect(hour).toHaveValue('18')
+  await expect(minute).toHaveValue('30')
+  await expect(mail(page, 'Absagen')).toBeChecked()
+
+  await mail(page, 'Tagesübersicht').click()
+  await expect(hour).toHaveCount(0)
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
+})
+
+// As with the arrow keys, which change the time at every step.
+test('of a time only the last step is saved', { tag: '@F12' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true })
+  const saved: string[] = []
+  await page.route(url => url.pathname === '/api/v1/users/me/mail-settings', route => {
+    if (route.request().method() === 'PUT') saved.push(route.request().postDataJSON().tagesuebersicht.um)
+    return route.fallback()
+  })
+  await page.goto('/profil')
+  await mail(page, 'Tagesübersicht').click()
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+
+  await page.getByLabel('Uhrzeit der Tagesübersicht: Stunde').evaluate((select: HTMLSelectElement) => {
+    for (const hour of ['08', '09', '10']) {
+      select.value = hour
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+  })
+
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+  expect(saved).toEqual(['07:00', '10:00'])
+  await expect(page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')).toHaveValue('10')
+})
+
+test('a time that could not be saved is taken back', { tag: '@F12' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  await page.route(url => url.pathname === '/api/v1/users/me/mail-settings', route =>
+    route.request().postData()?.includes('"18:00"') ? route.fulfill({ status: 500, json: {} }) : route.fallback())
+  await page.goto('/profil')
+  await mail(page, 'Tagesübersicht').click()
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+
+  await page.getByLabel('Uhrzeit der Tagesübersicht: Stunde').selectOption('18')
+
+  await expect(page.getByRole('alert').filter({ hasText: 'Tagesübersicht: Die Auswahl konnte nicht gespeichert werden.' })).toBeInViewport()
+  await expect(page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')).toHaveValue('07')
+  await expect(mail(page, 'Tagesübersicht')).toBeChecked()
 })
 
 test('a failed request can be repeated', { tag: '@F12' }, async ({ page }) => {

@@ -316,6 +316,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   // F12: the mails this role can choose. Guests have no profile.
   const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
     : ['FahrerGesucht', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
+  let dailyOverview = { um: null as string | null }
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({
     rideId: id, count: 1, entry: { zeitpunkt: `${today()}T05:00:00Z`, person: 'Disposition Test' as string | null, art: 'Angelegt', aenderungen: [] as Change[] },
@@ -376,9 +377,10 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
 
     if (key === 'GET /api/v1/users/me') return json(route, profile)
     if (pathname === '/api/v1/users/me/mail-settings') {
-      const { arten = {} } = (request.postDataJSON() ?? {}) as { arten?: Record<string, boolean> }
+      const { arten = {}, tagesuebersicht } = (request.postDataJSON() ?? {}) as { arten?: Record<string, boolean>; tagesuebersicht?: { um: string | null } }
       for (const mail of mails) mail.ausgewaehlt = arten[mail.art] ?? mail.ausgewaehlt
-      return json(route, { arten: mails })
+      dailyOverview = tagesuebersicht ?? dailyOverview
+      return json(route, { arten: mails, tagesuebersicht: dailyOverview })
     }
     if (key === `PUT /api/v1/users/${driver.id}`) {
       const { fahrer, ...fields } = request.postDataJSON() as { fahrer: { bemerkung: string | null } | null }

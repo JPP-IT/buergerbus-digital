@@ -1,9 +1,6 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
-using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
@@ -22,7 +19,7 @@ namespace BuergerbusAPI.Tests;
 /// </summary>
 [Trait("Bereich", "Mailversand")]
 [Trait("Anforderung", "F12")]
-public sealed class MailBundleApiTests : RideApiTests
+public sealed class MailBundleApiTests : MailApiTests
 {
     public MailBundleApiTests(SeededApiFixture fixture) : base(fixture)
     {
@@ -145,7 +142,7 @@ public sealed class MailBundleApiTests : RideApiTests
         var (driver, other) = (await AddDriverWithMailAsync(), await AddDriverWithMailAsync());
         foreach (var item in new[] { driver, other })
             await PlanTwoAsync(item.Driver);
-        var log = new ErrorLog();
+        var log = new ErrorLog<MailBundleService>();
 
         await api.WithoutMailToAsync(driver.Email, async () =>
         {
@@ -171,7 +168,7 @@ public sealed class MailBundleApiTests : RideApiTests
     {
         var driver = await AddDriverWithMailAsync();
         await PlanAsync(NextStart(), driver.Driver);
-        var (log, now) = (new ErrorLog(), DateTime.UtcNow + AnHour);
+        var (log, now) = (new ErrorLog<MailBundleService>(), DateTime.UtcNow + AnHour);
         var service = NewService(log);
 
         await api.WithoutMailToAsync(driver.Email, async () =>
@@ -602,7 +599,7 @@ public sealed class MailBundleApiTests : RideApiTests
     public async Task NothingKeepsBackTheRest()
     {
         var driver = await AddDriverWithMailAsync();
-        var log = new ErrorLog();
+        var log = new ErrorLog<MailBundleService>();
         await api.WithDbAsync(db =>
         {
             var gone = MailBundleService.About(new RideEvent(RideEvents.Cancelled, FactsOf(9_000_002, driver.Driver) with { InitiativeId = 9_000_000 }, driver.Driver), driver.User, false);
@@ -658,20 +655,6 @@ public sealed class MailBundleApiTests : RideApiTests
         return await db.Notifications.ExecuteDeleteAsync();
     });
 
-    private async Task<(int User, int Driver, string Email)> AddDriverWithMailAsync()
-    {
-        var (user, driver) = await AddDriverAsync();
-        return (user, driver, await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.Email).SingleAsync()));
-    }
-
-    private async Task<FahrtenDto> PlanAsync(DateTime start, int driver)
-    {
-        var request = Request(start, Passenger("Anna"));
-        request = request with { Fahrt = request.Fahrt with { FahrerId = driver, FahrzeugId = await AddVehicleAsync(8) } };
-        var ride = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides?confirmOverlaps=true", request));
-        return await ReadRideAsync(ride.Id);
-    }
-
     // At different times. Otherwise they would share a mail like the rides of a series.
     private async Task PlanTwoAsync(int driver)
     {
@@ -686,34 +669,6 @@ public sealed class MailBundleApiTests : RideApiTests
             Teilnehmer = [.. Edit(ride).Teilnehmer.Select(passenger => passenger with { Startzeit = start })]
         }, ride.Id);
 
-    private async Task<(int Id, int Vehicle)> AddInitiativeAsync()
-    {
-        var id = await AddVehicleAsync(8);
-        return await api.WithDbAsync(async db =>
-        {
-            var vehicle = await db.Fahrzeuge.SingleAsync(item => item.Id == id);
-            vehicle.Initiative = new Initiativen { Name = $"Testinitiative {Guid.NewGuid():N}", AngelegtAm = DateTime.UtcNow };
-            await db.SaveChangesAsync();
-            return (vehicle.InitiativeId, id);
-        });
-    }
-
-    private async Task<(int Id, string Email)> AddMemberAsync(int initiative, string role)
-    {
-        var added = await api.CreateExtraAccountAsync(role);
-        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == added.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, initiative)));
-        return added;
-    }
-
-    private static async Task<int> AskAsync(HttpClient guest, int vehicle, int people)
-    {
-        var start = RideTimes.LocalNow().Date.AddDays(10).AddHours(9);
-        using var response = await guest.PostAsJsonAsync("/api/v1/rental-requests",
-            new CreateMietanfrageRequest(vehicle, start, start.AddHours(8), "Vereinsausflug", people, "Testverein", null, "+49 000 100", null));
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-        return (await response.Content.ReadFromJsonAsync<MietanfrageDto>())!.Id;
-    }
-
     private Task<bool> SwitchAssignmentsAsync(bool isOn) => api.WithScopeAsync(async services =>
     {
         var settings = services.GetRequiredService<SystemSettingsService>();
@@ -727,35 +682,5 @@ public sealed class MailBundleApiTests : RideApiTests
             await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
     }
 
-    private static void AssertInOrder(string text, params string[] parts)
-    {
-        var position = 0;
-        foreach (var part in parts)
-        {
-            var found = text.IndexOf(part, position, StringComparison.Ordinal);
-            Assert.True(found >= 0, $"„{part}“ fehlt oder steht zu früh in:\n{text}");
-            position = found + part.Length;
-        }
-    }
-
     private async Task<string[]> TypesAsync(string email) => [.. (await MailsAsync(email)).Select(mail => mail.Type)];
-
-    private async Task<(string Type, string Subject, string Text, bool IsUrgent)[]> MailsAsync(string email)
-        => [.. (await api.WithDbAsync(db => db.EmailOutbox.AsNoTracking().Where(mail => mail.Recipient == email).OrderBy(mail => mail.CreatedAtUtc).ToListAsync()))
-            .Select(mail => (mail.EmailType, mail.Subject,
-                WebUtility.HtmlDecode(JsonDocument.Parse(mail.TemplateDataJson!).RootElement.GetProperty("htmlBody").GetString()!.Replace("<br />", "\n")), mail.IsUrgent))];
-
-    // Of this service only.
-    private sealed class ErrorLog : ILogger<MailBundleService>
-    {
-        public ConcurrentQueue<string> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Error;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (IsEnabled(logLevel)) Entries.Enqueue($"{formatter(state, exception)} {exception}");
-        }
-    }
 }

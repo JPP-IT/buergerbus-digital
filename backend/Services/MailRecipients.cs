@@ -16,6 +16,11 @@ public sealed class MailRecipients(AppDbContext db, ILogger<MailRecipients> logg
             .Where(user => user.Aktiv && user.InitiativeId == initiativeId && user.Fahrer!.Id == driverId && user.Fahrer.Aktiv)
             .ToListAsync();
 
+    /// <summary>Who of these drivers can drive, each with the initiative they do it for.</summary>
+    public async Task<HashSet<(int DriverId, int InitiativeId)>> ActiveDriversAsync(IReadOnlyCollection<int> driverIds, CancellationToken ct)
+        => [.. (await db.Benutzer.AcrossInitiatives().Where(user => user.Aktiv && user.Fahrer!.Aktiv && driverIds.Contains(user.Fahrer.Id))
+            .Select(user => new { user.Fahrer!.Id, user.InitiativeId }).ToListAsync(ct)).Select(driver => (driver.Id, driver.InitiativeId))];
+
     /// <summary>
     /// The disposition of an initiative or, if it has none, the administration, which works for all initiatives. Without
     /// the one who has just done it: they know, and nobody else is told instead. The same goes for those who have deselected
@@ -40,10 +45,9 @@ public sealed class MailRecipients(AppDbContext db, ILogger<MailRecipients> logg
 
     /// <summary>Whether somebody <see cref="PlannersAsync"/> has found earlier is still responsible. Needs their roles.</summary>
     public static bool PlansFor(Benutzer user, int initiativeId)
-    {
-        bool Has(string name) => user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == name);
-        return user is { Aktiv: true, AktiviertAm: not null } && (Has(AuthUtils.AdminRole) || user.InitiativeId == initiativeId && Has(AuthUtils.DisponentRole));
-    }
+        => user is { Aktiv: true, AktiviertAm: not null } && (Has(user, AuthUtils.AdminRole) || user.InitiativeId == initiativeId && Has(user, AuthUtils.DisponentRole));
+
+    public static bool Has(Benutzer user, string role) => user.BenutzerRollen.Any(item => item.Rolle!.Rollenname == role);
 
     /// <summary>An account that is blocked or has moved to another initiative gets no more data of this one.</summary>
     public Task<Benutzer?> GuestAsync(Mietanfrage request)

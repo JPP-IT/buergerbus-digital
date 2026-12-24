@@ -107,13 +107,15 @@ public sealed class MailTemplateApiTests(SeededApiFixture api) : IClassFixture<S
     }
 
     // Only in the subject they would be cut off, and the mail would say nothing.
-    [MariaDbFact]
+    [MariaDbTheory]
+    [InlineData(EmailTemplateService.NewsBundle, "{{Messages}}")]
+    [InlineData(EmailTemplateService.DailyOverview, "{{Overview}}")]
     [Trait("Anforderung", "F12")]
-    public async Task TheMessagesOfABundleBelongIntoTheMainText()
+    public async Task WhatIsLongBelongsIntoTheMainText(string type, string placeholder)
     {
-        var own = EmailTemplateService.Default(EmailTemplateService.NewsBundle);
-        await SaveAsync(own with { Subject = "Neu: {{Messages}}", Body = "Das ist neu." }, HttpStatusCode.BadRequest, "{{Messages}} muss im Haupttext stehen.");
-        await SaveAsync(own with { Body = "Das ist neu:\n\n{{Messages}}" }, HttpStatusCode.OK);
+        var own = EmailTemplateService.Default(type);
+        await SaveAsync(own with { Subject = $"Neu: {placeholder}", Body = "Das ist neu." }, HttpStatusCode.BadRequest, $"{placeholder} muss im Haupttext stehen.");
+        await SaveAsync(own with { Body = $"Das ist neu:\n\n{placeholder}" }, HttpStatusCode.OK);
         await ResetAsync(own.TemplateType);
     }
 

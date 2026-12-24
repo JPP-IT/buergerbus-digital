@@ -29,6 +29,10 @@ public static class MailSelection
     public static IEnumerable<MailKind> OfferedTo(IReadOnlyCollection<string> roles, SystemSettings settings)
         => Kinds.Where(kind => kind.Roles.Any(role => roles.Contains(role, StringComparer.OrdinalIgnoreCase)) && kind.MailTypes.Any(type => IsSwitchedOn(settings, type)));
 
+    /// <summary>Guests have no rides, and their rentals are in their own requests.</summary>
+    public static bool HasDailyOverview(IReadOnlyCollection<string> roles)
+        => Drivers.Concat(Planners).Any(role => roles.Contains(role, StringComparer.OrdinalIgnoreCase));
+
     /// <summary>The settings of the administration come before the choice of anybody.</summary>
     public static bool IsSwitchedOn(SystemSettings settings, string mailType) => mailType switch
     {

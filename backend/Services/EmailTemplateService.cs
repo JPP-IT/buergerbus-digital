@@ -19,6 +19,8 @@ public sealed record RentalRequestDecisionTemplateContext(string RecipientName, 
 public sealed record RentalRequestCancelledTemplateContext(string RecipientName, string VehicleName, string RentalPeriod, string InitiativeName);
 /// <param name="Messages">The parts, see <see cref="EmailTemplateService.RenderPartAsync"/>.</param>
 public sealed record NewsBundleTemplateContext(string RecipientName, string MessageCount, string Messages);
+/// <param name="Overview">The parts, see <see cref="DailyOverview"/>.</param>
+public sealed record DailyOverviewTemplateContext(string RecipientName, string Day, string Overview);
 public sealed record RenderedEmail(string Subject, string Html, string PlainText);
 public sealed record EmailTemplateDefinition(string Type, string DisplayName, string Description, string[] AllowedPlaceholders, string[] RequiredPlaceholders, EmailTemplateDto DefaultTemplate);
 
@@ -26,6 +28,9 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
 {
     /// <summary>Several messages that are not urgent in one mail, see <see cref="MailBundleService"/>.</summary>
     public const string NewsBundle = "NewsBundle";
+
+    /// <summary>What a day brings, for everybody who has chosen a time for it, see <see cref="DailyOverviewService"/>.</summary>
+    public const string DailyOverview = "DailyOverview";
 
     public static readonly IReadOnlyList<EmailTemplateDefinition> Definitions =
     [
@@ -41,6 +46,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         Definition("RentalRequestRejected", "Mietanfrage abgelehnt", "Teilt dem Gast mit, dass seine Mietanfrage abgelehnt wurde.", ["RecipientName", "VehicleName", "RentalPeriod", "InitiativeName", "DecisionMessage"], ["DecisionMessage"], "Deine Mietanfrage wurde abgelehnt", "Mietanfrage abgelehnt", "Hallo {{RecipientName}},", "deine Mietanfrage wurde leider abgelehnt.\n\nFahrzeug: {{VehicleName}}\nZeitraum: {{RentalPeriod}}\n\n{{DecisionMessage}}", "Du kannst jederzeit eine neue Anfrage für andere Tage stellen."),
         Definition("RentalRequestCancelled", "Vermietung entfallen", "Teilt dem Gast mit, dass seine schon angenommene Vermietung nicht mehr stattfindet.", ["RecipientName", "VehicleName", "RentalPeriod", "InitiativeName"], ["RentalPeriod"], "Deine Vermietung findet nicht statt", "Vermietung entfallen", "Hallo {{RecipientName}},", "deine Mietanfrage war angenommen, die Vermietung findet aber leider nicht mehr statt.\n\nFahrzeug: {{VehicleName}}\nZeitraum: {{RentalPeriod}}", "Bei Fragen wende dich bitte an deine Bürgerbus-Initiative. Für andere Tage kannst du jederzeit eine neue Anfrage stellen."),
         Definition(NewsBundle, "Sammelmail", "Fasst mehrere Meldungen, die nicht dringend sind, in einer E-Mail zusammen. Überschrift und Text jeder Meldung kommen aus ihrer eigenen Vorlage.", ["RecipientName", "MessageCount", "Messages"], ["Messages"], "{{MessageCount}} Neuigkeiten vom Bürgerbus", "Neuigkeiten für dich", "Hallo {{RecipientName}},", "das ist in der letzten Zeit passiert.\n\n{{Messages}}", "Details findest du nach dem Login."),
+        Definition(DailyOverview, "Tagesübersicht", "Nennt Fahrern ihre Fahrten, der Disposition die Fahrten und offenen Mietanfragen ihrer Initiative und Admins die Zahlen aller Initiativen. Sie kommt nur, wenn jemand sie im Profil einschaltet und an dem Tag etwas ansteht.", ["RecipientName", "Day", "Overview"], ["Overview"], "Tagesübersicht für {{Day}}", "Tagesübersicht", "Hallo {{RecipientName}},", "das steht am {{Day}} an.\n\n{{Overview}}", "Details findest du nach dem Login. In deinem Profil kannst du die Uhrzeit ändern oder die Tagesübersicht abschalten."),
         Definition("UserCreated", "Account-Einladung", "Enthält den Link zur Kontoaktivierung.", ["UserName", "ResetLink", "ExpirationDays"], ["ResetLink", "ExpirationDays"], "Dein Bürgerbus-Account wurde erstellt", "Willkommen", "Hallo {{UserName}},", "für dich wurde ein Benutzerkonto erstellt. Bitte setze innerhalb von {{ExpirationDays}} Tagen dein Passwort über diesen Link: {{ResetLink}}", "Bewahre den Link sicher auf und teile ihn nicht mit anderen."),
         Definition("PasswordReset", "Passwort zurücksetzen", "Enthält den zeitlich begrenzten Reset-Link.", ["UserName", "ResetLink", "ExpirationMinutes", "InitiativeName", "SupportContact"], ["ResetLink", "ExpirationMinutes"], "Passwort zurücksetzen", "Passwort zurücksetzen", "Hallo {{UserName}},", "du hast eine Zurücksetzung deines Passworts angefordert. Verwende dafür innerhalb von {{ExpirationMinutes}} Minuten diesen Link: {{ResetLink}}", "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren.")
     ];
@@ -103,6 +109,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
     public static object SampleContext(string type) => type switch
     {
         NewsBundle => new NewsBundleTemplateContext("Max Mustermann", "2", "▸ Fahrt abgesagt\nDu warst als Fahrer eingetragen. Abgesagt wurde:\n\n17.07.2026, 13:30 Uhr\n\n▸ Neue Fahrt zugewiesen\nDu bist als Fahrer eingetragen.\n\nDatum: 24.07.2026\nUhrzeit: 13:30\nZiel: Musterstadt"),
+        DailyOverview => new DailyOverviewTemplateContext("Max Mustermann", "Freitag, 17.07.2026", "▸ Deine Fahrten: 2\n09:00 bis 11:00 Uhr: Bürgerbus 1 (MU-ST 100), 3 Fahrgäste\n13:30 Uhr: Bürgerbus 1 (MU-ST 100), 1 Fahrgast"),
         "TripDriverAssigned" => new DriverAssignmentTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),
         "TripUpdated" => new TripUpdatedTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt", "Datum: 16.07.2026 → 17.07.2026\nStartzeit: 12:30 → 13:30"),
         "TripChangedShortNotice" => new TripChangedShortNoticeTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Bürgerbus Musterstadt", "Startzeit: 12:30 → 13:30\n1 Fahrgast ist dazugekommen"),
@@ -122,8 +129,8 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
 
     private const string Placeholder = @"\{\{\s*([^} ]+)\s*\}\}";
 
-    // Stands before the heading of each message in a bundle.
-    private const string PartMark = "▸ ";
+    /// <summary>Stands before the heading of each part of a mail that has several.</summary>
+    public const string PartMark = "▸ ";
 
     private static string Replace(string value, Dictionary<string, string> values)
         => Regex.Replace(value, Placeholder, match => values.TryGetValue(match.Groups[1].Value, out var replacement) ? replacement : match.Value);
@@ -137,7 +144,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         string Paragraph(string value)
         {
             var content = WebUtility.HtmlEncode(Replace(value)).Replace("\n", "<br />");
-            if (values.ContainsKey("Messages"))
+            if (values.ContainsKey("Messages") || values.ContainsKey("Overview"))
                 content = Regex.Replace(content, $"(?<=^|<br />){PartMark}.*?(?=<br />|$)", "<strong>$0</strong>");
             // The full address stays visible, so the plain-text part keeps it and it can be copied.
             return $"<p>{(link is null ? content : content.Replace(link, $"<a href='{link}'>{link}</a>"))}</p>";
@@ -149,6 +156,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
     private static Dictionary<string, string> Values(object context) => context switch
     {
         NewsBundleTemplateContext item => new() { ["RecipientName"] = item.RecipientName, ["MessageCount"] = item.MessageCount, ["Messages"] = item.Messages },
+        DailyOverviewTemplateContext item => new() { ["RecipientName"] = item.RecipientName, ["Day"] = item.Day, ["Overview"] = item.Overview },
         DriverAssignmentTemplateContext item => new() { ["DriverName"] = item.DriverName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName },
         SelfRegistrationTemplateContext item => new() { ["DriverName"] = item.DriverName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName },
         TripUpdatedTemplateContext item => new() { ["RecipientName"] = item.RecipientName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName, ["ChangedFieldsSummary"] = item.ChangedFieldsSummary },

@@ -12,7 +12,7 @@ public sealed class MailUrgencyTests
     [Fact]
     public void EveryMailIsUrgentAlwaysOrShortlyBefore()
     {
-        string[] onlyShortlyBefore = [EmailTemplateService.NewsBundle, "RentalRequestReceived", "TripCancelled", "TripDriverAssigned", "TripDriverRemoved", "TripReopened", "TripSelfRegistered", "TripUpdated"];
+        string[] onlyShortlyBefore = [EmailTemplateService.DailyOverview, EmailTemplateService.NewsBundle, "RentalRequestReceived", "TripCancelled", "TripDriverAssigned", "TripDriverRemoved", "TripReopened", "TripSelfRegistered", "TripUpdated"];
 
         Assert.Equal(onlyShortlyBefore, EmailTemplateService.Types.Where(type => !MailUrgency.IsUrgent(type, beginsSoon: false)).Order(StringComparer.Ordinal));
         Assert.All(EmailTemplateService.Types, type => Assert.True(MailUrgency.IsUrgent(type, beginsSoon: true)));

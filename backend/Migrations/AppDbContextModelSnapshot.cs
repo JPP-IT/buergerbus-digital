@@ -207,6 +207,12 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("Strasse")
                         .HasColumnType("longtext");
 
+                    b.Property<DateTime?>("TagesuebersichtErledigtBis")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<TimeOnly?>("TagesuebersichtUm")
+                        .HasColumnType("time(6)");
+
                     b.Property<string>("Telefonnummer")
                         .HasColumnType("longtext");
 

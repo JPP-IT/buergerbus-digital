@@ -43,11 +43,12 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         ["SitePageId"] = "Seite",
         ["SortOrder"] = "Reihenfolge",
         ["Strasse"] = "Straße",
+        ["TagesuebersichtUm"] = "Tagesübersicht",
         ["Title"] = "Titel"
     };
 
     // They follow from saving. Nobody enters them.
-    private static readonly HashSet<string> FollowingFields = ["AuthVersion", "GeaendertAm", "LetzteNutzung", "UpdatedAt"];
+    private static readonly HashSet<string> FollowingFields = ["AuthVersion", "GeaendertAm", "LetzteNutzung", "TagesuebersichtErledigtBis", "UpdatedAt"];
 
     /// <summary>
     /// The fields that are about to be saved with another value. Only their names, because the values can be personal and the

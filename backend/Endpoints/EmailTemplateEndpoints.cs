@@ -91,8 +91,8 @@ public static class EmailTemplateEndpoints
         var placeholders = EmailTemplateService.PlaceholdersIn(item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer);
         if (placeholders.Any(name => !definition.AllowedPlaceholders.Contains(name))) { error = "Unbekannter Platzhalter."; return false; }
         if (definition.RequiredPlaceholders.Any(name => !placeholders.Contains(name))) { error = $"Erforderlicher Platzhalter fehlt: {string.Join(", ", definition.RequiredPlaceholders.Where(name => !placeholders.Contains(name)).Select(name => $"{{{{{name}}}}}"))}."; return false; }
-        // Anywhere else the messages would be cut off or missing.
-        if (definition.Type == EmailTemplateService.NewsBundle && !EmailTemplateService.PlaceholdersIn(item.Body).Contains("Messages")) { error = "{{Messages}} muss im Haupttext stehen."; return false; }
+        // These are long. Anywhere else they would be cut off or missing.
+        if (definition.Type is EmailTemplateService.NewsBundle or EmailTemplateService.DailyOverview && definition.RequiredPlaceholders[0] is var name && !EmailTemplateService.PlaceholdersIn(item.Body).Contains(name)) { error = $"{{{{{name}}}}} muss im Haupttext stehen."; return false; }
         return true;
     }
 

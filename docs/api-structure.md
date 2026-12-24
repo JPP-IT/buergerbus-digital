@@ -251,12 +251,30 @@ Dringende Mails gehen vor allen anderen hinaus (F12, `MailUrgency`), auch währe
 | --- | --- |
 | immer | Einladung, neues Passwort, Testmails, kurzfristige Änderung einer Fahrt und jede Mail an den Gast zu seiner Mietanfrage |
 | wenn die Fahrt oder Vermietung in höchstens 48 Stunden beginnt | alle übrigen Mails zu Fahrten und die Mail über eine neue Mietanfrage |
-| nie | Rundmails |
+| nie | Rundmails und die Tagesübersicht |
 
 - Es gilt dieselbe Frist wie bei „Kurzfristige Änderung“ (`RideEvents.ShortNotice`). Betrifft eine Mail mehrere Fahrten, genügt eine, die so bald beginnt.
 - Festgelegt wird das, wenn die Mail entsteht, und in `EmailOutbox.IsUrgent` gespeichert. Mails, die beim Update schon warten, gelten als nicht dringend und gehen wie bisher hinaus.
 - Warten auf dieselbe Person noch ältere Mails zu Fahrten oder Mietanfragen, gehen sie vor der dringenden hinaus. Sonst käme die überholte Nachricht zuletzt an. Ausnahme: Ist der Versand einer älteren Mail gerade gescheitert, wartet sie auf ihren nächsten Versuch und kann nach der dringenden ankommen.
 - Der Versand sieht alle 10 Sekunden nach neuen Mails und nimmt immer eine nach der anderen. Das Minutenlimit gilt auch für dringende Mails: Ist es ausgeschöpft, warten sie bis zu einer Minute.
+
+### Tagesübersicht
+
+Wer sie im Profil einschaltet, bekommt einmal am Tag eine Mail mit dem, was ansteht (F12, `DailyOverviewService`, Vorlage `DailyOverview`). Bei allen Konten ist sie zuerst aus.
+
+| Rolle | Inhalt |
+| --- | --- |
+| Fahrer | die eigenen Fahrten mit Uhrzeit, Fahrzeug und Zahl der Fahrgäste |
+| Disponent | alle Fahrten und Vermietungen der Initiative, dazu wo ein Fahrer fehlt und wie viele Mietanfragen auf eine Antwort warten |
+| Admin | je Initiative nur Zahlen: Fahrten, Fahrten ohne Fahrer, offene Mietanfragen |
+
+- Kommt sie vor 12 Uhr, geht es um denselben Tag, ab 12 Uhr um den nächsten. Wer mehrere Rollen hat, bekommt alles in einer Mail. Gäste bekommen keine.
+- Steht nichts an, kommt keine Mail. Entwürfe, stornierte und abgeschlossene Fahrten und was schon vorbei ist, zählen nicht. Eine Fahrt über Mitternacht steht nur an dem Tag, an dem sie beginnt, eine Vermietung an jedem Tag, den sie dauert. Offene Mietanfragen stehen jeden Tag darin, bis sie beantwortet sind. Ein Fahrer fehlt auch dann, wenn der eingetragene gesperrt ist oder die Initiative gewechselt hat.
+- Von Fahrgästen steht nur die Zahl darin, keine Namen, Nummern, Orte oder Hinweise. Auch das Ziel fehlt, weil es die Adresse eines Fahrgasts sein kann.
+- Die Uhrzeit gilt in Deutschland, auch bei der Zeitumstellung kommt genau eine Mail. Läuft der Server zu dieser Zeit nicht, kommt sie bis zu vier Stunden später, danach erst wieder am nächsten Tag.
+- Eine neue Uhrzeit gilt sofort: Liegt sie heute noch vor einem, kommt an diesem Tag eine Mail, auch wenn zur alten Uhrzeit schon eine kam. Ist sie heute schon vorbei, geht es morgen los.
+- Die Mail anlegen und in `Benutzer.TagesuebersichtErledigtBis` festhalten ist ein Schritt in der Datenbank. Scheitert er, folgt der nächste Versuch nach einer Minute, und im Log steht die Nummer des Kontos.
+- Sie gilt nicht als dringend. Läuft gerade eine Rundmail oder ist das Minutenlimit erreicht, kommt sie etwas später.
 
 ### Auswahl im Profil
 
@@ -277,9 +295,10 @@ Dringende Mails gehen vor allen anderen hinaus (F12, `MailUrgency`), auch währe
 - Ändern andere die Fahrt ab 48 Stunden vor der Abfahrt, zählt das als `KurzfristigeAenderungen`. Wer nur diese abwählt, bekommt dann auch bei einer neuen Uhrzeit keine Mail mehr. Ändert der Fahrer seine Fahrt selbst oder wird eine vergangene Fahrt korrigiert, zählt das als `Aenderungen`. Absage und Austragen gehören immer zu `Absagen`, auch kurzfristig.
 - Einladung, neues Passwort, Rundmails und alle Mails zur eigenen Mietanfrage kommen immer. Gäste haben kein Profil und deshalb nichts zu wählen.
 - `PUT` nennt nur, was sich ändert, zum Beispiel `{ "arten": { "Absagen": false } }`. Alles andere bleibt, auch wenn ein zweiter Tab gleichzeitig speichert. Ein unbekannter Name ergibt `400`, und nichts wird geändert.
+- Die Tagesübersicht steht daneben: `{ "tagesuebersicht": { "um": "07:00" } }` schaltet sie ein, `"um": null` aus. Fehlt `um` oder ist es keine Uhrzeit, ergibt das `400`, ebenso das Einschalten durch einen Gast. Für Gäste fehlt `tagesuebersicht` in der Antwort.
 - Gespeichert ist in `Benutzer.AbgewaehlteMails` nur, was jemand abgewählt hat. Bestehende und neue Konten bekommen also zuerst alles, ebenso Arten, die später dazukommen.
 - Was in den Einstellungen für alle ausgeschaltet ist, steht nicht zur Wahl. Verliert ein Konto eine Rolle, bleibt die Auswahl gespeichert und gilt wieder, sobald es die Rolle zurückbekommt.
-- Eine Änderung steht im Änderungsprotokoll beim Konto als „E-Mail-Auswahl“, ohne zu nennen, was gewählt wurde.
+- Eine Änderung steht im Änderungsprotokoll beim Konto als „E-Mail-Auswahl“ oder „Tagesübersicht“, ohne zu nennen, was gewählt wurde.
 
 ## Sperrzeiten
 

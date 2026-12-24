@@ -35,6 +35,8 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         // The mails that are already prepared do not depend on it.
         try { await scope.ServiceProvider.GetRequiredService<MailBundleService>().SendDueAsync(DateTime.UtcNow, ct); }
         catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "Die vorgemerkten Meldungen konnten nicht gelesen werden."); }
+        try { await scope.ServiceProvider.GetRequiredService<DailyOverviewService>().SendDueAsync(DateTime.UtcNow, ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "Die Tagesübersichten konnten nicht vorbereitet werden."); }
 
         var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().GetAsync(ct);
         var now = DateTime.UtcNow;

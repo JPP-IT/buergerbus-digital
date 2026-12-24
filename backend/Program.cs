@@ -81,6 +81,7 @@ builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<TripEmailNotificationService>();
 builder.Services.AddScoped<MailRecipients>();
 builder.Services.AddSingleton<MailBundleService>();
+builder.Services.AddSingleton<DailyOverviewService>();
 builder.Services.AddScoped<InitiativeDeletionService>();
 builder.Services.AddScoped<ITemporaryParticipantCleanupService, TemporaryParticipantCleanupService>();
 builder.Services.AddScoped<PageService>();

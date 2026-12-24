@@ -15,7 +15,7 @@ public sealed class MailSelectionTests
     [Fact]
     public void EveryMailCanBeChosenOnceOrAlwaysComes()
     {
-        string[] always = [EmailTemplateService.NewsBundle, "PasswordReset", "RentalRequestAccepted", "RentalRequestCancelled", "RentalRequestRejected", "UserCreated"];
+        string[] always = [EmailTemplateService.DailyOverview, EmailTemplateService.NewsBundle, "PasswordReset", "RentalRequestAccepted", "RentalRequestCancelled", "RentalRequestRejected", "UserCreated"];
 
         Assert.Equal(EmailTemplateService.Types.Order(StringComparer.Ordinal),
             MailSelection.Kinds.SelectMany(kind => kind.MailTypes).Concat(always).Order(StringComparer.Ordinal));
@@ -66,7 +66,7 @@ public sealed class MailSelectionTests
         Assert.All(EmailTemplateService.Types, type => Assert.True(MailSelection.IsWanted(Mailarten.Keine, type)));
         Assert.All(MailSelection.Kinds, kind => Assert.Equal(kind.MailTypes.Order(StringComparer.Ordinal),
             EmailTemplateService.Types.Where(type => !MailSelection.IsWanted(kind.Art, type)).Order(StringComparer.Ordinal)));
-        Assert.Equal([EmailTemplateService.NewsBundle, "PasswordReset", "RentalRequestAccepted", "RentalRequestCancelled", "RentalRequestRejected", "UserCreated"],
+        Assert.Equal([EmailTemplateService.DailyOverview, EmailTemplateService.NewsBundle, "PasswordReset", "RentalRequestAccepted", "RentalRequestCancelled", "RentalRequestRejected", "UserCreated"],
             EmailTemplateService.Types.Where(type => MailSelection.IsWanted((Mailarten)127, type)).Order(StringComparer.Ordinal));
     }
 
