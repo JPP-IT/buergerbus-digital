@@ -791,6 +791,41 @@ test.describe('F15 availability', () => {
     await expect(openRide.getByRole('button', { name: 'Anmelden' })).toBeVisible()
   })
 
+  // F18: planned elsewhere at that time, the driver is asked first and can take the ride anyway.
+  test('a driver is asked before taking a second ride at the same time', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const day = today()
+    api.changeRide(3, { startzeit: `${day}T09:00:00`, geplantesEnde: `${day}T10:00:00` }, [])
+    api.absences.push({ id: 1, fahrerId: 7, von: `${day}T09:30:00`, bis: `${day}T12:00:00`, art: 'Fortbildung' })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    const takeRide = openRide.getByRole('button', { name: 'Anmelden' })
+    await takeRide.click()
+
+    const question = dialog.getByRole('alert')
+    await expect(question).toContainText('Mögliche Überschneidung: Du bist in diesem Zeitraum bereits eingeplant.')
+    await expect(question.getByRole('listitem')).toHaveText([
+      /^Du bist am .* von 08:45 bis 09:45 Uhr schon für eine andere Fahrt eingeplant\.$/, /^Du bist am .* abwesend \(Fortbildung\)\.$/,
+    ])
+    await expect(question).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}.`)
+    await expect(question.getByRole('button', { name: 'Trotzdem anmelden' })).toBeInViewport()
+    await expectMobileLayout(page)
+
+    // Not taken. The focus does not get lost with the button, so Escape still closes the day.
+    await question.getByRole('button', { name: 'Abbrechen' }).press('Enter')
+    await expect(question).toHaveCount(0)
+    await expect(takeRide).toBeVisible()
+    await expect(dialog).toBeFocused()
+
+    await takeRide.click()
+    await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await expect(question).toHaveCount(0)
+    await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+  })
+
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.goto('/profil')

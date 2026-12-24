@@ -27,7 +27,7 @@ const { useRideDialogState } = await load('features/dashboard/hooks/useRideDialo
 const { useDashboardRideActions } = await load('features/dashboard/hooks/useDashboardRideActions.ts') as typeof import('./useDashboardRideActions')
 const { useDashboardData } = await load('features/dashboard/hooks/useDashboardData.ts') as typeof import('./useDashboardData')
 const { mapBackendRideToCalendarRide } = await load('services/dashboardState.ts') as typeof import('../../../services/dashboardState')
-const { getFahrtVerlauf, NotFoundError, RideChangedError, updateFahrt } = await load('services/fahrtApi.ts') as typeof import('../../../services/fahrtApi')
+const { getFahrtVerlauf, NotFoundError, RideChangedError, RideOverlapError, updateFahrt } = await load('services/fahrtApi.ts') as typeof import('../../../services/fahrtApi')
 const { MISSING_DEPARTURE_ERROR } = await load('features/dashboard/utils/rideFormUtils.ts') as typeof import('../utils/rideFormUtils')
 const { RideDialog } = await load('features/dashboard/components/RideDialog.tsx') as typeof import('../components/RideDialog')
 const { RideOverlapNotice } = await load('features/dashboard/components/ride-dialog/RideOverlapNotice.tsx') as typeof import('../components/ride-dialog/RideOverlapNotice')
@@ -476,7 +476,7 @@ assertEqual(confirmedSeries.request, 'POST /api/v1/ride-series?confirmOverlaps=t
 
 const notice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   isSaving: false, onConfirm: nothing,
-  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
+  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
 }))
 assertEqual(['Termin am 23.12.2026: Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', 'Trotzdem speichern'].map((text) => notice.includes(text)), [true, true], 'Hinweis nennt den Termin')
 // Only the list scrolls; the button stays below it, also with many overlaps on a phone held sideways, where
@@ -486,10 +486,16 @@ assertEqual([notice.indexOf('<ul class="mt-2 max-h-[min(12rem,15dvh)]') >= 0, no
 // While saving, the button keeps the focus: it is marked, not disabled.
 const savingNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   isSaving: true, onConfirm: nothing,
-  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [] },
+  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', overlaps: [] },
 }))
 assertEqual([savingNotice.includes('aria-disabled="true"'), /\sdisabled=""/.test(savingNotice), /\sdisabled=""|aria-disabled="/.test(notice)],
   [true, false, false], 'Hinweis: beim Speichern nur aria-disabled')
+// F18: a driver who takes a ride can also leave it. The form has its own button for that.
+const driverNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
+  isSaving: false, onConfirm: nothing, onCancel: nothing, confirmLabel: 'Trotzdem anmelden', hint: 'Du bist noch nicht angemeldet.', warning: { message: 'Du bist in diesem Zeitraum abwesend.', overlaps: [] },
+}))
+assertEqual([driverNotice, notice].map((html) => ['Trotzdem anmelden', 'Du bist noch nicht angemeldet.', 'Abbrechen', 'Trotzdem speichern', 'Gespeichert wird erst'].map((text) => html.includes(text))),
+  [[true, true, true, false, false], [false, false, false, true, true]], 'Hinweis für Fahrer')
 
 // F13: somebody else saved the ride while it was open in the form.
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -646,6 +652,14 @@ answer = json200({})
 await driverActions.toggleDriverSelfAssignment(shownRide)
 await driverActions.toggleDriverSelfAssignment({ ...shownRide, status: 'assigned', fahrerId: 11, driverName: 'Frieda Fahrer', hasDriver: true })
 assertEqual(requests, ['POST /api/v1/rides/1/self-registration?version=5', 'DELETE /api/v1/rides/1/self-registration?version=5'], 'Übernehmen und Austragen mit Stand')
+// F18: planned elsewhere or absent at that time, the driver is asked first. Only the answer to that is sent as confirmed.
+requests = []
+answer = (sentRequest) => sentRequest.includes('confirmOverlaps=true') ? new Response('{}')
+  : problem(409, { title: 'Mögliche Überschneidung', detail: 'Du bist in diesem Zeitraum bereits eingeplant.', ueberschneidungen: [{ art: 'Fahrer', hinweis: 'Du bist schon eingeplant.', fahrtId: 2, startzeit: `${day}09:00:00`, ende: `${day}10:00:00` }] })
+const askedDriver = await driverActions.toggleDriverSelfAssignment(shownRide).then(() => null, (error: unknown) => error)
+assertEqual(askedDriver instanceof RideOverlapError && [askedDriver.message, askedDriver.overlaps.length], ['Du bist in diesem Zeitraum bereits eingeplant.', 1], 'Übernehmen: Rückfrage bei Überschneidung')
+await driverActions.toggleDriverSelfAssignment(shownRide, { confirmOverlaps: true })
+assertEqual(requests, ['POST /api/v1/rides/1/self-registration?version=5', 'POST /api/v1/rides/1/self-registration?version=5&confirmOverlaps=true'], 'Übernehmen: trotzdem')
 answer = () => problem(409, { detail: 'Diese Fahrt hat schon jemand anderes übernommen.', inzwischenGeaendert: true, vonDir: false })
 const reloadsBefore = driverNow().reloads
 assertEqual([await failure(() => driverActions.toggleDriverSelfAssignment(shownRide)), driverNow().reloads - reloadsBefore], ['Diese Fahrt hat schon jemand anderes übernommen.', 1], 'schon von jemand anderem übernommen')

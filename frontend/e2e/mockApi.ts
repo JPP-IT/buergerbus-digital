@@ -615,6 +615,22 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const signUp = method === 'POST'
       const refused = refuseOutdated(target)
       if (refused) return refused
+      // F18: another own ride or an absence at that time is a question, not a refusal.
+      const overlaps = [
+        ...rides.filter(({ id, fahrerId }) => id !== target.id && fahrerId === 7)
+          .map(({ id, startzeit, geplantesEnde }) => ({ art: 'Fahrer', what: 'schon für eine andere Fahrt eingeplant', fahrtId: id as number | null, startzeit, ende: geplantesEnde })),
+        ...state.absences.filter(({ fahrerId }) => fahrerId === 7)
+          .map(({ von, bis, art }) => ({ art: 'Abwesenheit', what: `abwesend (${art})`, fahrtId: null, startzeit: von, ende: bis })),
+      ].filter(({ startzeit, ende }) => startzeit < target.geplantesEnde && ende > target.startzeit)
+      if (signUp && overlaps.length > 0 && searchParams.get('confirmOverlaps') !== 'true') {
+        return json(route, {
+          title: 'Mögliche Überschneidung',
+          detail: `Du bist in diesem Zeitraum ${overlaps[0].art === 'Fahrer' ? 'bereits eingeplant' : 'abwesend'}.`,
+          ueberschneidungen: overlaps.map(({ what, ...overlap }) => ({
+            ...overlap, hinweis: `Du bist am ${overlap.startzeit.slice(0, 10).split('-').reverse().join('.')} von ${overlap.startzeit.slice(11, 16)} bis ${overlap.ende.slice(11, 16)} Uhr ${what}.`, termin: null,
+          })),
+        }, 409)
+      }
       countChange(target, driver.username, [{ feld: 'Fahrer', alt: signUp ? null : 'Erika Beispiel', neu: signUp ? 'Erika Beispiel' : null, fahrgast: null }])
       Object.assign(target, signUp
         ? { fahrerId: 7, fahrerEingetragen: true, status: 'Zugewiesen', nurUebersicht: false }
