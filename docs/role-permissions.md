@@ -71,6 +71,7 @@ Die Tagesansicht zeigt unter „Tagesplan“ zu jeder Fahrt alles, was die Tabel
 
 - „Ohne personenbezogene Daten“ zeigt jede Fahrt so, wie Fahrer fremde Fahrten sehen (`withoutPersonalData` in `dayPlan.ts`). Wer der Übersicht im Server ein Feld ergänzt, prüft auch diese Stelle.
 - Entwürfe werden nicht gedruckt. Bei „Alle Fahrten“ steht auf dem Blatt, wie viele es gibt.
+- Die Wochenansicht nennt zu jeder Fahrt den Fahrer wie der Tagesplan (`getRideDriver` in `rideDisplayUtils.ts`): Fahrer sehen bei fremden Fahrten nur, ob jemand eingetragen ist, Gäste sehen nichts davon.
 - Ist das Fahrzeug einer Fahrt in dieser Zeit gesperrt (F19), steht im Tagesplan und auf jedem Ausdruck „Fahrzeug gesperrt“, nie der Grund.
 - Vor dem Drucken lädt die Oberfläche den Tag und die Sperrzeiten neu. Auf dem Blatt stehen Initiative, Auswahl und der Zeitpunkt des Stands.
 

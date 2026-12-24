@@ -29,14 +29,14 @@ Der Kalender lädt nur die Tage, die er zeigt. Wie viel der Server liest und ant
 
 | Aufruf | Zeitraum |
 | --- | --- |
-| `GET /api/v1/rides?from=2027-03-01&to=2027-04-11` | `from` und `to` sind Pflicht |
-| `GET /api/v1/vehicles/occupancy?from=2027-03-01&to=2027-04-11` | `from` ist Pflicht, ohne `to` kommt alles ab diesem Tag |
+| `GET /api/v1/rides?from=2027-03-01&to=2027-04-04` | `from` und `to` sind Pflicht |
+| `GET /api/v1/vehicles/occupancy?from=2027-03-01&to=2027-04-04` | `from` ist Pflicht, ohne `to` kommt alles ab diesem Tag |
 
 - `from` und `to` sind Kalendertage (`JJJJ-MM-TT`), beide gehören dazu. Der Zeitraum ist höchstens 366 Tage lang. Fehlt er, ist er zu lang oder endet er vor dem Beginn, antwortet der Server mit `400`.
 - Eine Vermietung über mehrere Tage kommt, sobald einer ihrer Tage im Zeitraum liegt. Jede andere Fahrt gehört zu dem Tag, an dem sie beginnt, auch wenn sie nach Mitternacht endet.
 - Die Belegung enthält jede Zeit, die in den Zeitraum hineinreicht, auch die einer Fahrt vom Vorabend und eine Sperrzeit.
 - Einen Aufruf ohne Zeitraum gibt es nicht. Wer Fahrten auswerten will, braucht dafür einen eigenen Endpunkt, der zählt statt alles zu laden.
-- Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`).
+- Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`). Der Monat zeigt vier bis sechs ganze Wochen, jede mit mindestens einem eigenen Tag.
 
 ## Kalenderdatei (F11)
 

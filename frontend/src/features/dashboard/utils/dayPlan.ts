@@ -4,7 +4,7 @@ import type { Fahrzeug } from '../../../types/Fahrzeug'
 import { hasBlockedVehicle } from '../../vehicles/blockedPeriods.ts'
 import { isSameDay, toDateKey } from './dateUtils.ts'
 import { getPassengerPhones, type PassengerPhone } from './passengerPhones.ts'
-import { compareRidesOnDay, formatTripTimeRange, getRideCalendarDisplayTime } from './rideDisplayUtils.ts'
+import { compareRidesOnDay, formatTripTimeRange, getRideCalendarDisplayTime, getRideDriver, REGISTERED } from './rideDisplayUtils.ts'
 import { formatTimeLabels, getPassengerTimeLabels, getReturnTripSummary, RIDE_TIME_LABELS } from './rideTimeLabels.ts'
 import { dateOfTimestamp, isOnFollowingDay, isTimeValue } from './rideTimes.ts'
 import { getRentalEndTime, getRentalStartTime } from './timeUtils.ts'
@@ -59,9 +59,6 @@ const RIDE_TYPE_LABELS: Record<RideType, string> = {
   theme: 'Themenfahrt',
   rental: 'Vermietung',
 }
-
-// There is one, but which one is not known here.
-const REGISTERED = 'eingetragen'
 
 const shortDate = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
@@ -138,7 +135,7 @@ export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], blocke
       timeNote: describeTime(ride),
       vehicle: vehicle ? `${vehicle.bezeichnung} (${vehicle.kennzeichen})` : ride.fahrzeugId === null ? 'Kein Fahrzeug' : REGISTERED,
       isVehicleBlocked: hasBlockedVehicle(blockedPeriods, ride),
-      driver: ride.driverName || (ride.hasDriver ? REGISTERED : isRental ? '' : 'noch keiner'),
+      driver: getRideDriver(ride),
       isWithoutDriver: !ride.hasDriver && !isRental,
       tour: ride.tour?.trim() ?? '',
       seats: describeSeats(ride),
