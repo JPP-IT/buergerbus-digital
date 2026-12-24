@@ -74,7 +74,6 @@ public static partial class FahrtenEndpoints
             int fahrtId,
             AppDbContext db,
             HttpContext httpContext,
-            TripEmailNotificationService tripEmailService,
             AuditService audit,
             string? version) =>
         {
@@ -181,14 +180,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "DriverSelfRegistered", userId, [(fahrt, before)], _ => new { driverId = fahrer.Id });
             await db.Database.CommitTransactionAsync();
 
-            try
-            {
-                await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
-            }
-            catch (Exception exception)
-            {
-                LogFailedMail(httpContext, exception, $"Fahrt {fahrt.Id}");
-            }
+            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true, isSelfRegistration: true);
 
             return Results.Ok(new
             {

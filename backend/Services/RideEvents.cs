@@ -23,17 +23,24 @@ public sealed record RideFacts(
 
 /// <param name="DriverId">The driver who is told. Without one it is the disposition of the initiative.</param>
 /// <param name="Text">What has changed, or why the ride needs a driver again.</param>
-public sealed record RideEvent(string Type, RideFacts Ride, int? DriverId, string Text = "");
+/// <param name="Before">The ride as its driver knew it, unless it is new for them.</param>
+/// <param name="Further">The part of the text that <see cref="RideFacts"/> does not know, such as another passenger.</param>
+public sealed record RideEvent(string Type, RideFacts Ride, int? DriverId, string Text = "", RideFacts? Before = null, string Further = "");
 
 /// <summary>Which change of a ride is worth a message, and to whom (F12.2).</summary>
 public static class RideEvents
 {
     public const string DriverAssigned = "TripDriverAssigned";
+    public const string SelfRegistered = "TripSelfRegistered";
     public const string Updated = "TripUpdated";
     public const string ChangedAtShortNotice = "TripChangedShortNotice";
     public const string Cancelled = "TripCancelled";
     public const string DriverRemoved = "TripDriverRemoved";
     public const string Reopened = "TripReopened";
+
+    // Why a ride needs a driver again.
+    public const string DriverTakenOut = "Der bisherige Fahrer wurde ausgetragen.";
+    public const string DriverBlocked = "Der eingetragene Fahrer ist nicht mehr als Fahrer aktiv, steht aber noch in der Planung.";
 
     /// <summary>Two days always include the whole of tomorrow, however early it is today.</summary>
     public static readonly TimeSpan ShortNotice = TimeSpan.FromHours(48);
@@ -58,9 +65,9 @@ public static class RideEvents
             var changes = ChangesOf(before!, after!);
             var isShort = same != actingDriverId && (IsAtShortNotice(before!, now) || IsAtShortNotice(after!, now));
             if (isShort && changes.Count + furtherChanges.Count > 0)
-                yield return new RideEvent(ChangedAtShortNotice, after!, same, string.Join("\n", changes.Concat(furtherChanges)));
+                yield return new RideEvent(ChangedAtShortNotice, after!, same, string.Join("\n", changes.Concat(furtherChanges)), before, string.Join("\n", furtherChanges));
             else if (changes.Count > 0)
-                yield return new RideEvent(Updated, after!, same, string.Join("\n", changes));
+                yield return new RideEvent(Updated, after!, same, string.Join("\n", changes), before);
         }
 
         if (former is not int gone || current == gone)
@@ -69,11 +76,117 @@ public static class RideEvents
         // The former driver knows the ride as it was before. One that is over needs nobody any more.
         var goesOn = after?.Phase is RidePhase.Planned or RidePhase.Completed;
         if (before!.IsAhead(now) && gone != actingDriverId)
-            yield return new RideEvent(goesOn ? DriverRemoved : Cancelled, before, gone);
+            yield return new RideEvent(goesOn ? DriverRemoved : Cancelled, before, gone, Before: before);
 
         if (goesOn && current is null && after!.NeedsADriver(now))
             yield return new RideEvent(Reopened, after, null, reason);
     }
+
+    /// <summary>
+    /// What is left to say to one person about one ride, after its events have waited for a while (F12.6). Several of them
+    /// become one, and what has been undone meanwhile is no news any more.
+    /// </summary>
+    /// <param name="waiting">In the order in which they came about.</param>
+    /// <param name="current">The ride as it is now, or nothing if it is deleted.</param>
+    /// <param name="hasActiveDriver">Whether the driver who is entered now can drive it.</param>
+    public static IEnumerable<RideEvent> Settle(IReadOnlyList<RideEvent> waiting, RideFacts? current, bool hasActiveDriver, DateTime now)
+    {
+        // Somebody can both drive and plan.
+        if (waiting.LastOrDefault(item => item.Type == Reopened) is { } open && current?.NeedsADriver(now) == true && !hasActiveDriver)
+            yield return open with { Ride = current, Text = current.DriverId is not null ? DriverBlocked : open.Text == DriverBlocked ? DriverTakenOut : open.Text };
+
+        var own = waiting.Where(item => item.Type != Reopened).ToList();
+        if (own.Count == 0)
+            yield break;
+
+        var driver = own[0].DriverId;
+        // Each ride they were taken out of, as they knew it.
+        var lost = new List<RideFacts>();
+        RideEvent? entered = null;
+        var known = own[0].Before;
+        var changed = new List<RideEvent>();
+        RideEvent? last = null;
+        foreach (var item in own)
+        {
+            switch (item.Type)
+            {
+                case DriverAssigned or SelfRegistered:
+                    if (last is not null && !IsTakenOut(last))
+                        LeaveWithoutAMessage(last);
+                    // Whoever has entered themselves has seen the ride as it was then.
+                    (entered, known, changed) = (item, item.Type == SelfRegistered ? item.Ride : null, []);
+                    break;
+                case Cancelled or DriverRemoved:
+                    // One that was over before it was put on a new date is nothing they still expect.
+                    lost.Add(known?.IsAhead(now) == true ? known : item.Ride);
+                    (entered, known, changed) = (null, null, []);
+                    break;
+                default:
+                    // After being taken out they were entered again without a message about it, because it is deselected.
+                    if (entered is null)
+                        known ??= item.Before;
+                    changed.Add(item);
+                    break;
+            }
+
+            last = item;
+        }
+
+        if (current is null || current.DriverWhoKnows != driver)
+        {
+            if (!IsTakenOut(last!))
+                LeaveWithoutAMessage(last!);
+            var goesOn = current?.Phase is RidePhase.Planned or RidePhase.Completed;
+            foreach (var ride in lost.DistinctBy(ride => ride.Start))
+                yield return new RideEvent(goesOn ? DriverRemoved : Cancelled, ride, driver, Before: ride);
+            yield break;
+        }
+
+        // Also entered again without a message. If the time is still the same, it is the ride they know, with a change at most.
+        if (IsTakenOut(last!) && lost[^1].Start == current.Start)
+            (known, changed) = (lost[^1], [last!]);
+
+        // They are in it again, but on another day or at another time. The old one is still in their calendar.
+        foreach (var ride in lost.Where(ride => ride.Start != current.Start && ride.Start != known?.Start).DistinctBy(ride => ride.Start))
+            yield return new RideEvent(DriverRemoved, ride, driver, Before: ride);
+
+        // Also if they were in it before: they may have seen meanwhile that they were not.
+        if (entered is not null)
+            yield return entered with { Ride = current };
+
+        // Whoever was assigned gets the ride as it is now, and that is all.
+        if (known is null || changed.Count == 0)
+            yield break;
+
+        // A ride is completed by checking off its passengers, which is never told.
+        var isStatusNews = changed.Any(item => item.Before?.Status != item.Ride.Status);
+        var changes = ChangesOf(known, isStatusNews ? current : current with { Status = known.Status });
+        var further = changed.Where(item => item.Further.Length > 0).Select(item => item.Further).ToList();
+        if (changes.Count + further.Count > 0)
+            yield return new RideEvent(changed.Any(item => item.Type == ChangedAtShortNotice) ? ChangedAtShortNotice : Updated,
+                current, driver, string.Join("\n", changes.Concat(further)), known, string.Join("\n", further));
+
+        static bool IsTakenOut(RideEvent item) => item.Type is Cancelled or DriverRemoved;
+
+        // The last message says that they are in the ride, and then they are not. Nobody is told about a ride that is over. If
+        // it was only put on a wrong date, its driver still expects the old one. Otherwise they have left it themselves.
+        void LeaveWithoutAMessage(RideEvent lastOne)
+        {
+            var expected = known ?? entered!.Ride;
+            if (expected.IsAhead(now) && !lastOne.Ride.IsAhead(now))
+                lost.Add(expected);
+            else
+                lost.RemoveAll(ride => ride.Start == expected.Start || ride.Start == lastOne.Ride.Start);
+        }
+    }
+
+    /// <summary>The events that fit into one mail: some mails state one time or one destination, so their rides have to agree in it.</summary>
+    public static IEnumerable<IReadOnlyList<RideEvent>> GroupsOf(IEnumerable<RideEvent> events)
+        => events
+            .GroupBy(item => (item.Type, item.DriverId, item.Ride.InitiativeId, item.Text,
+                Time: item.Type is DriverAssigned or SelfRegistered or Updated or ChangedAtShortNotice ? item.Ride.Start.ToString("HH:mm") : "",
+                Destination: item.Type is DriverAssigned or SelfRegistered or Updated ? item.Ride.Destination : ""))
+            .Select(group => group.OrderBy(item => item.Ride.Start).ToList());
 
     public static bool IsAtShortNotice(RideFacts ride, DateTime now)
         => ride.IsAhead(now) && BeginsSoon(ride.Start, now);

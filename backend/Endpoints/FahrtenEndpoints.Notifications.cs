@@ -10,23 +10,23 @@ namespace BuergerbusAPI.Endpoints;
 // to change a ride leads to the same mails. All of this runs after the commit: a mail that fails never undoes a change.
 public static partial class FahrtenEndpoints
 {
-    private const string DriverTakenOut = "Der bisherige Fahrer wurde ausgetragen.";
     private const string DriverLeft = "Der bisherige Fahrer hat sich abgemeldet.";
     internal const string DriverDeleted = "Das Konto des bisherigen Fahrers wurde gelöscht.";
-    internal const string DriverBlocked = "Der eingetragene Fahrer ist nicht mehr als Fahrer aktiv, steht aber noch in der Planung.";
 
     /// <summary>A stored change of a ride. Without a state before it is new, without one after it is deleted.</summary>
     internal sealed record StoredChange(int RideId, RideState? Before, RideState? After);
 
-    private static Task TellAboutAsync(HttpContext httpContext, Fahrten ride, RideState? before, string reason = DriverTakenOut, bool alsoIfOver = false)
-        => TellAboutAsync(httpContext, [new StoredChange(ride.Id, before, StateOf(ride))], reason, alsoIfOver);
+    private static Task TellAboutAsync(
+        HttpContext httpContext, Fahrten ride, RideState? before, string reason = RideEvents.DriverTakenOut, bool alsoIfOver = false, bool isSelfRegistration = false)
+        => TellAboutAsync(httpContext, [new StoredChange(ride.Id, before, StateOf(ride))], reason, alsoIfOver, isSelfRegistration);
 
     /// <param name="alsoIfOver">
     /// Entering or changing a past ride in the form has always sent its mail. Everything else is only told about rides that
     /// were or are still ahead: a vehicle that is deleted can have years of rides.
     /// </param>
+    /// <param name="isSelfRegistration">The new driver has entered themselves. They get a confirmation.</param>
     internal static async Task TellAboutAsync(
-        HttpContext httpContext, IReadOnlyCollection<StoredChange> changes, string reason = DriverTakenOut, bool alsoIfOver = false)
+        HttpContext httpContext, IReadOnlyCollection<StoredChange> changes, string reason = RideEvents.DriverTakenOut, bool alsoIfOver = false, bool isSelfRegistration = false)
     {
         // Without a driver before and after there is nobody to tell.
         var concerned = changes.Where(change => change.Before?.Fahrt.FahrerId is not null || change.After?.Fahrt.FahrerId is not null).ToList();
@@ -45,7 +45,7 @@ public static partial class FahrtenEndpoints
                 return alsoIfOver || before?.IsAhead(now) == true || after?.IsAhead(now) == true
                     ? RideEvents.Between(before, after, FurtherChangesOf(change), now, actingDriverId, reason)
                     : [];
-            })];
+            }).Select(item => isSelfRegistration && item.Type == RideEvents.DriverAssigned ? item with { Type = RideEvents.SelfRegistered } : item)];
         }, isAboutAnAccount: reason == DriverDeleted);
     }
 
@@ -58,14 +58,15 @@ public static partial class FahrtenEndpoints
             var now = RideTimes.LocalNow();
             // A ride can last past midnight. RideFacts knows the exact end.
             var yesterday = now.Date.AddDays(-1);
-            var rides = await db.Fahrten.AcrossInitiatives().AsNoTracking()
-                .Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
-                .Where(ride => ride.FahrerId == driverId && (ride.DatumBis ?? ride.Datum) >= yesterday)
-                .ToListAsync();
-            return [.. rides.Select(ride => MessageFactsOf(ride.Id, StateOf(ride), defaultDuration))
-                .Where(ride => ride.NeedsADriver(now))
-                .Select(ride => new RideEvent(RideEvents.Reopened, ride, null, DriverBlocked))];
+            var rides = await CurrentFactsAsync(db.Fahrten.AcrossInitiatives()
+                .Where(ride => ride.FahrerId == driverId && (ride.DatumBis ?? ride.Datum) >= yesterday), defaultDuration);
+            return [.. rides.Where(ride => ride.NeedsADriver(now)).Select(ride => new RideEvent(RideEvents.Reopened, ride, null, RideEvents.DriverBlocked))];
         }, isAboutAnAccount: true);
+
+    /// <summary>The rides as they are stored now.</summary>
+    internal static async Task<List<RideFacts>> CurrentFactsAsync(IQueryable<Fahrten> rides, int defaultDuration, CancellationToken ct = default)
+        => [.. (await rides.AsNoTracking().Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken).ToListAsync(ct))
+            .Select(ride => MessageFactsOf(ride.Id, StateOf(ride), defaultDuration))];
 
     /// <summary>With services of its own: what the request has loaded or failed to save has nothing to do with the mails.</summary>
     /// <param name="isAboutAnAccount">Whoever changes an account does not see which rides that concerns, so they are told too.</param>

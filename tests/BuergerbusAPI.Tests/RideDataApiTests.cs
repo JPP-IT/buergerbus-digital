@@ -165,19 +165,15 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
         var (driver, email) = await DriverAsync();
         var request = Request(NextStart(), Passenger("Anna"));
         request = request with { Fahrt = request.Fahrt with { FahrerId = driver } };
-        await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("CREATE TRIGGER TestRefusesMail BEFORE INSERT ON EmailOutbox FOR EACH ROW SIGNAL SQLSTATE '45000'"));
-        try
+        await api.WithoutNewsAsync(async () =>
         {
             using var created = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", request);
             var ride = await ReadAnswerAsync(created);
             var changed = Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Zielort = "Klinik" } };
             Assert.Equal("Klinik", (await SaveAsync(changed, ride.Id)).Zielort);
             Assert.Empty(await MailsAsync(email));
-        }
-        finally
-        {
-            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER TestRefusesMail"));
-        }
+            return true;
+        });
     }
 
     // A theme ride goes back to being one when its driver leaves.

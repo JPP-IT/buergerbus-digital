@@ -422,8 +422,9 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         using var admin = await api.LoginAsync(email, SeededApiFixture.Password);
         var day = DateTime.Today.AddDays(90);
 
+        // To the disposition it is only stored for later, to the guest it is a mail right away.
         Assert.Equal([expected], await DuringAsync(
-            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM EmailOutbox FOR UPDATE"),
+            db => db.Database.ExecuteSqlRawAsync(what == "ask" ? "SELECT Id FROM WaitingNews FOR UPDATE" : "SELECT Id FROM EmailOutbox FOR UPDATE"),
             _ =>
             [
                 what switch

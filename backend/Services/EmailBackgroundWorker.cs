@@ -32,6 +32,10 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // The mails that are already prepared do not depend on it.
+        try { await scope.ServiceProvider.GetRequiredService<MailBundleService>().SendDueAsync(DateTime.UtcNow, ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "Die vorgemerkten Meldungen konnten nicht gelesen werden."); }
+
         var settings = await scope.ServiceProvider.GetRequiredService<SystemSettingsService>().GetAsync(ct);
         var now = DateTime.UtcNow;
         while (recentAttempts.TryPeek(out var oldest) && oldest <= now - LimitPeriod) recentAttempts.Dequeue();

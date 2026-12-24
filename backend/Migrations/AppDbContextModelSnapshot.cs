@@ -1299,6 +1299,45 @@ namespace BuergerbusAPI.Migrations
                     b.ToTable("Teilstrecken");
                 });
 
+            modelBuilder.Entity("BuergerbusAPI.Models.WaitingNews", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("EventJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<int>("InitiativeId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsUrgent")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int?>("RentalRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RideId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ToldTo")
+                        .HasColumnType("longtext");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("WaitingNews", (string)null);
+                });
+
             modelBuilder.Entity("BuergerbusAPI.Models.Wartungen", b =>
                 {
                     b.Property<int>("Id")
@@ -1669,6 +1708,14 @@ namespace BuergerbusAPI.Migrations
                     b.Navigation("Fahrt");
 
                     b.Navigation("FahrtTeilnehmer");
+                });
+
+            modelBuilder.Entity("BuergerbusAPI.Models.WaitingNews", b =>
+                {
+                    b.HasOne("BuergerbusAPI.Models.Benutzer", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("BuergerbusAPI.Models.Wartungen", b =>

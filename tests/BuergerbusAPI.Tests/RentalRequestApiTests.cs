@@ -547,9 +547,10 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         var (guest, _) = await GuestAsync();
         var vehicle = await AddVehicleAsync();
 
-        var asked = await api.WithoutLogEntryAsync("EMAIL_QUEUED", () => AskAsync(guest, RequestFor(vehicle)));
+        var asked = await api.WithoutNewsAsync(() => AskAsync(guest, RequestFor(vehicle) with { Personenzahl = 76 }));
 
         Assert.Equal(asked.Id, Assert.Single(await MineAsync(guest)).Id);
+        Assert.Empty(await RecipientsAsync("Personen: 76"));
     }
 
     [MariaDbFact]

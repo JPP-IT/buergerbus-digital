@@ -37,7 +37,7 @@ public sealed class SeededApiFixture : IAsyncLifetime
             return;
 
         connectionString = TestDatabase.CreateIsolatedConnectionString();
-        host = new ApiTestHost(connectionString: connectionString);
+        host = new ApiTestHost(connectionString: connectionString) { SendsNewsAtOnce = true };
         // Starting the host applies all migrations and the application's own base seed.
         _ = host.Server;
         started = true;
@@ -193,6 +193,10 @@ public sealed class SeededApiFixture : IAsyncLifetime
     // The database refuses only the mail to this address.
     internal Task<T> WithoutMailToAsync<T>(string recipient, Func<Task<T>> run)
         => WithRefusedInsertAsync("EmailOutbox", $"NEW.Recipient = '{recipient}'", run);
+
+    // Nothing that happens can be told to anybody (F12.6).
+    internal Task<T> WithoutNewsAsync<T>(Func<Task<T>> run)
+        => WithRefusedInsertAsync("WaitingNews", "TRUE", run);
 
     private async Task<T> WithRefusedInsertAsync<T>(string table, string condition, Func<Task<T>> run)
     {

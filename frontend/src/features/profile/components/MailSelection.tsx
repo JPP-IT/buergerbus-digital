@@ -71,7 +71,7 @@ export function MailSelection() {
       <h2 id="mail-selection-title" className="text-lg font-bold text-slate-800">E-Mails</h2>
       <p className="mt-1 text-sm text-slate-500">
         Wähle, welche E-Mails du bekommst. Jede Auswahl wird sofort gespeichert. Einladungen, Links für ein neues Passwort und
-        Rundmails kommen immer.
+        Rundmails kommen immer. Von den E-Mails hier kommt gesammelt, was nicht dringend ist, höchstens einmal je Stunde.
       </p>
 
       {kinds ? (

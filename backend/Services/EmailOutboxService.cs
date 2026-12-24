@@ -5,8 +5,20 @@ using System.Text.Json;
 
 namespace BuergerbusAPI.Services;
 
-public sealed class EmailOutboxService(AppDbContext db, AuditService audit)
+public sealed class EmailOutboxService(AppDbContext db, AuditService audit, IHttpContextAccessor httpContextAccessor)
 {
+    /// <summary>A mail to one account, which also appears among the messages of the administration.</summary>
+    public async Task EnqueueAsync(string mailType, RenderedEmail mail, Benutzer user, int? initiativeId, bool isUrgent, CancellationToken ct = default)
+    {
+        var creatorId = httpContextAccessor.HttpContext is { } context ? AuthUtils.GetUserId(context.User) ?? 0 : 0;
+        var notification = new Notification { Id = Guid.NewGuid(), Type = mailType, Subject = mail.Subject, Message = mail.PlainText, CreatedByUserId = creatorId, CreatedAt = DateTime.UtcNow, Status = "Pending", RecipientGroup = "SingleUser" };
+        var recipient = new NotificationRecipient { Id = Guid.NewGuid(), NotificationId = notification.Id, UserId = user.Id, Email = user.Email, DisplayName = user.Nutzername, Status = "Pending", CreatedAt = DateTime.UtcNow };
+        notification.Recipients.Add(recipient);
+        db.Notifications.Add(notification);
+        await db.SaveChangesAsync(ct);
+        await EnqueueAsync(mailType, user.Email, user.Nutzername, mail.Subject, mail.Html, isUrgent, notification.Id, recipient.Id, initiativeId, ct);
+    }
+
     public async Task<EmailOutbox> EnqueueAsync(string emailType, string recipient, string? recipientName, string subject, string htmlBody, bool isUrgent, Guid? notificationId = null, Guid? notificationRecipientId = null, int? initiativeId = null, CancellationToken ct = default)
     {
         // Somebody who gets two mails about the same ride believes the later one, so the older mails to them leave first. The

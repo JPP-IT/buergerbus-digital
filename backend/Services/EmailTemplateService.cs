@@ -17,11 +17,16 @@ public sealed record PasswordResetTemplateContext(string UserName, string ResetL
 public sealed record RentalRequestReceivedTemplateContext(string RecipientName, string VehicleName, string RentalPeriod, string PersonCount, string InitiativeName);
 public sealed record RentalRequestDecisionTemplateContext(string RecipientName, string VehicleName, string RentalPeriod, string InitiativeName, string DecisionMessage);
 public sealed record RentalRequestCancelledTemplateContext(string RecipientName, string VehicleName, string RentalPeriod, string InitiativeName);
+/// <param name="Messages">The parts, see <see cref="EmailTemplateService.RenderPartAsync"/>.</param>
+public sealed record NewsBundleTemplateContext(string RecipientName, string MessageCount, string Messages);
 public sealed record RenderedEmail(string Subject, string Html, string PlainText);
 public sealed record EmailTemplateDefinition(string Type, string DisplayName, string Description, string[] AllowedPlaceholders, string[] RequiredPlaceholders, EmailTemplateDto DefaultTemplate);
 
 public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateService> logger)
 {
+    /// <summary>Several messages that are not urgent in one mail, see <see cref="MailBundleService"/>.</summary>
+    public const string NewsBundle = "NewsBundle";
+
     public static readonly IReadOnlyList<EmailTemplateDefinition> Definitions =
     [
         Definition("TripDriverAssigned", "Fahrerzuweisung", "Wird bei einer neuen Fahrerzuweisung versendet.", ["DriverName", "RideDate", "RideTime", "Destination", "InitiativeName"], [], "Neue Fahrt am {{RideDate}}", "Neue Fahrt zugewiesen", "Hallo {{DriverName}},", "du bist als Fahrer eingetragen.\n\nDatum: {{RideDate}}\nUhrzeit: {{RideTime}}\nZiel: {{Destination}}", "Details findest du nach dem Login."),
@@ -35,6 +40,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         Definition("RentalRequestAccepted", "Mietanfrage angenommen", "Teilt dem Gast mit, dass seine Mietanfrage angenommen wurde.", ["RecipientName", "VehicleName", "RentalPeriod", "InitiativeName", "DecisionMessage"], ["DecisionMessage"], "Deine Mietanfrage wurde angenommen", "Mietanfrage angenommen", "Hallo {{RecipientName}},", "deine Mietanfrage wurde angenommen.\n\nFahrzeug: {{VehicleName}}\nZeitraum: {{RentalPeriod}}\n\n{{DecisionMessage}}", "Deine Mietanfragen findest du nach dem Login unter „Meine Mietanfragen“."),
         Definition("RentalRequestRejected", "Mietanfrage abgelehnt", "Teilt dem Gast mit, dass seine Mietanfrage abgelehnt wurde.", ["RecipientName", "VehicleName", "RentalPeriod", "InitiativeName", "DecisionMessage"], ["DecisionMessage"], "Deine Mietanfrage wurde abgelehnt", "Mietanfrage abgelehnt", "Hallo {{RecipientName}},", "deine Mietanfrage wurde leider abgelehnt.\n\nFahrzeug: {{VehicleName}}\nZeitraum: {{RentalPeriod}}\n\n{{DecisionMessage}}", "Du kannst jederzeit eine neue Anfrage für andere Tage stellen."),
         Definition("RentalRequestCancelled", "Vermietung entfallen", "Teilt dem Gast mit, dass seine schon angenommene Vermietung nicht mehr stattfindet.", ["RecipientName", "VehicleName", "RentalPeriod", "InitiativeName"], ["RentalPeriod"], "Deine Vermietung findet nicht statt", "Vermietung entfallen", "Hallo {{RecipientName}},", "deine Mietanfrage war angenommen, die Vermietung findet aber leider nicht mehr statt.\n\nFahrzeug: {{VehicleName}}\nZeitraum: {{RentalPeriod}}", "Bei Fragen wende dich bitte an deine Bürgerbus-Initiative. Für andere Tage kannst du jederzeit eine neue Anfrage stellen."),
+        Definition(NewsBundle, "Sammelmail", "Fasst mehrere Meldungen, die nicht dringend sind, in einer E-Mail zusammen. Überschrift und Text jeder Meldung kommen aus ihrer eigenen Vorlage.", ["RecipientName", "MessageCount", "Messages"], ["Messages"], "{{MessageCount}} Neuigkeiten vom Bürgerbus", "Neuigkeiten für dich", "Hallo {{RecipientName}},", "das ist in der letzten Zeit passiert.\n\n{{Messages}}", "Details findest du nach dem Login."),
         Definition("UserCreated", "Account-Einladung", "Enthält den Link zur Kontoaktivierung.", ["UserName", "ResetLink", "ExpirationDays"], ["ResetLink", "ExpirationDays"], "Dein Bürgerbus-Account wurde erstellt", "Willkommen", "Hallo {{UserName}},", "für dich wurde ein Benutzerkonto erstellt. Bitte setze innerhalb von {{ExpirationDays}} Tagen dein Passwort über diesen Link: {{ResetLink}}", "Bewahre den Link sicher auf und teile ihn nicht mit anderen."),
         Definition("PasswordReset", "Passwort zurücksetzen", "Enthält den zeitlich begrenzten Reset-Link.", ["UserName", "ResetLink", "ExpirationMinutes", "InitiativeName", "SupportContact"], ["ResetLink", "ExpirationMinutes"], "Passwort zurücksetzen", "Passwort zurücksetzen", "Hallo {{UserName}},", "du hast eine Zurücksetzung deines Passworts angefordert. Verwende dafür innerhalb von {{ExpirationMinutes}} Minuten diesen Link: {{ResetLink}}", "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren.")
     ];
@@ -64,10 +70,39 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         }
     }
 
+    /// <summary>One message within a bundle: only its heading and its text. Everything around them is said once for all.</summary>
+    /// <param name="initiativeName">For the heading, if the messages are about several initiatives.</param>
+    public async Task<string> RenderPartAsync(string type, object context, string? initiativeName, CancellationToken ct = default)
+    {
+        var (template, values) = (await GetAsync(type, ct), Values(context));
+        // The administration can have written the date or the change somewhere else than into the main text, also into the
+        // subject. Then that belongs here too. A list of the rides has their dates.
+        var texts = new List<string> { template.Body };
+        bool SaysMore(string text) => PlaceholdersIn(text).Except(PlaceholdersIn([template.Heading, .. texts]))
+            .Except(["RecipientName", "DriverName", "InitiativeName"]).Any(name => name != "RideDate" || !texts.Exists(item => PlaceholdersIn(item).Contains("RideList")));
+        if (SaysMore(template.Intro))
+            texts.Insert(0, template.Intro);
+        if (SaysMore(template.Closing))
+            texts.Add(template.Closing);
+        if (SaysMore(template.Subject))
+            texts.Insert(0, template.Subject);
+        // Or into the signature.
+        if (GetDefinition(type).RequiredPlaceholders.Except(PlaceholdersIn([template.Heading, .. texts])).Any())
+            texts.Add(Default(type).Body);
+
+        // In its own mail the text goes on after the greeting.
+        var body = Replace(string.Join("\n\n", texts), values);
+        return $"{PartMark}{Replace(template.Heading, values)}{(initiativeName is null ? "" : $" ({initiativeName})")}\n{char.ToUpper(body[0])}{body[1..]}";
+    }
+
+    public static HashSet<string> PlaceholdersIn(params string[] texts)
+        => [.. Regex.Matches(string.Join(" ", texts), Placeholder).Select(match => match.Groups[1].Value)];
+
     public static EmailTemplateDto Default(string type) => GetDefinition(type).DefaultTemplate;
 
     public static object SampleContext(string type) => type switch
     {
+        NewsBundle => new NewsBundleTemplateContext("Max Mustermann", "2", "▸ Fahrt abgesagt\nDu warst als Fahrer eingetragen. Abgesagt wurde:\n\n17.07.2026, 13:30 Uhr\n\n▸ Neue Fahrt zugewiesen\nDu bist als Fahrer eingetragen.\n\nDatum: 24.07.2026\nUhrzeit: 13:30\nZiel: Musterstadt"),
         "TripDriverAssigned" => new DriverAssignmentTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),
         "TripUpdated" => new TripUpdatedTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt", "Datum: 16.07.2026 → 17.07.2026\nStartzeit: 12:30 → 13:30"),
         "TripChangedShortNotice" => new TripChangedShortNoticeTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Bürgerbus Musterstadt", "Startzeit: 12:30 → 13:30\n1 Fahrgast ist dazugekommen"),
@@ -85,15 +120,25 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
     private static EmailTemplateDefinition Definition(string type, string displayName, string description, string[] allowed, string[] required, string subject, string heading, string intro, string body, string closing) =>
         new(type, displayName, description, allowed, required, new EmailTemplateDto(0, type, subject, heading, intro, body, closing, "Ihr Bürgerbus-Team", "Diese Nachricht wurde automatisch erstellt.", DateTime.MinValue));
 
+    private const string Placeholder = @"\{\{\s*([^} ]+)\s*\}\}";
+
+    // Stands before the heading of each message in a bundle.
+    private const string PartMark = "▸ ";
+
+    private static string Replace(string value, Dictionary<string, string> values)
+        => Regex.Replace(value, Placeholder, match => values.TryGetValue(match.Groups[1].Value, out var replacement) ? replacement : match.Value);
+
     private static RenderedEmail Render(EmailTemplateDto template, Dictionary<string, string> values)
     {
-        string Replace(string value) => Regex.Replace(value, @"\{\{\s*([^} ]+)\s*\}\}", match => values.TryGetValue(match.Groups[1].Value, out var replacement) ? replacement : match.Value);
+        string Replace(string value) => EmailTemplateService.Replace(value, values);
         var subject = Replace(template.Subject);
         var text = string.Join("\n\n", new[] { Replace(template.Heading), Replace(template.Intro), Replace(template.Body), Replace(template.Closing), Replace(template.Signature), Replace(template.Footer) }.Where(value => !string.IsNullOrWhiteSpace(value)));
         var link = values.TryGetValue("ResetLink", out var resetLink) ? WebUtility.HtmlEncode(resetLink) : null;
         string Paragraph(string value)
         {
             var content = WebUtility.HtmlEncode(Replace(value)).Replace("\n", "<br />");
+            if (values.ContainsKey("Messages"))
+                content = Regex.Replace(content, $"(?<=^|<br />){PartMark}.*?(?=<br />|$)", "<strong>$0</strong>");
             // The full address stays visible, so the plain-text part keeps it and it can be copied.
             return $"<p>{(link is null ? content : content.Replace(link, $"<a href='{link}'>{link}</a>"))}</p>";
         }
@@ -103,6 +148,7 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
 
     private static Dictionary<string, string> Values(object context) => context switch
     {
+        NewsBundleTemplateContext item => new() { ["RecipientName"] = item.RecipientName, ["MessageCount"] = item.MessageCount, ["Messages"] = item.Messages },
         DriverAssignmentTemplateContext item => new() { ["DriverName"] = item.DriverName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName },
         SelfRegistrationTemplateContext item => new() { ["DriverName"] = item.DriverName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName },
         TripUpdatedTemplateContext item => new() { ["RecipientName"] = item.RecipientName, ["RideDate"] = item.RideDate, ["RideTime"] = item.RideTime, ["Destination"] = item.Destination, ["InitiativeName"] = item.InitiativeName, ["ChangedFieldsSummary"] = item.ChangedFieldsSummary },

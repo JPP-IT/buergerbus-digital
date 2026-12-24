@@ -98,7 +98,7 @@ public static partial class FahrtenEndpoints
             var added = await ToRentalRequestDtoAsync(db, rentalRequest.Id, forPlanning: false);
             await transaction.CommitAsync();
 
-            await SendQuietlyAsync(loggers, rentalRequest, () => mails.SendRentalRequestReceivedEmailsAsync(rentalRequest, VehicleName(vehicle)));
+            await SendQuietlyAsync(loggers, rentalRequest, () => mails.SendRentalRequestReceivedEmailsAsync(rentalRequest));
 
             return Results.Ok(added);
         })

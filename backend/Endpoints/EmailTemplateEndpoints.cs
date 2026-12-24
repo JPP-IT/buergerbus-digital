@@ -88,9 +88,11 @@ public static class EmailTemplateEndpoints
     {
         error = string.Empty;
         if (new[] { item.Subject, item.Heading, item.Intro, item.Body, item.Signature, item.Footer }.Any(string.IsNullOrWhiteSpace)) { error = "Pflichtfelder dürfen nicht leer sein."; return false; }
-        var placeholders = Regex.Matches(string.Join(" ", item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer), @"\{\{\s*([^} ]+)\s*\}\}").Select(match => match.Groups[1].Value).ToHashSet();
+        var placeholders = EmailTemplateService.PlaceholdersIn(item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer);
         if (placeholders.Any(name => !definition.AllowedPlaceholders.Contains(name))) { error = "Unbekannter Platzhalter."; return false; }
         if (definition.RequiredPlaceholders.Any(name => !placeholders.Contains(name))) { error = $"Erforderlicher Platzhalter fehlt: {string.Join(", ", definition.RequiredPlaceholders.Where(name => !placeholders.Contains(name)).Select(name => $"{{{{{name}}}}}"))}."; return false; }
+        // Anywhere else the messages would be cut off or missing.
+        if (definition.Type == EmailTemplateService.NewsBundle && !EmailTemplateService.PlaceholdersIn(item.Body).Contains("Messages")) { error = "{{Messages}} muss im Haupttext stehen."; return false; }
         return true;
     }
 

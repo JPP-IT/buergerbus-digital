@@ -17,7 +17,7 @@ public static class MailSelection
     public static readonly IReadOnlyList<MailKind> Kinds =
     [
         new(Mailarten.NeueFahrten, Drivers, [RideEvents.DriverAssigned]),
-        new(Mailarten.EigeneAnmeldungen, Drivers, ["TripSelfRegistered"]),
+        new(Mailarten.EigeneAnmeldungen, Drivers, [RideEvents.SelfRegistered]),
         new(Mailarten.Aenderungen, Drivers, [RideEvents.Updated]),
         new(Mailarten.KurzfristigeAenderungen, Drivers, [RideEvents.ChangedAtShortNotice]),
         new(Mailarten.Absagen, Drivers, [RideEvents.Cancelled, RideEvents.DriverRemoved]),
@@ -27,12 +27,15 @@ public static class MailSelection
 
     /// <summary>Mails that the administration has switched off for everybody are not offered either.</summary>
     public static IEnumerable<MailKind> OfferedTo(IReadOnlyCollection<string> roles, SystemSettings settings)
-        => Kinds.Where(kind => kind.Roles.Any(role => roles.Contains(role, StringComparer.OrdinalIgnoreCase)) && kind.Art switch
-        {
-            Mailarten.NeueFahrten => settings.EnableDriverAssignmentEmails,
-            Mailarten.EigeneAnmeldungen => settings.EnableSelfRegistrationEmails,
-            _ => true
-        });
+        => Kinds.Where(kind => kind.Roles.Any(role => roles.Contains(role, StringComparer.OrdinalIgnoreCase)) && kind.MailTypes.Any(type => IsSwitchedOn(settings, type)));
+
+    /// <summary>The settings of the administration come before the choice of anybody.</summary>
+    public static bool IsSwitchedOn(SystemSettings settings, string mailType) => mailType switch
+    {
+        RideEvents.DriverAssigned => settings.EnableDriverAssignmentEmails,
+        RideEvents.SelfRegistered => settings.EnableSelfRegistrationEmails,
+        _ => true
+    };
 
     /// <summary>Whether somebody gets this mail. What cannot be chosen always comes.</summary>
     public static bool IsWanted(Mailarten deselected, string mailType)

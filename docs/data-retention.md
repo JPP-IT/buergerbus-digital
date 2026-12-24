@@ -29,6 +29,10 @@ Vermietung im Kalender, die bleibt.
 Auch für **Sperrzeiten** (`Sperrzeiten`, F19) gibt es keine Frist. Sie nennen Fahrzeug, Zeitraum und Grund und sollen
 keine Namen enthalten, darauf weist das Formular hin. Gelöscht werden sie von Hand, mit dem Fahrzeug oder mit der Initiative.
 
+**Vorgemerkte Meldungen** (`WaitingNews`, F12) brauchen keine Frist: Sie werden gelöscht, sobald daraus eine Mail
+geworden ist, in der Regel nach höchstens einer Stunde. Darin stehen Nummer, Zeiten und Ziel der Fahrt und die
+Nummern der benachrichtigten Konten, keine Namen, Telefonnummern oder Hinweise von Fahrgästen.
+
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`
 setzt Stammgäste, deren letzte Fahrt länger her ist, alle 5 Minuten auf inaktiv. Gelöscht wird dabei nichts;
