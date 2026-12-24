@@ -260,6 +260,28 @@ test.describe('F10 month and week', () => {
     await expect(days(page).last()).toHaveAccessibleName(/^Sonntag, 6\. Juni 2027/)
   })
 
+  // The days at the edge of a month belong to the next one.
+  test('after a day at the edge of the month a new ride is still in the month that is shown', { tag: '@F10' }, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-15T10:00:00+01:00'))
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    for (const [day, step, heading, date] of [
+      [/^Freitag, 1\. Januar 2027/, 'Nächster Zeitraum', 'Januar 2027', '2027-01-01'],
+      [/^Montag, 28\. Dezember 2026/, 'Vorheriger Zeitraum', 'Dezember 2026', '2026-12-28'],
+    ] as const) {
+      await page.getByRole('button', { name: day }).click()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await page.getByRole('button', { name: step }).click()
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+      await page.getByRole('button', { name: 'Fahrt', exact: true }).click()
+      const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+      await expect(form.locator('input[type=date]').first()).toHaveValue(date)
+      await form.getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+  })
+
   // The list on a phone, the seven columns on a desktop screen. The columns are narrow: they leave out "Fahrer:".
   const week = (page: Page) => days(page).filter({ visible: true }).filter({ hasText: OWN_RIDE })
   const isList = (page: Page) => page.viewportSize()!.width < 1024
@@ -273,6 +295,18 @@ test.describe('F10 month and week', () => {
     await expect(week(page).getByText(isList(page) ? 'Fahrer: Erika Beispiel' : 'Erika Beispiel', { exact: true })).toBeVisible()
     await expect(week(page).getByText(isList(page) ? 'Fahrer: noch keiner' : 'Ohne Fahrer', { exact: true })).toHaveCount(6)
     await expectMobileLayout(page)
+  })
+
+  // Nobody is needed for it any more, for example after the account of the driver was deleted.
+  test('a completed ride without a driver is no open task', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.changeRide(4, { status: 'Abgeschlossen' }, [])
+    await page.goto('/dashboard')
+    await show(page, 'Woche')
+    await expect(week(page).getByText(isList(page) ? 'Fahrer: noch keiner' : 'Ohne Fahrer', { exact: true })).toHaveCount(5)
+    await show(page, 'Tag')
+    await expect(plan(page).getByRole('article')).toHaveCount(7)
+    await expect(plan(page).getByText('noch keiner', { exact: true })).toHaveCount(5)
   })
 
   test('a driver sees in the week only whether the rides of others have a driver', { tag: ['@F10', '@F14'] }, async ({ page }) => {

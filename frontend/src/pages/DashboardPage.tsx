@@ -476,8 +476,10 @@ function DashboardPage() {
   // Kalendernavigation: Monat, Woche oder Tag verschieben
   function shiftPeriod(amount: number) {
     if (selectedView === "Monat") {
-      setCurrentMonth((current) => addMonths(current, amount));
-      setSelectedDate((current) => addMonths(current, amount));
+      const month = addMonths(currentMonth, amount);
+      setCurrentMonth(month);
+      // Der gewählte Tag kann am Rand liegen und zum Nachbarmonat gehören: Er kommt in den gezeigten Monat.
+      setSelectedDate((current) => addMonths(current, (month.getFullYear() - current.getFullYear()) * 12 + month.getMonth() - current.getMonth()));
       return;
     }
 
