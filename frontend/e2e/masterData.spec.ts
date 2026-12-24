@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
+import { findSqueezedText } from './layout'
 import { dayFromToday, mockApi, type MockApi } from './mockApi'
 
 // The pages of the vehicles, the passengers and the initiatives: whatever is saved, deleted or loaded
@@ -143,7 +144,7 @@ for (const kind of kinds) {
   for (const isAccepted of [true, false]) {
     test(`${kind.path}: the dialog waits until an entry is ${isAccepted ? 'saved' : 'refused'}`, { tag: '@F13' }, async ({ page }) => {
       const { goOn, allowed } = hold()
-      await openVehicles(page, async (route, key) => {
+      const { sent } = await openVehicles(page, async (route, key) => {
         if (!key.startsWith('PUT')) return
         await allowed
         if (isAccepted) return
@@ -158,9 +159,12 @@ for (const kind of kinds) {
       await expectToStayOpen(page)
       // The answer would empty another form.
       await expect(dialog.getByRole('button', { name: /^Neue/ })).toBeDisabled()
+      await dialog.getByRole('button', { name: 'Speichern...' }).focus()
+      await page.keyboard.press('Enter')
       goOn()
       if (isAccepted) await expect(dialog.getByRole('article')).toContainText('Geändert')
       else await expect(dialog.getByText('Das Datum liegt zu weit zurück.')).toBeVisible()
+      expect(sent).toHaveLength(1)
       await close(page)
       await expect(dialog).toBeHidden()
     })
@@ -387,6 +391,141 @@ test('a mileage that could mean another number is not saved, and the form says h
   }
   expect(sent).toEqual([])
 })
+
+const names = {
+  maintenance: ['Letzter Termin', 'Nächster Termin', 'Grund', 'Ort', 'Kosten'],
+  damages: ['Beschreibung', 'Entstanden am', 'Behoben am', 'Status'],
+} as const
+
+// Nothing lies over it, such as the bar with the buttons or the head of the table.
+const isUncovered = (locator: Locator) => locator.evaluate(element => {
+  const { left, right, top, bottom } = element.getBoundingClientRect()
+  return [top + 2, (top + bottom) / 2, bottom - 2].every(y => element.contains(document.elementFromPoint((left + right) / 2, y)))
+})
+
+for (const kind of kinds) {
+  const { path, tab, add } = kind
+
+  test(`a refused entry is said next to the button: ${path}`, { tag: '@F20' }, async ({ page }) => {
+    const { sent } = await openVehicles(page)
+    const dialog = await editVehicle(page, 1, tab)
+    const form = dialog.locator('form').filter({ visible: true })
+    for (const name of names[path]) await expect(form.getByLabel(name, { exact: true })).toBeVisible()
+
+    await dialog.getByRole('button', { name: add }).click()
+    const message = dialog.getByRole('alert')
+    await expect(message).toHaveText(/ ist erforderlich\.$/)
+    await expect.poll(() => isUncovered(message)).toBe(true)
+    expect(sent).toEqual([])
+  })
+
+  test(`with the keyboard, editing an entry goes on in the form: ${path}`, { tag: '@F20' }, async ({ page }) => {
+    await openVehicles(page)
+    const dialog = await editVehicle(page, 1, tab)
+    const first = dialog.locator('form').filter({ visible: true }).getByLabel(names[path][0], { exact: true })
+    for (const [width, height] of [[360, 640], [768, 600], [1280, 900]]) {
+      await page.setViewportSize({ width, height })
+      await dialog.getByRole('button', { name: /^Bearbeiten: / }).focus()
+      await page.keyboard.press('Enter')
+      await expect(first).toBeFocused()
+      await expect.poll(() => isUncovered(first)).toBe(true)
+      await dialog.getByRole('button', { name: /^Neue/ }).focus()
+      await page.keyboard.press('Enter')
+      await expect(first).toBeFocused()
+      await expect(first).toHaveValue('')
+    }
+  })
+
+  // The entries of the first vehicle, so many that the table scrolls.
+  const openTable = async (page: Page) => {
+    const { entries, sent } = await openVehicles(page)
+    for (let id = 21; id <= 28; id++) entries.push({ ...kind.entry, path, id, [kind.text]: `Eintrag ${id}` })
+    const dialog = await editVehicle(page, 1, tab)
+    // From 768 px on the entries are a table.
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const edit = dialog.getByRole('row').getByRole('button', { name: /^Bearbeiten: / })
+    await expect(edit).toHaveCount(9)
+    return { dialog, edit, sent, form: dialog.locator('form').filter({ visible: true }), own: entries.filter(one => one.path === path) }
+  }
+
+  test(`long texts neither widen nor squeeze the table: ${path}`, { tag: '@F20' }, async ({ page }) => {
+    const { entries } = await openVehicles(page)
+    const text = 'Hauptuntersuchung und Wechsel der Bremsen, der Reifen und der Batterie. '.repeat(4)
+    Object.assign(entries.find(one => one.path === path)!, path === 'maintenance'
+      ? { grund: text, letzterTermin: '2026-11-24T00:00:00', naechsterTermin: '2027-11-24T00:00:00', kosten: 12345.67 }
+      : { beschreibung: text, status: 'Nicht reparierbar', entstandenAm: '2026-11-24T00:00:00', behobenAm: '2026-12-24T00:00:00' })
+    const dialog = await editVehicle(page, 1, tab)
+    for (const width of [768, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      const table = dialog.getByRole('table')
+      await expect(table).toBeVisible()
+      expect(await table.evaluate(element => element.scrollWidth - element.parentElement!.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await findSqueezedText(page)).toEqual([])
+    }
+  })
+
+  test(`an entry can be changed with the keyboard alone: ${path}`, { tag: '@F20' }, async ({ page }) => {
+    const { dialog, edit, form, own } = await openTable(page)
+    const field = (name: string) => form.getByLabel(name, { exact: true })
+    // A date has a stop for each of its parts.
+    const tabTo = async (target: Locator) => {
+      for (let stop = 0; stop < 6 && !(await target.evaluate(element => element === document.activeElement)); stop++) await page.keyboard.press('Tab')
+      await expect(target).toBeFocused()
+    }
+
+    await field(names[path][0]).focus()
+    for (let row = 8; row >= 0; row--) {
+      await page.keyboard.press('Shift+Tab')
+      await expect(edit.nth(row)).toBeFocused()
+      await expect.poll(() => isUncovered(edit.nth(row)), `row ${row}`).toBe(true)
+    }
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    const required = field(path === 'maintenance' ? 'Ort' : 'Beschreibung')
+    await expect(required).toHaveValue(own[1][kind.text] as string)
+    for (const name of names[path]) {
+      await tabTo(field(name))
+      await expect.poll(() => isUncovered(field(name)), name).toBe(true)
+    }
+
+    // The message makes the bar with the buttons higher.
+    await required.fill('')
+    const last = field(path === 'maintenance' ? 'Ort' : 'Behoben am')
+    await last.focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect.poll(() => isUncovered(last)).toBe(true)
+
+    await required.fill('Geändert')
+    const save = dialog.getByRole('button', { name: /^(Änderungen speichern|Speichern\.\.\.|.* anlegen)$/ })
+    await save.focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('status')).toHaveText(/ wurde erfolgreich aktualisiert\.$/)
+    expect(own[1]).toMatchObject({ [kind.text]: 'Geändert' })
+    await expect(save).toBeFocused()
+    // In a low window the message is above. Going there is not undone.
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.keyboard.down('Home')
+    await expect(dialog.getByRole('button', { name: tab })).toBeInViewport({ ratio: 1 })
+    await page.keyboard.up('Home')
+    await expect.poll(() => isUncovered(dialog.getByRole('button', { name: tab }))).toBe(true)
+    await expect(dialog.getByRole('status')).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  })
+
+  // Nothing moves under the pointer after the first click, neither another entry nor the bar with the buttons.
+  test(`a double click opens the entry that was meant: ${path}`, { tag: '@F20' }, async ({ page }) => {
+    const { edit, sent, form, own } = await openTable(page)
+    await page.setViewportSize({ width: 1280, height: 580 })
+    for (let row = 0; row < 9; row++) {
+      await edit.nth(row).dblclick()
+      await expect(form.getByLabel(path === 'maintenance' ? 'Ort' : 'Beschreibung', { exact: true })).toHaveValue(own[row][kind.text] as string)
+      await expect(edit.nth(row)).toBeFocused()
+    }
+    expect(sent).toEqual([])
+  })
+}
 
 test('the costs of a maintenance are saved as they are meant', { tag: '@F20' }, async ({ page }) => {
   const { entries } = await openVehicles(page)

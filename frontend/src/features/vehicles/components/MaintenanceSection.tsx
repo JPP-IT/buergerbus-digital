@@ -1,7 +1,11 @@
-import type { FormEvent } from 'react'
+import { useRef, type FormEvent, type MouseEvent } from 'react'
+import { Pencil } from 'lucide-react'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import { NO_AUTOFILL } from '../../../utils/autofill'
 import { formatCurrency, formatDisplayDate, getWartungBadgeClass } from '../utils'
+
+// The margin keeps a field clear of the bar with the buttons, also with a message in it.
+const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
 
 interface MaintenanceSectionProps {
   detailsError: string
@@ -34,6 +38,21 @@ function MaintenanceSection({
   onSave,
   onStartEdit,
 }: MaintenanceSectionProps) {
+  const firstField = useRef<HTMLInputElement>(null)
+
+  const goToForm = () => {
+    firstField.current?.focus()
+    // For a text field, focus() ignores the scroll margin.
+    firstField.current?.scrollIntoView({ block: 'nearest' })
+  }
+
+  const edit = (wartung: Wartung, event: MouseEvent) => {
+    if (isCrudRestricted || isSaving) return
+    onStartEdit(wartung)
+    // Only with the keyboard: a click must not move anything, the second one of a double click would hit something else.
+    if (event.detail === 0) goToForm()
+  }
+
   const renderNaechsterTermin = (value?: string | null) => {
     const formattedDate = formatDisplayDate(value ?? '')
     const badgeClass = getWartungBadgeClass(value)
@@ -50,7 +69,7 @@ function MaintenanceSection({
       ) : null}
 
       {successMessage ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {successMessage}
         </div>
       ) : null}
@@ -83,7 +102,8 @@ function MaintenanceSection({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onStartEdit(wartung)}
+                      onClick={(event) => edit(wartung, event)}
+                      aria-label={`Bearbeiten: ${formatDisplayDate(wartung.letzterTermin)}, ${wartung.ort}`}
                       className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
                     >
                       Bearbeiten
@@ -123,20 +143,23 @@ function MaintenanceSection({
             <table className="hidden w-full border-collapse text-sm md:table">
               <thead className="bg-slate-50">
                 <tr className="border-b border-slate-200">
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Letzter Termin
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Nächster Termin
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Grund
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Ort
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Kosten
+                  </th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-2">
+                    <span className="sr-only">Aktion</span>
                   </th>
                 </tr>
               </thead>
@@ -144,22 +167,33 @@ function MaintenanceSection({
                 {wartungen.map((wartung) => (
                   <tr
                     key={wartung.id}
-                    onClick={() => onStartEdit(wartung)}
+                    onClick={(event) => edit(wartung, event)}
                     className={`border-b border-slate-100 transition hover:bg-slate-50 ${
-                      editingWartungId === wartung.id ? 'table-primary' : ''
+                      editingWartungId === wartung.id ? 'bg-[#0053a0]/10' : ''
                     }`}
                     style={{ cursor: 'pointer' }}
                   >
-                    <td className="px-4 py-2 text-slate-700">
+                    <td className="px-2 py-2 text-slate-700">
                       {formatDisplayDate(wartung.letzterTermin)}
                     </td>
-                    <td className="px-4 py-2 text-slate-700">
+                    <td className="px-2 py-2 text-slate-700">
                       {renderNaechsterTermin(wartung.naechsterTermin)}
                     </td>
-                    <td className="px-4 py-2 text-slate-700">{wartung.grund ?? '-'}</td>
-                    <td className="px-4 py-2 text-slate-700">{wartung.ort}</td>
-                    <td className="px-4 py-2 text-slate-700">
+                    <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{wartung.grund ?? '-'}</td>
+                    <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{wartung.ort}</td>
+                    <td className="px-2 py-2 text-slate-700">
                       {wartung.kosten === null ? '-' : formatCurrency(wartung.kosten)}
+                    </td>
+                    <td className="py-1 pr-2 text-right">
+                      {/* A click goes on to the row. The button is there for the keyboard, and scrolls clear of the head. */}
+                      <button
+                        type="button"
+                        aria-label={`Bearbeiten: ${formatDisplayDate(wartung.letzterTermin)}, ${wartung.ort}`}
+                        title="Bearbeiten"
+                        className="inline-flex h-11 w-11 scroll-mt-20 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -171,64 +205,78 @@ function MaintenanceSection({
 
       <form
         onSubmit={onSave}
+        // The next field, or the same one after a message. Not on focus, so that nothing moves under the pointer.
+        onKeyUp={(event) => {
+          if (event.key === 'Tab' || event.key === 'Enter') (event.target as HTMLElement).scrollIntoView({ block: 'nearest' })
+        }}
         className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2"
       >
         <div>
-          <label className="block text-sm font-medium text-slate-700">Letzter Termin</label>
+          <label htmlFor="wartung-letzter-termin" className="block text-sm font-medium text-slate-700">Letzter Termin</label>
           <input
+            ref={firstField}
+            id="wartung-letzter-termin"
             type="date"
             value={formData.letzterTermin}
             onChange={(event) => onFieldChange('letzterTermin', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Nächster Termin</label>
+          <label htmlFor="wartung-naechster-termin" className="block text-sm font-medium text-slate-700">Nächster Termin</label>
           <input
+            id="wartung-naechster-termin"
             type="date"
             value={formData.naechsterTermin}
             onChange={(event) => onFieldChange('naechsterTermin', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Grund</label>
+          <label htmlFor="wartung-grund" className="block text-sm font-medium text-slate-700">Grund</label>
           <input
+            id="wartung-grund"
             type="text"
             value={formData.grund}
             onChange={(event) => onFieldChange('grund', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700">Ort</label>
+        {/* The label encloses the field, see NO_AUTOFILL. */}
+        <label className="block text-sm font-medium text-slate-700">
+          Ort
           <input
             type="text"
             autoComplete={NO_AUTOFILL}
             value={formData.ort}
             onChange={(event) => onFieldChange('ort', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={`${fieldClass} font-normal text-slate-900`}
           />
-        </div>
+        </label>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Kosten</label>
+          <label htmlFor="wartung-kosten" className="block text-sm font-medium text-slate-700">Kosten</label>
           {/* As text, because a number field takes "1.250" for 1.25. */}
           <input
+            id="wartung-kosten"
             type="text"
             inputMode="decimal"
             value={formData.kosten}
             onChange={(event) => onFieldChange('kosten', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
 
-        {formError ? <p className="text-sm text-red-600 sm:col-span-2">{formError}</p> : null}
-
-        <div className="sticky bottom-0 -mx-4 grid grid-cols-1 gap-2 bg-slate-50/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:col-span-2 sm:mx-0 sm:flex sm:justify-end sm:px-0 sm:pb-3">
+        <div className="sticky bottom-0 -mx-4 grid grid-cols-1 gap-2 bg-slate-50/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:col-span-2 sm:mx-0 sm:flex sm:flex-wrap sm:justify-end sm:px-0 sm:pb-3">
+          {/* Next to the button, because the bar lies over the end of the form. */}
+          {formError ? (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:w-full" role="alert">
+              {formError}
+            </p>
+          ) : null}
           {editingWartungId ? (
             <button
               type="button"
-              onClick={onCancelEdit}
+              onClick={() => { onCancelEdit(); goToForm() }}
               disabled={isSaving}
               className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50"
             >
@@ -237,7 +285,9 @@ function MaintenanceSection({
           ) : null}
           <button
             type="submit"
-            disabled={isCrudRestricted || isSaving}
+            disabled={isCrudRestricted}
+            // Only marked while waiting, so that the focus stays on it.
+            aria-disabled={isSaving || undefined}
             className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
               isCrudRestricted || isSaving
                 ? 'cursor-not-allowed bg-blue-400'
