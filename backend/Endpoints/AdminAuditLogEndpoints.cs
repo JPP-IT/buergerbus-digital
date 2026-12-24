@@ -51,12 +51,12 @@ public static class AdminAuditLogEndpoints
     {
         if (value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False) return value.ToString();
         if (value.ValueKind == JsonValueKind.Array) return string.Join(", ", value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Object ? RideChangeText(item) : SafeValue(item)));
-        return "[ausgeblendet]";
+        return value.ValueKind == JsonValueKind.Null ? string.Empty : "[ausgeblendet]";
     }
     // One change of a ride, see FahrtenEndpoints.RideChange. It has no personal data of passengers.
     private static string RideChangeText(JsonElement change)
     {
-        string? Read(string name) => change.TryGetProperty(name, out var value) ? value.ToString() : null;
+        string? Read(string name) => change.TryGetProperty(name, out var value) && value.ToString() is { Length: > 0 } text ? text : null;
         if (Read("feld") is not { } field) return "[ausgeblendet]";
         var old = Read("alt") ?? (Read("altFahrerId") is { } oldDriver ? $"Nr. {oldDriver}" : null);
         var current = Read("neu") ?? (Read("neuFahrerId") is { } newDriver ? $"Nr. {newDriver}" : null);

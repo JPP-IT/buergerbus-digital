@@ -68,7 +68,11 @@ export function toClockInput(utc: string) {
   return Number.isNaN(instant) ? '' : wallClockAt(instant)
 }
 
-/** What was entered in an input of the type datetime-local, as a moment for the server. Empty while it is incomplete. */
-export function fromClockInput(wallClock: string) {
+/**
+ * What was entered in an input of the type datetime-local, as a moment for the server. Empty while it is incomplete. As long
+ * as the input shows the saved moment, that one stays exactly as it is, also in the hour repeated in autumn.
+ */
+export function fromClockInput(wallClock: string, saved?: string | null) {
+  if (saved && toClockInput(saved) === wallClock) return saved
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(wallClock) ? new Date(instantOf(wallClock.slice(0, 16))).toISOString() : ''
 }

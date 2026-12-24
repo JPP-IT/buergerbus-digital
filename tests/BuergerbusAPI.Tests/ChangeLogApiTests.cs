@@ -283,6 +283,31 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.True(await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == id).Select(item => item.Aktiv).SingleAsync()));
     }
 
+    // An empty value is not a hidden one. The page shows a dash for it.
+    [MariaDbTheory]
+    [InlineData("null", "")]
+    [InlineData("\"\"", "")]
+    [InlineData("""["Ort", null, 3]""", "Ort, , 3")]
+    [InlineData("""[{"feld":"Tour","alt":null,"neu":"Nord"}]""", "Tour: - → Nord")]
+    [InlineData("""[{"feld":"Tour","alt":"Nord","neu":""}]""", "Tour: Nord → -")]
+    [InlineData("""[{"feld":"Bemerkungen","alt":null,"neu":null}]""", "Bemerkungen")]
+    [InlineData("""[{"feld":"Fahrer","alt":null,"neu":null,"altFahrerId":null,"neuFahrerId":7}]""", "Fahrer: - → Nr. 7")]
+    [InlineData("""{"name":"Vertraulich"}""", "[ausgeblendet]")]
+    [InlineData("""[{"name":"Vertraulich"}]""", "[ausgeblendet]")]
+    [InlineData("""[{"feld":null,"neu":"Vertraulich"}]""", "[ausgeblendet]")]
+    public async Task OnlyWhatIsHiddenIsCalledHidden(string value, string shown)
+    {
+        var id = await api.WithDbAsync(async db =>
+        {
+            var entry = new AuditLog { Action = "Updated", EntityType = "Test", Result = "Success", TimestampUtc = DateTime.UtcNow, MetadataJson = $$"""{"value":{{value}}}""" };
+            db.AuditLogs.Add(entry);
+            await db.SaveChangesAsync();
+            return entry.Id;
+        });
+
+        Assert.Equal(shown, (await DetailsAsync(await api.ClientAsync(TestAccounts.AdminA), id)).Metadata["value"]);
+    }
+
     private Task DeactivateAsync() => new FahrgastCleanupService(api.Host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<FahrgastCleanupService>.Instance)
         .DeactivateOldFahrgaeste();
 

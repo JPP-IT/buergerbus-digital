@@ -135,4 +135,12 @@ public sealed class RideTimesTests
     }
 
     private static DateTime Parse(string value) => DateTime.ParseExact(value, "yyyy-MM-dd HH:mm", null);
+
+    // Older data can hold a time from the hour that is skipped in spring.
+    [Theory]
+    [InlineData("2027-01-15 09:00", "2027-01-15 08:00")]
+    [InlineData("2027-07-15 09:00", "2027-07-15 07:00")]
+    [InlineData("2027-03-28 02:30", "2027-03-28 01:30")]
+    public void EveryClockTimeHasAMoment(string local, string moment)
+        => Assert.Equal(Parse(moment), RideTimes.MomentOf(Parse(local)));
 }
