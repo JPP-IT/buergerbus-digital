@@ -37,6 +37,42 @@ test('a failed request for the version does not get in the way', { tag: '@P3' },
   await expect(page.getByRole('alert')).toBeEmpty()
 })
 
+// In German the dot separates the thousands. A number field takes it for a decimal point and drops what was typed before it.
+test('days with a dot between the thousands are saved as they are meant', { tag: '@F20' }, async ({ page }) => {
+  await openSettings(page, { json: { version: null } })
+  const saved: Record<string, unknown>[] = []
+  await page.route(url => url.pathname === '/api/v1/admin/settings', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: settings })
+    saved.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ json: saved.at(-1) })
+  })
+  const days = page.getByLabel('Stammgäste inaktiv setzen nach (Tage)')
+  await days.fill('')
+  await days.pressSequentially('1.095')
+  await expect(days).toHaveValue('1.095')
+  const history = page.getByLabel('Änderungsprotokoll (Tage)')
+  await history.fill('')
+  await history.pressSequentially('1.825')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+
+  await expect(page.getByText('Einstellungen gespeichert.')).toBeVisible()
+  expect(saved).toEqual([{ ...settings, inactivePassengerRetentionDays: 1095, auditLogRetentionDays: 1825 }])
+  await expect(days).toHaveValue('1095')
+})
+
+test('what could be another number of days is not saved', { tag: '@F20' }, async ({ page }) => {
+  await openSettings(page, { json: { version: null } })
+  const days = page.getByLabel('Stammgäste inaktiv setzen nach (Tage)')
+  for (const text of ['1.09', '30,5', '', '1e3', '3.651']) {
+    await days.fill(text)
+    await page.getByRole('button', { name: 'Speichern' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Stammgäste inaktiv setzen nach (Tage): bitte eine ganze Zahl von 1 bis 3650 eingeben.')
+    await expect(days).toBeFocused()
+    // What was typed stays, so that it can be corrected.
+    await expect(days).toHaveValue(text)
+  }
+})
+
 test.describe('the history of the mails', { tag: '@F12' }, () => {
   test.use({ timezoneId: 'America/New_York' })
 
