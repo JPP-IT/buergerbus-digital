@@ -11,6 +11,13 @@ const focusableSelector = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
 
+// Without what is only hidden, such as the fields of another tab: it cannot take the focus.
+const findFocusable = (dialog: HTMLElement) =>
+  Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector)).filter((element) => element.getClientRects().length > 0)
+
+// In the order they were opened. Only the last one, which lies on top, holds the focus.
+const openDialogs: HTMLElement[] = []
+
 /**
  * Adds the keyboard behavior shared by every modal dialog in the application. A dialog with a form passes
  * closeOnEscape: false, so that a key pressed by mistake does not throw away what was entered.
@@ -30,9 +37,21 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(
     const dialog = dialogRef.current
     const firstFocusable = dialog?.querySelector<HTMLElement>(focusableSelector)
 
+    // Before it takes the focus, or the dialog below would take it back.
+    if (dialog) openDialogs.push(dialog)
     ;(firstFocusable ?? dialog)?.focus()
 
+    // Safari passes over buttons with the Tab key. From the last field it goes on to the bar of the browser and then
+    // to what is behind the dialog, such as the page or the form that a question lies over.
+    function bringBack({ target }: FocusEvent) {
+      if (!dialog || openDialogs.at(-1) !== dialog || dialog.contains(target as Node)) return
+      ;(findFocusable(dialog)[0] ?? dialog).focus()
+    }
+    document.addEventListener('focusin', bringBack)
+
     return () => {
+      document.removeEventListener('focusin', bringBack)
+      if (dialog) openDialogs.splice(openDialogs.lastIndexOf(dialog), 1)
       previouslyFocused?.focus()
     }
   }, [isOpen])
@@ -49,9 +68,7 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(
     const dialog = dialogRef.current
     if (!dialog) return
 
-    // Without what is only hidden, such as the fields of another tab: it cannot take the focus.
-    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector))
-      .filter((element) => element.getClientRects().length > 0)
+    const focusable = findFocusable(dialog)
     if (focusable.length === 0) {
       event.preventDefault()
       dialog.focus()
