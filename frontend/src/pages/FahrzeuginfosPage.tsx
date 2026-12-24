@@ -42,12 +42,13 @@ import {
   createEmptySchadenForm,
   createEmptyVehicleForm,
   createEmptyWartungForm,
+  hasSameValues,
   MAX_KILOMETERSTAND,
   parseKilometerstand,
   parseKosten,
-  toDateInputValue,
-  toKostenInput,
+  toSchadenFormData,
   toVehicleFormData,
+  toWartungFormData,
 } from '../features/vehicles/utils'
 
 const vehicleFormFields: FahrzeugFieldConfig[] = [
@@ -116,6 +117,9 @@ function FahrzeuginfosPage() {
   const [editingWartungId, setEditingWartungId] = useState<number | null>(null)
   const [editingSchadenId, setEditingSchadenId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
+  const [hasBegunBlockedPeriod, setHasBegunBlockedPeriod] = useState(false)
+  // The vehicle is saved, and the dialog is still open for what was begun in its other tabs.
+  const [isVehicleSaved, setIsVehicleSaved] = useState(false)
   const latestReload = useRef(0)
 
   const selectedVehicle = useMemo(
@@ -229,6 +233,7 @@ function FahrzeuginfosPage() {
     setSuccessMessage('')
     setDeleteError('')
     setActiveTab('stammdaten')
+    setIsVehicleSaved(false)
     setEditingWartungId(null)
     setWartungFormData(createEmptyWartungForm())
     setWartungFormError('')
@@ -271,6 +276,7 @@ function FahrzeuginfosPage() {
   }
 
   function handleFieldChange(fieldName: keyof FahrzeugFormData, value: string) {
+    setIsVehicleSaved(false)
     setFormData((previous) => ({
       ...previous,
       [fieldName]: value,
@@ -313,10 +319,22 @@ function FahrzeuginfosPage() {
     return ''
   }
 
+  // Begun in the other tabs of the dialog, and lost when it closes.
+  const editedWartung = wartungen.find((wartung) => wartung.id === editingWartungId)
+  const editedSchaden = schaeden.find((schaden) => schaden.id === editingSchadenId)
+  const begunEntries: Array<{ tab: FahrzeugTab; name: string }> = []
+  if (!hasSameValues(wartungFormData, editedWartung ? toWartungFormData(editedWartung) : createEmptyWartungForm())) {
+    begunEntries.push({ tab: 'wartungen', name: 'Wartung' })
+  }
+  if (!hasSameValues(schadenFormData, editedSchaden ? toSchadenFormData(editedSchaden) : createEmptySchadenForm())) {
+    begunEntries.push({ tab: 'schaeden', name: 'Schaden' })
+  }
+  if (hasBegunBlockedPeriod) begunEntries.push({ tab: 'sperrzeiten', name: 'Sperrzeit' })
+
   async function handleSaveVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -355,7 +373,12 @@ function FahrzeuginfosPage() {
       setVehicles((previous) => withSaved(previous, saved))
       setSelectedVehicleId(saved.id)
       setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
-      setIsModalOpen(false)
+      if (begunEntries.length > 0) {
+        setIsVehicleSaved(true)
+        setActiveTab(begunEntries[0].tab)
+      } else {
+        setIsModalOpen(false)
+      }
       void reloadVehicles()
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gespeichert werden.')
@@ -429,13 +452,7 @@ function FahrzeuginfosPage() {
     setEditingWartungId(wartung.id)
     setWartungFormError('')
     setWartungSuccessMessage('')
-    setWartungFormData({
-      letzterTermin: toDateInputValue(wartung.letzterTermin),
-      naechsterTermin: toDateInputValue(wartung.naechsterTermin),
-      grund: wartung.grund ?? '',
-      ort: wartung.ort,
-      kosten: toKostenInput(wartung.kosten),
-    })
+    setWartungFormData(toWartungFormData(wartung))
   }
 
   function cancelEditWartung() {
@@ -452,12 +469,7 @@ function FahrzeuginfosPage() {
     setEditingSchadenId(schaden.id)
     setSchadenFormError('')
     setSchadenSuccessMessage('')
-    setSchadenFormData({
-      beschreibung: schaden.beschreibung,
-      entstandenAm: toDateInputValue(schaden.entstandenAm),
-      behobenAm: toDateInputValue(schaden.behobenAm),
-      status: schaden.status,
-    })
+    setSchadenFormData(toSchadenFormData(schaden))
   }
 
   function cancelEditSchaden() {
@@ -738,12 +750,14 @@ function FahrzeuginfosPage() {
           schadenSuccessMessage={schadenSuccessMessage}
           submitLabel={modalMode === 'create' ? 'Fahrzeug hinzufügen' : 'Änderungen speichern'}
           title={modalMode === 'create' ? 'Fahrzeug hinzufügen' : 'Fahrzeugdaten bearbeiten'}
+          unsavedEntries={isVehicleSaved ? begunEntries.map(({ name }) => name) : []}
           vehicleId={modalMode === 'edit' ? selectedVehicleId : null}
           vehicleFormFields={vehicleFormFields}
           wartungFormData={wartungFormData}
           wartungFormError={wartungFormError}
           wartungen={sortedWartungen}
           wartungSuccessMessage={wartungSuccessMessage}
+          onBlockedPeriodBegun={setHasBegunBlockedPeriod}
           onCancelEditSchaden={cancelEditSchaden}
           onCancelEditWartung={cancelEditWartung}
           onClose={closeModal}
