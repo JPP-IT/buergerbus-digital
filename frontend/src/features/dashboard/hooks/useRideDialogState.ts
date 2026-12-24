@@ -32,7 +32,7 @@ import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { toDateInputValue } from "../utils/dateUtils";
-import { moveDay, movePassenger as moveTo, renamePassenger } from "../utils/rideEditing";
+import { moveDay, movePassenger as moveTo, renamePassenger, sortByPickupAgain } from "../utils/rideEditing";
 import { apiFetch } from "../../../services/httpClient";
 import type { RideOverlap } from "../../../services/fahrtApi";
 
@@ -394,7 +394,7 @@ export function useRideDialogState({
       return {
         ...currentState,
         [rideFormKey]: {
-          ...currentRideForm,
+          ...sortByPickupAgain(currentRideForm),
           passengers: [
             ...currentRideForm.passengers,
             rideType === "theme"
@@ -505,6 +505,8 @@ export function useRideDialogState({
         const passengerValue = passengerTimeFields.has(field) && typeof value === "string"
           ? snapTimeToFiveMinuteStep(value)
           : value;
+        const isOtherPickup = field === "time"
+          && currentRideForm.passengers.some(({ id, time }) => id === passengerId && time !== passengerValue);
         const passengers = currentRideForm.passengers.map((passenger) => {
           if (passenger.id !== passengerId) {
             return passenger;
@@ -523,7 +525,7 @@ export function useRideDialogState({
         return {
           ...currentState,
           [rideFormKey]: {
-            ...currentRideForm,
+            ...(isOtherPickup ? sortByPickupAgain(currentRideForm) : currentRideForm),
             passengers,
           },
         };
@@ -544,7 +546,7 @@ export function useRideDialogState({
       setRideFormsByType((currentState) => ({
         ...currentState,
         [rideFormKey]: chooseFollowingDay(
-          currentState[rideFormKey],
+          target !== "rideEnd" && target.field === "time" ? sortByPickupAgain(currentState[rideFormKey]) : currentState[rideFormKey],
           target,
           onFollowingDay,
         ),

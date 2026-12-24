@@ -132,10 +132,3 @@ export function formatPeriod(from: string, to: string) {
     ? `${formatDay(from)}, ${formatClock(from)} bis ${formatClock(to)} Uhr`
     : `${formatDay(from)}, ${formatClock(from)} Uhr bis ${formatDay(to)}, ${formatClock(to)} Uhr`
 }
-
-const berlinMoment = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })
-
-/** The day of a moment that the server gives in UTC. */
-export function formatMoment(moment: string) {
-  return berlinMoment.format(new Date(moment))
-}

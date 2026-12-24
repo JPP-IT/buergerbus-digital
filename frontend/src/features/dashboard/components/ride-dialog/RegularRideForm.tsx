@@ -161,7 +161,7 @@ export function RegularRideForm({
           id="vehicle-name"
           value={activeRideForm?.fahrzeugId ?? ""}
           onChange={(event) => autofillFahrzeug(Number(event.target.value))}
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+          className="mt-2 h-12.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
         >
           <option value="">Fahrzeug auswählen</option>
 

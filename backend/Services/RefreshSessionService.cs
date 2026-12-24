@@ -35,8 +35,7 @@ public sealed class RefreshSessionService(AppDbContext db)
     private async Task<DateTime?> FindEndOfLoginAsync(int userId, Guid familyId, CancellationToken ct)
     {
         var start = await db.RefreshSessions.Where(x => x.UserId == userId && x.FamilyId == familyId).MinAsync(x => (DateTime?)x.CreatedAtUtc, ct);
-        // The database returns it without a kind, and the cookie would take that for the local time of the server.
-        return start is { } value ? DateTime.SpecifyKind(value, DateTimeKind.Utc).Add(LongestLogin) : null;
+        return start?.Add(LongestLogin);
     }
 
     // Starts a login, or continues the one with the given id.

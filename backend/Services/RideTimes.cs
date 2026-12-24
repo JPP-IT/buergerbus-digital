@@ -65,8 +65,7 @@ public static class RideTimes
         if (Berlin.IsInvalidTime(wallClock))
             wallClock = wallClock.AddHours(1);
 
-        var utc = TimeZoneInfo.ConvertTimeToUtc(wallClock, Berlin).AddMinutes(minutes);
-        return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utc, Berlin), DateTimeKind.Unspecified);
+        return ToLocal(ToUtc(wallClock).AddMinutes(minutes));
     }
 
     /// <summary>The end of the day, that is the beginning of the next one. Older data can hold the last date there is.</summary>
@@ -83,6 +82,10 @@ public static class RideTimes
         => DateTime.SpecifyKind(
             TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Berlin),
             DateTimeKind.Unspecified);
+
+    /// <summary>The moment at which the clocks in Berlin show this time. It must not be one that <see cref="IsSkippedByClockChange"/> names.</summary>
+    public static DateTime ToUtc(DateTime local)
+        => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), Berlin);
 
     private static TimeZoneInfo FindBerlin()
     {

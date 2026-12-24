@@ -44,9 +44,9 @@ export default defineConfig({
       },
     },
     {
-      // A tablet held sideways, where the calendar switches to its wide layout.
+      // A tablet held sideways, where the calendar switches to its wide layout and the lists become tables.
       name: 'tablet-landscape',
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(mobile|touchTargets)\.spec\.ts/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1024, height: 768 },

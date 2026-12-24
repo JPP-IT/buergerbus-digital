@@ -307,7 +307,7 @@ function FahrgastinfosPage() {
                 <select
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value as PassengerStatusFilter)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                 >
                   <option value="all">Alle</option>
                   <option value="active">Aktiv</option>
@@ -320,7 +320,7 @@ function FahrgastinfosPage() {
                 <select
                   value={nameSortOrder}
                   onChange={(event) => setNameSortOrder(event.target.value as PassengerNameSortOrder)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                 >
                   <option value="az">A-Z</option>
                   <option value="za">Z-A</option>
@@ -332,7 +332,7 @@ function FahrgastinfosPage() {
                   <select
                     value={initiativeFilterId ?? ''}
                     onChange={(event) => setInitiativeFilterId(event.target.value ? Number(event.target.value) : null)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                    className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                   >
                     <option value="">Alle Initiativen</option>
                     {initiatives.map((initiative) => <option key={initiative.id} value={initiative.id}>{initiative.name}</option>)}

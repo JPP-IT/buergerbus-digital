@@ -24,7 +24,8 @@ import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogSta
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { useTargetAddresses } from "../features/targetAddresses/useTargetAddresses";
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
-import { useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
+import { normalizeErrorMessage, useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
+import { downloadOwnRidesCalendar, downloadRideCalendar } from "../services/rideCalendarApi";
 import {
   normalizeDate,
   addDays,
@@ -102,6 +103,7 @@ function DashboardPage() {
   const [nextRideId, setNextRideId] = useState(1);
   // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
   const [rideNotice, setRideNotice] = useState<string | null>(null);
+  const [isExportingOwnRides, setIsExportingOwnRides] = useState(false);
   // Counts the openings of the ride form and of the question whether to delete: an answer for "Bearbeiten" or
   // "Löschen" that arrives after the day was closed or another ride was opened is out of date and is dropped.
   const rideFormOpenings = useRef(0);
@@ -426,6 +428,37 @@ function DashboardPage() {
     setRidePendingDelete(null);
   }
 
+  // Eine Fahrt als Kalenderdatei (F11). Lehnt der Server ab, hat sich die Fahrt inzwischen geändert.
+  async function exportRide(ride: CalendarRide) {
+    try {
+      await downloadRideCalendar(ride.id);
+    } catch (error) {
+      await reloadFahrten().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  // Eigene Fahrten ab heute als Kalenderdatei (F11)
+  async function exportOwnRides() {
+    if (isExportingOwnRides) {
+      return;
+    }
+
+    setIsExportingOwnRides(true);
+    setRideNotice(null);
+    try {
+      setRideNotice(
+        await downloadOwnRidesCalendar()
+          ? "Die Kalenderdatei mit deinen Fahrten ab heute ist heruntergeladen. Öffne sie, um die Termine in deinen Kalender zu übernehmen."
+          : "Du bist ab heute für keine Fahrt eingetragen.",
+      );
+    } catch (error) {
+      setRideNotice(normalizeErrorMessage(error));
+    } finally {
+      setIsExportingOwnRides(false);
+    }
+  }
+
   // Seitennavigation
   function closeSideMenu() {
     setIsSideMenuOpen(false);
@@ -577,6 +610,8 @@ function DashboardPage() {
                   }
                 : undefined
             }
+            exportOwnRides={hasFahrerRole ? () => void exportOwnRides() : undefined}
+            isExportingOwnRides={isExportingOwnRides}
           />
           {rideNotice ? (
             <div
@@ -699,6 +734,7 @@ function DashboardPage() {
           requestDeleteRide={requestDeleteRide}
           cancelDeleteRide={cancelDeleteRide}
           confirmDeleteRide={confirmDeleteRide}
+          exportRide={exportRide}
           toggleRideExpanded={toggleRideExpanded}
           toggleDriverRideCollapsed={toggleDriverRideCollapsed}
           toggleDriverSelfAssignment={toggleDriverSelfAssignment}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
+import { CalendarPlus, ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
@@ -93,6 +93,25 @@ function VehicleName({ vehicle }: { vehicle: Fahrzeug | undefined }) {
   );
 }
 
+// Saves the ride as a file for the own calendar (F11). A draft has no fixed date yet, and a ride that somebody else
+// drives, in the calendar of a driver, would look like an own one.
+function CalendarFileButton({ ride, isBusy, onExport }: { ride: CalendarRide; isBusy: boolean; onExport: (ride: CalendarRide) => void }) {
+  if (ride.status === "saved" || ride.isOverview) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onExport(ride)}
+      aria-disabled={isBusy || undefined}
+      aria-label={`In den Kalender: ${ride.title}`}
+      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 aria-disabled:opacity-60"
+    >
+      <CalendarPlus className="h-5 w-5" aria-hidden="true" />
+      In den Kalender
+    </button>
+  );
+}
+
 function ReturnTripBadge({ ride }: { ride: CalendarRide }) {
   if (ride.isOverview || !hasReturnTrips(ride)) return null;
 
@@ -183,6 +202,7 @@ type DayDialogProps = {
   requestDeleteRide: (ride: CalendarRide) => Promise<void>;
   cancelDeleteRide: () => void;
   confirmDeleteRide: (scope?: DeleteScope) => Promise<string | null>;
+  exportRide: (ride: CalendarRide) => Promise<void>;
 
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
@@ -222,6 +242,7 @@ export function DayDialog({
   requestDeleteRide,
   cancelDeleteRide,
   confirmDeleteRide,
+  exportRide,
   toggleRideExpanded,
   toggleDriverRideCollapsed,
   toggleDriverSelfAssignment,
@@ -310,6 +331,11 @@ export function DayDialog({
       setIsRideActionRunning(false);
     }
   }
+
+  const saveCalendarFile = (ride: CalendarRide) => void runRideAction(
+    () => exportRide(ride),
+    "Die Kalenderdatei ist heruntergeladen. Öffne sie, um den Termin in deinen Kalender zu übernehmen.",
+  );
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
     if (pendingCheckIds.current.has(passengerId)) {
@@ -594,6 +620,7 @@ export function DayDialog({
                                 : "Anmelden"}
                             </button>
                           ) : null}
+                          <CalendarFileButton ride={ride} isBusy={isRideActionRunning} onExport={saveCalendarFile} />
                           {/* Despite the name, collapsedDriverRideIds holds the rides shown open. */}
                           <button
                             type="button"
@@ -952,6 +979,7 @@ export function DayDialog({
 
                       {!(isFahrer && ride.type === "rental") ? (
                         <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+                          <CalendarFileButton ride={ride} isBusy={isRideActionRunning} onExport={saveCalendarFile} />
                           <button
                             type="button"
                             onClick={() => void askToDelete(ride)}

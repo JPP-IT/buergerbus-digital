@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Fahrzeug } from '../../types/Fahrzeug'
 import {
-  createRentalRequestForm, describePeriods, endOf, findFormError, findOccupancyOfDays, findTakenPeriods, formatMoment,
+  createRentalRequestForm, describePeriods, endOf, findFormError, findOccupancyOfDays, findTakenPeriods,
   formatPeriod, rentableVehicles, startOf, toRentalPeriod, toRentalRequestInput, withDateFrom, type RentalRequestForm,
 } from './utils.ts'
 
@@ -99,10 +99,9 @@ test('the disposition starts with the period of the request', () => {
   assert.deepEqual([startOf(period), endOf(period)], ['2027-01-12T09:00:00', '2027-01-13T17:30:00'])
 })
 
-test('periods and moments are readable', () => {
+test('periods are readable', () => {
   assert.equal(formatPeriod('2027-01-12T09:00:00', '2027-01-12T17:00:00'), 'Di., 12.01.2027, 09:00 bis 17:00 Uhr')
   assert.equal(formatPeriod('2027-01-12T18:00:00', '2027-01-13T10:00:00'), 'Di., 12.01.2027, 18:00 Uhr bis Mi., 13.01.2027, 10:00 Uhr')
-  assert.equal(formatMoment('2027-01-11T23:30:00Z'), '12.01.2027')
 })
 
 test('only vehicles in service can be asked for', () => {

@@ -97,7 +97,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Vollbelegung bearbeiten | Volle Abschnitte lassen sich speichern, bei Überbelegung oder widersprüchlichen Zeiten bleibt die gespeicherte Fahrt unverändert | ⬜ | F05.2 |
 | Begleitperson und Hilfsmittel | Eine Begleitperson belegt einen weiteren Sitz, ein Hilfsmittel ist in der Disposition sichtbar | ⬜ | F05.3 |
 | Fahrt und Tagesansicht | Beginn, Ende, belegte und freie Sitzplätze sind für jeden Abschnitt sichtbar | ⬜ | F05.4 |
-| Reihenfolge der Fahrgäste | Im Fahrtformular lassen sich Fahrgäste mit den Pfeilen verschieben, am Rechner auch mit der Maus ziehen; nach dem Speichern steht die Reihenfolge so im Formular, in der Tagesansicht und auf dem Ausdruck, auch beim Fahrer; ohne eigene Reihenfolge gilt die Abholzeit | ⬜ | F07.3, automatisiert getestet |
+| Reihenfolge der Fahrgäste | Im Fahrtformular lassen sich Fahrgäste mit den Pfeilen verschieben, am Rechner auch mit der Maus ziehen; nach dem Speichern steht die Reihenfolge so im Formular, in der Tagesansicht und auf dem Ausdruck, auch beim Fahrer; ohne eigene Reihenfolge gilt die Abholzeit, ebenso wieder, sobald sich eine Abholzeit ändert oder jemand dazukommt | ⬜ | F07.3, automatisiert getestet |
 | Abfahrt, Abholung und Termin getrennt | Formular und Tagesansicht zeigen Abfahrt, Abholung, Termin/Ankunft und Ausstieg mit eigener Bezeichnung | ✅ | F08.2, F08.5, lokal am 14.12.2026 |
 | Fahrt ohne Endzeit | Die Fahrt lässt sich ohne Endzeit speichern; Fahrzeug und Fahrer sind bis zum geplanten Ende verplant, die Tagesansicht zeigt „Ende ca. …, geplant“ | ✅ | F08.4, lokal am 14.12.2026 |
 | Widersprüchliche Zeiten | Abholung vor der Abfahrt, Termin vor der Abholung oder eine Rückfahrt vor der Ankunft werden mit verständlicher Meldung abgelehnt | ⬜ | F08.3, automatisiert getestet |
@@ -116,6 +116,9 @@ SHOW INDEX FROM NotificationRecipients;
 | Zwei Fahrer übernehmen dieselbe Fahrt | Der erste bekommt sie, der zweite liest, dass sie schon jemand anderes übernommen hat | ⬜ | F13, automatisiert getestet |
 | Verlauf einer Fahrt | Admin und Disponent sehen im Tagesdialog die letzte Änderung mit Person und Zeitpunkt und über „Verlauf anzeigen“ alle Änderungen; Fahrer und Gäste sehen beides nicht | ⬜ | F13, automatisiert getestet |
 | Kalender lädt nur, was er zeigt | Monat, Woche und Tag fragen beim Server genau ihre sichtbaren Tage ab; beim Blättern steht bei einer langsamen Verbindung „Kalender wird geladen …“, nicht „keine Fahrt“; eine Vermietung über mehrere Tage steht an jedem davon | ⬜ | F10.4, automatisiert getestet |
+| Fahrer in der Woche | Die Woche nennt unter jeder Fahrt den Fahrer, am Handy sonst „noch keiner“, am Bildschirm „Ohne Fahrer“; Fahrer sehen bei fremden Fahrten nur „eingetragen“ bzw. „Mit Fahrer“, Gäste nichts davon; bei Vermietungen steht kein Fahrer | ⬜ | F10, automatisiert getestet |
+| Viele Fahrten an einem Tag | Am Bildschirm zeigt die Woche bis zu acht Fahrten je Tag, der Monat drei; für den Rest steht dort, wie viele es sind und wie viele davon offen („+3 weitere, 2 offen“); ein Klick auf den Tag zeigt alle; am Handy stehen in der Woche alle Fahrten | ⬜ | F10, automatisiert getestet |
+| Wochen im Monat | Der Monat endet mit der Woche seines letzten Tages: Februar 2027 hat vier Wochen, Januar 2027 fünf, Mai 2027 sechs | ⬜ | F10, automatisiert getestet |
 | Tagesansicht | Unter „Tagesplan“ stehen zu jeder Fahrt Zeit, Art, Fahrer, Fahrzeug, Fahrgäste mit Einstieg, Ausstieg und Rückfahrt, ohne sie zu öffnen, auch bei 360 px Breite; Fahrer sehen bei fremden Fahrten nur die Übersicht, Gäste nur die Belegung | ⬜ | F10.1, automatisiert getestet |
 | Tagesplan drucken | Auf dem Papier stehen nur die gewählten Fahrten, keine Knöpfe und keine Entwürfe; „Ohne personenbezogene Daten“ lässt Namen, Adressen, Telefonnummern und Bemerkungen weg; Fahrer drucken ihre eigenen Fahrten | ⬜ | F10.2, automatisiert getestet |
 | Ausdruck auf Papier | Ein Tag mit vielen Fahrten auf einem echten Drucker: Seitenumbrüche, Schriftgröße und Kästchen zum Abhaken sind brauchbar | ⬜ | F10.2, manuell |
@@ -160,6 +163,59 @@ cd frontend; npm run test:ride-time
 
 In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und Bearbeiten von Fahrten, die Anzeige im API-Kalender, den Fahrzeugwechsel und eine Verringerung der Fahrzeugkapazität.
 
+### Kalenderexport (F11)
+
+| Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |
+| -------- | ------------------- | -------- | --------- |
+| Eigene Fahrten in den Kalender | „Meine Fahrten in den Kalender“ über dem Kalender speichert eine Datei mit allen eigenen Fahrten ab heute, ohne Entwürfe und abgesagte Fahrten; gibt es keine, steht das dort und es wird nichts gespeichert | ✅ | F11.1, lokal am 23.12.2026, automatisiert getestet |
+| Einzelne Fahrt in den Kalender | Im Tagesdialog speichert „In den Kalender“ genau diese Fahrt; Disponenten haben den Knopf bei jeder festen Fahrt, Fahrer nur bei den eigenen, Gäste gar nicht | ✅ | F11.1, lokal am 23.12.2026, automatisiert getestet |
+| Kalenderdatei je Rolle und Initiative | Der Server lehnt fremde Fahrten für Fahrer, Fahrten anderer Initiativen (außer für Admins), Entwürfe und abgesagte Fahrten ab, auch wenn der Knopf umgangen wird; wer plant und fährt, bekommt über „Meine Fahrten in den Kalender“ nur die eigenen | ⬜ | F11.2, automatisiert getestet |
+| Keine personenbezogenen Daten | In der Datei stehen Zeiten, Fahrzeug, Tour, Zahl der Fahrgäste und bei Themenfahrten der Titel, aber keine Namen, Telefonnummern, Adressen, Ziele, Hinweise oder Bemerkungen | ⬜ | F11.2, automatisiert getestet |
+| Ortszeit in der Kalenderdatei | Sommer, Winter, beide Tage der Zeitumstellung, Fahrten über Mitternacht und Fahrten ohne Endzeit haben die Uhrzeit aus Bürgerbus Digital; ein geschätztes Ende ist so gekennzeichnet | ⬜ | F11.2, automatisiert getestet |
+| Sonderzeichen in der Kalenderdatei | Umlaute, Komma, Semikolon, umgekehrter Schrägstrich, Zeilenumbruch, Emoji und lange Titel kommen unverändert an | ⬜ | F11.2, automatisiert getestet |
+
+Die Tests lesen die Datei mit einem eigenen, strengen Leser nach RFC 5545. Ob ein echter Kalender sie annimmt, zeigt nur der Import auf den Geräten.
+
+**Import auf echten Geräten (F11.2, manuell).** Die Beispieldateien mit erfundenen Terminen liegen in [`docs/kalenderimport`](kalenderimport). Das Gerät muss auf die Zeitzone Berlin eingestellt sein. Wo sich ein Kalender wählen lässt, kommen die Termine am besten in einen eigenen Kalender „Test“, der sich danach als Ganzes löschen lässt; sonst danach die Termine „Bürgerbus: Test …“ einzeln löschen.
+
+| Gerät | Schritt | Bemerkung (Datum, Gerät, Version, App) |
+| ----- | ------- | -------------------------------------- |
+| iPhone | Datei an sich selbst mailen, in der App „Mail“ auf den Anhang tippen und alle Termine hinzufügen | |
+| Android | Datei auf dem Smartphone speichern, antippen, mit dem Kalender öffnen und übernehmen. Geht das nicht: am Computer unter [calendar.google.com](https://calendar.google.com) › Einstellungen › „Importieren & Exportieren“ importieren und auf dem Smartphone nachsehen | |
+| Outlook | Klassisches Outlook: Datei › „Öffnen und exportieren“ › „Importieren/Exportieren“ › iCalendar-Datei (.ics), dann „Importieren“; die Termine kommen in den vorhandenen Kalender. Outlook im Web und neues Outlook: Kalender › „Kalender hinzufügen“ › „Aus Datei hochladen“; das neue Outlook kann das laut Microsoft nur mit Microsoft-365-Konten | |
+
+Zuerst `test-termine.ics` übernehmen (Test 1 bis 6), dann `test-einzeltermin.ics` (Test 7). Erst wenn Test 7 abgehakt ist, `test-einzeltermin-geaendert.ics` übernehmen: Sie verschiebt denselben Termin. Vor jedem Titel steht „Bürgerbus: “.
+
+| Termin | Erwarteter Tag und Uhrzeit | iPhone | Android | Outlook | Bemerkung |
+| ------ | -------------------------- | ------ | ------- | ------- | --------- |
+| Test 1 Winter | Mo., 11.01.2027, 09:00 bis 10:30 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 2 Mitternacht | Sa., 16.01.2027, 23:30 Uhr bis So., 17.01.2027, 00:45 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 3 Kaffee, Kuchen; „Größe“ \ Überlingen – ein langer Titel für den Ausflug an den Bodensee 🚌 | Mi., 20.01.2027, 14:00 bis 15:00 Uhr. Der Titel steht dort genau wie hier, die Beschreibung hat fünf Zeilen, darunter „Tour: Nord, Süd; Mitte“ | ⬜ | ⬜ | ⬜ | |
+| Test 4 Beginn der Sommerzeit | So., 28.03.2027, 01:30 bis 03:30 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 5 Sommer | Mi., 14.07.2027, 09:00 bis 10:30 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 6 Ende der Sommerzeit | So., 31.10.2027, 01:30 bis 04:00 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 7 Einzeltermin | Fr., 22.01.2027, 09:00 bis 10:00 Uhr | ⬜ | ⬜ | ⬜ | |
+| Test 7 Einzeltermin, geändert | Fr., 22.01.2027, 10:00 bis 11:30 Uhr, gleicher Titel wie Test 7. Ob der Kalender den alten Termin ersetzt, daneben stehen lässt oder die Änderung nicht übernimmt, entscheidet er selbst; bitte festhalten | ⬜ | ⬜ | ⬜ | |
+| Eigene Fahrt aus Bürgerbus Digital | Am Gerät selbst „In den Kalender“ antippen und die Datei öffnen: Tag und Uhrzeit wie im Tagesdialog | ⬜ | ⬜ | ⬜ | |
+
+Zusätzlich geprüft am 23.12.2026 mit One Calendar 2026.1106 unter Windows 11. Die Termine wurden dort geöffnet, aber nicht gespeichert:
+
+- ✅ Alle Tage und Uhrzeiten von Test 1 bis 7 stimmen, auch bei der geänderten Fassung, ebenso die Beschreibung von Test 3.
+- ⚠️ Eine Datei mit mehreren Terminen unterstützt die App nicht. Sie meldet das und öffnet nur den ersten. Damit gehen `test-termine.ics` und „Meine Fahrten in den Kalender“ dort nicht, einzelne Fahrten schon. Test 1 bis 6 wurden dafür mit demselben Code als einzelne Dateien erzeugt.
+- ⚠️ Den umgekehrten Schrägstrich in Test 3 zeigt die App doppelt, obwohl er in der Datei nach RFC 5545 maskiert ist.
+
+Eine oder zwei Stunden Abweichung heißen, dass der Kalender die Zeitzone oder die Sommerzeit nicht richtig übernommen hat. Bei ⚠️ oder ❌ gehört die angezeigte Uhrzeit in die Bemerkung.
+
+Apple nennt für das iPhone den Import aus der App „Mail“, Google beschreibt ihn nur am Computer. Ob sich eine auf dem Smartphone gespeicherte Datei direkt öffnen lässt, zeigt erst diese Prüfung.
+
+Mit einer lokalen MariaDB und den unter „Tests“ in der [README](../README.md) beschriebenen Umgebungsvariablen lassen sich die Regeln und das Format gezielt prüfen, die Knöpfe prüft `npm run test:calendar`:
+
+```powershell
+dotnet test backend/BuergerbusAPI.sln --configuration Release --filter "FullyQualifiedName~CalendarFileTests|FullyQualifiedName~RideCalendarApiTests"
+```
+
+Ändert sich das Format der Datei, schlägt `CalendarFileTests` fehl: Dann die Beispieldateien erneuern und den Import auf den Geräten wiederholen.
+
 ### Mobile Bedienung (F15)
 
 | Testfall | Erwartetes Ergebnis | Ergebnis | Bemerkung |
@@ -170,6 +226,7 @@ In der CI ist MariaDB Pflicht. Die Tests prüfen unter anderem das Speichern und
 | Eigene Fahrt | Im Tagesdialog stehen Fahrzeug und Kennzeichen unter dem Titel; nach „Fahrgäste anzeigen“ ist der erste Fahrgast im Bild, mit Abholzeit, Abholort, Ziel und Rückfahrtzeit; die Telefonnummer öffnet die Telefon-App, Fahrgäste lassen sich abhaken | ⬜ | F15.3, automatisiert getestet |
 | Verfügbarkeit | Eine offene Fahrt lässt sich auf dem Smartphone übernehmen und wieder abgeben, eine Meldung nennt Tag und Uhrzeit; die Profilseite passt auf den Bildschirm, „Profil wurde gespeichert.“ steht neben „Speichern“ | ⬜ | F15.4, automatisiert getestet |
 | Passwort-Seiten | „Neues Passwort setzen“ und „Passwort vergessen“ passen auf den Bildschirm, Augen-Knöpfe und „Zurück zum Login“ sind 44 px groß | ⬜ | F15.1, automatisiert getestet |
+| Stammdaten und Verwaltung | Auf den Seiten für Fahrgäste, Fahrzeuge, Zieladressen, Initiativen, Benutzer, Mitteilungen, E-Mail, Einstellungen, Seiten und Footer sind Knöpfe, Felder und Links mindestens 44 px hoch, auch in den Dialogen und in den Tabellen auf dem Tablet; Auswahllisten haben dafür eine feste Höhe, weil Safari auf dem Mac sie sonst nur 23 px hoch zeichnet | ⬜ | F15.5, automatisiert getestet |
 | Tastatur | Im Fahrtdialog bleibt der Fokus im Dialog, Escape schließt ihn nicht; nach „Löschen“ und „Abbrechen“ bleibt der Fokus im Tagesdialog | ⬜ | F15.3, automatisiert getestet |
 | Tablet und Querformat | Dieselben Abläufe bei 768 px und 1024 px Breite und auf dem Smartphone quer (844 × 390); im Tagesdialog steht der Titel einer Fahrt über den Knöpfen, der letzte Knopf eines Tages ist erreichbar | ⬜ | F15.5, automatisiert getestet |
 | Echtes Smartphone und Tablet | Die Abläufe oben auf je einem Gerät mit Android oder iOS durchgespielt | ⬜ | F15.5, manuell |
@@ -279,6 +336,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | ------------------------------- | ---------------------------------- | -------- | --------- |
 | Admin-Benachrichtigungen öffnen | Seite lädt korrekt                 | ⬜       |           |
 | Benachrichtigung senden         | Empfänger werden korrekt ermittelt | ⬜       |           |
+| Mitteilung öffnen und unverändert speichern | „Gültig ab“ und „Gültig bis“ bleiben gleich, im Sommer wie im Winter | ⬜ | F08, automatisiert getestet |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |

@@ -172,6 +172,8 @@ test('changed links and pages are in the menu without loading the application ag
     history.pushState({}, '', '/admin/seiten')
     dispatchEvent(new PopStateEvent('popstate'))
   })
+  // Until the page has loaded, the one before stays, which has a button "Bearbeiten" too.
+  await expect(page.getByRole('heading', { name: 'Seiten', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Bearbeiten' }).click()
   await page.getByRole('textbox', { name: 'Slug' }).fill('anbieter')
   await page.getByRole('button', { name: /speichern/i }).click()

@@ -22,7 +22,7 @@ export function PassengerTable({
     }
 
     return (
-      <a className="font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
+      <a className="inline-block max-w-full py-2.5 font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
         {phoneNumber}
       </a>
     )
@@ -34,7 +34,7 @@ export function PassengerTable({
     }
 
     return (
-      <a className="inline-block min-w-40 break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
+      <a className="inline-flex min-h-11 min-w-40 items-center break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
         {email}
       </a>
     )
@@ -165,20 +165,25 @@ export function PassengerTable({
                   key={guest.id}
                   className={`border-b border-slate-100 transition ${guest.aktiv ? '' : 'bg-red-50 text-red-700'}`}
                 >
-                  <td className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedGuestId === guest.id}
-                      onChange={(event) => onSelectedGuestIdChange(event.target.checked ? guest.id : null)}
-                    />
+                  <td className="px-4 py-1">
+                    {/* The label makes the box easy to hit on a tablet. */}
+                    <label className="flex h-11 w-11 cursor-pointer items-center justify-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedGuestId === guest.id}
+                        onChange={(event) => onSelectedGuestIdChange(event.target.checked ? guest.id : null)}
+                        aria-label={`${guest.vorname} ${guest.nachname} auswählen`}
+                        className="h-4 w-4"
+                      />
+                    </label>
                   </td>
                   <td className="px-4 py-3">{guest.vorname}</td>
                   <td className="px-4 py-3">{guest.nachname}</td>
                   <td className="px-4 py-3">{guest.adresse}</td>
-                  <td className="px-4 py-3">{renderPhoneLink(guest.telefonnummer)}</td>
-                  <td className="px-4 py-3">{renderPhoneLink(guest.festnetznummer)}</td>
-                  <td className="px-4 py-3">{renderPhoneLink(guest.handynummer)}</td>
-                  <td className="px-4 py-3">{renderEmailLink(guest.email)}</td>
+                  <td className="px-4 py-1">{renderPhoneLink(guest.telefonnummer)}</td>
+                  <td className="px-4 py-1">{renderPhoneLink(guest.festnetznummer)}</td>
+                  <td className="px-4 py-1">{renderPhoneLink(guest.handynummer)}</td>
+                  <td className="px-4 py-1">{renderEmailLink(guest.email)}</td>
                   <td className="px-4 py-3">{guest.initiativeName || '-'}</td>
                   <td className="px-4 py-3">{guest.hinweise || '-'}</td>
                   <td className="px-4 py-3">{guest.bemerkung || '-'}</td>

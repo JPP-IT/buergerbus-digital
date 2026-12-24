@@ -9,7 +9,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
-| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
+| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Dienstzeiten | `/api/v1/drivers/{driverId}/duty-times`, `/api/v1/duty-times/{id}` | `DienstzeitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
@@ -23,20 +23,48 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
 
+## Zeiten in den Antworten (F08)
+
+Es gibt zwei Arten von Zeiten:
+
+| Art | Beispiel | Bedeutung |
+| --- | --- | --- |
+| Zeitpunkt | `2027-07-01T08:00:00Z` | Wann etwas geschehen ist oder ab wann eine Mitteilung gilt. Immer UTC, immer mit `Z`. |
+| Geplante Zeit oder Datum | `2027-07-01T10:00:00` | Uhrzeit in Europe/Berlin, ohne Zeitzone, so wie sie eingegeben wurde: Fahrten, Mietanfragen, Sperrzeiten, Abwesenheiten, Serien, Wartungen, Schäden. |
+
+- MariaDB speichert keine Zeitzone. Welche Spalten Zeitpunkte sind, steht nur in `AppDbContext.Times.cs`. Eine neue Spalte gilt als Zeitpunkt, wenn sie dort nicht als Uhrzeit genannt ist. `StoredTimesApiTests` prüft die Liste.
+- Die Oberfläche rechnet Zeitpunkte nur in `src/utils/berlinTime.ts` um, immer nach Europe/Berlin, auch auf einem Gerät mit anderer Zeitzone. Für geplante Zeiten sind `RideTimes.cs` und `rideTimes.ts` zuständig.
+
 ## Zeitraum des Kalenders (F10)
 
 Der Kalender lädt nur die Tage, die er zeigt. Wie viel der Server liest und antwortet, hängt deshalb nicht davon ab, wie viele Fahrten eine Initiative schon hatte.
 
 | Aufruf | Zeitraum |
 | --- | --- |
-| `GET /api/v1/rides?from=2027-03-01&to=2027-04-11` | `from` und `to` sind Pflicht |
-| `GET /api/v1/vehicles/occupancy?from=2027-03-01&to=2027-04-11` | `from` ist Pflicht, ohne `to` kommt alles ab diesem Tag |
+| `GET /api/v1/rides?from=2027-03-01&to=2027-04-04` | `from` und `to` sind Pflicht |
+| `GET /api/v1/vehicles/occupancy?from=2027-03-01&to=2027-04-04` | `from` ist Pflicht, ohne `to` kommt alles ab diesem Tag |
 
 - `from` und `to` sind Kalendertage (`JJJJ-MM-TT`), beide gehören dazu. Der Zeitraum ist höchstens 366 Tage lang. Fehlt er, ist er zu lang oder endet er vor dem Beginn, antwortet der Server mit `400`.
 - Eine Vermietung über mehrere Tage kommt, sobald einer ihrer Tage im Zeitraum liegt. Jede andere Fahrt gehört zu dem Tag, an dem sie beginnt, auch wenn sie nach Mitternacht endet.
 - Die Belegung enthält jede Zeit, die in den Zeitraum hineinreicht, auch die einer Fahrt vom Vorabend und eine Sperrzeit.
 - Einen Aufruf ohne Zeitraum gibt es nicht. Wer Fahrten auswerten will, braucht dafür einen eigenen Endpunkt, der zählt statt alles zu laden.
-- Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`).
+- Die Regeln stehen in `CalendarPeriod` (`backend/Services`), die gezeigten Tage in `getVisiblePeriod` (`calendarViewUtils.ts`). Der Monat zeigt vier bis sechs ganze Wochen, jede mit mindestens einem eigenen Tag.
+
+## Kalenderdatei (F11)
+
+Fahrten lassen sich als iCalendar-Datei (RFC 5545, `text/calendar`) in den Kalender auf dem Handy oder Computer übernehmen.
+
+| Aufruf | Inhalt |
+| --- | --- |
+| `GET /api/v1/rides/{id}/calendar` | eine Fahrt. Admins und Disponenten bekommen jede, die sie sehen, Fahrer nur die eigenen, sonst `403`. Entwürfe und abgesagte Fahrten: `400`. Einen Entwurf gibt es für Fahrer hier nicht: `404` |
+| `GET /api/v1/rides/mine/calendar` | alle Fahrten ab heute, bei denen das eigene Konto als Fahrer eingetragen ist, ohne Entwürfe und abgesagte Fahrten. Gibt es keine: `204` |
+
+- Kalender liegen oft bei Google, Apple oder Microsoft. Die Datei enthält deshalb für alle Rollen nur, was Fahrer von fremden Fahrten sehen (`ToOverview`): Zeiten, Fahrzeug, Tour, Zahl der Fahrgäste und bei Themenfahrten den Titel. Namen, Telefonnummern, Hinweise, Adressen, Ziel und Bemerkungen fehlen.
+- Alle Zeiten sind Ortszeiten in Europe/Berlin (`TZID`). Die Regeln zur Zeitumstellung stehen in der Datei. Ohne Endzeit gilt das geplante Ende, und der Termin sagt, dass es geschätzt ist. Eine Endzeit vor der Abfahrt, die ältere Fahrten haben können, zählt wie eine fehlende.
+- Die Datei ist eine Momentaufnahme. Spätere Änderungen kommen nicht im Kalender an, darauf weist jeder Termin hin. `UID` bleibt je Fahrt gleich, `SEQUENCE` steigt mit jeder Änderung. Ob ein Kalender beim erneuten Import den alten Termin ersetzt, entscheidet er selbst.
+- Lehnt der Server eine einzelne Fahrt ab, zeigt die Oberfläche den Grund und lädt die Fahrten neu, denn dann haben sie sich inzwischen geändert.
+- In der `UID` steht der Rechnername aus `FRONTEND_URL`, damit sich zwei Installationen nicht in die Quere kommen.
+- Die Datei schreibt `CalendarFile` (`backend/Services`), was darin steht, legt `FahrtenEndpoints.Calendar.cs` fest.
 
 ## Fahrgäste einer Fahrt
 
@@ -50,9 +78,9 @@ Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort
 | `PUT /api/v1/rides/{id}` | Fahrt mit allen Fahrgästen speichern |
 
 - Eine Fahrt hat höchstens 50 Fahrgäste, auch als Entwurf und an jedem Termin einer Serie, sonst antwortet der Server mit `400`. Ältere Fahrten mit mehr Fahrgästen lassen sich weiter lesen und ändern, nur nicht vergrößern.
-- Beim Speichern der ganzen Fahrt gehört zu jedem vorhandenen Fahrgast seine `id`. Ohne `id` ist er neu, und wer in der Liste fehlt, wird entfernt. Haken und Reihenfolge bleiben, wenn sie nicht in der Anfrage stehen.
-- Die Fahrgäste stehen in jeder Antwort in der Reihenfolge der Fahrt, auch für Fahrer. Solange niemand sie festlegt, ist `reihenfolge` leer und die Abholzeit entscheidet. Wer Fahrgäste verschiebt, schickt für alle `reihenfolge` ab 1 mit. Danach ändert eine andere Abholzeit nichts mehr daran, und wer ohne `reihenfolge` hinzukommt, steht am Ende. Die Rückfahrt behält denselben Platz.
-- Bei einer Serie gilt eine neue Reihenfolge für diesen und die folgenden Termine. Wer nur an einem anderen Termin mitfährt, steht dort hinter den übrigen. Ändert die Anfrage nur anderes, behält jeder Termin seine Reihenfolge; sobald sie Fahrgäste nummeriert, liegt sie an allen diesen Terminen fest. Eine andere Reihenfolge an einem einzelnen Termin zählt als Änderung dieses Termins (`serieEinzelnGeaendert`). Wird dort nur die gezeigte Reihenfolge festgelegt, zählt das nicht, der Termin behält sie aber auch, wenn die Serie später andere Abholzeiten bekommt.
+- Beim Speichern der ganzen Fahrt gehört zu jedem vorhandenen Fahrgast seine `id`. Ohne `id` ist er neu, und wer in der Liste fehlt, wird entfernt. Der Haken bleibt, wenn er nicht in der Anfrage steht, für die Reihenfolge gilt der nächste Punkt.
+- Die Fahrgäste stehen in jeder Antwort in der Reihenfolge der Fahrt, auch für Fahrer. Es entscheidet die Abholzeit, bei gleicher Zeit der Name; wer keine hat, steht am Ende. Dann ist `reihenfolge` leer. Wer Fahrgäste verschiebt, schickt für alle `reihenfolge` ab 1 mit. Diese Reihenfolge gilt, bis sich eine Abholzeit ändert oder jemand dazukommt. Dann leert der Server alle Nummern, und die Abholzeit entscheidet wieder, außer die Anfrage nummeriert die Fahrgäste selbst. Nur das Datum der Fahrt zu ändern, zählt nicht als andere Abholzeit. Wer entfernt wird, ändert an der Reihenfolge der übrigen nichts. Die Rückfahrt behält denselben Platz.
+- Bei einer Serie gilt eine neue Reihenfolge für diesen und die folgenden Termine. Wer nur an einem anderen Termin mitfährt, steht dort hinter den übrigen. Nummeriert die Anfrage die Fahrgäste, ohne die Reihenfolge zu ändern, liegt an jedem dieser Termine die fest, die er gerade hat. Nummeriert sie niemanden, behält jeder Termin seine Reihenfolge, solange dort alle Abholzeiten bleiben und niemand dazukommt. Eine andere Reihenfolge an einem einzelnen Termin zählt als Änderung dieses Termins (`serieEinzelnGeaendert`). Wird dort nur die gezeigte Reihenfolge festgelegt, zählt das nicht.
 - Sitzt unter derselben `id` danach jemand anderes, ist der Haken weg. Eine Korrektur am Vor- oder Nachnamen behält ihn. Wird ein Stammgast gewählt, behält er ihn nur, wenn der ganze Name gleich ist.
 - Telefonnummer, Abholzeit, Termin- bzw. Ankunftszeit (`terminzeit`), Ausstiegszeit, `rueckfahrt`, `hatBegleitperson` und `hilfsmittel` immer mitsenden, leer heißt gelöscht. Ohne `rueckfahrt` entfällt also eine gespeicherte Rückfahrt. `adresse` ist nur die Anschrift für einen neuen Stammgast.
 - Kommt dieselbe Änderung nach einem Verbindungsabbruch noch einmal, legt `alsStammgastSpeichern` keinen zweiten Stammgast an. Dafür müssen Name, Anschrift und Telefonnummer genau gleich sein.

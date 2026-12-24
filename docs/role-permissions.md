@@ -15,6 +15,8 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Fahrten | alle, auch Entwürfe | veröffentlichte, vollständig nur die eigenen | nein (403) |
 | Fahrt im Detail | ja | wie in der Liste | nein (403) |
 | Verlauf einer Fahrt, `GET /api/v1/rides/{id}/history` | ja | nein (403) | nein (403) |
+| Kalenderdatei einer Fahrt (F11), `GET /api/v1/rides/{id}/calendar` | ja, keine Entwürfe | nur eigene, keine Entwürfe | nein (403) |
+| Kalenderdatei der eigenen Fahrten (F11), `GET /api/v1/rides/mine/calendar` | nur mit der Rolle Fahrer | ja | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
 | Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
 | `GET /api/v1/drivers` | alle Fahrer der Initiative, mit `?includeInactive=true` auch inaktive | nur der eigene Eintrag | nein (403) |
@@ -69,8 +71,13 @@ Die Tagesansicht zeigt unter „Tagesplan“ zu jeder Fahrt alles, was die Tabel
 
 - „Ohne personenbezogene Daten“ zeigt jede Fahrt so, wie Fahrer fremde Fahrten sehen (`withoutPersonalData` in `dayPlan.ts`). Wer der Übersicht im Server ein Feld ergänzt, prüft auch diese Stelle.
 - Entwürfe werden nicht gedruckt. Bei „Alle Fahrten“ steht auf dem Blatt, wie viele es gibt.
+- Die Wochenansicht nennt zu jeder Fahrt den Fahrer wie der Tagesplan (`getRideDriver` in `rideDisplayUtils.ts`): Fahrer sehen bei fremden Fahrten nur, ob jemand eingetragen ist, Gäste sehen nichts davon.
 - Ist das Fahrzeug einer Fahrt in dieser Zeit gesperrt (F19), steht im Tagesplan und auf jedem Ausdruck „Fahrzeug gesperrt“, nie der Grund.
 - Vor dem Drucken lädt die Oberfläche den Tag und die Sperrzeiten neu. Auf dem Blatt stehen Initiative, Auswahl und der Zeitpunkt des Stands.
+
+## Kalenderdatei (F11)
+
+Die Datei landet in einem Kalender, der oft bei Google, Apple oder Microsoft liegt. Sie zeigt deshalb jede Fahrt so, wie Fahrer fremde Fahrten sehen, auch für die Disposition und bei eigenen Fahrten. Wer der Übersicht (`ToOverview`) ein Feld ergänzt, gibt es noch nicht in die Datei: Das entscheidet `ToCalendarEntry`. Ein Feld mit Bezug zu Personen gehört dort nicht hinein.
 
 ## Was Gäste sehen
 

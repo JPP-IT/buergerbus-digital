@@ -345,7 +345,7 @@ function UserProfilePage() {
                       value={formData.username}
                       maxLength={INPUT_LIMITS.username}
                       onChange={(event) => handleInputChange('username', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -355,7 +355,7 @@ function UserProfilePage() {
                       type="email"
                       value={formData.email}
                       disabled
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-500"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-500"
                     />
                   </div>
                   <div>
@@ -366,7 +366,7 @@ function UserProfilePage() {
                       value={formData.firstName}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('firstName', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -378,7 +378,7 @@ function UserProfilePage() {
                       value={formData.lastName}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('lastName', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -390,7 +390,7 @@ function UserProfilePage() {
                       value={formData.phone}
                       maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('phone', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                     {phoneError ? <p className="mt-1 text-xs text-rose-600">{phoneError}</p> : null}
@@ -402,7 +402,7 @@ function UserProfilePage() {
                       value={formData.driverLicense}
                       maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('driverLicense', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -412,7 +412,7 @@ function UserProfilePage() {
                       type="date"
                       value={formData.lastG25}
                       onChange={(event) => handleInputChange('lastG25', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -422,7 +422,7 @@ function UserProfilePage() {
                       type="date"
                       value={formData.nextG25}
                       onChange={(event) => handleInputChange('nextG25', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -434,7 +434,7 @@ function UserProfilePage() {
                       value={formData.street}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('street', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -446,7 +446,7 @@ function UserProfilePage() {
                       value={formData.postCode}
                       maxLength={INPUT_LIMITS.shortText}
                       onChange={(event) => handleInputChange('postCode', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -458,7 +458,7 @@ function UserProfilePage() {
                       value={formData.city}
                       maxLength={INPUT_LIMITS.text}
                       onChange={(event) => handleInputChange('city', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -469,7 +469,7 @@ function UserProfilePage() {
                       maxLength={INPUT_LIMITS.remark}
                       onChange={(event) => handleInputChange('remarks', event.target.value)}
                       rows={4}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                       disabled={isSaving || isDeleting}
                     />
                   </div>
@@ -479,7 +479,7 @@ function UserProfilePage() {
                       <select
                         value={formData.accountActive}
                         onChange={(event) => handleInputChange('accountActive', event.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                         disabled={isSaving || isDeleting}
                       >
                         <option value="true">Aktiv</option>

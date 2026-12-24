@@ -11,6 +11,7 @@ namespace BuergerbusAPI.Tests;
 
 // Values from the templates in this public repository must not reach a running installation.
 [Trait("Bereich", "Betrieb")]
+[Trait("Anforderung", "P6")]
 public sealed class StartConfigurationTests
 {
     // Nothing listens there. A start that gets as far as the database would wait for it.

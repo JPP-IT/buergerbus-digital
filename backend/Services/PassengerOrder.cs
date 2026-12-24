@@ -1,9 +1,9 @@
 namespace BuergerbusAPI.Services;
 
 /// <summary>
-/// The order in which the passengers of a ride are shown: the one somebody has put them in, then those without a place
-/// by pickup time. So a ride nobody has sorted is in the order of the pickup times, and somebody new comes last in one
-/// that is sorted. IDs reflect insertion order and must not determine the order shown to staff.
+/// The order in which the passengers of a ride are shown: by pickup time, unless somebody has put them in another one.
+/// That one counts until a pickup time changes or somebody joins, see FahrtenEndpoints.SortByPickupAgain. Whoever has no
+/// place although others have one comes last. IDs reflect insertion order and must not determine the order shown to staff.
 /// </summary>
 public static class PassengerOrder
 {

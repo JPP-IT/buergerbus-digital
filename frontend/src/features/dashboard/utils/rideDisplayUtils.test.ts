@@ -4,6 +4,7 @@ import {
   continuesFromDayBefore,
   formatTripTimeRange,
   getRideCalendarDisplayTime,
+  getRideDriver,
 } from './rideDisplayUtils.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
@@ -54,3 +55,11 @@ const sortedOn = (day: Date) =>
   [earlyRide, rentalOfTheWeek].sort((left, right) => compareRidesOnDay(left, right, day)).map((entry) => entry.id).join(',')
 assertEqual(sortedOn(new Date(2027, 2, 11)), '9,3', 'the rental from midnight comes before the ride at seven')
 assertEqual(sortedOn(new Date(2027, 2, 10)), '3,9', 'on its first day the rental starts at eight')
+
+// F10: week and plan of the day say who drives. The name is missing where the server left it out.
+const driven = { type: 'standard', driverName: 'Erika Beispiel', hasDriver: true } as const
+assertEqual(getRideDriver(driven), 'Erika Beispiel', 'the name of the driver')
+assertEqual(getRideDriver({ ...driven, driverName: '' }), 'eingetragen', 'the ride of another driver')
+assertEqual(getRideDriver({ ...driven, driverName: '', hasDriver: false }), 'noch keiner', 'a ride without a driver')
+assertEqual(getRideDriver({ type: 'rental', driverName: '', hasDriver: false }), '', 'a rental needs no driver')
+assertEqual(getRideDriver({ ...driven, driverName: '', hasDriver: false, vehicleColor: 'bg-blue-600' }), '', 'guests do not learn whether there is one')

@@ -170,12 +170,17 @@ function VehicleTable({
                   isSelected ? 'bg-[#0053a0]/5' : ''
                 }`}
               >
-                <td className="px-3 py-3 text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={(event) => onVehicleSelection(vehicle.id, event.target.checked)}
-                  />
+                <td className="px-3 py-1 text-slate-700">
+                  {/* The label makes the box easy to hit on a tablet. */}
+                  <label className="flex h-11 w-11 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={(event) => onVehicleSelection(vehicle.id, event.target.checked)}
+                      aria-label={`${vehicle.kennzeichen} auswählen`}
+                      className="h-4 w-4"
+                    />
+                  </label>
                 </td>
                 <td className="px-3 py-3 text-slate-700 tabular-nums whitespace-nowrap">
                   {vehicle.id}

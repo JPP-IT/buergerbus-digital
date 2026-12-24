@@ -9,6 +9,8 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
+[Trait("Bereich", "Fahrten")]
+[Trait("Anforderung", "F05")]
 public sealed class RideOccupancyApiTests(SeededApiFixture fixture) : IClassFixture<SeededApiFixture>
 {
     [MariaDbFact]
