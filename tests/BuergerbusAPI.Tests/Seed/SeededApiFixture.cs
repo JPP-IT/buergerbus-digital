@@ -142,18 +142,20 @@ public sealed class SeededApiFixture : IAsyncLifetime
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {
-            var waiting = await db.Database.SqlQuery<long>($"""
-                SELECT COUNT(*) FROM information_schema.INNODB_TRX trx
-                JOIN information_schema.PROCESSLIST client ON client.ID = trx.trx_mysql_thread_id
-                WHERE trx.trx_state = 'LOCK WAIT' AND client.DB = DATABASE()
-                """).ToListAsync();
-            if (waiting[0] > 0)
+            if (await CountWaitingAsync(db) > 0)
                 return;
             await Task.Delay(150);
         }
 
         Assert.Fail("No request waits for the lock.");
     }
+
+    // How many wait for a lock of somebody else.
+    internal static async Task<long> CountWaitingAsync(AppDbContext db) => (await db.Database.SqlQuery<long>($"""
+        SELECT COUNT(*) FROM information_schema.INNODB_TRX trx
+        JOIN information_schema.PROCESSLIST client ON client.ID = trx.trx_mysql_thread_id
+        WHERE trx.trx_state = 'LOCK WAIT' AND client.DB = DATABASE()
+        """).ToListAsync())[0];
 
     // Mails are only queued in the outbox during tests; nothing is sent.
     internal async Task<string> ReadLatestMailAsync(string recipient)

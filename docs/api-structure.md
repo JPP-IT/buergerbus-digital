@@ -256,7 +256,27 @@ Dringende Mails gehen vor allen anderen hinaus (F12, `MailUrgency`), auch währe
 - Es gilt dieselbe Frist wie bei „Kurzfristige Änderung“ (`RideEvents.ShortNotice`). Betrifft eine Mail mehrere Fahrten, genügt eine, die so bald beginnt.
 - Festgelegt wird das, wenn die Mail entsteht, und in `EmailOutbox.IsUrgent` gespeichert. Mails, die beim Update schon warten, gelten als nicht dringend und gehen wie bisher hinaus.
 - Warten auf dieselbe Person noch ältere Mails zu Fahrten oder Mietanfragen, gehen sie vor der dringenden hinaus. Sonst käme die überholte Nachricht zuletzt an. Ausnahme: Ist der Versand einer älteren Mail gerade gescheitert, wartet sie auf ihren nächsten Versuch und kann nach der dringenden ankommen.
-- Der Versand sieht alle 10 Sekunden nach neuen Mails und nimmt immer eine nach der anderen. Das Minutenlimit gilt auch für dringende Mails: Ist es ausgeschöpft, warten sie bis zu einer Minute.
+- Der Versand sieht alle 10 Sekunden nach neuen Mails, und jeder Server nimmt immer eine nach der anderen. Das Minutenlimit gilt auch für dringende Mails: Ist es ausgeschöpft, warten sie in der Regel höchstens gut eine Minute, siehe [Zuverlässiger Versand](#zuverlässiger-versand).
+
+### Zuverlässiger Versand
+
+Alle Mails stehen in `EmailOutbox`, und ihr Status entscheidet, wer sie versenden darf (F12, `EmailBackgroundWorker`). So geht keine von selbst zweimal hinaus.
+
+| Status | Anzeige | Bedeutung |
+| --- | --- | --- |
+| `Pending` | Wartend | wartet auf den ersten oder den nächsten Versuch; nur solche Mails nimmt der Versand |
+| `Processing` | In Verarbeitung | ein Server versendet sie gerade, kein anderer nimmt sie |
+| `Sent` | Gesendet | der Mailserver hat sie angenommen |
+| `Failed` | Fehler | gescheitert oder unklar, der Grund steht darunter; von selbst geht sie nicht mehr hinaus |
+
+- **Minutenlimit:** In einer Minute beginnt der Versand von höchstens so vielen Mails, wie `maxEmailsPerMinute` erlaubt (zuerst 100). Auch gescheiterte Versuche zählen, je Mail der letzte. Gezählt wird in der Datenbank, also auch über einen Neustart hinweg und für mehrere Server zusammen.
+- **Noch ein Versuch:** Den gibt es nur, wenn die Mail sicher nicht angekommen ist, zum Beispiel weil der Mailserver nicht erreichbar war, keine Verschlüsselung anbietet oder die Anmeldung oder die Mail abgelehnt hat. Die Pausen dauern 1, 5, 30 und 120 Minuten. Nach `maxEmailAttempts` Versuchen (1 bis 5, zuerst 5) steht die Mail auf `Failed`.
+- **Antwort fehlt:** Hat die Übergabe begonnen und der Mailserver antwortet nicht mehr, weiß niemand, ob die Mail angekommen ist. Sie steht dann sofort auf `Failed`, mit dem Grund „Unklar, ob die E-Mail angekommen ist“. Von selbst wird sie nicht wiederholt, sonst käme sie womöglich doppelt an.
+- **Erneut senden:** Darüber entscheidet die Administration unter „E-Mail“. Klicken zwei Personen gleichzeitig, zählt nur der erste Klick. Eine Einladung geht nur unter „Rollenverteilung“ noch einmal hinaus, mit neuem Link.
+- **Neustart:** Wird die Anwendung beendet, solange sie sich noch mit dem Mailserver verbindet oder anmeldet, bricht sie ab. Die Mail wartet weiter und verliert keinen Versuch. Ist sie schon weiter, bringt sie den Versand noch zu Ende, wenn ihr die Zeit bleibt. Docker lässt ihr ohne eigene Einstellung 10 Sekunden; reicht das nicht, ist es wie bei einem Absturz.
+- **Absturz:** Die Mail, die gerade versendet wurde, bleibt auf `Processing`. Läuft der Versand wieder, setzt er sie frühestens 5 Minuten nach ihrem Beginn auf `Failed`, ebenfalls mit „Unklar“. Das trifft je Absturz höchstens eine Mail pro Server, alle anderen warten weiter.
+- **Datenbank nicht erreichbar:** Das Ergebnis eines Versands zu speichern versucht der Server bis zu 20-mal, mit 10 Sekunden Pause. Gelingt es nie, gilt die Mail als unklar.
+- **Dauer:** Ein Versuch dauert höchstens eine Minute (`SmtpEmailService.MaxDuration`). So lange kann eine dringende Mail warten, wenn der Mailserver bei der Mail davor nicht antwortet.
 
 ### Tagesübersicht
 

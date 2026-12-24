@@ -1,10 +1,15 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -139,10 +144,129 @@ public sealed class MailDeliveryTests : MailApiTests
         Assert.Single(await TestMailServer.ReceivedAsync(driver.Email));
     }
 
+    // As when a new version is started while the old one is still sending.
+    [MailServerFact]
+    public async Task ABroadcastArrivesOnceForEverybodyAlthoughOneOfTwoWorkersIsReplaced()
+    {
+        var everybody = await BroadcastAsync(12);
+        var begun = new ConcurrentQueue<string>();
+        using var held = new SemaphoreSlim(0);
+        var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // After four mails each worker is held with one that it has claimed and not handed over yet.
+        await using var host = HostWith(new ObservedMailServer(settings)
+        {
+            Before = async to =>
+            {
+                begun.Enqueue(to);
+                if (begun.Count <= 4) return;
+                held.Release();
+                await goOn.Task;
+            }
+        });
+        using var stopped = CreateWorker(host.Services);
+        using var other = CreateWorker(host.Services);
+        using var replacement = CreateWorker(host.Services);
+
+        await stopped.StartAsync(CancellationToken.None);
+        await other.StartAsync(CancellationToken.None);
+        for (var worker = 0; worker < 2; worker++)
+            Assert.True(await held.WaitAsync(TimeSpan.FromSeconds(60)), "Es versenden nicht beide zugleich.");
+        var stopping = stopped.StopAsync(CancellationToken.None);
+        goOn.SetResult();
+        await stopping;
+        await replacement.StartAsync(CancellationToken.None);
+        await UntilNothingIsLeftAsync();
+        await other.StopAsync(CancellationToken.None);
+        await replacement.StopAsync(CancellationToken.None);
+
+        foreach (var address in everybody)
+            Assert.Single(await TestMailServer.ReceivedAsync(address));
+        // Only the mail that was interrupted has been begun a second time.
+        Assert.Equal(everybody.Length + 1, begun.Count(everybody.Contains));
+    }
+
+    [MailServerFact]
+    public async Task AnUrgentMailArrivesBeforeTheRestOfABroadcast()
+    {
+        var everybody = await BroadcastAsync(6);
+        var period = TimeSpan.FromSeconds(3);
+        var sent = 0;
+        var invited = (Email: "", Token: "");
+        var arrivedBefore = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await SetMailsPerMinuteAsync(2);
+        try
+        {
+            // The worker sends one after the other, so nothing else is under way while this runs.
+            await using var host = HostWith(new ObservedMailServer(settings)
+            {
+                After = async to =>
+                {
+                    // With this one the limit is used up.
+                    if (++sent == 2)
+                        (_, invited.Email, invited.Token) = await api.InviteAsync();
+                    else if (to == invited.Email)
+                        arrivedBefore.TrySetResult((await Task.WhenAll(everybody.Select(TestMailServer.ReceivedAsync))).Sum(mails => mails.Count));
+                }
+            });
+            using var worker = CreateWorker(host.Services, period);
+            await worker.StartAsync(CancellationToken.None);
+            var arrived = await arrivedBefore.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            await worker.StopAsync(CancellationToken.None);
+
+            Assert.Equal(2, arrived);
+        }
+        finally
+        {
+            await SetMailsPerMinuteAsync(100);
+        }
+
+        Assert.Equal(invited.Token, SeededApiFixture.ReadLinkToken(Assert.Single(await TestMailServer.ReceivedAsync(invited.Email)).Text));
+        // It has waited for the limit like all others. The database rounds the times.
+        var started = await api.WithDbAsync(db => db.EmailOutbox.Where(mail => mail.ProcessingStartedAtUtc != null)
+            .OrderBy(mail => mail.ProcessingStartedAtUtc).Select(mail => mail.ProcessingStartedAtUtc!.Value).Take(3).ToListAsync());
+        Assert.True(started[2] - started[0] >= period - TimeSpan.FromMilliseconds(1), $"Die dritte E-Mail folgte schon nach {started[2] - started[0]}.");
+
+        await SendAllAsync();
+        foreach (var address in everybody)
+            Assert.Single(await TestMailServer.ReceivedAsync(address));
+    }
+
     private static string Lines(string text) => text.ReplaceLineEndings("\n").Trim();
 
     private Task<(string, int)[]> StatesAsync(string[] recipients) => api.WithDbAsync(async db
         => (await db.EmailOutbox.AsNoTracking().Where(mail => recipients.Contains(mail.Recipient)).ToListAsync()).Select(mail => (mail.Status, mail.Attempts)).ToArray());
+
+    // The only mails in the outbox, one for each member of a new initiative.
+    private async Task<string[]> BroadcastAsync(int count)
+    {
+        var (initiative, _) = await AddInitiativeAsync();
+        var members = new List<string>();
+        while (members.Count < count)
+            members.Add((await AddMemberAsync(initiative, AuthUtils.DisponentRole)).Email);
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());
+        using var queued = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails",
+            new { subject = "Rundmail", message = "Test", type = "GeneralInfo", initiativeIds = new[] { initiative } });
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, queued);
+        Assert.Equal(members.Order(), await api.WithDbAsync(db => db.EmailOutbox.Select(mail => mail.Recipient).Order().ToListAsync()));
+        return [.. members];
+    }
+
+    private Task<bool> SetMailsPerMinuteAsync(int count) => api.WithScopeAsync(async services =>
+    {
+        var system = services.GetRequiredService<SystemSettingsService>();
+        await system.UpdateAsync(SystemSettingsService.ToDto(await system.ReadAsync()) with { MaxEmailsPerMinute = count }, 0, CancellationToken.None);
+        return true;
+    });
+
+    private WebApplicationFactory<AppDbContext> HostWith(IEmailService server)
+        => api.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton(server)));
+
+    private static EmailBackgroundWorker CreateWorker(IServiceProvider services, TimeSpan? limitPeriod = null)
+        => new(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EmailBackgroundWorker>.Instance)
+        {
+            Interval = TimeSpan.FromMilliseconds(50), LimitPeriod = limitPeriod ?? TimeSpan.FromMinutes(1)
+        };
 
     // The worker of the application, until nothing is left to send at the moment. The last mail is always one more, so the
     // worker has also passed by what it must not send now or not again.
@@ -150,17 +274,33 @@ public sealed class MailDeliveryTests : MailApiTests
     {
         await api.WithScopeAsync(services => services.GetRequiredService<EmailOutboxService>()
             .EnqueueAsync("Test", $"schluss-{Guid.NewGuid():N}@example.invalid", null, "Schluss", "<p>Schluss</p>", isUrgent: false));
-        using var worker = new EmailBackgroundWorker(api.Host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EmailBackgroundWorker>.Instance)
-        {
-            Interval = TimeSpan.FromMilliseconds(50)
-        };
+        using var worker = CreateWorker(api.Host.Services);
         await worker.StartAsync(CancellationToken.None);
+        await UntilNothingIsLeftAsync();
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    private async Task UntilNothingIsLeftAsync()
+    {
         for (var watch = Stopwatch.StartNew(); await IsSomethingLeftAsync(DateTime.UtcNow); await Task.Delay(50))
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), "Der Mailversand ist nicht fertig geworden.");
-        await worker.StopAsync(CancellationToken.None);
     }
 
     // With the time of this computer, as in the worker. Inside the query it would be the one of the database, which can be another.
     private Task<bool> IsSomethingLeftAsync(DateTime nowUtc)
         => api.WithDbAsync(db => db.EmailOutbox.AnyAsync(mail => mail.Status == "Processing" || (mail.Status == "Pending" && mail.NextAttemptUtc <= nowUtc)));
+
+    /// <summary>The real way into the mailbox. The test can do something before and after it, while the worker is busy with this mail.</summary>
+    private sealed class ObservedMailServer(EmailSettings settings) : IEmailService
+    {
+        public Func<string, Task> Before { get; init; } = _ => Task.CompletedTask;
+        public Func<string, Task> After { get; init; } = _ => Task.CompletedTask;
+
+        public async Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken ct)
+        {
+            await Before(to);
+            await new SmtpEmailService(settings).SendEmailAsync(to, subject, htmlBody, ct);
+            await After(to);
+        }
+    }
 }

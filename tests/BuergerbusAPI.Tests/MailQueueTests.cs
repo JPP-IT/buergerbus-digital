@@ -73,23 +73,18 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         try
         {
             var period = TimeSpan.FromSeconds(1.5);
-            using var worker = new EmailBackgroundWorker(
-                api.Host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EmailBackgroundWorker>.Instance)
+            await using var host = api.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IEmailService>(new AcceptingMailServer())));
+            using var worker = new EmailBackgroundWorker(host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<EmailBackgroundWorker>.Instance)
             {
-                Interval = TimeSpan.FromMilliseconds(20), LimitPeriod = period
+                Interval = TimeSpan.FromMilliseconds(50), LimitPeriod = period
             };
 
-            var watch = Stopwatch.StartNew();
             await worker.StartAsync(CancellationToken.None);
-            await UntilAttemptedAsync(3, watch);
-            await UntilAttemptedAsync(4, watch);
-            var fourth = watch.Elapsed;
-            await UntilAttemptedAsync(7, watch);
-            var seventh = watch.Elapsed;
+            for (var watch = Stopwatch.StartNew(); await api.WithDbAsync(db => db.EmailOutbox.AnyAsync(mail => mail.Status != "Sent")); await Task.Delay(50))
+                Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), "Der Mailversand hat die Mails nicht verschickt.");
             await worker.StopAsync(CancellationToken.None);
 
-            Assert.True(fourth >= period, $"Die vierte Mail kam schon nach {fourth}.");
-            Assert.True(seventh >= 2 * period, $"Die siebte Mail kam schon nach {seventh}.");
+            await MailClaimTests.AssertLimitAsync(api, 3, period);
         }
         finally
         {
@@ -384,7 +379,7 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         public const string Refused = "abgelehnt@example.invalid";
         public ConcurrentQueue<string> Tried { get; } = [];
 
-        public async Task SendEmailAsync(string to, string subject, string htmlBody)
+        public async Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken ct)
         {
             Tried.Enqueue(to);
             if (to == Refused)
@@ -396,7 +391,7 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
 
     private sealed class AcceptingMailServer : IEmailService
     {
-        public Task SendEmailAsync(string to, string subject, string htmlBody) => Task.CompletedTask;
+        public Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class BrokenScopes : IServiceScopeFactory
@@ -412,21 +407,8 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
 
     private sealed class RefusingMailServer : IEmailService
     {
-        public Task SendEmailAsync(string to, string subject, string htmlBody)
+        public Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken ct)
             => throw new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable,
                 new MailboxAddress(null, to), $"5.1.1 <{to}>: unbekanntes Postfach");
-    }
-
-    private sealed class FullLog : ILoggerProvider, ILogger
-    {
-        public ConcurrentBag<string> Messages { get; } = [];
-
-        public ILogger CreateLogger(string categoryName) => this;
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Dispose() { }
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => Messages.Add($"{formatter(state, exception)} {exception}");
     }
 }

@@ -172,6 +172,8 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
     private async Task<(string To, string Subject)[]> SendAsync(int count, Func<Task>? duringTheFirst = null)
     {
         await SetMailsPerMinuteAsync(count);
+        // As if what has been sent before was longer than a minute ago.
+        await api.WithDbAsync(db => db.EmailOutbox.ExecuteUpdateAsync(set => set.SetProperty(mail => mail.ProcessingStartedAtUtc, (DateTime?)null)));
         try
         {
             var server = new RecordingMailServer(duringTheFirst);
@@ -243,7 +245,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
     {
         public ConcurrentQueue<(string To, string Subject)> Sent { get; } = [];
 
-        public async Task SendEmailAsync(string to, string subject, string htmlBody)
+        public async Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken ct)
         {
             Sent.Enqueue((to, subject));
             if (Sent.Count == 1 && duringTheFirst is not null)

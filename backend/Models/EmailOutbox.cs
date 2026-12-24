@@ -16,6 +16,7 @@ public class EmailOutbox
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? SentAtUtc { get; set; }
     public DateTime? NextAttemptUtc { get; set; }
+    /// <summary>Start of the last attempt. It stays afterwards, because the limit per minute counts these.</summary>
     public DateTime? ProcessingStartedAtUtc { get; set; }
     public string? LastError { get; set; }
     public Guid? NotificationId { get; set; }

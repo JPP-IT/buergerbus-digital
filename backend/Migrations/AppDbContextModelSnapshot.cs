@@ -316,6 +316,8 @@ namespace BuergerbusAPI.Migrations
 
                     b.HasIndex("NotificationId");
 
+                    b.HasIndex("ProcessingStartedAtUtc");
+
                     b.HasIndex("Status", "NextAttemptUtc");
 
                     b.ToTable("EmailOutbox", (string)null);
