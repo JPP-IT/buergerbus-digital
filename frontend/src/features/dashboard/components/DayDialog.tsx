@@ -20,7 +20,7 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { canToggleDriverAssignmentForRide, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
@@ -210,6 +210,8 @@ type DayDialogProps = {
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
+  // The initiative does not let its drivers take rides or give them back (F18).
+  isAssignedByDisposition: boolean;
   canManagePassengerChecks: (ride: CalendarRide) => boolean;
   togglePassengerCompleted: (
     ride: CalendarRide,
@@ -249,6 +251,7 @@ export function DayDialog({
   toggleDriverRideCollapsed,
   toggleDriverSelfAssignment,
   canToggleDriverAssignment,
+  isAssignedByDisposition,
   canManagePassengerChecks,
   togglePassengerCompleted,
 }: DayDialogProps) {
@@ -579,6 +582,12 @@ export function DayDialog({
                 <AbsencesNotLoaded>Fahrten mit abwesendem Fahrer sind deshalb nicht gekennzeichnet.</AbsencesNotLoaded>
               ) : null}
               <AbsencesOfDay absences={absencesOfDay} />
+              {dayRole === "fahrer" && isAssignedByDisposition
+                && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, currentDriverDisplayName)) ? (
+                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                  Die Fahrten teilt in deiner Initiative die Disposition ein. Bitte wende dich an sie, wenn du eine Fahrt übernehmen oder abgeben möchtest.
+                </p>
+              ) : null}
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}

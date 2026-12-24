@@ -843,6 +843,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<string>("Beschreibung")
                         .HasColumnType("longtext");
 
+                    b.Property<bool>("FahrerDuerfenUebernehmen")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<DateTime?>("GeaendertAm")
                         .HasColumnType("datetime(6)");
 

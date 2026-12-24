@@ -30,7 +30,7 @@ Die Werte werden erst nach abgeschlossener Authentifizierungsinitialisierung aus
 - Fahrer laden auf der Fahrzeugseite keine Wartungen und Schäden.
 - Gäste laden auf dem Dashboard weder Fahrten noch Sperrzeiten noch die Fahrerliste, sondern die Belegung der Fahrzeuge.
 - Gäste erreichen neben dem Kalender nur „Meine Mietanfragen“, Fahrer diese Seite nicht.
-- Die Seite „Fahrerinfos“ ist nur für Admins und Disponenten erreichbar, auch per Direkt-URL. Dort ändern sie Telefonnummer, Anschrift, Bemerkung, Abwesenheiten und Dienstzeiten der aktiven Fahrer; inaktive sehen sie nur. Die Seite mit dem ganzen Profil (`/users/{id}/profile`) bleibt für Disponenten zum Lesen.
+- Die Seite „Fahrerinfos“ ist nur für Admins und Disponenten erreichbar, auch per Direkt-URL. Dort ändern sie Telefonnummer, Anschrift, Bemerkung, Abwesenheiten und Dienstzeiten der aktiven Fahrer; inaktive sehen sie nur. Dort steht auch, ob Fahrer offene Fahrten selbst übernehmen dürfen (F18). Das Dashboard fragt das nur mit der Rolle Fahrer ab. Die Seite mit dem ganzen Profil (`/users/{id}/profile`) bleibt für Disponenten zum Lesen.
 - Abwesenheiten (F04) lädt das eigene Profil nur mit der Rolle Fahrer. Die der anderen Fahrer sehen nur Admins und Disponenten: unter „Fahrerinfos“, in der Fahrerauswahl, im Kalender und im Tagesdialog. Fahrer bekommen im Kalender und im Tagesdialog nur die eigenen, Gäste keine.
 - Dienstzeiten (F04) lädt das eigene Profil ebenfalls nur mit der Rolle Fahrer. Die der anderen Fahrer stehen nur unter „Fahrerinfos“.
 - Fahrer können Fahrgast- und Rollenverwaltungsseiten nicht mehr per Direkt-URL mounten; daher erfolgen weder Fahrgast-, Benutzer-, Rollen- noch Initiativenabrufe.

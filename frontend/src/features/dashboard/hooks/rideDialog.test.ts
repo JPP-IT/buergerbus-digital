@@ -757,7 +757,7 @@ function day16(item: CalendarRide, view: Partial<ComponentProps<typeof DayDialog
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
     collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
-    confirmDeleteRide: async () => null, exportRide: later, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
+    confirmDeleteRide: async () => null, exportRide: later, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, isAssignedByDisposition: false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
 }
@@ -793,6 +793,20 @@ for (const selectedDayRides of [[drivenRide], []]) {
   assertEqual(contains(day16(drivenRide, { selectedDayRides, absencesOfDay: [{ ...sick[0], name: 'Frieda Fahrer' }] }), ['Abwesend</p>', 'Frieda Fahrer: Krank, Mi., 16.12.2026, ab 10:30 Uhr']), [], `${selectedDayRides.length} Fahrten: Abwesende des Tages`)
 }
 assertEqual(day16(drivenRide, { hasAbsenceError: true }).includes('Die Abwesenheiten der Fahrer konnten nicht geladen werden.'), true, 'Abwesenheiten nicht geladen')
+
+// F18: where the disposition assigns the rides, drivers read that instead of finding a button. Only at rides they could take
+// or give back otherwise, and not in the view for planning.
+const assignedHint = 'Die Fahrten teilt in deiner Initiative die Disposition ein.'
+const openRide = mapBackendRideToCalendarRide(standardRide)
+for (const [view, shown] of [
+  [{ dayRole: 'fahrer', isAssignedByDisposition: true }, true],
+  [{ dayRole: 'fahrer', isAssignedByDisposition: false }, false],
+  [{ dayRole: 'dispo', isAssignedByDisposition: true }, false],
+] as const) {
+  assertEqual(day16(openRide, view).includes(assignedHint), shown, `Hinweis zur Disposition: ${JSON.stringify(view)}`)
+}
+assertEqual([day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, currentDriverDisplayName: 'Frieda Fahrer' }), day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, currentDriverDisplayName: 'Erik Test' })]
+  .map((html) => html.includes(assignedHint)), [true, false], 'Hinweis zur Disposition: nur bei der eigenen Fahrt')
 
 // F19: a blocked vehicle is marked in the form and at the rides planned with it, only while it is blocked.
 const optionsOf = (html: string) => [...html.matchAll(/<option value="[34]"[^>]*>([^<]*)</g)].map(([, text]) => text.split(' – ')[3] ?? '')

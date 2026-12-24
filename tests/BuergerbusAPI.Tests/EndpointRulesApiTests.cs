@@ -64,6 +64,8 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("GET /api/v1/users/{id:int}/initiative", Planners) { Path = [of => of.UserAsync()] },
         new("PUT /api/v1/users/{id:int}/initiative", Planners) { Path = [of => of.UserAsync()], Body = of => new UpdateInitiativeRequest(of.InitiativeId) },
         new("GET /api/v1/initiatives/options", Planners),
+        new("GET /api/v1/initiatives/{id:int}/settings", PlannersAndDrivers) { Path = [of => Task.FromResult($"{of.InitiativeId}")] },
+        new("PUT /api/v1/initiatives/{id:int}/settings", Planners) { Path = [of => Task.FromResult($"{of.InitiativeId}")], Body = _ => new InitiativeEinstellungenDto(true) },
 
         new("GET /api/v1/drivers", PlannersAndDrivers) { Query = of => $"initiativeId={of.InitiativeId}" },
         new("PUT /api/v1/drivers/{driverId:int}", Planners)

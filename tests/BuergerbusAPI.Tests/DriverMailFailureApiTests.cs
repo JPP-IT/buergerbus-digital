@@ -41,20 +41,27 @@ public sealed class DriverMailFailureApiTests(SeededApiFixture fixture) : RideAp
 
             using var registration = await RegisterAsync(taken.Id);
             await ApiAssert.StatusAsync(HttpStatusCode.OK, registration);
-            AssertLogged(taken.Id);
+            // The disposition hears about it as well (F18).
+            AssertLogged(taken.Id, "den Fahrer", "die Disposition");
         }
         finally
         {
             await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER TestRefusesMail"));
         }
 
-        void AssertLogged(int rideId)
+        void AssertLogged(int rideId, params string[] recipients)
         {
-            var entry = Assert.Single(log.Entries, entry => entry.Contains($"Fahrt {rideId}:", StringComparison.Ordinal));
-            Assert.Contains("refused by the test", entry);
-            Assert.DoesNotContain("example.invalid", entry);
-            Assert.DoesNotContain(TestAccounts.FahrerA.Name, entry);
-            Assert.DoesNotContain("Testgast", entry);
+            var entries = log.Entries.Where(entry => entry.Contains($"Fahrt {rideId}:", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+            string[] expected = recipients is [] ? ["den Fahrer"] : recipients;
+            Assert.Equal(expected.Length, entries.Count);
+            Assert.All(expected.Zip(entries), pair =>
+            {
+                Assert.StartsWith($"Fahrt {rideId}: Die Mail an {pair.First} konnte nicht vorbereitet werden.", pair.Second);
+                Assert.Contains("refused by the test", pair.Second);
+                Assert.DoesNotContain("example.invalid", pair.Second);
+                Assert.DoesNotContain(TestAccounts.FahrerA.Name, pair.Second);
+                Assert.DoesNotContain("Testgast", pair.Second);
+            });
         }
     }
 

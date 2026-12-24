@@ -317,6 +317,8 @@ export type MockApi = {
   // F04: the drivers, only one unless a test adds others, and their absences.
   drivers: typeof drivers
   absences: Absence[]
+  // F18: whether the drivers of the initiative take open rides themselves.
+  driversMayTakeRides: boolean
   // F03: what the server sends, for the disposition only the addresses of its own initiative.
   targetAddresses: TargetAddress[]
 }
@@ -354,6 +356,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     rentalRequests: [],
     drivers: drivers.map(entry => ({ ...entry, dienstzeiten: [...entry.dienstzeiten] })),
     absences: [],
+    driversMayTakeRides: true,
     targetAddresses: [],
   }
 
@@ -398,6 +401,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
+    if (key === 'GET /api/v1/initiatives/1/settings' && role !== 'gast') return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
+    if (key === 'PUT /api/v1/initiatives/1/settings' && (role === 'disponent' || role === 'admin')) {
+      state.driversMayTakeRides = (request.postDataJSON() as { fahrerDuerfenUebernehmen: boolean }).fahrerDuerfenUebernehmen
+      return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
+    }
     // F10: only what lies in the days asked for, both included.
     const from = searchParams.get('from') ?? ''
     const to = searchParams.get('to') ?? ''
@@ -613,6 +621,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const target = rides.find(entry => entry.id === Number(registration[1]))
       if (!target) return json(route, { message: 'Nicht gefunden.' }, 404)
       const signUp = method === 'POST'
+      if (!state.driversMayTakeRides) {
+        return json(route, `In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt ${signUp ? 'übernehmen möchtest' : 'nicht fahren kannst'}.`, 403)
+      }
       const refused = refuseOutdated(target)
       if (refused) return refused
       // F18: another own ride or an absence at that time is a question, not a refusal.
