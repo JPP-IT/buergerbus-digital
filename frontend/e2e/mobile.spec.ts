@@ -2282,7 +2282,7 @@ test.describe('F04 absences', () => {
 
     // Without a departure the whole day counts. The driver can be chosen all the same.
     await form.getByLabel('Fahrer (max. 1)').fill('Erika')
-    const choice = form.getByRole('button', { name: /^Erika Beispiel/ })
+    const choice = form.getByRole('option', { name: /^Erika Beispiel/ })
     await expect(choice).toContainText(`Abwesend: Fortbildung, ${shown(today())}, 10:00 bis 12:00 Uhr`)
     expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
     expect(await findHorizontalOverflow(page)).toEqual([])

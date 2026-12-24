@@ -70,7 +70,7 @@ export async function startNewRide(page: Page) {
 
 export async function chooseDriver(form: Locator, driver: Account) {
   await form.getByPlaceholder('Name des Fahrers').fill(driver.name)
-  await form.getByRole('button', { name: driver.name }).click()
+  await form.getByRole('option', { name: driver.name }).click()
   await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
 }
 
@@ -135,7 +135,7 @@ export async function addPassengers(form: Locator, passengers: Passenger[]) {
 export async function fillPassenger(form: Locator, number: number, passenger: Partial<Passenger>) {
   const fields = passengerFields(form, number)
   if (passenger.name !== undefined) await fields.name.fill(passenger.name)
-  if (passenger.regular) await form.getByRole('button', { name: passenger.name }).click()
+  if (passenger.regular) await form.getByRole('option', { name: passenger.name }).click()
   for (const key of textFields) {
     const value = passenger[key]
     if (value !== undefined) await fields[key].fill(value)

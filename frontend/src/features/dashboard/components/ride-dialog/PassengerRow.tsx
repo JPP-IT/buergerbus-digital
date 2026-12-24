@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import { ArrowDown, ArrowUp, GripVertical, Trash2, Undo2 } from "lucide-react";
 
+import { SuggestionInput } from "../../../../components/SuggestionInput";
 import { TargetAddressInput } from "../../../targetAddresses/components/TargetAddressInput";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 import { isPassengerTimeOnFollowingDay } from "../../utils/rideFormUtils";
@@ -72,20 +73,19 @@ export function PassengerRow({
   sorting,
 }: PassengerRowProps) {
   const passengerName = passenger.name ?? "";
-  const passengerSearchQuery = passengerName.trim().toLowerCase();
 
-  const matchingGuests =
-    passengerSearchQuery.length > 0
-      ? knownGuests
-          .filter((guest) => guest.aktiv)
-          .filter((guest) => {
-            const searchable =
-              `${guest.vorname ?? ""} ${guest.nachname ?? ""} ${guest.adresse ?? ""} ${guest.telefonnummer ?? ""} ${guest.festnetznummer ?? ""} ${guest.handynummer ?? ""} ${guest.hinweise ?? ""}`.toLowerCase();
-
-            return searchable.includes(passengerSearchQuery);
-          })
-          .slice(0, 6)
-      : [];
+  function suggestGuests(typed: string) {
+    const query = typed.trim().toLowerCase();
+    if (!query) return [];
+    return knownGuests
+      .filter((guest) => guest.aktiv)
+      .filter((guest) =>
+        `${guest.vorname ?? ""} ${guest.nachname ?? ""} ${guest.adresse ?? ""} ${guest.telefonnummer ?? ""} ${guest.festnetznummer ?? ""} ${guest.handynummer ?? ""} ${guest.hinweise ?? ""}`
+          .toLowerCase()
+          .includes(query))
+      .slice(0, 6)
+      .map((guest) => ({ ...guest, key: guest.id }));
+  }
 
   // The day of a time can be chosen once the ride runs into the following day; the box is ticked for a time
   // after midnight.
@@ -225,45 +225,33 @@ export function PassengerRow({
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">
-        <div className="relative sm:col-span-2">
-          <input
-            type="text"
-            autoComplete={NO_AUTOFILL}
+        <div className="sm:col-span-2">
+          <SuggestionInput
+            name={`Name Fahrgast ${passengerIndex + 1}`}
+            listLabel="Stammgäste"
             value={passengerName}
-            onChange={(event) =>
-              updatePassengerField(passenger.id, "name", event.target.value)
-            }
+            onChange={(value) => updatePassengerField(passenger.id, "name", value)}
+            // Takes over all fields of the guest. So the list does not come back by itself for the one already
+            // chosen: it would replace what is changed for this ride.
+            onChoose={(guest) => autofillPassengerFromKnownGuest(passenger.id, guest.id)}
+            opensOnFocus={passenger.sourceGuestId == null}
+            suggest={suggestGuests}
             placeholder="Name des Fahrgasts (z. B. Max)"
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className={textFieldClassName}
+            renderItem={(guest) => (
+              <>
+                <span className="block font-semibold text-slate-800">
+                  {`${guest.vorname ?? ""} ${guest.nachname ?? ""}`.trim()}
+                </span>
+                <span className="block text-slate-600">{guest.adresse ?? ""}</span>
+                {guest.festnetznummer || guest.handynummer ? (
+                  <span className="block text-slate-600">
+                    {[guest.festnetznummer, guest.handynummer].filter(Boolean).join(" · ")}
+                  </span>
+                ) : null}
+              </>
+            )}
           />
-
-          {matchingGuests.length > 0 ? (
-            <div className="mt-1 max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-              {matchingGuests.map((guest) => (
-                <button
-                  key={guest.id}
-                  type="button"
-                  onClick={() =>
-                    autofillPassengerFromKnownGuest(passenger.id, guest.id)
-                  }
-                  className="flex w-full flex-col items-start border-b border-slate-100 px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50 last:border-b-0"
-                >
-                  <span className="font-semibold text-slate-800">
-                    {`${guest.vorname ?? ""} ${guest.nachname ?? ""}`.trim()}
-                  </span>
-
-                  <span className="text-xs text-slate-500">
-                    {guest.adresse ?? ""}
-                  </span>
-                  {(guest.festnetznummer || guest.handynummer) ? (
-                    <span className="text-xs text-slate-500">
-                      {[guest.festnetznummer, guest.handynummer].filter(Boolean).join(" · ")}
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-          ) : null}
         </div>
 
         {passenger.sourceGuestId == null ? (

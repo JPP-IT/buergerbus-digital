@@ -792,6 +792,7 @@ function DashboardPage() {
         vehiclesState={vehiclesState}
         blockedPeriods={blockedPeriods}
         fahrerListe={fahrerListe}
+        hasDriverError={hasFahrerError}
         absences={absences}
         hasAbsenceError={hasAbsenceError}
         knownGuests={knownGuests}

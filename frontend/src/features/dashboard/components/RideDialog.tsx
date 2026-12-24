@@ -42,6 +42,7 @@ type RideDialogProps = {
   // To mark the vehicles that are not available.
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
+  hasDriverError: boolean;
   absences: Absence[];
   hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
@@ -121,6 +122,7 @@ function OpenRideDialog({
   vehiclesState,
   blockedPeriods,
   fahrerListe,
+  hasDriverError,
   absences,
   hasAbsenceError,
   knownGuests,
@@ -303,6 +305,7 @@ function OpenRideDialog({
               vehiclesState={vehiclesState}
               blockedPeriods={blockedPeriods}
               fahrerListe={fahrerListe}
+              hasDriverError={hasDriverError}
               absences={absences}
               hasAbsenceError={hasAbsenceError}
               knownGuests={knownGuests}

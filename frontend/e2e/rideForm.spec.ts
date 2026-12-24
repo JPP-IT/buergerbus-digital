@@ -1,0 +1,117 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { MIN_TARGET_PX } from './layout'
+import { mockApi, today, type MockApi } from './mockApi'
+
+// Choosing a driver and a regular guest in the form of a ride (F09).
+
+let api: MockApi
+
+test.afterEach(() => {
+  expect(api.unhandled, 'every request of the page is answered by the mock').toEqual([])
+})
+
+const guest = {
+  id: 5, anrede: '', vorname: 'Anna', nachname: 'Stammgast', geburtsdatum: '', adresse: 'Musterweg 1, Musterstadt',
+  telefonnummer: '', festnetznummer: '06000 111', handynummer: '', hinweise: 'Klingel links', aktiv: true, initiativeId: 1,
+}
+const guests = [guest, { ...guest, id: 6, vorname: 'Annette', adresse: 'Musterweg 2, Musterstadt', festnetznummer: '06000 222' }]
+const drivers = [['Erika Beispiel', 7], ['Erik Muster', 8], ['Erna Test', 9]].map(([name, fahrerId]) => ({
+  fahrerId, benutzerId: fahrerId, name, telefonnummer: '06000 333', email: '', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
+}))
+
+async function openForm(page: Page, answer: { status?: number } = {}) {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  await page.route(url => url.pathname === '/api/v1/passengers', route => route.fulfill({ json: guests }))
+  await page.route(url => url.pathname === '/api/v1/drivers', route => answer.status ? route.fulfill({ status: answer.status }) : route.fulfill({ json: drivers }))
+  await page.goto('/dashboard')
+  await page.getByRole('button', { name: 'Fahrt', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+  await form.getByLabel('Datum der Fahrt').fill(today())
+  return form
+}
+
+test('a regular guest is taken over once, and what is changed for today stays', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page)
+  const name = form.getByPlaceholder(/^Name des Fahrgasts/)
+  const choices = form.getByRole('listbox', { name: 'Stammgäste' })
+  await name.fill('Anna')
+  await choices.getByRole('option', { name: /^Anna Stammgast/ }).click()
+  await expect(name).toHaveValue('Anna Stammgast')
+  await expect(choices).toHaveCount(0)
+
+  const pickup = form.getByPlaceholder('Abholadresse')
+  await pickup.fill('Heute vom Bahnhof')
+  await name.focus()
+  await expect(choices).toHaveCount(0)
+  await expect(pickup).toHaveValue('Heute vom Bahnhof')
+  // Somebody else can still be chosen.
+  await name.fill('Annette')
+  await choices.getByRole('option', { name: /^Annette Stammgast/ }).click()
+  await expect(pickup).toHaveValue('Musterweg 2, Musterstadt')
+})
+
+test('a regular guest is chosen with the keyboard, and Enter alone keeps what was typed', { tag: ['@F09', '@F20'] }, async ({ page }) => {
+  const form = await openForm(page)
+  const name = form.getByRole('combobox', { name: 'Name Fahrgast 1' })
+  await name.fill('Ann')
+  await expect(form.getByRole('listbox', { name: 'Stammgäste' }).getByRole('option')).toHaveCount(2)
+  await page.keyboard.press('Enter')
+  await expect(name).toHaveValue('Ann')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(name).toHaveValue('Annette Stammgast')
+  await expect(name).toBeFocused()
+})
+
+test('a driver is chosen with the arrow keys, Escape only closes the list', { tag: ['@F09', '@F20'] }, async ({ page }) => {
+  const form = await openForm(page)
+  const driver = form.getByRole('combobox', { name: /^Fahrer/ })
+  const choices = form.getByRole('listbox', { name: 'Fahrer' })
+  await driver.fill('Er')
+  await expect(choices.getByRole('option')).toHaveCount(3)
+  expect((await choices.getByRole('option').first().boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
+  await page.keyboard.press('Escape')
+  await expect(choices).toHaveCount(0)
+  await expect(driver).toHaveValue('Er')
+
+  // Enter takes the marked one, at first the best match.
+  await page.keyboard.press('ArrowDown')
+  await expect(choices.getByRole('option', { selected: true })).toHaveText(/^Erika Beispiel/)
+  await page.keyboard.press('ArrowDown')
+  await expect(choices.getByRole('option', { selected: true })).toHaveText(/^Erik Muster/)
+  await page.keyboard.press('Enter')
+  await expect(driver).toHaveValue('Erik Muster')
+  await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
+})
+
+test('Enter takes the first driver that fits', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page)
+  await form.getByLabel('Fahrer (max. 1)').fill('Erna')
+  await expect(form.getByRole('listbox', { name: 'Fahrer' }).getByRole('option')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
+})
+
+test('a double click into the field of the driver does not assign anybody', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page)
+  const driver = form.getByLabel('Fahrer (max. 1)')
+  const choices = form.getByRole('listbox', { name: 'Fahrer' })
+  await driver.fill('Er')
+  await expect(choices).toBeVisible()
+  await driver.blur()
+  // At the lower edge of the form, so that it has to scroll for the suggestions.
+  await driver.evaluate(element => element.scrollIntoView({ block: 'end' }))
+
+  const { x, y, width, height } = (await driver.boundingBox())!
+  await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 40 })
+  await expect(choices).toBeInViewport({ ratio: 0.5 })
+  await expect(driver).toHaveValue('Er')
+  await expect(form.getByText('Fahrer zugewiesen')).toHaveCount(0)
+})
+
+test('drivers that could not be loaded are not missing without a word', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page, { status: 500 })
+  await expect(form.getByText('Die Fahrer konnten nicht geladen werden. Bitte die Seite neu laden.')).toBeVisible()
+})
