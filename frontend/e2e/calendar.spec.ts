@@ -223,7 +223,7 @@ test.describe('F10 loading only what is shown', () => {
     await expect(day.getByText('Die Fahrten werden geladen …')).toHaveCount(2)
     answer(200)
     await expect(day.getByRole('heading', { name: 'Fahrt im April' })).toBeVisible()
-    await expect(day).toContainText('1 Fahrten')
+    await expect(day.getByText('1 Fahrt', { exact: true })).toBeVisible()
   })
 
   for (const role of ['disponent', 'gast'] as const) {

@@ -180,7 +180,7 @@ function UserProfilePage() {
     }
 
     if (phoneError) {
-      setActionError('Bitte prüfen Sie die Telefonnummer.')
+      setActionError('Bitte prüfe die Telefonnummer.')
       return
     }
 

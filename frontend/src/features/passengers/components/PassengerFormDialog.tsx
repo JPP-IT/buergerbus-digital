@@ -181,7 +181,7 @@ export function PassengerFormDialog({
                   value={form.letzteNutzung ?? ''}
                   readOnly
                   aria-describedby="passenger-last-use-hint"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-3 text-sm text-slate-500 sm:py-2"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-slate-100 px-3 py-3 text-sm text-slate-600 sm:py-2"
                 />
               </label>
               <p id="passenger-last-use-hint" className="mt-1 text-xs text-slate-500">Wird automatisch durch Fahrten aktualisiert.</p>

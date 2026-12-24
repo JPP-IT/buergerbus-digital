@@ -14,7 +14,7 @@ type DashboardHeaderProps = {
   initiativeListe: Initiative[];
 
   openSideMenu: () => void;
-  openProfile: () => void;
+  openProfile?: () => void;
 };
 
 export function DashboardHeader({

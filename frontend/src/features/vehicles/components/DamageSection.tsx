@@ -102,30 +102,28 @@ function DamageSection({
                     </button>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                    <div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <div className="col-span-2">
                       <dt className="text-xs font-semibold uppercase text-slate-500">
                         Beschreibung
                       </dt>
                       <dd className="mt-1 break-words text-slate-800">{schaden.beschreibung}</dd>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">
-                          Entstanden am
-                        </dt>
-                        <dd className="mt-1 tabular-nums text-slate-800">
-                          {formatDisplayDate(schaden.entstandenAm)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">
-                          Behoben am
-                        </dt>
-                        <dd className="mt-1 tabular-nums text-slate-800">
-                          {formatDisplayDate(schaden.behobenAm ?? '')}
-                        </dd>
-                      </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">
+                        Entstanden am
+                      </dt>
+                      <dd className="mt-1 tabular-nums text-slate-800">
+                        {formatDisplayDate(schaden.entstandenAm)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">
+                        Behoben am
+                      </dt>
+                      <dd className="mt-1 tabular-nums text-slate-800">
+                        {formatDisplayDate(schaden.behobenAm ?? '')}
+                      </dd>
                     </div>
                   </dl>
                 </article>
@@ -270,7 +268,7 @@ function DamageSection({
             className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
               isCrudRestricted || isSaving
                 ? 'cursor-not-allowed bg-blue-400'
-                : 'bg-blue-500 hover:bg-blue-600'
+                : 'bg-[#0053a0] hover:bg-[#004783]'
             }`}
           >
             {isSaving ? 'Speichern...' : editingSchadenId ? 'Änderungen speichern' : 'Schaden anlegen'}

@@ -19,7 +19,7 @@ export type PagedAuditLogs = { items: AuditLog[]; page: number; pageSize: number
 
 export async function getAuditLogs(params: URLSearchParams): Promise<PagedAuditLogs> {
   const response = await apiFetch(`/api/v1/admin/audit-logs?${params}`)
-  if (!response.ok) throw new Error(response.status === 403 ? 'Sie haben keine Berechtigung für diesen Bereich.' : 'Die Daten konnten nicht geladen werden.')
+  if (!response.ok) throw new Error(response.status === 403 ? 'Du hast keine Berechtigung für diesen Bereich.' : 'Die Daten konnten nicht geladen werden.')
   return response.json()
 }
 

@@ -139,7 +139,7 @@ export default function EmailTemplatesPage() {
         <Link to="/admin/email" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#0053a0] transition hover:underline"><ArrowLeft className="h-4 w-4" />Zurück zu E-Mail</Link>
         <p className="mt-4 text-sm font-semibold uppercase tracking-[.2em] text-[#0053a0]">Administration / E-Mail / Vorlagen</p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-800 sm:text-4xl">E-Mail-Vorlagen</h1>
-        <p className="mt-2 text-sm text-slate-500">Automatische E-Mails bearbeiten, prüfen und als Test versenden.</p>
+        <p className="mt-2 text-sm text-slate-600">Automatische E-Mails bearbeiten, prüfen und als Test versenden.</p>
       </header>
 
       {error && !edit ? <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => { setError(''); void load() }} className="min-h-11 rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold">Erneut laden</button></div> : null}

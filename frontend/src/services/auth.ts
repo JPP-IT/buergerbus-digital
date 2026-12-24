@@ -49,7 +49,7 @@ export async function refreshToken(): Promise<RefreshTokenResponse> {
 
   if (!response.ok) {
     if (response.status === 429) {
-      throw new Error('Zu viele Versuche. Bitte warten Sie kurz und versuchen Sie es erneut.')
+      throw new Error('Zu viele Versuche. Bitte warte kurz und versuche es erneut.')
     }
     throw new Error(await readErrorMessage(response, 'Die Anmeldung konnte nicht verlängert werden. Bitte melde dich neu an.'))
   }

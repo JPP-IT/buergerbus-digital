@@ -144,7 +144,7 @@ function ProfilePage() {
     }
 
     if (phoneError) {
-      setSaveError('Bitte prüfen Sie die Telefonnummer.')
+      setSaveError('Bitte prüfe die Telefonnummer.')
       return
     }
 

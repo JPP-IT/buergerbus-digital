@@ -16,11 +16,11 @@ export function getRoleSelectedClass(roleName: string) {
   }
 
   if (normalized === 'disponent') {
-    return 'border-amber-500 bg-amber-500 text-white'
+    return 'border-amber-700 bg-amber-700 text-white'
   }
 
   if (normalized === 'fahrer') {
-    return 'border-emerald-600 bg-emerald-600 text-white'
+    return 'border-emerald-700 bg-emerald-700 text-white'
   }
 
   return 'border-slate-800 bg-slate-800 text-white'

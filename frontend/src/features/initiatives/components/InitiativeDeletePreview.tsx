@@ -1,12 +1,27 @@
 import type { Initiative } from '../../../types/Initiative'
 import type { InitiativeDeletePreview as InitiativeDeletePreviewType } from '../../../types/Initiative'
 import { isDefaultInitiative } from '../utils'
+import { countOf } from '../../../utils/count'
 
 type InitiativeDeletePreviewProps = {
   initiative: Initiative
   deletePreview: InitiativeDeletePreviewType | null
   isDeletePreviewLoading: boolean
 }
+
+const affectedData = [
+  ['users', 'Benutzer-Zuordnung', 'Benutzer-Zuordnungen'],
+  ['vehicles', 'Fahrzeug', 'Fahrzeuge'],
+  ['maintenanceRecords', 'Wartungseintrag', 'Wartungseinträge'],
+  ['damageReports', 'Schadensmeldung', 'Schadensmeldungen'],
+  ['blockedPeriods', 'Sperrzeit', 'Sperrzeiten'],
+  ['rides', 'Fahrt', 'Fahrten'],
+  ['rideSegments', 'Teilstrecke', 'Teilstrecken'],
+  ['rentalRequests', 'Mietanfrage', 'Mietanfragen'],
+  ['passengers', 'Fahrgast', 'Fahrgäste'],
+  ['targetAddresses', 'Zieladresse', 'Zieladressen'],
+  ['notices', 'Mitteilung', 'Mitteilungen'],
+] as const
 
 export function InitiativeDeletePreview({
   initiative,
@@ -40,17 +55,9 @@ export function InitiativeDeletePreview({
           <p className="font-semibold text-slate-800">Betroffene Daten laut Vorschau:</p>
 
           <ul className="list-disc space-y-1 pl-5">
-            <li className="break-words">{deletePreview.affected.users} Benutzer-Zuordnungen</li>
-            <li className="break-words">{deletePreview.affected.vehicles} Fahrzeuge</li>
-            <li className="break-words">{deletePreview.affected.maintenanceRecords} Wartungseinträge</li>
-            <li className="break-words">{deletePreview.affected.damageReports} Schadensmeldungen</li>
-            <li className="break-words">{deletePreview.affected.blockedPeriods} Sperrzeiten</li>
-            <li className="break-words">{deletePreview.affected.rides} Fahrten</li>
-            <li className="break-words">{deletePreview.affected.rideSegments} Teilstrecken</li>
-            <li className="break-words">{deletePreview.affected.rentalRequests} Mietanfragen</li>
-            <li className="break-words">{deletePreview.affected.passengers} Fahrgäste</li>
-            <li className="break-words">{deletePreview.affected.targetAddresses} Zieladressen</li>
-            <li className="break-words">{deletePreview.affected.notices} Mitteilungen</li>
+            {affectedData.map(([key, one, many]) => (
+              <li key={key} className="break-words">{countOf(deletePreview.affected[key], one, many)}</li>
+            ))}
           </ul>
 
           <p className="pt-1 text-xs leading-5 text-slate-600">

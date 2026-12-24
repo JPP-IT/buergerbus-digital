@@ -48,11 +48,11 @@ function AdminRoleConfirmationDialog({
             <h2 id={`${id}-title`} className="text-lg font-bold text-slate-800 sm:text-xl">Admin-Rolle bestätigen</h2>
             <p id={`${id}-question`} className="mt-2 break-words text-sm leading-6 text-slate-600">
               {pendingAdminConfirmation.kind === 'existing-user'
-                ? `Sind Sie sicher, dass Sie ${pendingAdminConfirmation.userName} die Rolle Admin zuweisen möchten?`
-                : `Sind Sie sicher, dass Sie den neuen Benutzer ${pendingAdminConfirmation.userName} mit der Rolle Admin anlegen möchten?`}
+                ? `Möchtest du ${pendingAdminConfirmation.userName} wirklich die Rolle Admin zuweisen?`
+                : `Möchtest du den neuen Benutzer ${pendingAdminConfirmation.userName} wirklich mit der Rolle Admin anlegen?`}
             </p>
             <p id={`${id}-warning`} className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
-              Die Rolle Admin vergibt weitreichende Berechtigungen. Bitte bestätigen Sie diese Zuweisung ausdrücklich.
+              Die Rolle Admin vergibt weitreichende Berechtigungen. Bitte bestätige diese Zuweisung ausdrücklich.
             </p>
           </div>
         </div>

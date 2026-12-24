@@ -1632,7 +1632,7 @@ test.describe('F15 slow network and details', () => {
     const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
     await dialog.getByRole('textbox').nth(0).fill('Anna')
     await dialog.getByRole('textbox').nth(1).fill('Musterfrau')
-    await dialog.getByRole('button', { name: 'Gast anlegen' }).dblclick()
+    await dialog.getByRole('button', { name: 'Fahrgast anlegen' }).dblclick()
     await dialog.getByRole('textbox').nth(1).press('Enter')
 
     await expect(dialog).toBeHidden()
@@ -2673,7 +2673,7 @@ test.describe('F03 target addresses', () => {
 
     // Right below the passengers.
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-    const menu = page.getByRole('complementary', { name: 'Seitliche Navigation' })
+    const menu = page.getByRole('dialog', { name: 'Navigation' })
     const items = await menu.getByRole('button').allTextContents()
     expect(items[items.indexOf('Fahrgastinfos') + 1]).toBe('Zieladressen')
     await menu.getByRole('button', { name: 'Zieladressen' }).click()

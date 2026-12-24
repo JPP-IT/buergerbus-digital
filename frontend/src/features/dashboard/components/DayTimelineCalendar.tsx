@@ -7,6 +7,7 @@ import { isSameDay } from "../utils/dateUtils";
 import { formatHourLabel } from "../utils/calendarViewUtils";
 import { buildDayTimelineRideLayout } from "../utils/rideTimelineLayout";
 import { getRideTimelineRange } from "../utils/rideTimelineUtils";
+import { countOf } from "../../../utils/count";
 import type { NamedAbsence } from "../utils/driverAbsences";
 import { AbsencesOfDay } from "./CalendarAbsences";
 import {
@@ -259,7 +260,7 @@ export function DayTimelineCalendar({
                             <div className="mt-1 text-xs leading-tight text-white">
                               {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
                                 ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
-                                : `${ride.passengerCount} Fahrgäste`}
+                                : countOf(ride.passengerCount, "Fahrgast", "Fahrgäste")}
                             </div>
                           ) : null}
                         </div>

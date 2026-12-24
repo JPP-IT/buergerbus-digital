@@ -263,7 +263,7 @@ function FahrzeuginfosPage() {
     }
 
     if (!selectedVehicle) {
-      setLoadError('Bitte wählen Sie ein Fahrzeug aus, um die Daten zu bearbeiten.')
+      setLoadError('Bitte wähle ein Fahrzeug aus, um die Daten zu bearbeiten.')
       return
     }
 
@@ -393,7 +393,7 @@ function FahrzeuginfosPage() {
     }
 
     if (!selectedVehicle) {
-      setDeleteError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
+      setDeleteError('Bitte wähle ein Fahrzeug aus, um es zu löschen.')
       return
     }
 
@@ -424,7 +424,7 @@ function FahrzeuginfosPage() {
 
   function requestDeleteVehicle() {
     if (!selectedVehicle) {
-      setDeleteError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
+      setDeleteError('Bitte wähle ein Fahrzeug aus, um es zu löschen.')
       return
     }
     setIsDeleteConfirmationOpen(true)
@@ -698,7 +698,7 @@ function FahrzeuginfosPage() {
               <button
                 type="button"
                 onClick={openCreateVehicleModal}
-                className="min-h-11 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600"
+                className="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
               >
                 Fahrzeug hinzufügen
               </button>
@@ -708,7 +708,7 @@ function FahrzeuginfosPage() {
                 disabled={!selectedVehicle}
                 className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
                   selectedVehicle
-                    ? 'bg-blue-500 hover:bg-blue-600'
+                    ? 'bg-[#0053a0] hover:bg-[#004783]'
                     : 'cursor-not-allowed bg-gray-300'
                 }`}
               >
@@ -719,7 +719,7 @@ function FahrzeuginfosPage() {
                 onClick={requestDeleteVehicle}
                 disabled={!selectedVehicle}
                 className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
-                  selectedVehicle ? 'bg-red-500 hover:bg-red-600' : 'cursor-not-allowed bg-red-300'
+                  selectedVehicle ? 'bg-rose-600 hover:bg-rose-700' : 'cursor-not-allowed bg-red-300'
                 }`}
               >
                 Fahrzeug löschen
