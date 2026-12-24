@@ -153,17 +153,14 @@ export function useDashboardData({
 
     const reload = ++reloadCount.current;
     const isOutdated = () => reload < shownReload.current || shown !== shownView.current;
-    if (fahrerLoadPromiseRef.current) {
-      await fahrerLoadPromiseRef.current.catch(() => undefined);
-    }
-    // Who pages through the months quickly only loads the one they stop at.
-    if (isOutdated()) {
-      return;
-    }
 
     runningReloads.current += 1;
     try {
-      const data = await getFahrten(shown, shown.initiativeId);
+      // The names of the drivers belong to the rides, so both have to be there. They load at the same time.
+      const [data] = await Promise.all([
+        getFahrten(shown, shown.initiativeId),
+        fahrerLoadPromiseRef.current?.catch(() => undefined),
+      ]);
       if (isOutdated()) {
         return;
       }
@@ -186,7 +183,7 @@ export function useDashboardData({
     }
   }, []);
 
-  // After the effect that loads the drivers, because the rides wait for their names.
+  // After the effect that loads the drivers, because the rides are shown together with their names.
   useEffect(() => {
     shownView.current = view;
     void reloadFahrten().catch(() => undefined);

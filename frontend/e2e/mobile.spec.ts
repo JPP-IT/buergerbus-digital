@@ -45,6 +45,16 @@ test.describe('F15 Login', () => {
     await expect(page).toHaveURL(/\/dashboard$/)
   })
 
+  test('the calendar is loaded before somebody signs in', { tag: '@P6' }, async ({ page }) => {
+    api = await mockApi(page)
+    const calendar = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/DashboardPage.tsx'))
+    await page.goto('/')
+
+    await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible()
+    expect((await calendar).ok()).toBe(true)
+    await expect(page).not.toHaveURL(/\/dashboard$/)
+  })
+
   test('shows a wrong password readably', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)
     await page.goto('/')

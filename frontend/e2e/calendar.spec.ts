@@ -81,6 +81,23 @@ test.describe('F10 loading only what is shown', () => {
     expect(periods.slice(1).filter((period, index, all) => period === all[index - 1])).toEqual([])
   })
 
+  test('the rides load at the same time as the drivers and show their names', { tag: ['@F10', '@P6'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer!: () => void
+    const held = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/drivers', async route => { await held; await route.fallback() })
+    const rides = page.waitForResponse(response => isRides(new URL(response.url())))
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await (await rides).finished()
+    // Without the names every ride would seem to have no driver.
+    await expect(plan(page)).toContainText('Die Fahrten werden geladen …')
+    await expect(card(page, OWN_RIDE)).toHaveCount(0)
+
+    answer()
+    await expect(card(page, OWN_RIDE)).toContainText('Erika Beispiel')
+  })
+
   test('guests load the occupied times of the shown days only', { tag: '@F10' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'gast' })
     api.occupancy = [{ fahrzeugId: 1, von: `${today()}T10:00:00`, bis: `${today()}T12:00:00` }]
