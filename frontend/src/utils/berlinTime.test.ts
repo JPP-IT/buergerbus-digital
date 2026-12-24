@@ -30,6 +30,15 @@ test('the change of the clock moves nothing by more than it has to', () => {
   assert.equal(fromClockInput('2027-10-31T02:30'), '2027-10-31T01:30:00.000Z')
 })
 
+test('as long as the field shows the saved moment, that one stays exactly as it is', () => {
+  // The first 02:30 of the night in which the clocks go back, with its seconds.
+  const saved = '2027-10-31T00:30:20.123Z'
+  assert.equal(toClockInput(saved), '2027-10-31T02:30')
+  assert.equal(fromClockInput('2027-10-31T02:30', saved), saved)
+  assert.equal(fromClockInput('2027-10-31T02:31', saved), '2027-10-31T01:31:00.000Z')
+  assert.equal(fromClockInput('', saved), '')
+})
+
 test('an incomplete entry is no moment', () => {
   assert.equal(fromClockInput(''), '')
   assert.equal(toClockInput(''), '')

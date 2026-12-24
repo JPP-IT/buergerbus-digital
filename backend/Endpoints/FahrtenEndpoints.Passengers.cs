@@ -395,9 +395,10 @@ public static partial class FahrtenEndpoints
         var wayBack = ApplyWayBack(db, ride, passenger, segment, request);
 
         // Regular passengers are deactivated when their last ride is long ago, so an old ride must not set this back.
-        if (passenger.Fahrgast is { } travelling && !(travelling.LetzteNutzung >= ride.Startzeit))
+        // The last use is a moment, like the time at which somebody is added.
+        if (passenger.Fahrgast is { } travelling && RideTimes.MomentOf(ride.Startzeit) is var departure && !(travelling.LetzteNutzung >= departure))
         {
-            travelling.LetzteNutzung = ride.Startzeit;
+            travelling.LetzteNutzung = departure;
         }
 
         // The cleanup skips passengers it has already made anonymous. It has to look at new data again.
