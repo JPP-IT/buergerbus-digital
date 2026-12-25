@@ -1,5 +1,6 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.Models;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -19,6 +20,7 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         ["Benutzer.Aktiv"] = "Kontostatus",
         ["Fahrer.Aktiv"] = "Fahrerprofil",
         ["Fahrer.Bemerkung"] = "Bemerkung zum Fahrerprofil",
+        ["AbgewaehlteMails"] = "E-Mail-Auswahl",
         ["Aktiv"] = "Aktivstatus",
         ["Behoben_Am"] = "Behoben am",
         ["Content"] = "Inhalt",
@@ -42,11 +44,12 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         ["SitePageId"] = "Seite",
         ["SortOrder"] = "Reihenfolge",
         ["Strasse"] = "Straße",
+        ["TagesuebersichtUm"] = "Tagesübersicht",
         ["Title"] = "Titel"
     };
 
     // They follow from saving. Nobody enters them.
-    private static readonly HashSet<string> FollowingFields = ["AuthVersion", "GeaendertAm", "LetzteNutzung", "UpdatedAt"];
+    private static readonly HashSet<string> FollowingFields = ["AuthVersion", "GeaendertAm", "LetzteNutzung", "TagesuebersichtErledigtBis", "UpdatedAt"];
 
     /// <summary>
     /// The fields that are about to be saved with another value. Only their names, because the values can be personal and the
@@ -70,6 +73,10 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         Add(action, entityType, result, userId, entityId, initiativeId, metadata);
         await db.SaveChangesAsync();
     }
+
+    /// <summary>For mails: they keep the number of their initiative after it has been deleted, and an entry with it cannot be saved.</summary>
+    public Task<int?> ExistingInitiativeAsync(int? id)
+        => db.Initiativen.AcrossInitiatives().Where(item => item.Id == id).Select(item => (int?)item.Id).FirstOrDefaultAsync();
 
     /// <summary>Saved together with the next changes, for example many entries at once.</summary>
     public void Add(string action, string entityType, string result, int? userId = null, string? entityId = null, int? initiativeId = null, object? metadata = null)

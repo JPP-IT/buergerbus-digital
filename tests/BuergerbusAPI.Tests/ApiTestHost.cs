@@ -4,6 +4,7 @@ using BuergerbusAPI.Data;
 using BuergerbusAPI.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
@@ -24,6 +25,12 @@ internal sealed class ApiTestHost(
     // TestServer sets no client address. Tests that log in several times use one
     // address per client, so each client gets its own rate-limit partition.
     internal const string ClientAddressHeader = "X-Test-Client-Address";
+
+    /// <summary>
+    /// Acts as if the hour a message waits for others (F12.6) was over as soon as a request is answered. A test about what
+    /// one change leads to then finds the mail in the outbox. Tests about waiting switch it off.
+    /// </summary>
+    internal bool SendsNewsAtOnce { get; set; }
 
     protected override IHost CreateHost(IHostBuilder builder)
     {
@@ -82,7 +89,7 @@ internal sealed class ApiTestHost(
 
             services.AddTransient<IStartupFilter, ClientAddressStartupFilter>();
             services.AddSingleton<BackgroundWork, FinishedBackgroundWork>();
-            services.AddTransient<IStartupFilter, FinishedBackgroundWorkStartupFilter>();
+            services.AddTransient<IStartupFilter>(_ => new FinishedBackgroundWorkStartupFilter(() => SendsNewsAtOnce));
         });
     }
 
@@ -128,8 +135,11 @@ internal sealed class ApiTestHost(
         public Task WaitAsync() => Task.WhenAll(started);
     }
 
-    private sealed class FinishedBackgroundWorkStartupFilter : IStartupFilter
+    private sealed class FinishedBackgroundWorkStartupFilter(Func<bool> sendsNewsAtOnce) : IStartupFilter
     {
+        // Of two requests at the same time each has to find its own mails.
+        private readonly SemaphoreSlim turn = new(1);
+
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             var background = (FinishedBackgroundWork)app.ApplicationServices.GetRequiredService<BackgroundWork>();
@@ -137,6 +147,18 @@ internal sealed class ApiTestHost(
             {
                 await nextMiddleware(context);
                 await background.WaitAsync();
+                if (!sendsNewsAtOnce() || HttpMethods.IsGet(context.Request.Method))
+                    return;
+
+                await turn.WaitAsync();
+                try
+                {
+                    await background.Start(services => services.GetRequiredService<MailBundleService>().SendDueAsync(DateTime.UtcNow + MailBundleService.Interval));
+                }
+                finally
+                {
+                    turn.Release();
+                }
             });
             next(app);
         };

@@ -95,7 +95,8 @@ public class NotificationService : INotificationService
 
         foreach (var recipient in notification.Recipients)
         {
-            await _outbox.EnqueueAsync(type, recipient.Email, recipient.DisplayName, subject, BuildBroadcastHtml(notification, recipient), notification.Id, recipient.Id);
+            // To many people at once. A mail that somebody waits for must not wait until all of them are sent.
+            await _outbox.EnqueueAsync(type, recipient.Email, recipient.DisplayName, subject, BuildBroadcastHtml(notification, recipient), isUrgent: false, notification.Id, recipient.Id);
         }
         return new NotificationResultDto(notification.Id, notification.Recipients.Count, notification.Status);
     }
@@ -133,7 +134,7 @@ public class NotificationService : INotificationService
         _db.Notifications.Add(notification);
         await _db.SaveChangesAsync();
 
-        await _outbox.EnqueueAsync("UserCreated", user.Email, user.Nutzername, rendered.Subject, rendered.Html, notification.Id, recipient.Id);
+        await _outbox.EnqueueAsync("UserCreated", user.Email, user.Nutzername, rendered.Subject, rendered.Html, isUrgent: true, notification.Id, recipient.Id);
     }
 
     public async Task<PagedNotificationResultDto> GetNotificationsAsync(int page, int pageSize, string? status, string? type, DateTime? fromUtc)

@@ -28,6 +28,12 @@ namespace BuergerbusAPI.Models
         public DateTime? AktiviertAm { get; set; }
         // Incremented whenever all previously issued access tokens must become invalid.
         public int AuthVersion { get; set; } = 1;
+        // Mails the person does not want (F12). Nothing is deselected at first, and new kinds come until somebody deselects them.
+        public Mailarten AbgewaehlteMails { get; set; }
+        // When the overview of a day comes by mail, or nothing if the person does not want one (F12.7). Local time
+        // Europe/Berlin like all times of a ride, and so is the moment up to which it has been dealt with.
+        public TimeOnly? TagesuebersichtUm { get; set; }
+        public DateTime? TagesuebersichtErledigtBis { get; set; }
 
         // Initiative muss in jeder Tabelle sein (Multi-Tenant System) => Landkreis als Datengrenze
         public int InitiativeId { get; set; }

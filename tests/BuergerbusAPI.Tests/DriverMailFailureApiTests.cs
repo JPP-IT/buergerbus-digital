@@ -24,7 +24,7 @@ public sealed class DriverMailFailureApiTests(SeededApiFixture fixture) : RideAp
         using var log = new ErrorLog();
         api.Host.Services.GetRequiredService<ILoggerFactory>().AddProvider(log);
         await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
-            "CREATE TRIGGER TestRefusesMail BEFORE INSERT ON EmailOutbox FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'"));
+            "CREATE TRIGGER TestRefusesMail BEFORE INSERT ON WaitingNews FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'"));
 
         try
         {

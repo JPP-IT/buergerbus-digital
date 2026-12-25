@@ -2,17 +2,17 @@ import type { Locator, Page } from '@playwright/test'
 
 import { createAccount, uniqueSuffix, waitForMail } from './api'
 import { expect, test } from './fixtures'
-import { openRideDay, rideDay, setTime, signIn } from './planner'
+import { openRideDay, setTime, signIn, tomorrow } from './planner'
 
 // From the question of a guest to the answer in the mailbox. The details of the forms are in mobile.spec.ts.
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
-const day = rideDay.iso.split('-').reverse().join('.')
+const day = tomorrow.iso.split('-').reverse().join('.')
 
 async function askFor(page: Page, from: string, to: string) {
   await button(page, 'Mietanfrage stellen').click()
   const form = page.getByRole('dialog', { name: 'Mietanfrage stellen' })
-  await form.getByLabel('Datum von').fill(rideDay.iso)
+  await form.getByLabel('Datum von').fill(tomorrow.iso)
   await setTime(form, 'Uhrzeit von', from)
   await setTime(form, 'Uhrzeit bis', to)
   return form
@@ -55,7 +55,7 @@ test('a guest rents the bus and gets the answer by mail', { tag: '@F16' }, async
     await expect(planner.getByText('Die Vermietung steht im Kalender.')).toBeVisible()
 
     await planner.goto('/dashboard')
-    await expect((await openRideDay(planner)).getByRole('article')).toContainText('Testverein')
+    await expect((await openRideDay(planner, tomorrow)).getByRole('article')).toContainText('Testverein')
   })
 
   await test.step('the guest gets the answer', async () => {
