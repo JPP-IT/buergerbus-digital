@@ -715,11 +715,13 @@ test('the change log can be narrowed to each kind of master data', { tag: '@F14'
   for (const [label, entityType] of [
     ['Stammgäste', 'Passenger'], ['Zieladressen', 'TargetAddress'], ['Fahrzeuge', 'Vehicle'], ['Wartungen', 'Maintenance'], ['Schäden', 'Damage'],
     ['Seiten', 'SitePage'], ['Footer-Links', 'FooterLink'], ['Serien', 'RideSeries'], ['Einstellungen', 'SystemSettings'], ['Löschläufe', 'Retention'],
-    ['Abwesenheiten', 'DriverAbsence'], ['Dienstzeiten', 'DriverDutyTime'],
+    ['Abwesenheiten', 'DriverAbsence'], ['Dienstzeiten', 'DriverDutyTime'], ['Mitteilungen', 'AdminNotification'], ['Mailvorlagen', 'EmailTemplate'],
   ]) {
     await page.getByLabel('Bereich').selectOption({ label })
     await expect.poll(() => asked.at(-1)).toBe(entityType)
   }
+  // The search finds only this.
+  await expect(page.getByLabel('Audit-Logs durchsuchen')).toHaveAttribute('placeholder', 'Person, Initiative oder Nummer suchen ...')
 })
 
 test('an entry without an account does not claim that the application made the change', { tag: '@F14' }, async ({ page }) => {

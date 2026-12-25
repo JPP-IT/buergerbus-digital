@@ -37,7 +37,8 @@ export async function login(
   return result
 }
 
-export async function refreshToken(): Promise<RefreshTokenResponse> {
+// null if nobody is signed in. An outage is an error instead: the login still counts afterwards.
+export async function refreshToken(): Promise<RefreshTokenResponse | null> {
   const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
     method: 'POST',
     auth: false,
@@ -48,10 +49,11 @@ export async function refreshToken(): Promise<RefreshTokenResponse> {
   })
 
   if (!response.ok) {
+    if (response.status === 401) return null
     if (response.status === 429) {
       throw new Error('Zu viele Versuche. Bitte warte kurz und versuche es erneut.')
     }
-    throw new Error(await readErrorMessage(response, 'Die Anmeldung konnte nicht verlängert werden. Bitte melde dich neu an.'))
+    throw new Error(await readErrorMessage(response, 'Die Anmeldung konnte nicht geprüft werden.'))
   }
 
   return response.json()

@@ -33,7 +33,7 @@ angemeldet und sieht eine Fehlermeldung.
 
 Zu einer Sitzung speichert der Server weder IP-Adresse noch Browser. Ein neues Passwort beendet alle
 Sitzungen des Kontos, und eine serverseitig geprüfte `AuthVersion` macht bereits ausgegebene Tokens
-ungültig. Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
+ungültig. Wer es im eigenen Profil ändert, bleibt nur auf diesem Gerät angemeldet. Auch deaktivierte Konten haben sofort keinen Zugriff mehr.
 
 ## Passwörter
 

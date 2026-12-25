@@ -452,10 +452,12 @@ export function useDashboardRideActions({
           return;
         }
 
-        const rideTime =
-          rentalTimeFrom && rentalTimeTo
-            ? `${rentalTimeFrom}-${rentalTimeTo}`
-            : rentalTimeFrom || rentalTimeTo;
+        // Without a time from which it is needed, the vehicle is away from the start of the first day. Until midnight of
+        // the same day is the whole day.
+        const isWholeDay = !rentalTimeFrom && rentalTimeTo === "00:00" && rentalDateFrom === rentalDateTo;
+        const rideTime = rentalTimeTo && !isWholeDay
+          ? `${rentalTimeFrom || "00:00"}-${rentalTimeTo}`
+          : rentalTimeFrom;
 
         if (rideInEditId !== null) {
           const editedDate = parseDateInputValue(rentalDateFrom);

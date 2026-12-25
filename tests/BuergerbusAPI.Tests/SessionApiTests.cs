@@ -236,6 +236,32 @@ public sealed class SessionApiTests(SeededApiFixture api) : IClassFixture<Seeded
         await ApiAssert.StatusAsync(HttpStatusCode.OK, renewed);
     }
 
+    // Whoever knows the old password is out, the person who changed it goes on working.
+    [MariaDbFact]
+    public async Task ChangingTheOwnPasswordKeepsOnlyThisDeviceLoggedIn()
+    {
+        var (_, email) = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
+        using var laptop = await api.LoginAsync(email, SeededApiFixture.Password);
+        using var phone = await api.LoginAsync(email, SeededApiFixture.Password);
+        var elsewhere = await LoginAsync(email);
+
+        using var changed = await laptop.PostAsJsonAsync("/api/v1/auth/change-password",
+            new ChangePasswordRequest(SeededApiFixture.Password, "Changed password 1!"));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, laptop);
+        laptop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            (await changed.Content.ReadFromJsonAsync<ChangePasswordResponse>())!.NewToken);
+        await AssertProfileAsync(HttpStatusCode.OK, laptop);
+        // With the same roles as before.
+        using var settings = await laptop.GetAsync("/api/v1/admin/settings");
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, settings);
+        await AssertProfileAsync(HttpStatusCode.Unauthorized, phone);
+        Assert.Null(await RenewAsync(elsewhere));
+        using var renewed = await laptop.PostAsync("/api/v1/auth/refresh", null);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, renewed);
+    }
+
     // That takes no password, so the thirty days still count from the login.
     [MariaDbTheory]
     [InlineData(20, 10)]

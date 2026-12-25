@@ -75,11 +75,7 @@ public static class FahrzeugServiceEndpoints
                         .OrderByDescending(w => w.LetzterTermin)
                         .Select(w => (DateTime?)w.LetzterTermin)
                         .FirstOrDefault(),
-                    db.Wartungen
-                        .Where(w => w.FahrzeugId == f.Id && w.NaechsterTermin != null)
-                        .OrderBy(w => w.NaechsterTermin)
-                        .Select(w => w.NaechsterTermin)
-                        .FirstOrDefault(),
+                    null,
                     db.Schaeden
                         .Where(s => s.FahrzeugId == f.Id && s.Status == "Offen")
                         .Count(),
@@ -88,7 +84,8 @@ public static class FahrzeugServiceEndpoints
                 ))
                 .ToListAsync();
 
-            return Results.Ok(fahrzeuge);
+            var nextMaintenance = await NextMaintenanceAsync(db.Wartungen, today);
+            return Results.Ok(fahrzeuge.Select(f => nextMaintenance.TryGetValue(f.Id, out var next) ? f with { NaechsteWartung = next } : f));
         })
         .RequireAuthorization();
 
@@ -316,11 +313,7 @@ public static class FahrzeugServiceEndpoints
                 .Select(w => (DateTime?)w.LetzterTermin)
                 .FirstOrDefaultAsync();
 
-            var naechsteWartung = await db.Wartungen
-                .Where(w => w.FahrzeugId == fahrzeug.Id && w.NaechsterTermin != null)
-                .OrderBy(w => w.NaechsterTermin)
-                .Select(w => w.NaechsterTermin)
-                .FirstOrDefaultAsync();
+            var nextMaintenance = await NextMaintenanceAsync(db.Wartungen.Where(w => w.FahrzeugId == fahrzeug.Id), today);
 
             var offeneSchaeden = await db.Schaeden
                 .Where(s => s.FahrzeugId == fahrzeug.Id && s.Status == "Offen")
@@ -339,7 +332,7 @@ public static class FahrzeugServiceEndpoints
                 fahrzeug.InitiativeId,
                 initiativeName,
                 letzteWartung,
-                naechsteWartung,
+                nextMaintenance.TryGetValue(fahrzeug.Id, out var next) ? next : null,
                 offeneSchaeden,
                 DataVersion.Of(fahrzeug)
             ));
@@ -987,6 +980,24 @@ public static class FahrzeugServiceEndpoints
             && RideOccupancyService.ForRide(ride, newCapacity, defaultDurationMinutes)?.MaximaleBelegung > newCapacity)
             ? $"Die Kapazität kann nicht auf {newCapacity} Fahrgastplätze gesenkt werden. Eine laufende oder geplante Fahrt benötigt mehr Plätze."
             : null;
+    }
+
+    // A date counts until the same maintenance has been done again. Another one leaves it as it is: an oil change says
+    // nothing about the inspection. Without a reason nobody knows which one it was, so the date must have come as well.
+    // Not part of the query: MariaDB 11.4.14 gives wrong dates for a NOT EXISTS inside a column of the list.
+    private static async Task<Dictionary<int, DateTime>> NextMaintenanceAsync(IQueryable<Wartungen> maintenance, DateTime today)
+    {
+        var entries = await maintenance.Select(w => new { w.FahrzeugId, w.Grund, w.LetzterTermin, w.NaechsterTermin }).ToListAsync();
+        return entries
+            .GroupBy(w => (w.FahrzeugId, Grund: w.Grund?.ToUpperInvariant()))
+            .SelectMany(same =>
+            {
+                var lastDone = same.Where(w => w.LetzterTermin <= today).Max(w => (DateTime?)w.LetzterTermin);
+                return same.Where(w => w.NaechsterTermin != null
+                    && (lastDone == null || w.LetzterTermin >= lastDone || w.Grund == null && w.NaechsterTermin > lastDone));
+            })
+            .GroupBy(w => w.FahrzeugId)
+            .ToDictionary(due => due.Key, due => due.Min(w => w.NaechsterTermin!.Value));
     }
 
     private static IResult? ValidateWartungRequest(DateTime letzterTermin, DateTime? naechsterTermin, string? grund, string ort, Wartungen? stored = null)

@@ -9,6 +9,7 @@ import { ProfileInfoCard } from '../features/profile/components/ProfileInfoCard'
 import { ThemeSettings } from '../features/profile/components/ThemeSettings'
 import type { PasswordFormData, ProfileFormData } from '../features/profile/types'
 import { formatDateInput } from '../features/profile/utils'
+import { setStoredToken } from '../services/httpClient'
 import { changePassword, updateUserProfile } from '../services/profile'
 import { isPasswordLongEnough, passwordTooShort } from '../utils/password'
 import { useAuth } from '../context/AuthContext'
@@ -224,6 +225,7 @@ function ProfilePage() {
         newPassword,
       })
 
+      if (response.newToken) setStoredToken(response.newToken)
       setChangePasswordSuccess(response.message || 'Passwort wurde erfolgreich geändert.')
       setPasswordForm({
         currentPassword: '',

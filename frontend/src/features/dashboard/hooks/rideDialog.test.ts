@@ -358,6 +358,22 @@ const rideAfterRental = await save(null, [
   (dialog) => dialog.updatePassengerField(1, 'time', '10:00'),
 ])
 assertEqual([rideAfterRental.sent?.fahrt.fahrttyp, rideAfterRental.sent?.fahrt.datum], ['standard', '2026-12-05'], 'a new ride after a rental is an ordinary one')
+// Only the time until which the vehicle is needed: it is away from the start of the first day.
+const untilNoon = await save(null, [
+  (dialog) => dialog.openRideDialog('2026-12-08', 3),
+  (dialog) => dialog.setRideType('rental'),
+  (dialog) => dialog.setRentalDateFrom('2026-12-08'),
+  (dialog) => dialog.setRentalTimeTo('12:00'),
+])
+assertEqual([untilNoon.sent?.fahrt.startzeit, untilNoon.sent?.fahrt.endzeit], ['2026-12-08T00:00:00', '2026-12-08T12:00:00'], 'neue Vermietung nur mit „Uhrzeit bis“')
+// Until midnight of the same day is the whole day.
+const untilMidnight = await save(null, [
+  (dialog) => dialog.openRideDialog('2026-12-08', 3),
+  (dialog) => dialog.setRideType('rental'),
+  (dialog) => dialog.setRentalTimeTo('00:00'),
+])
+assertEqual([untilMidnight.sent?.fahrt.startzeit, untilMidnight.sent?.fahrt.endzeit], ['2026-12-08T00:00:00', null], 'neue Vermietung bis Mitternacht')
+await check('Vermietung ohne „Uhrzeit von“', rental, [(dialog) => dialog.setRentalTimeFrom('')], { fahrt: { startzeit: `${day}00:00:00` } })
 // The field is also empty while its date does not exist, like 31 November.
 for (const clear of [(dialog: Dialog) => dialog.setRentalDateFrom(''), (dialog: Dialog) => dialog.setRentalDateTo('')]) {
   const incompleteRental = await save(rental, [clear])
