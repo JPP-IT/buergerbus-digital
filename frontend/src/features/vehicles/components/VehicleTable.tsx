@@ -1,10 +1,10 @@
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import {
+  dueLabel,
   formatDisplayDate,
   formatKilometerstand,
   getAktivBadgeClasses,
   getStatusBadgeClasses,
-  getWartungBadgeClass,
 } from '../utils'
 
 interface VehicleTableProps {
@@ -43,10 +43,17 @@ function VehicleTable({
       return '-'
     }
 
-    const badgeClass = getWartungBadgeClass(value)
+    const due = dueLabel(value)
     const formattedDate = formatDisplayDate(value)
+    if (!due) return formattedDate
 
-    return badgeClass ? <span className={badgeClass}>{formattedDate}</span> : formattedDate
+    const colour = due === 'fällig' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+    return (
+      <span className="flex flex-col items-start gap-1">
+        {formattedDate}{' '}
+        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${colour}`}>{due}</span>
+      </span>
+    )
   }
 
   return (
