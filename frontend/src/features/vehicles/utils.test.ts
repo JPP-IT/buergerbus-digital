@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { mergeEntry } from '../../utils/mergeFields.ts'
-import { createEmptyVehicleForm, formatCurrency, formatKilometerstand, parseKilometerstand, parseKosten, toKostenInput, vehicleFields } from './utils.ts'
+import { createEmptyVehicleForm, formatCurrency, formatKilometerstand, parseKilometerstand, parseKosten, toDateInputValue, toKostenInput, vehicleFields } from './utils.ts'
 
 test('F20: a mileage is read with and without a separator for the thousands', () => {
   for (const text of ['123000', '123.000', '123 000', ' 123.000 ', '123.000 km', '123000km', '123\u00a0000']) {
@@ -11,6 +11,11 @@ test('F20: a mileage is read with and without a separator for the thousands', ()
   assert.equal(parseKilometerstand('0'), 0)
   assert.equal(parseKilometerstand('999'), 999)
   assert.equal(parseKilometerstand('1.234.567'), 1234567)
+})
+
+test('F20: a year typed with two digits is shown in the form as it is saved, so it can be corrected', () => {
+  assert.equal(toDateInputValue('0026-05-01T00:00:00'), '0026-05-01')
+  assert.equal(toDateInputValue('2026-05-01T00:00:00'), '2026-05-01')
 })
 
 test('F20: a mileage that the list shows can be typed in again', () => {

@@ -79,28 +79,19 @@ export function toDateInputValue(value?: string | Date | null): string {
       const [, day, month, year] = germanDate
       return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
     }
+  }
 
-    const parsedDate = new Date(value)
-    if (!Number.isNaN(parsedDate.getTime())) {
-      const year = parsedDate.getFullYear()
-      const month = String(parsedDate.getMonth() + 1).padStart(2, '0')
-      const day = String(parsedDate.getDate()).padStart(2, '0')
-
-      return `${year}-${month}-${day}`
-    }
-
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
     return ''
   }
 
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const year = value.getFullYear()
-    const month = String(value.getMonth() + 1).padStart(2, '0')
-    const day = String(value.getDate()).padStart(2, '0')
+  // An input shows only years of four digits.
+  const year = String(date.getFullYear()).padStart(4, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
 
-    return `${year}-${month}-${day}`
-  }
-
-  return ''
+  return `${year}-${month}-${day}`
 }
 
 export function formatKilometerstand(value: number | null | undefined) {

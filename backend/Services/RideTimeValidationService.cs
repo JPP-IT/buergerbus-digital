@@ -117,6 +117,9 @@ public sealed class RideTimeValidationService
         if (dropOff > plannedEnd)
             return $"Die Ausstiegszeit von {name} liegt nach dem Ende der Fahrt.";
 
+        if (!isRental && (dropOff ?? appointment) is null && pickup == plannedEnd)
+            return $"Die Abholzeit von {name} ist zugleich das Ende der Fahrt. Bitte die Endzeit anpassen oder leer lassen.";
+
         if (!isRental && (dropOff ?? appointment ?? plannedEnd!.Value) <= (pickup ?? ride.Startzeit))
             return $"Die Ausstiegszeit von {name} muss nach dem Einstieg liegen.";
 

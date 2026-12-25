@@ -42,6 +42,8 @@ test('as long as the field shows the saved moment, that one stays exactly as it 
 test('an incomplete entry is no moment', () => {
   assert.equal(fromClockInput(''), '')
   assert.equal(toClockInput(''), '')
+  // A year typed with two digits. An input shows only years of four digits.
+  assert.match(toClockInput('0027-07-01T08:00:00Z'), /^0027-07-01T/)
 })
 
 test('a day lasts from midnight to midnight in Berlin', () => {
