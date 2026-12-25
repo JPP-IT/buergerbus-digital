@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { mergeEntry } from '../../utils/mergeFields.ts'
-import { createEmptyVehicleForm, formatCurrency, formatKilometerstand, parseKilometerstand, parseKosten, toDateInputValue, toKostenInput, vehicleFields } from './utils.ts'
+import { createEmptyVehicleForm, dueLabel, formatCurrency, formatKilometerstand, parseKilometerstand, parseKosten, toDateInputValue, toKostenInput, vehicleFields } from './utils.ts'
 
 test('F20: a mileage is read with and without a separator for the thousands', () => {
   for (const text of ['123000', '123.000', '123 000', ' 123.000 ', '123.000 km', '123000km', '123\u00a0000']) {
@@ -16,6 +16,19 @@ test('F20: a mileage is read with and without a separator for the thousands', ()
 test('F20: a year typed with two digits is shown in the form as it is saved, so it can be corrected', () => {
   assert.equal(toDateInputValue('0026-05-01T00:00:00'), '0026-05-01')
   assert.equal(toDateInputValue('2026-05-01T00:00:00'), '2026-05-01')
+})
+
+test('F20: a maintenance is due from its day on, and soon thirty days ahead', () => {
+  const today = new Date(2026, 11, 25, 14, 30)
+  assert.equal(dueLabel('2026-12-24T00:00:00', today), 'fällig')
+  assert.equal(dueLabel('2026-12-25T00:00:00', today), 'fällig')
+  assert.equal(dueLabel('2026-12-26T00:00:00', today), 'bald fällig')
+  assert.equal(dueLabel('2027-01-24T00:00:00', today), 'bald fällig')
+  assert.equal(dueLabel('2027-01-25T00:00:00', today), null)
+  // The clocks change in between.
+  assert.equal(dueLabel('2027-04-14T00:00:00', new Date(2027, 2, 15)), 'bald fällig')
+  assert.equal(dueLabel('2027-04-15T00:00:00', new Date(2027, 2, 15)), null)
+  assert.equal(dueLabel(null, today), null)
 })
 
 test('F20: a mileage that the list shows can be typed in again', () => {

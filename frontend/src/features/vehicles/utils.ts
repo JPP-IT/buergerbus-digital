@@ -140,60 +140,16 @@ export function formatCurrency(value: number) {
   }).format(value)
 }
 
-export function getWartungBadgeClass(value?: string | Date | null): string {
-  if (!value) {
-    return ''
-  }
+/** Whether a maintenance planned for this day is due. */
+export function dueLabel(value: string | null | undefined, today = new Date()): 'fällig' | 'bald fällig' | null {
+  const day = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null
+  if (!day) return null
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  let wartungDate: Date
-
-  if (value instanceof Date) {
-    wartungDate = new Date(value.getFullYear(), value.getMonth(), value.getDate())
-  } else {
-    const text = value.trim()
-
-    if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
-      const [year, month, day] = text.substring(0, 10).split('-').map(Number)
-      wartungDate = new Date(year, month - 1, day)
-    } else {
-      const match = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/)
-      if (!match) {
-        return ''
-      }
-
-      const day = Number(match[1])
-      const month = Number(match[2])
-      let year = Number(match[3])
-
-      if (year < 100) {
-        year += 2000
-      }
-
-      wartungDate = new Date(year, month - 1, day)
-    }
-  }
-
-  if (Number.isNaN(wartungDate.getTime())) {
-    return ''
-  }
-
-  wartungDate.setHours(0, 0, 0, 0)
-
-  const diffMs = wartungDate.getTime() - today.getTime()
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24))
-
-  if (diffDays <= 0) {
-    return 'badge bg-danger'
-  }
-
-  if (diffDays <= 30) {
-    return 'badge bg-warning text-dark'
-  }
-
-  return ''
+  // In UTC every day has 24 hours.
+  const planned = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
+  const days = (planned - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / (24 * 60 * 60 * 1000)
+  if (days <= 0) return 'fällig'
+  return days <= 30 ? 'bald fällig' : null
 }
 
 export function getStatusBadgeClasses(status: string) {

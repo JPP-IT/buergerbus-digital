@@ -317,6 +317,27 @@ test('the list shows the open damages and the next maintenance of the entries', 
   await expect(card(page, 'Bürgerbus 2')).toContainText(/Offene Schäden\s*1/)
 })
 
+test('the list says when the next maintenance is due, the entries only what was planned', { tag: '@F20' }, async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00+01:00'))
+  await openVehicles(page)
+  for (const [vehicle, date] of [[1, '2027-01-24'], [2, '2026-12-24']] as const) {
+    const dialog = await editVehicle(page, vehicle, 'Wartungen')
+    const form = await fillEntry(page, kinds[0], 'Werkstatt Süd')
+    await form.locator('input[type=date]').nth(1).fill(date)
+    await dialog.getByRole('button', { name: 'Wartung anlegen' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Wartung wurde erfolgreich angelegt.')
+    await expect(dialog.getByRole('article').or(dialog.getByRole('row')).filter({ hasText: 'fällig' })).toHaveCount(0)
+    await close(page)
+  }
+
+  await expect(card(page, 'Bürgerbus 1')).toContainText('24.1.2027 bald fällig')
+  await expect(card(page, 'Bürgerbus 2')).toContainText('24.12.2026 fällig')
+  // The colour is there as well.
+  const colour = (vehicle: string) => card(page, vehicle).getByText(/fällig$/).evaluate(element => getComputedStyle(element).backgroundColor)
+  expect(await colour('Bürgerbus 1')).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await colour('Bürgerbus 2')).not.toBe(await colour('Bürgerbus 1'))
+})
+
 test('a vehicle is added once, also when the list cannot be loaded afterwards', { tag: '@F13' }, async ({ page }) => {
   let isAdded = false
   const { sent } = await openVehicles(page, async (route, key) => {

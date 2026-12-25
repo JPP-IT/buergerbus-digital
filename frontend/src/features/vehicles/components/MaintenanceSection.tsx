@@ -2,7 +2,7 @@ import { useRef, type FormEvent, type MouseEvent } from 'react'
 import { Pencil } from 'lucide-react'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import { NO_AUTOFILL } from '../../../utils/autofill'
-import { formatCurrency, formatDisplayDate, getWartungBadgeClass } from '../utils'
+import { formatCurrency, formatDisplayDate } from '../utils'
 
 // The margin keeps a field clear of the bar with the buttons, also with a message in it.
 const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
@@ -51,13 +51,6 @@ function MaintenanceSection({
     onStartEdit(wartung)
     // Only with the keyboard: a click must not move anything, the second one of a double click would hit something else.
     if (event.detail === 0) goToForm()
-  }
-
-  const renderNaechsterTermin = (value?: string | null) => {
-    const formattedDate = formatDisplayDate(value ?? '')
-    const badgeClass = getWartungBadgeClass(value)
-
-    return badgeClass ? <span className={badgeClass}>{formattedDate}</span> : formattedDate
   }
 
   return (
@@ -116,7 +109,7 @@ function MaintenanceSection({
                         Nächster Termin
                       </dt>
                       <dd className="mt-1 tabular-nums text-slate-800">
-                        {renderNaechsterTermin(wartung.naechsterTermin)}
+                        {formatDisplayDate(wartung.naechsterTermin ?? '')}
                       </dd>
                     </div>
                     <div className="col-span-2">
@@ -175,7 +168,7 @@ function MaintenanceSection({
                       {formatDisplayDate(wartung.letzterTermin)}
                     </td>
                     <td className="px-2 py-2 text-slate-700">
-                      {renderNaechsterTermin(wartung.naechsterTermin)}
+                      {formatDisplayDate(wartung.naechsterTermin ?? '')}
                     </td>
                     <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{wartung.grund ?? '-'}</td>
                     <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{wartung.ort}</td>
