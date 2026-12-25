@@ -235,10 +235,12 @@ function MaintenanceSection({
           <input
             id="wartung-grund"
             type="text"
+            aria-describedby="wartung-grund-hinweis"
             value={formData.grund}
             onChange={(event) => onFieldChange('grund', event.target.value)}
             className={fieldClass}
           />
+          <p id="wartung-grund-hinweis" className="mt-1 text-xs text-slate-600">Schreib denselben Grund wie beim letzten Mal, dann gilt der alte Termin als erledigt.</p>
         </div>
         {/* The label encloses the field, see NO_AUTOFILL. */}
         <label className="block text-sm font-medium text-slate-700">

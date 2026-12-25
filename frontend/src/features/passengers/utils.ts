@@ -4,10 +4,10 @@ import {
   normalizeFahrgastText,
   type Fahrgast,
   type FahrgastFormData,
-} from '../../types/Fahrgast'
+} from '../../types/Fahrgast.ts'
 import type { Initiative } from '../../types/Initiative'
-import { formatMoment } from '../../utils/berlinTime'
-import { field, initiativeField, type Field } from '../../utils/mergeFields'
+import { formatMoment } from '../../utils/berlinTime.ts'
+import { field, initiativeField, type Field } from '../../utils/mergeFields.ts'
 
 export function formatDateDisplay(value: string) {
   if (!value) {
@@ -62,7 +62,8 @@ export function createEmptyForm(): FahrgastFormData {
 
 export function filterGuests(guests: Fahrgast[], searchQuery: string) {
   return guests
-    .filter((entry) => entry.vorname !== 'Gelöschter' && entry.nachname !== 'Fahrgast')
+    // The name that is left of somebody who has been deleted.
+    .filter((entry) => entry.vorname !== 'Gelöschter' || entry.nachname !== 'Fahrgast')
     .filter((entry) => {
       const haystack =
         `${entry.vorname ?? ''} ${entry.nachname ?? ''} ${entry.adresse ?? ''} ${entry.telefonnummer ?? ''}`.toLowerCase()
