@@ -1,6 +1,6 @@
 # Umstieg auf .NET 10
 
-Die API verwendet .NET 10 LTS und EF Core 10.0.16. Der Provider `Microting.EntityFrameworkCore.MySql` 10.0.14 bindet MariaDB an. Das Compose-Setup verwendet `mariadb:11.4.14`. Bei konfigurierter Datenbankverbindung prüft EF beim Backendstart die Migrationshistorie und führt ausstehende Migrationen aus. [ASP.NET-Core-Migrationsanleitung](https://learn.microsoft.com/en-us/aspnet/core/migration/90-to-100?view=aspnetcore-10.0) · [NuGet-Paket des Providers](https://www.nuget.org/packages/Microting.EntityFrameworkCore.MySql/10.0.14)
+Die API verwendet .NET 10 LTS und EF Core 10.0.16. Der Provider `Microting.EntityFrameworkCore.MySql` 10.0.16 bindet MariaDB an. Das Compose-Setup verwendet `mariadb:11.4.14`. Bei konfigurierter Datenbankverbindung prüft EF beim Backendstart die Migrationshistorie und führt ausstehende Migrationen aus. [ASP.NET-Core-Migrationsanleitung](https://learn.microsoft.com/en-us/aspnet/core/migration/90-to-100?view=aspnetcore-10.0) · [NuGet-Paket des Providers](https://www.nuget.org/packages/Microting.EntityFrameworkCore.MySql/10.0.16)
 
 ## Build und automatisierte Tests
 
