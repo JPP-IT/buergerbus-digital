@@ -307,7 +307,7 @@ function FahrgastinfosPage() {
                 <select
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value as PassengerStatusFilter)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                 >
                   <option value="all">Alle</option>
                   <option value="active">Aktiv</option>
@@ -320,7 +320,7 @@ function FahrgastinfosPage() {
                 <select
                   value={nameSortOrder}
                   onChange={(event) => setNameSortOrder(event.target.value as PassengerNameSortOrder)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                 >
                   <option value="az">A-Z</option>
                   <option value="za">Z-A</option>
@@ -332,7 +332,7 @@ function FahrgastinfosPage() {
                   <select
                     value={initiativeFilterId ?? ''}
                     onChange={(event) => setInitiativeFilterId(event.target.value ? Number(event.target.value) : null)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
+                    className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal"
                   >
                     <option value="">Alle Initiativen</option>
                     {initiatives.map((initiative) => <option key={initiative.id} value={initiative.id}>{initiative.name}</option>)}
@@ -362,7 +362,7 @@ function FahrgastinfosPage() {
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
-                className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 sm:py-2.5"
+                className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 sm:py-2.5"
               >
                 Fahrgast hinzufügen
               </button>
@@ -383,10 +383,10 @@ function FahrgastinfosPage() {
                 onClick={requestDeleteGuest}
                 disabled={!selectedGuestId}
                 className={`rounded-xl px-5 py-3 text-sm font-semibold text-white transition sm:py-2.5 ${
-                  selectedGuestId ? 'bg-rose-500 hover:bg-rose-600' : 'cursor-not-allowed bg-rose-200'
+                  selectedGuestId ? 'bg-rose-600 hover:bg-rose-700' : 'cursor-not-allowed bg-rose-200'
                 }`}
               >
-                Gast löschen
+                Fahrgast löschen
               </button>
             </div>
           ) : null}
@@ -424,7 +424,7 @@ function FahrgastinfosPage() {
           isSaving={isSaving}
           nonAdminInitiativeName={currentUser?.initiative?.name ?? '-'}
           submitClassName="px-5 sm:py-2.5"
-          submitLabel="Gast anlegen"
+          submitLabel="Fahrgast anlegen"
           title="Fahrgast hinzufügen"
           onClose={closeForm}
           onFieldChange={handleCreateFormChange}

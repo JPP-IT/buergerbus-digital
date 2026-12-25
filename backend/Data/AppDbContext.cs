@@ -43,6 +43,8 @@ namespace BuergerbusAPI.Data
 
         // Fahrer
         public DbSet<Fahrer> Fahrer { get; set; }
+        public DbSet<Abwesenheit> Abwesenheiten { get; set; }
+        public DbSet<Dienstzeit> Dienstzeiten { get; set; }
 
         // Fahrzeuge
         public DbSet<Fahrzeug> Fahrzeuge { get; set; }
@@ -96,6 +98,23 @@ namespace BuergerbusAPI.Data
                 .WithMany(f => f.Fahrten)
                 .HasForeignKey(f => f.FahrerId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // Fahrer -> Abwesenheiten (1:n). They go with the driver.
+
+            modelBuilder.Entity<Abwesenheit>(entity =>
+            {
+                entity.Property(a => a.Art).HasConversion<string>().HasMaxLength(20);
+                entity.HasOne(a => a.Fahrer).WithMany(f => f.Abwesenheiten).HasForeignKey(a => a.FahrerId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(a => a.Initiative).WithMany().HasForeignKey(a => a.InitiativeId);
+            });
+
+            // Fahrer -> Dienstzeiten (1:n). They go with the driver as well.
+
+            modelBuilder.Entity<Dienstzeit>(entity =>
+            {
+                entity.HasOne(d => d.Fahrer).WithMany(f => f.Dienstzeiten).HasForeignKey(d => d.FahrerId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(d => d.Initiative).WithMany().HasForeignKey(d => d.InitiativeId);
+            });
 
             // Fahrzeug -> Fahrten (1:n)
 
@@ -441,6 +460,7 @@ namespace BuergerbusAPI.Data
                 .HasIndex(t => new { t.FahrtId, t.FahrgastId, t.Art })
                 .IsUnique();
 
+            MarkMomentsInUtc(modelBuilder);
             AddInitiativeFilters(modelBuilder);
         }
     }

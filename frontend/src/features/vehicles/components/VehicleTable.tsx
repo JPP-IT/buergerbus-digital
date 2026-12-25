@@ -75,54 +75,50 @@ function VehicleTable({
                 <span className={getStatusBadgeClasses(vehicle.status)}>{vehicle.status}</span>
               </div>
 
-              <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                <div>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div className="col-span-2">
                   <dt className="text-xs font-semibold uppercase text-slate-500">Initiative</dt>
                   <dd className="mt-1 break-words text-slate-800">{vehicle.initiativeName ?? '-'}</dd>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <dt className="text-xs font-semibold uppercase text-slate-500">
-                      Kilometerstand
-                    </dt>
-                    <dd className="mt-1 tabular-nums text-slate-800">
-                      {formatKilometerstand(vehicle.kilometerstand)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold uppercase text-slate-500">Aktiv</dt>
-                    <dd className="mt-1">
-                      <span className={getAktivBadgeClasses(vehicle.aktiv)}>
-                        {vehicle.aktiv ? 'Ja' : 'Nein'}
-                      </span>
-                    </dd>
-                  </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase text-slate-500">
+                    Kilometerstand
+                  </dt>
+                  <dd className="mt-1 tabular-nums text-slate-800">
+                    {formatKilometerstand(vehicle.kilometerstand)}
+                  </dd>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <dt className="text-xs font-semibold uppercase text-slate-500">
-                      Nächste Wartung
-                    </dt>
-                    <dd className="mt-1 tabular-nums text-slate-800">
-                      {renderNaechsteWartung(vehicle.naechsteWartung)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold uppercase text-slate-500">
-                      Offene Schäden
-                    </dt>
-                    <dd className="mt-1">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
-                          hasOffeneSchaeden
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {vehicle.offeneSchaeden}
-                      </span>
-                    </dd>
-                  </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase text-slate-500">Aktiv</dt>
+                  <dd className="mt-1">
+                    <span className={getAktivBadgeClasses(vehicle.aktiv)}>
+                      {vehicle.aktiv ? 'Ja' : 'Nein'}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase text-slate-500">
+                    Nächste Wartung
+                  </dt>
+                  <dd className="mt-1 tabular-nums text-slate-800">
+                    {renderNaechsteWartung(vehicle.naechsteWartung)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase text-slate-500">
+                    Offene Schäden
+                  </dt>
+                  <dd className="mt-1">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        hasOffeneSchaeden
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {vehicle.offeneSchaeden}
+                    </span>
+                  </dd>
                 </div>
               </dl>
 
@@ -170,12 +166,17 @@ function VehicleTable({
                   isSelected ? 'bg-[#0053a0]/5' : ''
                 }`}
               >
-                <td className="px-3 py-3 text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={(event) => onVehicleSelection(vehicle.id, event.target.checked)}
-                  />
+                <td className="px-3 py-1 text-slate-700">
+                  {/* The label makes the box easy to hit on a tablet. */}
+                  <label className="flex h-11 w-11 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={(event) => onVehicleSelection(vehicle.id, event.target.checked)}
+                      aria-label={`${vehicle.kennzeichen} auswählen`}
+                      className="h-4 w-4"
+                    />
+                  </label>
                 </td>
                 <td className="px-3 py-3 text-slate-700 tabular-nums whitespace-nowrap">
                   {vehicle.id}

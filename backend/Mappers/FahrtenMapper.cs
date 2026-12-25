@@ -44,7 +44,7 @@ public static class FahrtenMapper
             SerieEinzelnGeaendert: f.SerieId.HasValue && f.SerieEinzelnGeaendert,
             Serie: f.SerieId.HasValue && serie is not null ? RideSeries.ToDto(serie) : null,
             Version: RideVersion.Of(f, serie),
-            GeaendertAm: f.GeaendertAm is { } changedAt ? DateTime.SpecifyKind(changedAt, DateTimeKind.Utc) : null,
+            GeaendertAm: f.GeaendertAm,
             GeaendertVon: geaendertVonUserName
         );
     }
@@ -124,60 +124,5 @@ public static class FahrtenMapper
             t.Art.ToString(),
             t.Terminzeit
         );
-    }
-
-    public static Fahrten ToEntity(CreateFahrtRequest request)
-    {
-        return new Fahrten
-        {
-            Titel = request.Fahrt.Titel,
-            Datum = request.Fahrt.Datum,
-            DatumBis = request.Fahrt.DatumBis,
-            Zielort = request.Fahrt.Zielort,
-            Fahrttyp = request.Fahrt.Fahrttyp,
-            Startzeit = request.Fahrt.Startzeit,
-            Endzeit = request.Fahrt.Endzeit,
-            Bemerkung = request.Fahrt.Bemerkung,
-            Status = request.Fahrt.Status,
-            FahrerId = request.Fahrt.FahrerId,
-            FahrzeugId = request.Fahrt.FahrzeugId,
-        };
-    }
-
-    public static FahrtTeilnehmer ToEntity(CreateFahrtTeilnehmerDto dto)
-    {
-        return new FahrtTeilnehmer
-        {
-            FahrgastId = dto.FahrgastId,
-            Vorname = dto.Vorname,
-            Nachname = dto.Nachname,
-            Adresse = dto.Adresse,
-            Telefonnummer = dto.Telefonnummer,
-            IstAbgehakt = false,
-            AbgehaktAm = null,
-            IstTemporaer = dto.FahrgastId is null && !dto.AlsStammgastSpeichern,
-            AlsStammgastGespeichert = dto.AlsStammgastSpeichern,
-            HatBegleitperson = dto.HatBegleitperson,
-            Hilfsmittel = string.IsNullOrWhiteSpace(dto.Hilfsmittel) ? null : dto.Hilfsmittel.Trim(),
-            Festnetznummer = string.IsNullOrWhiteSpace(dto.Festnetznummer) ? null : dto.Festnetznummer.Trim(),
-            Handynummer = string.IsNullOrWhiteSpace(dto.Handynummer) ? null : dto.Handynummer.Trim(),
-            Hinweise = string.IsNullOrWhiteSpace(dto.Hinweise) ? null : dto.Hinweise.Trim(),
-        };
-    }
-
-    public static Teilstrecke ToEntity(CreateFahrtTeilnehmerDto dto, int teilnehmerIndex, int teilnehmerId = 0)
-    {
-        return new Teilstrecke
-        {
-            Abholadresse = dto.Abholadresse,
-            Zieladresse = dto.Zieladresse,
-            Startzeit = dto.Startzeit,
-            Terminzeit = dto.Terminzeit,
-            Endzeit = dto.Endzeit,
-            Reihenfolge = dto.Reihenfolge ?? teilnehmerIndex,
-            Status = dto.Status,
-            FahrgastId = dto.FahrgastId,
-            FahrtTeilnehmerId = teilnehmerId > 0 ? teilnehmerId : null,
-        };
     }
 }

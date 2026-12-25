@@ -1,16 +1,14 @@
 import type { PassengerForm, RideChange } from '../../../types/DashboardRide'
+import { formatMoment, formatMomentDay } from '../../../utils/berlinTime.ts'
 
 // Who changed what in a ride and when (F13), in words.
 
 export const RIDE_DELETED_MESSAGE = 'Diese Fahrt wurde inzwischen gelöscht.'
 
-const berlinDate = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })
-const berlinTime = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
-
 /** "am 22.12.2026 um 10:05 Uhr von Dora Dispo" for a time in UTC. Without a name the account is deleted. */
 export function describeWhenAndWho(utc: string, person: string | null) {
-  const time = new Date(utc)
-  return `am ${berlinDate.format(time)} um ${berlinTime.format(time)} Uhr von ${person ?? 'einem gelöschten Konto'}`
+  const time = formatMoment(utc, { hour: '2-digit', minute: '2-digit' })
+  return `am ${formatMomentDay(utc)} um ${time} Uhr von ${person ?? 'einem gelöschten Konto'}`
 }
 
 /** "Abfahrt: 09:30 (vorher 09:00)", or only "Telefon geändert" where the server does not keep the values. */

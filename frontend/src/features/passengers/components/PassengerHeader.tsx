@@ -5,7 +5,7 @@ import UserMenuButton from '../../../components/UserMenuButton'
 type PassengerHeaderProps = {
   isSideMenuOpen: boolean
   onCloseSideMenu: () => void
-  onOpenProfile: () => void
+  onOpenProfile?: () => void
   onOpenSideMenu: () => void
 }
 

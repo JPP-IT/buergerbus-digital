@@ -31,6 +31,7 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
     [InlineData("vehicles")]
     [InlineData("maintenance")]
     [InlineData("damages")]
+    [InlineData("absences")]
     [InlineData("pages")]
     [InlineData("footer-links")]
     [InlineData("initiatives")]
@@ -72,6 +73,7 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
     [InlineData("vehicles")]
     [InlineData("maintenance")]
     [InlineData("damages")]
+    [InlineData("absences")]
     [InlineData("pages")]
     [InlineData("footer-links")]
     [InlineData("initiatives")]
@@ -151,6 +153,51 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
         });
 
         Assert.Equal(before, await ChecksumAsync("Benutzer"));
+    }
+
+    // The disposition changes less of it, but by the same rules.
+    [MariaDbFact]
+    [Trait("Anforderung", "F04")]
+    public async Task ADriverIsNotChangedWithoutItsEntry()
+    {
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var driver = await AddDriverAsync();
+        var before = (await ChecksumAsync("Benutzer"), await ChecksumAsync("Fahrer"));
+
+        await RefusedAsync("DriverUpdated", async () =>
+        {
+            using var response = await disposition.PutAsJsonAsync($"/api/v1/drivers/{driver}", new { Telefonnummer = "0", Bemerkung = Personal });
+            response.EnsureSuccessStatusCode();
+        });
+
+        Assert.Equal(before, (await ChecksumAsync("Benutzer"), await ChecksumAsync("Fahrer")));
+    }
+
+    // They are only added and deleted, and one request can be for several days.
+    [MariaDbFact]
+    [Trait("Anforderung", "F04")]
+    public async Task DutyTimesAreNotStoredWithoutTheirEntry()
+    {
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var url = $"/api/v1/drivers/{await AddDriverAsync()}/duty-times";
+        var id = (await AddDutyAsync(1))[0].GetProperty("id").GetInt32();
+        var before = await ChecksumAsync("Dienstzeiten");
+
+        await RefusedAsync("Created", () => AddDutyAsync(2, 3));
+        Assert.Equal(before, await ChecksumAsync("Dienstzeiten"));
+        await RefusedAsync("Deleted", async () =>
+        {
+            using var response = await disposition.DeleteAsync($"/api/v1/duty-times/{id}");
+            response.EnsureSuccessStatusCode();
+        });
+        Assert.Equal(before, await ChecksumAsync("Dienstzeiten"));
+
+        async Task<JsonElement> AddDutyAsync(params int[] days)
+        {
+            using var response = await disposition.PostAsJsonAsync(url, new { wochentage = days, von = "08:00", bis = "12:00" });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
     }
 
     // For example from a list that was opened before somebody else assigned it.
@@ -236,6 +283,31 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.True(await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == id).Select(item => item.Aktiv).SingleAsync()));
     }
 
+    // An empty value is not a hidden one. The page shows a dash for it.
+    [MariaDbTheory]
+    [InlineData("null", "")]
+    [InlineData("\"\"", "")]
+    [InlineData("""["Ort", null, 3]""", "Ort, , 3")]
+    [InlineData("""[{"feld":"Tour","alt":null,"neu":"Nord"}]""", "Tour: - → Nord")]
+    [InlineData("""[{"feld":"Tour","alt":"Nord","neu":""}]""", "Tour: Nord → -")]
+    [InlineData("""[{"feld":"Bemerkungen","alt":null,"neu":null}]""", "Bemerkungen")]
+    [InlineData("""[{"feld":"Fahrer","alt":null,"neu":null,"altFahrerId":null,"neuFahrerId":7}]""", "Fahrer: - → Nr. 7")]
+    [InlineData("""{"name":"Vertraulich"}""", "[ausgeblendet]")]
+    [InlineData("""[{"name":"Vertraulich"}]""", "[ausgeblendet]")]
+    [InlineData("""[{"feld":null,"neu":"Vertraulich"}]""", "[ausgeblendet]")]
+    public async Task OnlyWhatIsHiddenIsCalledHidden(string value, string shown)
+    {
+        var id = await api.WithDbAsync(async db =>
+        {
+            var entry = new AuditLog { Action = "Updated", EntityType = "Test", Result = "Success", TimestampUtc = DateTime.UtcNow, MetadataJson = $$"""{"value":{{value}}}""" };
+            db.AuditLogs.Add(entry);
+            await db.SaveChangesAsync();
+            return entry.Id;
+        });
+
+        Assert.Equal(shown, (await DetailsAsync(await api.ClientAsync(TestAccounts.AdminA), id)).Metadata["value"]);
+    }
+
     private Task DeactivateAsync() => new FahrgastCleanupService(api.Host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<FahrgastCleanupService>.Instance)
         .DeactivateOldFahrgaeste();
 
@@ -282,6 +354,11 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
                 return new("Damage", "Schaeden", $"/api/v1/vehicles/{damaged}/{name}", $"/api/v1/{name}",
                     new CreateSchadenRequest(Personal, Day, null, "Offen"), new UpdateSchadenRequest($"{Personal} 2", Day.AddDays(1), Day.AddDays(2), "Behoben"),
                     "Behoben am, Beschreibung, Entstanden am, Status", $"\"vehicleId\":{damaged}");
+            case "absences":
+                var driver = await AddDriverAsync();
+                return new("DriverAbsence", "Abwesenheiten", $"/api/v1/drivers/{driver}/{name}", $"/api/v1/{name}",
+                    new SaveAbwesenheitRequest(Day, Day.AddDays(1), AbwesenheitsArt.Urlaub), new SaveAbwesenheitRequest(Day.AddDays(1), Day.AddDays(3), AbwesenheitsArt.Krank),
+                    "Art, Bis, Von", $"\"driverId\":{driver}");
             case "pages":
                 return new("SitePage", "SitePages", $"/api/v1/admin/{name}", $"/api/v1/admin/{name}",
                     new CreatePageRequest($"test-{unique}", $"Testseite {unique}", Personal, true, false, null),
@@ -300,6 +377,12 @@ public sealed class ChangeLogApiTests(SeededApiFixture api) : IClassFixture<Seed
                     new CreateInitiativeRequest($"Test {unique}", null), new UpdateInitiativeDetailsRequest($"Test {unique} 2", "Test"),
                     "Beschreibung, Name", unique);
         }
+    }
+
+    private async Task<int> AddDriverAsync()
+    {
+        var (userId, _) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        return await api.WithDbAsync(db => db.Fahrer.Where(driver => driver.BenutzerId == userId).Select(driver => driver.Id).SingleAsync());
     }
 
     private Task<int> AddVehicleAsync() => api.WithDbAsync(async db =>

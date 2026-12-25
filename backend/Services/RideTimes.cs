@@ -59,15 +59,7 @@ public static class RideTimes
     /// 01:30 plus 60 minutes is 03:30; on 31 October 2027 it goes back from 03:00 to 02:00.
     /// </summary>
     public static DateTime AddMinutes(DateTime local, int minutes)
-    {
-        var wallClock = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-        // Older data can hold a time from the skipped hour. Such a clock time is read as the one after the jump.
-        if (Berlin.IsInvalidTime(wallClock))
-            wallClock = wallClock.AddHours(1);
-
-        var utc = TimeZoneInfo.ConvertTimeToUtc(wallClock, Berlin).AddMinutes(minutes);
-        return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utc, Berlin), DateTimeKind.Unspecified);
-    }
+        => ToLocal(MomentOf(local).AddMinutes(minutes));
 
     /// <summary>The end of the day, that is the beginning of the next one. Older data can hold the last date there is.</summary>
     public static DateTime EndOfDay(DateTime day)
@@ -83,6 +75,16 @@ public static class RideTimes
         => DateTime.SpecifyKind(
             TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Berlin),
             DateTimeKind.Unspecified);
+
+    /// <summary>The moment at which the clocks in Berlin show this time. It must not be one that <see cref="IsSkippedByClockChange"/> names.</summary>
+    public static DateTime ToUtc(DateTime local)
+        => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), Berlin);
+
+    /// <summary>
+    /// The moment of a stored clock time. Older data can hold a time from the skipped hour, which is read as the one after the jump.
+    /// </summary>
+    public static DateTime MomentOf(DateTime local)
+        => ToUtc(IsSkippedByClockChange(local) ? local.AddHours(1) : local);
 
     private static TimeZoneInfo FindBerlin()
     {

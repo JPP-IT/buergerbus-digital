@@ -45,6 +45,29 @@ public sealed class MailTemplateApiTests(SeededApiFixture api) : IClassFixture<S
         Assert.Equal("E-Mail ist ungültig.", await response.Content.ReadFromJsonAsync<string>());
     }
 
+    [MariaDbFact]
+    [Trait("Anforderung", "F01")]
+    public async Task TheMailForANewPasswordNamesTheInitiativeOfTheAccount()
+    {
+        const string path = "/api/v1/admin/email/templates/PasswordReset";
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var template = EmailTemplateService.Default("PasswordReset");
+        using var saved = await admin.PutAsJsonAsync(path, template with
+        {
+            Subject = "Neues Passwort, {{InitiativeName}}", Closing = "Initiative des Kontos: {{InitiativeName}}"
+        });
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        var (_, email) = await api.CreateExtraAccountAsync();
+        using var client = api.CreateAnonymousClient();
+
+        using var requested = await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new ForgotPasswordRequest(email));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, requested);
+        Assert.Equal("Neues Passwort, Testinitiative A",
+            await api.WithDbAsync(db => db.EmailOutbox.Where(mail => mail.Recipient == email).Select(mail => mail.Subject).SingleAsync()));
+        Assert.Contains("Initiative des Kontos: Testinitiative A", await api.ReadLatestMailAsync(email));
+    }
+
     // In a bundle (F12.6) only heading and main text of a message are left. An own template can say the date elsewhere.
     [MariaDbTheory]
     [InlineData("", "")]

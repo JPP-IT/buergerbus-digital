@@ -38,6 +38,8 @@ test('a ride tells time, type, driver, vehicle, tour, seats and remarks', () => 
 test('what is missing is said', () => {
   const plan = planOf({ driverName: '', fahrerId: null, hasDriver: false, status: 'open', fahrzeugId: null, time: '', endTime: null, plannedEnd: null })
   assert.deepEqual([plan.driver, plan.isWithoutDriver, plan.vehicle, plan.timeRange, plan.seats], ['noch keiner', true, 'Kein Fahrzeug', 'Ohne Uhrzeit', ''])
+  const completed = planOf({ driverName: '', fahrerId: null, hasDriver: false, status: 'completed' })
+  assert.deepEqual([completed.driver, completed.isWithoutDriver], ['', false])
   // A vehicle that is not in the list, for example because that could not be loaded, is not a missing one.
   assert.equal(planOf({ fahrzeugId: 99 }).vehicle, 'eingetragen')
   // Of the ride of another driver only that there is one.
@@ -84,6 +86,15 @@ test('a rental over several days is in the plan of each of them, with its part o
 
   const [plan] = buildDayPlan([rental], vehicles, [], new Date(2027, 2, 12))
   assert.deepEqual([plan.timeRange, plan.timeNote, plan.driver, plan.isWithoutDriver], ['00:00 – 18:00 Uhr', '10.03.2027, 08:00 Uhr bis 12.03.2027, 18:00 Uhr', '', false])
+})
+
+test('a rental until midnight is not in the plan of the day that starts then', () => {
+  const untilMidnight = { ...rental, time: '18:00-00:00', endTime: '00:00' }
+  const on = (item: CalendarRide, day: number) => getRidesOfDay([item], new Date(2027, 2, day)).length
+  assert.deepEqual([9, 10, 11, 12].map(day => on(untilMidnight, day)), [0, 1, 1, 0])
+  assert.equal(buildDayPlan([untilMidnight], vehicles, [], new Date(2027, 2, 11))[0].timeRange, '00:00 – 24:00 Uhr')
+  // A rental without an end keeps its last day, and so does one the server would not accept.
+  assert.deepEqual([on({ ...rental, time: '18:00', endTime: null }, 12), on({ ...untilMidnight, dateBis: rental.date }, 10)], [1, 1])
 })
 
 test('the plan is summed up', () => {

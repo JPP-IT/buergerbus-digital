@@ -44,8 +44,8 @@ type PassengerListProps = {
 
 const ORDER_NOTES = {
   pickup: "Nach dem Speichern stehen die Fahrgäste nach Abholzeit. Verschiebst du jemanden, gilt die Reihenfolge, die du hier siehst.",
-  fixed: "Die Reihenfolge ist festgelegt. Wer neu dazukommt, steht nach dem Speichern am Ende, mehrere nach Abholzeit.",
-  changed: "Die neue Reihenfolge gilt nach dem Speichern, auch wenn sich Abholzeiten ändern.",
+  fixed: "Jemand hat die Reihenfolge von Hand geändert. Ändert sich eine Abholzeit oder kommt jemand dazu, stehen die Fahrgäste nach dem Speichern wieder nach Abholzeit.",
+  changed: "Die neue Reihenfolge gilt nach dem Speichern, bis sich eine Abholzeit ändert oder jemand dazukommt.",
 };
 
 // Longer than the time between the two clicks of a double click.

@@ -493,10 +493,10 @@ public static partial class FahrtenEndpoints
         // was removed or added at the end, everybody is where they were.
         private readonly List<int>? order = OrderOf(anchor, passengers);
 
-        // The form sets a place where there was none. Then the other rides are sorted from now on, too, each in the order
-        // it has at the moment. Otherwise a later pickup time would move somebody only there.
-        private readonly bool setsPlaces = passengers.Any(passenger => passenger.Reihenfolge.HasValue
-            && (anchor.Teilnehmer.FirstOrDefault(item => item.Id == passenger.Id) is not { } earlier || FirstSegment(earlier)?.Reihenfolge is null));
+        // The form puts the passengers in order, even if it is the one they are in. Then the order of the other rides is set
+        // from now on, too, each as it is at the moment. Otherwise each ride looks for itself whether its order still counts,
+        // see SortByPickupAgain.
+        private readonly bool setsPlaces = passengers.Any(passenger => passenger.Reihenfolge.HasValue);
 
         private static List<int>? OrderOf(Fahrten anchor, List<CreateFahrtTeilnehmerDto> passengers)
         {
@@ -596,11 +596,11 @@ public static partial class FahrtenEndpoints
 
             var result = present.Where((_, index) => !gone[index]).Concat(added.Select(item => item.Passenger)).ToList();
             List<int?> OfResult(List<int?> all) => [.. all.Where((_, index) => !gone[index]), .. added.Select(item => (int?)item.Place)];
-            return (order is null && !setsPlaces ? result : InOrder(result, OfResult(placesInForm)), OfResult(places));
+            return (setsPlaces ? InOrder(result, OfResult(placesInForm)) : [.. result.Select(passenger => passenger with { Reihenfolge = null })], OfResult(places));
         }
 
-        // Those of the form in its new order, then those only this ride has, in the order they are in there. Without a
-        // new order everybody stays where they are.
+        // Those of the form in its new order, then those only this ride has, in the order they are in there. If the form
+        // keeps its order, everybody stays where they are.
         private List<CreateFahrtTeilnehmerDto> InOrder(List<CreateFahrtTeilnehmerDto> result, List<int?> resultPlaces)
         {
             var sorted = Enumerable.Range(0, result.Count)

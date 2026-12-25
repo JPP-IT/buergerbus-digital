@@ -28,17 +28,23 @@ export function buildMonthDays(currentMonth: Date): CalendarDay[] {
     currentMonth.getMonth(),
     1,
   );
-  const startDate = startOfWeek(firstDayOfMonth);
-
+  const lastDayOfMonth = new Date(
+    currentMonth.getFullYear(),
+    currentMonth.getMonth() + 1,
+    0,
+  );
   const days: CalendarDay[] = [];
 
-  for (let index = 0; index < 42; index += 1) {
-    const date = addDays(startDate, index);
+  // Whole weeks, but none that has only days of the next month.
+  for (let week = startOfWeek(firstDayOfMonth); week <= lastDayOfMonth; week = addDays(week, 7)) {
+    for (let index = 0; index < 7; index += 1) {
+      const date = addDays(week, index);
 
-    days.push({
-      date,
-      isCurrentMonth: date.getMonth() === currentMonth.getMonth(),
-    });
+      days.push({
+        date,
+        isCurrentMonth: date.getMonth() === currentMonth.getMonth(),
+      });
+    }
   }
 
   return days;
@@ -85,14 +91,22 @@ export function formatDialogHeading(date: Date) {
 
 // The name of a day in the calendar for a screen reader. The week also names each ride, as "09:00 – 10:00 Uhr
 // Arztfahrt", because the label takes the place of what the day shows (F15). Without a count (null) it is not known
-// yet how many rides there are. Blocked vehicles come last, as "Gesperrt: Bürgerbus 1 (ganztägig)" (F19).
-export function formatCalendarDayLabel(date: Date, rideCount: number | null, rideNames: string[] = [], blockedVehicles: string[] = []) {
+// yet how many rides there are. Absent drivers come after them (F04), blocked vehicles last, as "Gesperrt: Bürgerbus 1
+// (ganztägig)" (F19).
+export function formatCalendarDayLabel(
+  date: Date,
+  rideCount: number | null,
+  rideNames: string[] = [],
+  blockedVehicles: string[] = [],
+  absentDrivers = "",
+) {
   const rides = rideCount === null
     ? "noch nicht geladen"
     : rideCount === 0 ? "keine Fahrten" : rideCount === 1 ? "1 Fahrt" : `${rideCount} Fahrten`;
   const names = rideNames.length > 0 ? `: ${rideNames.join("; ")}` : "";
+  const absent = absentDrivers ? `, abwesend: ${absentDrivers}` : "";
   const blocked = blockedVehicles.length > 0 ? `. Gesperrt: ${blockedVehicles.join("; ")}` : "";
-  return `${dayDialogFormatter.format(date)}, ${rides}${names}${blocked}`;
+  return `${dayDialogFormatter.format(date)}, ${rides}${names}${absent}${blocked}`;
 }
 
 export function formatHourLabel(hour: number) {

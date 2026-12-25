@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { buildRides, dayFromToday, driver, mockApi, password, rentalRequest, targetAddress, today, type MockApi } from './mockApi'
+import { buildRides, dayFromToday, driver, furtherDrivers, mockApi, password, rentalRequest, targetAddress, today, type MockApi } from './mockApi'
 import { expectReadable, scrollAreas } from './readability'
 
 // F20: contrast and text size of the core views, in the light and the dark theme, on a phone and on a
@@ -212,6 +212,130 @@ for (const theme of ['light', 'dark'] as const) {
       await dialog.getByRole('button', { name: 'Anfrage annehmen' }).click()
       await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toHaveCSS('opacity', '1')
       await expectReadable(page)
+    })
+
+    test('absences in the own profile', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' }]
+      await page.goto('/profil')
+      const section = page.getByRole('region', { name: 'Abwesenheiten' })
+      await expect(section.getByRole('listitem')).toContainText('Zurzeit')
+      await expectReadable(page)
+
+      await section.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+      await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+      await expect(section.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('profile of a driver for the disposition', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/fahrerinfos')
+      await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+      await expectReadable(page)
+      await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+      await dialog.getByLabel('Telefonnummer').fill('abends')
+      await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+      await expect(dialog.getByRole('alert')).toBeVisible()
+      await expectReadable(page)
+
+      await dialog.getByLabel('Telefonnummer').fill('0987 654321')
+      await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+      await expect(page.getByRole('status').filter({ hasText: 'wurden gespeichert' })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('filtered list of the drivers with an inactive one', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.drivers.push(...furtherDrivers)
+      await page.goto('/fahrerinfos')
+      await expect(page.getByText('Inaktive Fahrer lassen sich hier nur ansehen.')).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('combobox', { name: 'Verfügbarkeit' }).selectOption('Abwesend')
+      await page.getByRole('combobox', { name: 'Dienstzeit', exact: true }).selectOption('Montag')
+      await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    for (const role of ['fahrer', 'disponent'] as const) {
+      test(`duty times of a driver, role ${role}`, { tag: '@F04' }, async ({ page }) => {
+        api = await mockApi(page, { signedIn: true, role })
+        api.drivers[0].dienstzeiten = [{ id: 1, wochentag: 2, von: '08:00:00', bis: '12:00:00' }]
+        await page.goto(role === 'fahrer' ? '/profil' : '/fahrerinfos')
+        if (role === 'disponent') {
+          await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+          await page.getByRole('button', { name: 'Dienstzeiten', exact: true }).click()
+        }
+        const section = role === 'fahrer' ? page.getByRole('region', { name: 'Dienstzeiten' }) : page.getByRole('dialog', { name: 'Dienstzeiten von Erika Beispiel' })
+        await expect(section.getByRole('listitem')).toContainText('Dienstag')
+        await expectReadable(page)
+
+        await section.getByRole('button', { name: 'Dienstzeit eintragen' }).click()
+        await section.getByRole('button', { name: 'Mittwoch' }).click()
+        await section.getByRole('button', { name: 'Dienstzeit speichern' }).click()
+        await expect(section.getByRole('alert')).toBeVisible()
+        await expectReadable(page)
+      })
+    }
+
+    test('absences of a driver for the disposition', { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.absences = [
+        { id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' },
+        { id: 2, fahrerId: 7, von: `${dayFromToday(9)}T09:00:00`, bis: `${dayFromToday(9)}T12:00:00`, art: 'Fortbildung' },
+      ]
+      await page.goto('/fahrerinfos')
+      await expect(page.getByText('und 1 weitere').filter({ visible: true })).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+      await page.getByRole('button', { name: 'Abwesenheiten', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
+      await dialog.getByRole('button', { name: /^Löschen: Fortbildung/ }).click()
+      await page.getByRole('dialog', { name: 'Abwesenheit löschen?' }).getByRole('button', { name: 'Löschen' }).click()
+      await expect(dialog.getByRole('status')).toHaveText('Die Abwesenheit wurde gelöscht.')
+      await expectReadable(page)
+    })
+
+    test('absent driver in month, week and day of the calendar', { tag: '@F04' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      // From yesterday until the next month, so that the sign is on the chosen day, on others and on a grey one.
+      api.absences = [{ id: 1, fahrerId: 7, von: `${dayFromToday(-1)}T00:00:00`, bis: `${dayFromToday(45)}T00:00:00`, art: 'Fortbildung' }]
+      await page.goto('/dashboard')
+      await expect(page.getByTitle('Abwesend: Erika Beispiel').first()).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Woche', exact: true }).click()
+      await expect(page.getByRole('button', { name: /, abwesend: Erika Beispiel$/ }).first()).toBeVisible()
+      await expectReadable(page)
+
+      await page.getByRole('button', { name: 'Tag', exact: true }).click()
+      await expect(page.getByRole('listitem').filter({ hasText: 'Erika Beispiel: Fortbildung' })).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('absent driver in the day and in the form of a ride', { tag: '@F04' }, async ({ page }) => {
+      test.slow()
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Krank' }]
+      await page.goto('/dashboard')
+      const ride = await findOwnRide(page)
+      await expect(ride).toContainText('Fahrer abwesend:')
+      await expectReadable(page)
+
+      await ride.getByRole('button', { name: 'Bearbeiten' }).click()
+      const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+      await expect(form.getByRole('status').filter({ hasText: 'Fahrer abwesend:' })).toBeVisible()
+      await expectReadable(page)
+
+      await form.getByLabel('Fahrer (max. 1)').fill('Erika')
+      const choice = form.getByRole('option', { name: /^Erika Beispiel/ })
+      await expect(choice).toContainText('Abwesend: Krank')
+      // The rest of the form is as before.
+      await expectReadable(page, choice)
     })
 
     test('blocked vehicles', { tag: '@F19' }, async ({ page }) => {

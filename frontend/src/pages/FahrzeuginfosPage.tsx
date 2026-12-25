@@ -42,8 +42,13 @@ import {
   createEmptySchadenForm,
   createEmptyVehicleForm,
   createEmptyWartungForm,
-  toDateInputValue,
+  hasSameValues,
+  MAX_KILOMETERSTAND,
+  parseKilometerstand,
+  parseKosten,
+  toSchadenFormData,
   toVehicleFormData,
+  toWartungFormData,
 } from '../features/vehicles/utils'
 
 const vehicleFormFields: FahrzeugFieldConfig[] = [
@@ -51,7 +56,8 @@ const vehicleFormFields: FahrzeugFieldConfig[] = [
   { name: 'bezeichnung', label: 'Bezeichnung', type: 'text' },
   { name: 'initiativeId', label: 'Initiative', type: 'select' },
   { name: 'kapazitaet', label: 'Kapazität', type: 'number' },
-  { name: 'kilometerstand', label: 'Kilometerstand', type: 'number' },
+  // As text, because a number field takes "123.000" for 123.
+  { name: 'kilometerstand', label: 'Kilometerstand', type: 'text', inputMode: 'numeric' },
   { name: 'betriebsaufnahme', label: 'Betriebsaufnahme', type: 'date' },
   { name: 'status', label: 'Status', type: 'text' },
   { name: 'bemerkung', label: 'Bemerkung', type: 'textarea' },
@@ -62,6 +68,11 @@ const schadenStatusOptions = ['Offen', 'In Bearbeitung', 'Behoben', 'Nicht repar
 // A list with what the server has saved: a changed entry stays where it is, a new one comes first.
 function withSaved<T extends { id: number }>(list: T[], saved: T) {
   return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...list]
+}
+
+// A list as it was when the page asked for it. What was saved here meanwhile may be missing in it.
+function withSavedMeanwhile<T extends { id: number }>(loaded: T[], saved: T[]) {
+  return [...loaded, ...saved.filter(({ id }) => !loaded.some((item) => item.id === id))]
 }
 
 function newestFirst<T>(list: T[], dateOf: (item: T) => string) {
@@ -106,6 +117,9 @@ function FahrzeuginfosPage() {
   const [editingWartungId, setEditingWartungId] = useState<number | null>(null)
   const [editingSchadenId, setEditingSchadenId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
+  const [hasBegunBlockedPeriod, setHasBegunBlockedPeriod] = useState(false)
+  // The vehicle is saved, and the dialog is still open for what was begun in its other tabs.
+  const [isVehicleSaved, setIsVehicleSaved] = useState(false)
   const latestReload = useRef(0)
 
   const selectedVehicle = useMemo(
@@ -172,8 +186,8 @@ function FahrzeuginfosPage() {
         ])
 
         if (isActive) {
-          setWartungen(loadedWartungen)
-          setSchaeden(loadedSchaeden)
+          setWartungen((saved) => withSavedMeanwhile(loadedWartungen, saved))
+          setSchaeden((saved) => withSavedMeanwhile(loadedSchaeden, saved))
         }
       } catch {
         if (isActive) {
@@ -219,6 +233,7 @@ function FahrzeuginfosPage() {
     setSuccessMessage('')
     setDeleteError('')
     setActiveTab('stammdaten')
+    setIsVehicleSaved(false)
     setEditingWartungId(null)
     setWartungFormData(createEmptyWartungForm())
     setWartungFormError('')
@@ -248,7 +263,7 @@ function FahrzeuginfosPage() {
     }
 
     if (!selectedVehicle) {
-      setLoadError('Bitte wählen Sie ein Fahrzeug aus, um die Daten zu bearbeiten.')
+      setLoadError('Bitte wähle ein Fahrzeug aus, um die Daten zu bearbeiten.')
       return
     }
 
@@ -261,6 +276,7 @@ function FahrzeuginfosPage() {
   }
 
   function handleFieldChange(fieldName: keyof FahrzeugFormData, value: string) {
+    setIsVehicleSaved(false)
     setFormData((previous) => ({
       ...previous,
       [fieldName]: value,
@@ -269,7 +285,7 @@ function FahrzeuginfosPage() {
 
   function validateVehicleForm(data: FahrzeugFormData) {
     const kapazitaet = Number(data.kapazitaet)
-    const kilometerstand = Number(data.kilometerstand)
+    const kilometerstand = parseKilometerstand(data.kilometerstand)
     const initiativeId = Number(data.initiativeId)
 
     if (!data.kennzeichen.trim()) {
@@ -284,8 +300,12 @@ function FahrzeuginfosPage() {
       return 'Kapazität muss zwischen 1 und 8 liegen.'
     }
 
-    if (!Number.isFinite(kilometerstand) || kilometerstand < 0) {
-      return 'Kilometerstand darf nicht negativ sein.'
+    if (kilometerstand === null) {
+      return 'Bitte den Kilometerstand in ganzen Kilometern eingeben, zum Beispiel 123000 oder 123.000.'
+    }
+
+    if (kilometerstand > MAX_KILOMETERSTAND) {
+      return 'Der Kilometerstand ist zu hoch. Bitte die Zahl prüfen.'
     }
 
     if (!data.betriebsaufnahme) {
@@ -299,10 +319,22 @@ function FahrzeuginfosPage() {
     return ''
   }
 
+  // Begun in the other tabs of the dialog, and lost when it closes.
+  const editedWartung = wartungen.find((wartung) => wartung.id === editingWartungId)
+  const editedSchaden = schaeden.find((schaden) => schaden.id === editingSchadenId)
+  const begunEntries: Array<{ tab: FahrzeugTab; name: string }> = []
+  if (!hasSameValues(wartungFormData, editedWartung ? toWartungFormData(editedWartung) : createEmptyWartungForm())) {
+    begunEntries.push({ tab: 'wartungen', name: 'Wartung' })
+  }
+  if (!hasSameValues(schadenFormData, editedSchaden ? toSchadenFormData(editedSchaden) : createEmptySchadenForm())) {
+    begunEntries.push({ tab: 'schaeden', name: 'Schaden' })
+  }
+  if (hasBegunBlockedPeriod) begunEntries.push({ tab: 'sperrzeiten', name: 'Sperrzeit' })
+
   async function handleSaveVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
@@ -319,7 +351,7 @@ function FahrzeuginfosPage() {
       kennzeichen: formData.kennzeichen.trim(),
       bezeichnung: formData.bezeichnung.trim(),
       kapazitaet: Number(formData.kapazitaet),
-      kilometerstand: Number(formData.kilometerstand),
+      kilometerstand: parseKilometerstand(formData.kilometerstand)!,
       betriebsaufnahme: formData.betriebsaufnahme,
       initiativeId: Number(formData.initiativeId),
       bemerkung: formData.bemerkung.trim() ? formData.bemerkung.trim() : null,
@@ -341,7 +373,12 @@ function FahrzeuginfosPage() {
       setVehicles((previous) => withSaved(previous, saved))
       setSelectedVehicleId(saved.id)
       setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
-      setIsModalOpen(false)
+      if (begunEntries.length > 0) {
+        setIsVehicleSaved(true)
+        setActiveTab(begunEntries[0].tab)
+      } else {
+        setIsModalOpen(false)
+      }
       void reloadVehicles()
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gespeichert werden.')
@@ -356,7 +393,7 @@ function FahrzeuginfosPage() {
     }
 
     if (!selectedVehicle) {
-      setDeleteError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
+      setDeleteError('Bitte wähle ein Fahrzeug aus, um es zu löschen.')
       return
     }
 
@@ -387,7 +424,7 @@ function FahrzeuginfosPage() {
 
   function requestDeleteVehicle() {
     if (!selectedVehicle) {
-      setDeleteError('Bitte wählen Sie ein Fahrzeug aus, um es zu löschen.')
+      setDeleteError('Bitte wähle ein Fahrzeug aus, um es zu löschen.')
       return
     }
     setIsDeleteConfirmationOpen(true)
@@ -415,13 +452,7 @@ function FahrzeuginfosPage() {
     setEditingWartungId(wartung.id)
     setWartungFormError('')
     setWartungSuccessMessage('')
-    setWartungFormData({
-      letzterTermin: toDateInputValue(wartung.letzterTermin),
-      naechsterTermin: toDateInputValue(wartung.naechsterTermin),
-      grund: wartung.grund ?? '',
-      ort: wartung.ort,
-      kosten: wartung.kosten === null ? '' : String(wartung.kosten),
-    })
+    setWartungFormData(toWartungFormData(wartung))
   }
 
   function cancelEditWartung() {
@@ -438,12 +469,7 @@ function FahrzeuginfosPage() {
     setEditingSchadenId(schaden.id)
     setSchadenFormError('')
     setSchadenSuccessMessage('')
-    setSchadenFormData({
-      beschreibung: schaden.beschreibung,
-      entstandenAm: toDateInputValue(schaden.entstandenAm),
-      behobenAm: toDateInputValue(schaden.behobenAm),
-      status: schaden.status,
-    })
+    setSchadenFormData(toSchadenFormData(schaden))
   }
 
   function cancelEditSchaden() {
@@ -470,15 +496,19 @@ function FahrzeuginfosPage() {
   async function handleSaveWartung(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
     setWartungFormError('')
     setWartungSuccessMessage('')
 
-    if (!selectedVehicle || !currentUser?.id) {
-      setWartungFormError('Kein Fahrzeug oder Benutzerkontext verfügbar.')
+    if (!selectedVehicle) {
+      setWartungFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+    if (!currentUser?.id) {
+      setWartungFormError('Kein Benutzerkontext verfügbar.')
       return
     }
 
@@ -493,9 +523,9 @@ function FahrzeuginfosPage() {
     }
 
     const kostenValue = wartungFormData.kosten.trim()
-    const kosten = kostenValue ? Number(kostenValue) : null
-    if (kostenValue && Number.isNaN(kosten)) {
-      setWartungFormError('Kosten müssen eine Zahl sein.')
+    const kosten = parseKosten(kostenValue)
+    if (kostenValue && kosten === null) {
+      setWartungFormError('Bitte die Kosten in Euro eingeben, zum Beispiel 1250 oder 1.250,50.')
       return
     }
 
@@ -519,6 +549,12 @@ function FahrzeuginfosPage() {
       setWartungFormData(createEmptyWartungForm())
       void reloadVehicles()
     } catch (err) {
+      // Somebody else has deleted it meanwhile.
+      if (editingWartungId && err instanceof NotFoundError) {
+        setWartungen((previous) => previous.filter((item) => item.id !== editingWartungId))
+        cancelEditWartung()
+        void reloadVehicles()
+      }
       setWartungFormError(err instanceof Error ? err.message : 'Wartung konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
@@ -528,15 +564,19 @@ function FahrzeuginfosPage() {
   async function handleSaveSchaden(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isCrudRestricted) {
+    if (isCrudRestricted || isSaving) {
       return
     }
 
     setSchadenFormError('')
     setSchadenSuccessMessage('')
 
-    if (!selectedVehicle || !currentUser?.id) {
-      setSchadenFormError('Kein Fahrzeug oder Benutzerkontext verfügbar.')
+    if (!selectedVehicle) {
+      setSchadenFormError('Dieses Fahrzeug gibt es nicht mehr.')
+      return
+    }
+    if (!currentUser?.id) {
+      setSchadenFormError('Kein Benutzerkontext verfügbar.')
       return
     }
 
@@ -574,6 +614,12 @@ function FahrzeuginfosPage() {
       setSchadenFormData(createEmptySchadenForm())
       void reloadVehicles()
     } catch (err) {
+      // Somebody else has deleted it meanwhile.
+      if (editingSchadenId && err instanceof NotFoundError) {
+        setSchaeden((previous) => previous.filter((item) => item.id !== editingSchadenId))
+        cancelEditSchaden()
+        void reloadVehicles()
+      }
       setSchadenFormError(err instanceof Error ? err.message : 'Schaden konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
@@ -613,8 +659,9 @@ function FahrzeuginfosPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Fahrzeuge suchen"
                 placeholder="Suche nach Kennzeichen, Bezeichnung, Initiative ..."
-                className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                className="min-h-11 w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
               />
             </div>
           </div>
@@ -651,7 +698,7 @@ function FahrzeuginfosPage() {
               <button
                 type="button"
                 onClick={openCreateVehicleModal}
-                className="min-h-11 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600"
+                className="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
               >
                 Fahrzeug hinzufügen
               </button>
@@ -661,7 +708,7 @@ function FahrzeuginfosPage() {
                 disabled={!selectedVehicle}
                 className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
                   selectedVehicle
-                    ? 'bg-blue-500 hover:bg-blue-600'
+                    ? 'bg-[#0053a0] hover:bg-[#004783]'
                     : 'cursor-not-allowed bg-gray-300'
                 }`}
               >
@@ -672,7 +719,7 @@ function FahrzeuginfosPage() {
                 onClick={requestDeleteVehicle}
                 disabled={!selectedVehicle}
                 className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
-                  selectedVehicle ? 'bg-red-500 hover:bg-red-600' : 'cursor-not-allowed bg-red-300'
+                  selectedVehicle ? 'bg-rose-600 hover:bg-rose-700' : 'cursor-not-allowed bg-red-300'
                 }`}
               >
                 Fahrzeug löschen
@@ -704,12 +751,14 @@ function FahrzeuginfosPage() {
           schadenSuccessMessage={schadenSuccessMessage}
           submitLabel={modalMode === 'create' ? 'Fahrzeug hinzufügen' : 'Änderungen speichern'}
           title={modalMode === 'create' ? 'Fahrzeug hinzufügen' : 'Fahrzeugdaten bearbeiten'}
+          unsavedEntries={isVehicleSaved ? begunEntries.map(({ name }) => name) : []}
           vehicleId={modalMode === 'edit' ? selectedVehicleId : null}
           vehicleFormFields={vehicleFormFields}
           wartungFormData={wartungFormData}
           wartungFormError={wartungFormError}
           wartungen={sortedWartungen}
           wartungSuccessMessage={wartungSuccessMessage}
+          onBlockedPeriodBegun={setHasBegunBlockedPeriod}
           onCancelEditSchaden={cancelEditSchaden}
           onCancelEditWartung={cancelEditWartung}
           onClose={closeModal}

@@ -34,10 +34,10 @@ export function Field({ label, isRequired = false, isWide = false, children }: {
 }
 
 // Two lists, each with a name of its own for screen readers.
-function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+export function TimeField({ label, isRequired = true, value, onChange }: { label: string; isRequired?: boolean; value: string; onChange: (value: string) => void }) {
   return (
     <div>
-      <span className={ui.label} aria-hidden="true">{label} <Required /></span>
+      <span className={ui.label} aria-hidden="true">{label} {isRequired ? <Required /> : null}</span>
       <FiveMinuteTimeField
         label={label}
         value={value}

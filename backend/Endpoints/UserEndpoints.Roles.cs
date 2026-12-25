@@ -54,7 +54,6 @@ public static partial class UserEndpoints
         ) =>
         {
             var principal = httpContext.User;
-            var isAdmin = AuthUtils.IsAdmin(principal);
             var isDisponent = IsDisponentWithoutAdmin(principal);
             var requesterInitiativeId = AuthUtils.GetInitiativeId(principal);
 
@@ -65,6 +64,10 @@ public static partial class UserEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LockAccountRulesAsync(db);
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
 
             // Benutzer inklusive aktueller Rollen und optionalem Fahrer-Datensatz laden
             var user = await db.Benutzer
@@ -223,24 +226,25 @@ public static partial class UserEndpoints
 
             await transaction.CommitAsync();
 
+            string? refreshedToken = null;
             if (rolesChanged)
             {
-                await refreshSessions.RevokeAllAsync(user.Id, "roles_changed");
+                const string reason = "roles_changed";
+                if (AuthUtils.GetUserId(principal) != user.Id || !Guid.TryParse(principal.FindFirst(JwtService.SessionClaim)?.Value, out var login))
+                {
+                    await refreshSessions.RevokeAllAsync(user.Id, reason);
+                }
+                // The own login goes on with the new roles, but no longer than before and not after a logout meanwhile.
+                else if (await refreshSessions.ContinueAsync(user, login, reason) is { } renewed)
+                {
+                    refreshSessions.WriteCookie(httpContext.Response, renewed.Token, renewed.Session.ExpiresAtUtc);
+                    refreshedToken = jwtService.CreateToken(user, renewed.Session);
+                }
             }
 
             if (stopsDriving)
             {
                 await FahrtenEndpoints.TellDriverIsBlockedAsync(httpContext, user.Fahrer!.Id);
-            }
-
-            string? refreshedToken = null;
-            var principalUserId = AuthUtils.GetUserId(httpContext.User);
-            if (rolesChanged && principalUserId.HasValue && principalUserId.Value == user.Id)
-            {
-                // The former sessions have just ended, this one goes on with the new roles.
-                var renewed = await refreshSessions.CreateAsync(user);
-                refreshSessions.WriteCookie(httpContext.Response, renewed.Token, renewed.Session.ExpiresAtUtc);
-                refreshedToken = jwtService.CreateToken(user, renewed.Session);
             }
 
             return Results.Ok(new UserRolesDto(

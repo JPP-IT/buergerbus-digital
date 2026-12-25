@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace BuergerbusAPI.Services;
 
 /// <summary>
-/// Finds other rides that need the same vehicle or driver at the same time, and the times a vehicle is blocked (F19).
-/// Overlaps are allowed; the planner is told about them before saving and decides. Intervals are half-open, so a ride
-/// may start when the last one ends.
+/// Finds other rides that need the same vehicle or driver at the same time, the times a vehicle is blocked (F19) and the
+/// absences of the driver (F04). Overlaps are allowed; the planner is told about them before saving and decides.
+/// Intervals are half-open, so a ride may start when the last one ends.
 /// </summary>
 public sealed class RideConflictService(AppDbContext db, SystemSettingsService settings)
 {
@@ -16,6 +16,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     public const string Driver = "Fahrer";
     public const string Seats = "Plätze";
     public const string Blocked = "Sperrzeit";
+    public const string Absence = "Abwesenheit";
 
     public async Task<List<RideOverlapDto>> FindAsync(
         FahrtMetaDto ride, int initiativeId, int? ignoreRideId, bool isRental,
@@ -67,6 +68,9 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
                     other.Id, other.Start, other.End));
             }
         }
+
+        if (driverId.HasValue)
+            overlaps.AddRange(await FindAbsencesAsync(driverId.Value, ride.Startzeit, exclusiveEnd));
 
         return overlaps;
     }
@@ -142,6 +146,19 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
                 return new PlannedRide(f.Id, f.Titel, f.Datum, f.FahrzeugId, f.FahrerId, isRental, f.Tour, f.Startzeit, end);
             })
             .Where(ride => ride.End > start)];
+    }
+
+    /// <summary>The absences of a driver in the time of a ride (F04), from its departure to its planned end.</summary>
+    public async Task<List<RideOverlapDto>> FindAbsencesAsync(int driverId, DateTime start, DateTime end)
+    {
+        var absences = await db.Abwesenheiten.AsNoTracking()
+            .Where(absence => absence.FahrerId == driverId && absence.Von < end && absence.Bis > start)
+            .OrderBy(absence => absence.Von)
+            .Select(absence => new { absence.Von, absence.Bis, absence.Art })
+            .ToListAsync();
+
+        return [.. absences.Select(absence => new RideOverlapDto(Absence,
+            $"Der Fahrer ist {Period(absence.Von, absence.Bis)} abwesend ({absence.Art}).", null, absence.Von, absence.Bis))];
     }
 
     /// <summary>
@@ -247,7 +264,9 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         if (overlaps.All(overlap => overlap.Art == Seats))
             return "In der Tour sind zeitweise mehr Plätze belegt, als das Fahrzeug hat.";
 
-        return "Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.";
+        return overlaps.Any(overlap => overlap.Art == Driver)
+            ? "Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant."
+            : "Der ausgewählte Fahrer ist in diesem Zeitraum abwesend.";
     }
 
     public static string? NormalizeTour(string? tour)

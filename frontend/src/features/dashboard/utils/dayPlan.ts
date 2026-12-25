@@ -4,7 +4,7 @@ import type { Fahrzeug } from '../../../types/Fahrzeug'
 import { hasBlockedVehicle } from '../../vehicles/blockedPeriods.ts'
 import { isSameDay, toDateKey } from './dateUtils.ts'
 import { getPassengerPhones, type PassengerPhone } from './passengerPhones.ts'
-import { compareRidesOnDay, formatTripTimeRange, getRideCalendarDisplayTime } from './rideDisplayUtils.ts'
+import { compareRidesOnDay, formatTripTimeRange, getLastDay, getRideCalendarDisplayTime, getRideDriver, REGISTERED } from './rideDisplayUtils.ts'
 import { formatTimeLabels, getPassengerTimeLabels, getReturnTripSummary, RIDE_TIME_LABELS } from './rideTimeLabels.ts'
 import { dateOfTimestamp, isOnFollowingDay, isTimeValue } from './rideTimes.ts'
 import { getRentalEndTime, getRentalStartTime } from './timeUtils.ts'
@@ -60,9 +60,6 @@ const RIDE_TYPE_LABELS: Record<RideType, string> = {
   rental: 'Vermietung',
 }
 
-// There is one, but which one is not known here.
-const REGISTERED = 'eingetragen'
-
 const shortDate = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
 function planPassenger(passenger: PassengerForm, index: number, departureTime: string): DayPlanPassenger {
@@ -117,10 +114,7 @@ function describeSeats({ occupancy }: CalendarRide) {
 export function getRidesOfDay(rides: CalendarRide[], day: Date) {
   const key = toDateKey(day)
   return rides
-    .filter(ride => {
-      const lastDay = ride.type === 'rental' && ride.dateBis ? ride.dateBis : ride.date
-      return toDateKey(ride.date) <= key && key <= toDateKey(lastDay)
-    })
+    .filter(ride => toDateKey(ride.date) <= key && key <= toDateKey(getLastDay(ride)))
     .sort((left, right) => compareRidesOnDay(left, right, day))
 }
 
@@ -138,8 +132,8 @@ export function buildDayPlan(rides: CalendarRide[], vehicles: Fahrzeug[], blocke
       timeNote: describeTime(ride),
       vehicle: vehicle ? `${vehicle.bezeichnung} (${vehicle.kennzeichen})` : ride.fahrzeugId === null ? 'Kein Fahrzeug' : REGISTERED,
       isVehicleBlocked: hasBlockedVehicle(blockedPeriods, ride),
-      driver: ride.driverName || (ride.hasDriver ? REGISTERED : isRental ? '' : 'noch keiner'),
-      isWithoutDriver: !ride.hasDriver && !isRental,
+      driver: getRideDriver(ride),
+      isWithoutDriver: !ride.hasDriver && !isRental && ride.status !== 'completed',
       tour: ride.tour?.trim() ?? '',
       seats: describeSeats(ride),
       passengerCount: ride.passengerCount ?? ride.passengers.length,

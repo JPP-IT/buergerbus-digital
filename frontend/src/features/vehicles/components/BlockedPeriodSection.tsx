@@ -12,11 +12,18 @@ import {
   createBlockedPeriodForm, findBlockedPeriodError, formatBlockedPeriod, isBlockOver, sortBlockedPeriods, toBlockedPeriodForm,
   toBlockedPeriodInput, type BlockedPeriodForm,
 } from '../blockedPeriods'
+import { hasSameValues } from '../utils'
 
 const messageOf = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback)
 
+type BlockedPeriodSectionProps = {
+  vehicleId: number
+  // Whether the form has something that is not saved.
+  onBegun: (isBegun: boolean) => void
+}
+
 /** When a vehicle is not available, for example because it is in the workshop (F19). */
-function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
+function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps) {
   const [blocks, setBlocks] = useState<BlockedPeriod[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -30,7 +37,10 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
   const [isBusy, setIsBusy] = useState(false)
   // Stops a second click before the button is rendered as waiting.
   const isRunning = useRef(false)
+  // Counts what was saved or deleted here. A list the page asked for before that does not have it yet.
+  const changeCount = useRef(0)
   const listRef = useRef<HTMLElement>(null)
+  const isAnswered = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const answerRef = useRef<HTMLDivElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
@@ -38,15 +48,26 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
 
   useEffect(() => {
     let isActive = true
+    const knownChanges = changeCount.current
     getBlockedPeriods()
       .then((loaded) => {
-        if (isActive) setBlocks(loaded.filter((block) => block.fahrzeugId === vehicleId))
+        if (!isActive) return
+        if (knownChanges === changeCount.current) setBlocks(loaded.filter((block) => block.fahrzeugId === vehicleId))
+        else setLoadAttempt((attempt) => attempt + 1)
       })
       .catch((reason: unknown) => {
         if (isActive) setLoadError(messageOf(reason, 'Die Sperrzeiten konnten nicht geladen werden.'))
       })
     return () => { isActive = false }
   }, [vehicleId, loadAttempt])
+
+  // The times of a whole day are neither shown nor saved.
+  const shown = form.isWholeDay ? { ...form, timeFrom: '', timeTo: '' } : form
+  const isBegun = !hasSameValues(shown, editing ? toBlockedPeriodForm(editing) : createBlockedPeriodForm())
+  useEffect(() => {
+    onBegun(isBegun)
+    return () => onBegun(false)
+  }, [isBegun, onBegun])
 
   // The answer to saving stands above the button, which it moves down.
   useEffect(() => {
@@ -57,6 +78,11 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
     setOverlap(null)
     setError('')
     setNotice(null)
+  }
+
+  function changeBlocks(change: (current: BlockedPeriod[]) => BlockedPeriod[]) {
+    changeCount.current += 1
+    setBlocks((current) => change(current ?? []))
   }
 
   // Somebody else has deleted it meanwhile.
@@ -105,7 +131,7 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
       try {
         const input = toBlockedPeriodInput(form)
         const saved = editing ? await updateBlockedPeriod(editing.id, input, options) : await createBlockedPeriod(vehicleId, input, options)
-        setBlocks((current) => [...(current ?? []).filter((block) => block.id !== saved.id), saved])
+        changeBlocks((current) => [...current.filter((block) => block.id !== saved.id), saved])
         showForm(null)
         setNotice({ text: editing ? 'Die Sperrzeit wurde geändert.' : 'Die Sperrzeit wurde eingetragen.', isError: false })
         listRef.current?.focus()
@@ -118,22 +144,28 @@ function BlockedPeriodSection({ vehicleId }: { vehicleId: number }) {
     })
   }
 
+  // The pressed button is gone with its entry. Not before the question is closed, which holds the focus until then.
+  useEffect(() => {
+    if (!isAnswered.current || deleting) return
+    isAnswered.current = false
+    listRef.current?.focus()
+  }, [deleting])
+
   function confirmDelete() {
     void run(async () => {
       if (!deleting) return
       clearMessages()
       try {
         await deleteBlockedPeriod(deleting.id)
-        setBlocks((current) => (current ?? []).filter((block) => block.id !== deleting.id))
+        changeBlocks((current) => current.filter((block) => block.id !== deleting.id))
         if (editing?.id === deleting.id) showForm(null)
         setNotice({ text: 'Die Sperrzeit wurde gelöscht.', isError: false })
       } catch (reason) {
         setNotice({ text: messageOf(reason, 'Die Sperrzeit konnte nicht gelöscht werden.'), isError: true })
         reloadIfGone(reason)
       }
+      isAnswered.current = true
       setDeleting(null)
-      // The pressed button is gone with its entry.
-      requestAnimationFrame(() => listRef.current?.focus())
     })
   }
 

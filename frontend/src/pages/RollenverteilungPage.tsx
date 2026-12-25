@@ -307,7 +307,7 @@ function RollenverteilungPage() {
   }
 
   function toggleRole(userId: number, role: string) {
-    if (!canManageRoleAssignments) {
+    if (!canManageRoleAssignments || savingUserId === userId) {
       return
     }
 
@@ -449,6 +449,8 @@ function RollenverteilungPage() {
       nextErrors.email = 'E-Mail ist erforderlich.'
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       nextErrors.email = 'E-Mail ist ungültig.'
+    } else if (!/^[\x21-\x7e]+@/.test(trimmedEmail)) {
+      nextErrors.email = 'E-Mail ist ungültig: Vor dem @ sind keine Umlaute und kein ß erlaubt.'
     }
 
     setCreateFieldErrors(nextErrors)

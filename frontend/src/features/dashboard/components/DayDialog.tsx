@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
+import { CalendarPlus, ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import { rideStatusMetadata } from "../../../config/rideStatusConfig";
+import type { Absence } from "../../../types/Absence";
 import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
@@ -20,13 +21,17 @@ import {
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
 import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
+import { AbsencesOfDay } from "./CalendarAbsences";
+import { AbsencesNotLoaded, DriverAbsenceNotice } from "./DriverAbsenceNotice";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
 import { RideLastChange } from "./RideLastChange";
 import { describeCheckedPassengers } from "../utils/rideHistory";
+import { countOf } from "../../../utils/count";
 import type { DeleteScope } from "../hooks/useDashboardRideActions";
 type DayRole = "dispo" | "fahrer";
 
@@ -86,6 +91,25 @@ function VehicleName({ vehicle }: { vehicle: Fahrzeug | undefined }) {
         {vehicle.bezeichnung} ({vehicle.kennzeichen})
       </span>
     </>
+  );
+}
+
+// Saves the ride as a file for the own calendar (F11). A draft has no fixed date yet, and a ride that somebody else
+// drives, in the calendar of a driver, would look like an own one.
+function CalendarFileButton({ ride, isBusy, onExport }: { ride: CalendarRide; isBusy: boolean; onExport: (ride: CalendarRide) => void }) {
+  if (ride.status === "saved" || ride.isOverview) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onExport(ride)}
+      aria-disabled={isBusy || undefined}
+      aria-label={`In den Kalender: ${ride.title}`}
+      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 aria-disabled:opacity-60"
+    >
+      <CalendarPlus className="h-5 w-5" aria-hidden="true" />
+      In den Kalender
+    </button>
   );
 }
 
@@ -164,6 +188,11 @@ type DayDialogProps = {
   currentDriverDisplayName: string;
   // To tell the driver which bus the ride takes.
   fahrzeugListe: Fahrzeug[];
+  // To mark the rides whose driver is absent. A driver gets only the own ones.
+  absences: Absence[];
+  // Who is absent on this day, with or without a ride.
+  absencesOfDay: NamedAbsence[];
+  hasAbsenceError: boolean;
   // When a vehicle is not available, and which ones on this day (F19).
   blockedPeriods: BlockedPeriod[];
   dayBlocks: BlockOfDay[];
@@ -174,6 +203,7 @@ type DayDialogProps = {
   requestDeleteRide: (ride: CalendarRide) => Promise<void>;
   cancelDeleteRide: () => void;
   confirmDeleteRide: (scope?: DeleteScope) => Promise<string | null>;
+  exportRide: (ride: CalendarRide) => Promise<void>;
 
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
@@ -202,6 +232,9 @@ export function DayDialog({
   collapsedDriverRideIds,
   currentDriverDisplayName,
   fahrzeugListe,
+  absences,
+  absencesOfDay,
+  hasAbsenceError,
   blockedPeriods,
   dayBlocks,
   closeDayDialog,
@@ -210,6 +243,7 @@ export function DayDialog({
   requestDeleteRide,
   cancelDeleteRide,
   confirmDeleteRide,
+  exportRide,
   toggleRideExpanded,
   toggleDriverRideCollapsed,
   toggleDriverSelfAssignment,
@@ -298,6 +332,11 @@ export function DayDialog({
       setIsRideActionRunning(false);
     }
   }
+
+  const saveCalendarFile = (ride: CalendarRide) => void runRideAction(
+    () => exportRide(ride),
+    "Die Kalenderdatei ist heruntergeladen. Öffne sie, um den Termin in deinen Kalender zu übernehmen.",
+  );
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
     if (pendingCheckIds.current.has(passengerId)) {
@@ -400,7 +439,7 @@ export function DayDialog({
                   {dialogHeading}
                 </h2>
                 <p className="mt-1 text-sm text-white/80 sm:text-base" aria-live="polite">
-                  {ridesNotice ?? `${selectedDayRides.length} Fahrten`}
+                  {ridesNotice ?? countOf(selectedDayRides.length, "Fahrt", "Fahrten")}
                 </p>
               </div>
 
@@ -494,13 +533,20 @@ export function DayDialog({
         <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
           <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3" />
           {selectedDayRides.length === 0 ? (
-            <div className={`flex items-center justify-center text-center text-slate-400 ${dayBlocks.length > 0 ? "min-h-40" : "h-full"}`}>
-              <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
-                {ridesNotice ?? "Keine Fahrten an diesem Tag"}
-              </p>
+            <div className={`flex flex-col ${dayBlocks.length > 0 ? "" : "h-full"}`}>
+              <AbsencesOfDay absences={absencesOfDay} className="shrink-0" />
+              <div className={`flex flex-1 items-center justify-center text-center text-slate-400 ${dayBlocks.length > 0 ? "min-h-40" : ""}`}>
+                <p className="text-2xl font-medium text-slate-400 sm:text-4xl">
+                  {ridesNotice ?? "Keine Fahrten an diesem Tag"}
+                </p>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
+              {hasAbsenceError && !isFahrer ? (
+                <AbsencesNotLoaded>Fahrten mit abwesendem Fahrer sind deshalb nicht gekennzeichnet.</AbsencesNotLoaded>
+              ) : null}
+              <AbsencesOfDay absences={absencesOfDay} />
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}
@@ -521,7 +567,7 @@ export function DayDialog({
                             </span>
                             <span className="text-slate-300">•</span>
                             <span className="break-words">
-                              {ride.passengerCount} Fahrgäste
+                              {countOf(ride.passengerCount ?? ride.passengers.length, "Fahrgast", "Fahrgäste")}
                             </span>
                             <VehicleName vehicle={fahrzeugListe.find((vehicle) => vehicle.id === ride.fahrzeugId)} />
                             {ride.hasDriver ? (
@@ -575,6 +621,7 @@ export function DayDialog({
                                 : "Anmelden"}
                             </button>
                           ) : null}
+                          <CalendarFileButton ride={ride} isBusy={isRideActionRunning} onExport={saveCalendarFile} />
                           {/* Despite the name, collapsedDriverRideIds holds the rides shown open. */}
                           <button
                             type="button"
@@ -604,6 +651,12 @@ export function DayDialog({
                         </div>
                       </div>
 
+                      <DriverAbsenceNotice
+                        absences={findAbsencesForRide(absences, ride)}
+                        driverName={ride.driverName}
+                        isOwn={isFahrer}
+                        className="mt-3"
+                      />
                       <RideDispatchDetails ride={ride} part="aids" />
                       {!collapsedDriverRideIds.includes(
                         ride.id,
@@ -758,6 +811,12 @@ export function DayDialog({
                         </span>
                       </div>
 
+                      <DriverAbsenceNotice
+                        absences={findAbsencesForRide(absences, ride)}
+                        driverName={ride.driverName}
+                        isOwn={isFahrer}
+                        className="mt-3"
+                      />
                       <div className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
                         <div className="min-w-0 break-words">
                           <span className="font-semibold text-slate-700">
@@ -921,6 +980,7 @@ export function DayDialog({
 
                       {!(isFahrer && ride.type === "rental") ? (
                         <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+                          <CalendarFileButton ride={ride} isBusy={isRideActionRunning} onExport={saveCalendarFile} />
                           <button
                             type="button"
                             onClick={() => void askToDelete(ride)}

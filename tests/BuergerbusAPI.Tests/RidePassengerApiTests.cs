@@ -580,18 +580,19 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         Task<DateTime?> LastUseAsync() => api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == regular).Select(item => item.LetzteNutzung).SingleAsync());
 
         await SaveAsync(Edit(old), old.Id);
-        Assert.Equal(recent.Startzeit, await LastUseAsync());
+        // The departure is a clock time and the last use a moment.
+        Assert.Equal(RideTimes.ToUtc(recent.Startzeit), await LastUseAsync());
 
         var later = NextStart();
         var request = Edit(recent);
         await SaveAsync(new UpdateFahrtRequest(request.Fahrt with { Datum = later.Date, Startzeit = later, Endzeit = later.AddHours(2) },
             [request.Teilnehmer[0] with { Startzeit = later }]), recent.Id);
-        Assert.Equal(later, await LastUseAsync());
+        Assert.Equal(RideTimes.ToUtc(later), await LastUseAsync());
 
         var passenger = new { Vorname = "Testgast", Nachname = "Neuer Name", Adresse = "Teststraße 2, 00000 Testort", Aktiv = true };
         using var changed = await (await DispatcherAsync()).PutAsJsonAsync($"/api/v1/passengers/{regular}", passenger);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
-        Assert.Equal(later, await LastUseAsync());
+        Assert.Equal(RideTimes.ToUtc(later), await LastUseAsync());
 
         // Somebody who is made active again must not be deactivated right away.
         foreach (var longAgo in new DateTime?[] { null, DateTime.UtcNow.AddDays(-90) })
@@ -674,7 +675,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         if (isOldRide)
             Assert.InRange(lastUse!.Value, before, DateTime.UtcNow);
         else
-            Assert.Equal(start, lastUse);
+            Assert.Equal(RideTimes.ToUtc(start), lastUse);
     }
 
     // Deleting a regular passenger empties name and addresses in the rides, moving one hides the master data.

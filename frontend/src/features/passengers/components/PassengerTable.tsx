@@ -22,7 +22,7 @@ export function PassengerTable({
     }
 
     return (
-      <a className="font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
+      <a className="inline-block max-w-full py-2.5 font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
         {phoneNumber}
       </a>
     )
@@ -34,7 +34,7 @@ export function PassengerTable({
     }
 
     return (
-      <a className="inline-block min-w-40 break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
+      <a className="inline-flex min-h-11 min-w-40 items-center break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
         {email}
       </a>
     )
@@ -85,42 +85,42 @@ export function PassengerTable({
 
                 <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Telefon</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Telefon</dt>
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.telefonnummer)}</dd>
                   </div>
 
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Festnetznummer</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Festnetznummer</dt>
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.festnetznummer)}</dd>
                   </div>
 
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Handynummer</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Handynummer</dt>
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.handynummer)}</dd>
                   </div>
 
                   {guest.email ? (
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">E-Mail</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</dt>
                       <dd className="mt-1 text-slate-800">{renderEmailLink(guest.email)}</dd>
                     </div>
                   ) : null}
 
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Initiative</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Initiative</dt>
                     <dd className="mt-1 break-words text-slate-800">{initiativeName}</dd>
                   </div>
 
                   {guest.bemerkung ? (
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkungen</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Bemerkungen</dt>
                       <dd className="mt-1 break-words text-slate-800">{guest.bemerkung}</dd>
                     </div>
                   ) : null}
 
                   {guest.hinweise ? (
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hinweise</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Hinweise</dt>
                       <dd className="mt-1 break-words text-slate-800">{guest.hinweise}</dd>
                     </div>
                   ) : null}
@@ -165,20 +165,25 @@ export function PassengerTable({
                   key={guest.id}
                   className={`border-b border-slate-100 transition ${guest.aktiv ? '' : 'bg-red-50 text-red-700'}`}
                 >
-                  <td className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedGuestId === guest.id}
-                      onChange={(event) => onSelectedGuestIdChange(event.target.checked ? guest.id : null)}
-                    />
+                  <td className="px-4 py-1">
+                    {/* The label makes the box easy to hit on a tablet. */}
+                    <label className="flex h-11 w-11 cursor-pointer items-center justify-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedGuestId === guest.id}
+                        onChange={(event) => onSelectedGuestIdChange(event.target.checked ? guest.id : null)}
+                        aria-label={`${guest.vorname} ${guest.nachname} auswählen`}
+                        className="h-4 w-4"
+                      />
+                    </label>
                   </td>
                   <td className="px-4 py-3">{guest.vorname}</td>
                   <td className="px-4 py-3">{guest.nachname}</td>
                   <td className="px-4 py-3">{guest.adresse}</td>
-                  <td className="px-4 py-3">{renderPhoneLink(guest.telefonnummer)}</td>
-                  <td className="px-4 py-3">{renderPhoneLink(guest.festnetznummer)}</td>
-                  <td className="px-4 py-3">{renderPhoneLink(guest.handynummer)}</td>
-                  <td className="px-4 py-3">{renderEmailLink(guest.email)}</td>
+                  <td className="px-4 py-1">{renderPhoneLink(guest.telefonnummer)}</td>
+                  <td className="px-4 py-1">{renderPhoneLink(guest.festnetznummer)}</td>
+                  <td className="px-4 py-1">{renderPhoneLink(guest.handynummer)}</td>
+                  <td className="px-4 py-1">{renderEmailLink(guest.email)}</td>
                   <td className="px-4 py-3">{guest.initiativeName || '-'}</td>
                   <td className="px-4 py-3">{guest.hinweise || '-'}</td>
                   <td className="px-4 py-3">{guest.bemerkung || '-'}</td>

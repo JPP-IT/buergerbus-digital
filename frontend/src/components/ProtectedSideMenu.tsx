@@ -12,9 +12,14 @@ import {
   UserRoundPlus,
   X,
 } from 'lucide-react'
+import { useId } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { getKnownPublicFooter } from '../features/footer/api/footerApi'
+import FooterLinks from '../features/footer/components/FooterLinks'
+import { useFooterLinks } from '../features/footer/hooks/useFooterLinks'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
+import { useDialogAccessibility } from './dialogs/useDialogAccessibility'
 
 type ProtectedSideMenuProps = {
   isOpen: boolean
@@ -41,6 +46,10 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
     isFahrer,
     isGast,
   } = useRoleVisibility()
+  // Asked for while the menu is still closed, so that usually nothing moves once it is open.
+  const footerLinks = useFooterLinks(getKnownPublicFooter, isOpen)
+  const titleId = useId()
+  const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, isOpen)
 
   if (!isOpen) {
     return null
@@ -77,13 +86,18 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
       className="fixed inset-0 z-30 overflow-hidden bg-slate-900/45 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <aside
-        className="side-menu flex h-full w-full max-w-sm flex-col bg-white shadow-2xl"
+      <section
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className="side-menu flex h-full w-full max-w-sm flex-col overflow-y-auto bg-white shadow-2xl"
         onClick={(event) => event.stopPropagation()}
-        aria-label="Seitliche Navigation"
       >
         <div className="side-menu__header flex items-center justify-between gap-3 bg-[#0053a0] px-4 py-4 text-white sm:px-6 sm:py-5">
-          <h2 className="min-w-0 break-words text-2xl font-semibold tracking-tight sm:text-4xl">Navigation</h2>
+          <h2 id={titleId} className="min-w-0 break-words text-2xl font-semibold tracking-tight sm:text-4xl">Navigation</h2>
           <button
             type="button"
             onClick={onClose}
@@ -94,7 +108,8 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
           </button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        {/* On a low screen the whole menu scrolls instead of leaving the list no room. */}
+        <nav aria-label="Seiten" className="min-h-40 flex-1 space-y-3 overflow-y-auto p-4">
           {items
             .filter((item) => item.visible)
             .map((item) => {
@@ -106,6 +121,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
                   key={item.path}
                   type="button"
                   onClick={() => navigateTo(item.path)}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`side-menu__item flex min-h-11 w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-base font-medium sm:rounded-2xl sm:text-lg ${isActive ? 'side-menu__item--active ' : ''}${
                     isActive
                       ? 'bg-[#0053a0] text-white'
@@ -117,7 +133,7 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
                 </button>
               )
             })}
-        </div>
+        </nav>
 
         <div className="side-menu__footer mt-auto border-t border-slate-200 p-4">
           <button
@@ -128,8 +144,9 @@ function ProtectedSideMenu({ isOpen, onClose }: ProtectedSideMenuProps) {
             <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-words">Abmelden</span>
           </button>
+          <FooterLinks links={footerLinks} className="-mb-2 mt-2" />
         </div>
-      </aside>
+      </section>
     </div>
   )
 }

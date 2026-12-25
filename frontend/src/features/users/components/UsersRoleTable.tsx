@@ -5,7 +5,7 @@ import { accountStatusLabels, getRoleInactiveClass, getRoleSelectedClass } from 
 const accountStatusClasses: Record<AccountStatus, string> = {
   invited: 'bg-amber-50 text-amber-700',
   active: 'bg-emerald-50 text-emerald-700',
-  inactive: 'bg-slate-100 text-slate-500',
+  inactive: 'bg-slate-100 text-slate-600',
 }
 
 const invitationButtonLabels: Record<InvitationProgress, string> = {
@@ -116,10 +116,13 @@ function UsersRoleTable({
         <button
           key={role.id}
           type="button"
+          aria-pressed={isSelected}
           onClick={() => toggleRole(user.id, role.name)}
-          disabled={!canManageUser || savingUserId === user.id || (isDisponent && isAdminRole)}
-          className={`rounded-full border px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 ${
-            isMobile ? 'min-h-11 whitespace-normal text-left leading-snug' : 'shrink-0'
+          disabled={!canManageUser || (isDisponent && isAdminRole)}
+          // While saving only marked, so that the focus stays on it.
+          aria-disabled={savingUserId === user.id || undefined}
+          className={`min-h-11 rounded-full border px-3 py-1 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/20 disabled:opacity-60 aria-disabled:opacity-60 ${
+            isMobile ? 'whitespace-normal text-left leading-snug' : 'shrink-0'
           } ${
             isSelected
               ? getRoleSelectedClass(role.name)
@@ -141,7 +144,7 @@ function UsersRoleTable({
           {accountStatusLabels[user.accountStatus]}
         </span>
         {user.accountStatus === 'active' && !user.isActive ? (
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
             Fahrer inaktiv
           </span>
         ) : null}
@@ -208,6 +211,7 @@ function UsersRoleTable({
           type="text"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
+          aria-label="Benutzer suchen"
           placeholder="Suche nach Nutzer oder E-Mail ..."
           className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
@@ -242,6 +246,7 @@ function UsersRoleTable({
                     <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Initiative</dt>
                     <dd className="mt-1">
                       <select
+                        aria-label={`Initiative von ${user.username}`}
                         value={user.initiative?.id ?? ''}
                         onChange={(event) => onInitiativeChange(user.id, event.target.value)}
                         className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
@@ -301,7 +306,7 @@ function UsersRoleTable({
               <th className="px-2 py-3 text-left font-semibold text-slate-700">E-Mail</th>
               <th className="px-2 py-3 text-left font-semibold text-slate-700">Initiative</th>
               <th className="w-48 px-2 py-3 text-left font-semibold text-slate-700">Status</th>
-              <th className="w-84 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
+              <th className="w-92 px-2 py-3 text-left font-semibold text-slate-700">Rollen</th>
               <th className="w-36 px-2 py-3 text-left font-semibold text-slate-700">Profil</th>
             </tr>
           </thead>
@@ -327,11 +332,12 @@ function UsersRoleTable({
                     <td className="truncate px-2 py-3 text-slate-700">{user.id}</td>
                     <td className="truncate px-2 py-3 text-slate-700">{user.username}</td>
                     <td className="truncate px-2 py-3 text-slate-700">{user.email}</td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2">
                       <select
+                        aria-label={`Initiative von ${user.username}`}
                         value={user.initiative?.id ?? ''}
                         onChange={(event) => onInitiativeChange(user.id, event.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
                         disabled={!canManageUser || initiatives.length === 0 || isDisponent}
                       >
                         <option value="">Keine Initiative</option>
@@ -345,15 +351,15 @@ function UsersRoleTable({
                     <td className="px-2 py-3">
                       <div className="flex flex-col items-start gap-2">
                         {renderAccountStatus(user)}
-                        {renderInvitationButton(user, canManageUser, 'rounded-xl px-3 py-1 text-left text-xs')}
+                        {renderInvitationButton(user, canManageUser, 'min-h-11 rounded-xl px-3 py-1 text-left text-xs')}
                       </div>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2">
                       <div className="flex flex-nowrap gap-2 overflow-x-auto">
                         {renderRoleButtons(user, canManageUser)}
                       </div>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2">
                       <button
                         type="button"
                         onClick={() => onNavigateToProfile(user.id)}
@@ -363,7 +369,7 @@ function UsersRoleTable({
                             ? 'Profil öffnen'
                             : 'Keine Berechtigung: Fremde Profile nur für Admin oder Disponent gleicher Initiative.'
                         }
-                        className="rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-11 rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 transition enabled:hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Profil anzeigen
                       </button>
@@ -386,7 +392,7 @@ function UsersRoleTable({
             id="pageSize"
             value={pageSize}
             onChange={(event) => onPageSizeChange(Number(event.target.value))}
-            className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
           >
             <option value={10}>10</option>
             <option value={25}>25</option>

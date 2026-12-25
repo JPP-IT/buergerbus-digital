@@ -1,6 +1,7 @@
 import type { Fahrzeug, FahrzeugFormData } from '../../types/Fahrzeug'
-import type { SchadenFormData } from '../../types/Schaden'
-import type { WartungFormData } from '../../types/Wartung'
+import type { Schaden, SchadenFormData } from '../../types/Schaden'
+import type { Wartung, WartungFormData } from '../../types/Wartung'
+import { WHOLE_NUMBER } from '../../utils/wholeNumber.ts'
 
 export function createEmptyVehicleForm(): FahrzeugFormData {
   return {
@@ -91,6 +92,37 @@ export function formatKilometerstand(value: number | null | undefined) {
   }
 
   return `${new Intl.NumberFormat('de-DE').format(value)} km`
+}
+
+// The server keeps the mileage as an int.
+export const MAX_KILOMETERSTAND = 2_147_483_647
+
+const KILOMETERSTAND = new RegExp(String.raw`^${WHOLE_NUMBER}(?:\s*km)?$`)
+const KOSTEN = new RegExp(String.raw`^-?${WHOLE_NUMBER}(?:,\d{1,2})?$`)
+
+// The mileage, also as the list shows it ("123.000 km"). Null for everything that could also mean another number,
+// such as "123,5".
+export function parseKilometerstand(text: string) {
+  const mileage = text.trim()
+  return KILOMETERSTAND.test(mileage) ? Number(mileage.replace(/\D/g, '')) : null
+}
+
+// An amount in euros, also as the list shows it ("1.250,50 €"). A dot before one or two digits can only be meant as
+// a comma. Null for everything that could also mean another amount, such as "1,250".
+export function parseKosten(text: string) {
+  const amount = text.trim().replace(/\s*(?:€|EUR|Euro)$/i, '')
+  if (/^-?\d+\.\d{1,2}$/.test(amount)) return Number(amount)
+  return KOSTEN.test(amount) ? Number(amount.replace(/[.\s]/g, '').replace(',', '.')) : null
+}
+
+// An amount for the form, "1250" or "1250,50", as parseKosten reads it.
+export function toKostenInput(value: number | null) {
+  if (value === null) return ''
+  return new Intl.NumberFormat('de-DE', {
+    useGrouping: false,
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(value)
 }
 
 export function formatCurrency(value: number) {
@@ -199,4 +231,28 @@ export function createEmptySchadenForm(): SchadenFormData {
     behobenAm: '',
     status: 'Offen',
   }
+}
+
+export function toWartungFormData(wartung: Wartung): WartungFormData {
+  return {
+    letzterTermin: toDateInputValue(wartung.letzterTermin),
+    naechsterTermin: toDateInputValue(wartung.naechsterTermin),
+    grund: wartung.grund ?? '',
+    ort: wartung.ort,
+    kosten: toKostenInput(wartung.kosten),
+  }
+}
+
+export function toSchadenFormData(schaden: Schaden): SchadenFormData {
+  return {
+    beschreibung: schaden.beschreibung,
+    entstandenAm: toDateInputValue(schaden.entstandenAm),
+    behobenAm: toDateInputValue(schaden.behobenAm),
+    status: schaden.status,
+  }
+}
+
+// Whether a form is as it was when it was opened.
+export function hasSameValues<T extends object>(form: T, opened: T) {
+  return (Object.keys(opened) as Array<keyof T>).every((field) => form[field] === opened[field])
 }

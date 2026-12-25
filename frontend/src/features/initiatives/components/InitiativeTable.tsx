@@ -65,22 +65,20 @@ export function InitiativeTable({
                 {initiative.beschreibung || 'Keine Beschreibung hinterlegt.'}
               </p>
 
-              <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                <div className="rounded-xl bg-slate-50 px-3 py-2">
+              <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div className="sm:col-span-2 rounded-xl bg-slate-50 px-3 py-2">
                   <dt className="text-xs font-semibold uppercase text-slate-500">Mitglieder</dt>
                   <dd className="mt-1 break-words font-semibold text-slate-800">
                     {getMemberCountLabel(initiative)}
                   </dd>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-slate-50 px-3 py-2">
-                    <dt className="text-xs font-semibold uppercase text-slate-500">Angelegt am</dt>
-                    <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.angelegtAm)}</dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 px-3 py-2">
-                    <dt className="text-xs font-semibold uppercase text-slate-500">Geändert am</dt>
-                    <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.geaendertAm)}</dd>
-                  </div>
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <dt className="text-xs font-semibold uppercase text-slate-500">Angelegt am</dt>
+                  <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.angelegtAm)}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <dt className="text-xs font-semibold uppercase text-slate-500">Geändert am</dt>
+                  <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.geaendertAm)}</dd>
                 </div>
               </dl>
 
@@ -136,13 +134,13 @@ export function InitiativeTable({
                 <td className="px-4 py-3 text-slate-700">{initiative.beschreibung || '-'}</td>
                 <td className="px-4 py-3 text-slate-700">{formatDateDisplay(initiative.angelegtAm)}</td>
                 <td className="px-4 py-3 text-slate-700">{formatDateDisplay(initiative.geaendertAm)}</td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-2">
                   {canManageInitiatives ? (
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => onEdit(initiative)}
-                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                       >
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                         Bearbeiten
@@ -157,7 +155,7 @@ export function InitiativeTable({
                             ? 'Die Standard-Initiative kann nicht gelöscht werden.'
                             : undefined
                         }
-                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                         Löschen

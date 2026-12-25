@@ -52,6 +52,7 @@ public static class FahrzeugServiceEndpoints
                     .ToListAsync());
             }
 
+            var today = RideTimes.LocalNow().Date;
             var fahrzeuge = await db.Fahrzeuge
                 .AsNoTracking()
                 .Include(f => f.Initiative)
@@ -70,7 +71,7 @@ public static class FahrzeugServiceEndpoints
                     f.InitiativeId,
                     f.Initiative != null ? f.Initiative.Name : null,
                     db.Wartungen
-                        .Where(w => w.FahrzeugId == f.Id && w.LetzterTermin <= DateTime.Today)
+                        .Where(w => w.FahrzeugId == f.Id && w.LetzterTermin <= today)
                         .OrderByDescending(w => w.LetzterTermin)
                         .Select(w => (DateTime?)w.LetzterTermin)
                         .FirstOrDefault(),
@@ -300,8 +301,9 @@ public static class FahrzeugServiceEndpoints
                 .Select(i => i.Name)
                 .FirstOrDefaultAsync();
 
+            var today = RideTimes.LocalNow().Date;
             var letzteWartung = await db.Wartungen
-                .Where(w => w.FahrzeugId == fahrzeug.Id && w.LetzterTermin <= DateTime.Today)
+                .Where(w => w.FahrzeugId == fahrzeug.Id && w.LetzterTermin <= today)
                 .OrderByDescending(w => w.LetzterTermin)
                 .Select(w => (DateTime?)w.LetzterTermin)
                 .FirstOrDefaultAsync();

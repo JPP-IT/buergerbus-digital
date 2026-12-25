@@ -11,12 +11,14 @@ public enum AuthAttempt
     ResetRequest,
     ResetRequestAccount,
     Link,
-    PasswordChange
+    PasswordChange,
+    Invitation,
+    InvitationSender
 }
 
 /// <summary>
-/// Begrenzt Anmeldungen und Reset-Anfragen je Konto und Client-Adresse, Link-Einlösungen je Link und
-/// Passwortänderungen je Konto. Die großzügigeren Grenzen je Client-Adresse stehen in Program.cs.
+/// Begrenzt Anmeldungen und Reset-Anfragen je Konto und Client-Adresse, Link-Einlösungen je Link,
+/// Passwortänderungen je Konto und Einladungen je Konto und je Person, die einlädt. Die großzügigeren Grenzen je Client-Adresse stehen in Program.cs.
 /// </summary>
 public sealed class AuthAttemptLimiter : IDisposable
 {
@@ -41,6 +43,10 @@ public sealed class AuthAttemptLimiter : IDisposable
                 // Here one address is enough to reach the limit. The mails go to the right person anyway,
                 // and each link in them works.
                 AuthAttempt.ResetRequestAccount => Options(6, LinkWindow),
+                // The address may belong to somebody who never asked for the account.
+                AuthAttempt.Invitation => Options(3, LinkWindow),
+                // Including new accounts. More than anybody enters by hand, but it stops a stolen login.
+                AuthAttempt.InvitationSender => Options(60, LinkWindow),
                 _ => throw new ArgumentOutOfRangeException(nameof(attempt))
             }));
 

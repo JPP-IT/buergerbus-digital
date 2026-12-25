@@ -45,8 +45,8 @@ export type RentalFormState = {
 
 export type SeriesScope = 'single' | 'following'
 
-// How the passengers of a ride are sorted (F07): by pickup as long as nobody has moved one, in the order somebody has
-// fixed, or as they were moved in this form.
+// How the passengers of a ride are sorted (F07): by pickup, in the order somebody has put them in, or as they were moved
+// in this form. The last two count until a pickup time changes or somebody joins, see sortByPickupAgain.
 export type PassengerOrder = 'pickup' | 'fixed' | 'changed'
 
 // The text fields of the form. The series has its own setter.

@@ -26,7 +26,7 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
 
       <div>
         <label htmlFor="lastG2s" className="block text-xs font-semibold text-slate-700">
-          Letzte G2S
+          Letzte G25
         </label>
         <input
           id="lastG2s"
@@ -39,7 +39,7 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
 
       <div>
         <label htmlFor="nextG2s" className="block text-xs font-semibold text-slate-700">
-          Nächste G2S
+          Nächste G25
         </label>
         <input
           id="nextG2s"

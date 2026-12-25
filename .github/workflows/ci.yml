@@ -142,13 +142,18 @@ jobs:
         # Backs up a throwaway database with start.sh and restores it, only synthetic data.
         run: tests/start-restore.sh
 
-  e2e:
+  e2e-part:
     # F15: login, calendar, own ride and availability at phone and tablet width. F20: contrast and text
     # size of the core views, light and dark. The API is answered inside the browser with synthetic data,
-    # so the job needs neither backend nor database.
-    name: e2e
+    # so the job needs neither backend nor database. Split in two, because one job ran into its time limit.
+    name: e2e ${{ matrix.part }}/2
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      # Both halves report all their failures.
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     defaults:
       run:
         working-directory: frontend
@@ -167,14 +172,29 @@ jobs:
         # The browser that belongs to the Playwright version in package-lock.json.
         run: npx playwright install --with-deps chromium
       - name: Browser test
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/2
       - name: Keep the results
         # Also after a failed test, but not after a cancelled run.
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.part }}
           path: frontend/playwright-report
+
+  e2e:
+    # The check the rules of the branch ask for. It always runs, because a skipped check counts as passed.
+    name: e2e
+    needs: e2e-part
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both halves passed
+        env:
+          RESULT: ${{ needs.e2e-part.result }}
+        run: |
+          echo "Browser tests: $RESULT"
+          test "$RESULT" = "success"
 
   acceptance:
     # P7: the five acceptance scenarios against the built frontend, the real backend, an empty MariaDB and

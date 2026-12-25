@@ -36,24 +36,52 @@ export function findHorizontalOverflow(page: Page) {
 }
 
 // Controls smaller than 44 x 44 px. A checkbox or radio button counts with its label, which takes the tap.
-export function findSmallTargets(page: Page, minimum = MIN_TARGET_PX) {
-  return page.evaluate((minimum) => {
-    const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab]'
+// Locked controls count only withDisabled, for those that are locked until something is chosen.
+export function findSmallTargets(page: Page, { minimum = MIN_TARGET_PX, withDisabled = false } = {}) {
+  return page.evaluate(({ minimum, withDisabled }) => {
+    const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch]'
     const problems: string[] = []
+    // Safari on a Mac makes a select with a border 23 px high, whatever its min-height and padding are. Only height counts.
+    const ownHeightOf = (select: HTMLSelectElement) => {
+      const { minHeight, paddingBlock } = select.style
+      Object.assign(select.style, { minHeight: '0', paddingBlock: '0' })
+      const { height } = select.getBoundingClientRect()
+      Object.assign(select.style, { minHeight, paddingBlock })
+      return height
+    }
     for (const element of document.body.querySelectorAll<HTMLElement>(selector)) {
       if (!element.checkVisibility({ visibilityProperty: true })) continue
-      if ((element as HTMLButtonElement).disabled) continue
+      if (!withDisabled && (element as HTMLButtonElement).disabled) continue
       const isToggle = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
       const target = (isToggle ? element.closest('label') : null) ?? element
       const rect = target.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) continue
-      if (rect.width < minimum - 0.5 || rect.height < minimum - 0.5) {
-        const name = element.getAttribute('aria-label') ?? (target.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40)
-        problems.push(`<${element.tagName.toLowerCase()}> ${name}: ${Math.round(rect.width)} x ${Math.round(rect.height)} px`)
+      const height = element instanceof HTMLSelectElement ? ownHeightOf(element) : rect.height
+      if (rect.width < minimum - 0.5 || height < minimum - 0.5) {
+        // Some fields have their label only beside them.
+        const label = (element as HTMLInputElement).labels?.[0] ?? (element.previousElementSibling instanceof HTMLLabelElement ? element.previousElementSibling : target)
+        const name = element.getAttribute('aria-label') ?? ((label.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) || (element.getAttribute('placeholder') ?? element.getAttribute('type')))
+        problems.push(`<${element.tagName.toLowerCase()}> ${name}: ${Math.round(rect.width)} x ${Math.round(height)} px`)
       }
     }
     return problems
-  }, minimum)
+  }, { minimum, withDisabled })
+}
+
+// Fields that a screen reader cannot name. A placeholder does not count: it is gone as soon as something is typed.
+export function findFieldsWithoutName(page: Page) {
+  return page.evaluate(() => {
+    const problems: string[] = []
+    for (const field of document.body.querySelectorAll<HTMLInputElement>('input:not([type=hidden]), select, textarea')) {
+      if (!field.checkVisibility({ visibilityProperty: true })) continue
+      const labelIds = (field.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean)
+      const texts = [...(field.labels ?? []), ...labelIds.map(id => document.getElementById(id))].map(label => label?.textContent)
+      if ([...texts, field.getAttribute('aria-label'), field.title].some(text => text?.trim())) continue
+      const beside = field.previousElementSibling?.textContent || field.placeholder || field.closest('td, dd')?.previousElementSibling?.textContent
+      problems.push(`<${field.tagName.toLowerCase()}> ${(beside ?? '').trim().slice(0, 40)}`)
+    }
+    return problems
+  })
 }
 
 // Visible text below 12 px; the calendar still marks rides with coloured dots, which carry no text.

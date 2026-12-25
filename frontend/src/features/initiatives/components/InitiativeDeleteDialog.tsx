@@ -3,6 +3,7 @@ import type { Initiative, InitiativeDeletePreview as InitiativeDeletePreviewType
 import { isDefaultInitiative } from '../utils'
 import { InitiativeDeletePreview } from './InitiativeDeletePreview'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
+import { useAnswerInSight } from '../../../components/dialogs/useAnswerInSight'
 
 type InitiativeDeleteDialogProps = {
   initiative: Initiative
@@ -26,6 +27,8 @@ export function InitiativeDeleteDialog({
   onDelete,
 }: InitiativeDeleteDialogProps) {
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose)
+  useAnswerInSight(dialogRef)
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-2 backdrop-blur-sm sm:p-4"
@@ -38,14 +41,14 @@ export function InitiativeDeleteDialog({
         aria-labelledby="initiative-delete-dialog-title"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] sm:max-h-[calc(100dvh-2rem)]"
+        className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] sm:max-h-[calc(100dvh-2rem)] [@media(max-height:20rem)]:block [@media(max-height:20rem)]:overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="shrink-0 bg-rose-600 px-5 py-4 text-white sm:px-8 sm:py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <h2 id="initiative-delete-dialog-title" className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">Initiative löschen</h2>
-              <p className="mt-1 break-words text-sm text-white/80">
+              <p className="mt-1 break-words text-sm text-white">
                 Möchtest du die Initiative „{initiative.name}“ wirklich löschen?
               </p>
             </div>
@@ -65,7 +68,7 @@ export function InitiativeDeleteDialog({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6">
           <div className="space-y-5">
             {deleteError ? (
-              <div className="break-words rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+              <div role="alert" className="break-words rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
                 {deleteError}
               </div>
             ) : null}

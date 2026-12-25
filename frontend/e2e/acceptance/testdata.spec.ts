@@ -22,7 +22,7 @@ function createTestData(args: string[], env: Record<string, string> = {}) {
 // The script has no screen of its own, and an account may only sign in five times a minute.
 test.skip(({ isMobile }) => isMobile, 'Einmal genügt.')
 
-test('the test data are there for the invited people', async ({ page }) => {
+test('the test data are there for the invited people', { tag: '@P3' }, async ({ page }) => {
   const suffix = uniqueSuffix()
   const created = await createTestData([backendUrl, `--zusatz=${suffix}`, '--ja'])
   expect(created.output).toContain(`Testinitiative C ${suffix}`)
@@ -51,7 +51,7 @@ test('the test data are there for the invited people', async ({ page }) => {
   })
 })
 
-test('nothing is created without a clear yes', async () => {
+test('nothing is created without a clear yes', { tag: '@P3' }, async () => {
   const suffix = uniqueSuffix()
   const asked = await createTestData([backendUrl, `--zusatz=${suffix}`])
   expect(asked.code).toBe(1)

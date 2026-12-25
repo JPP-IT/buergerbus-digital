@@ -180,7 +180,7 @@ function UserProfilePage() {
     }
 
     if (phoneError) {
-      setActionError('Bitte prüfen Sie die Telefonnummer.')
+      setActionError('Bitte prüfe die Telefonnummer.')
       return
     }
 
@@ -339,152 +339,178 @@ function UserProfilePage() {
               {isEditMode ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Benutzername</label>
-                    <input
-                      type="text"
-                      value={formData.username}
-                      maxLength={INPUT_LIMITS.username}
-                      onChange={(event) => handleInputChange('username', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Benutzername</span>
+                      <input
+                        type="text"
+                        value={formData.username}
+                        maxLength={INPUT_LIMITS.username}
+                        onChange={(event) => handleInputChange('username', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">E-Mail</label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      disabled
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-500"
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">E-Mail</span>
+                      <input
+                        type="email"
+                        value={formData.email}
+                        disabled
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-500"
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Vorname</label>
-                    <input
-                      type="text"
-                      autoComplete={NO_AUTOFILL}
-                      value={formData.firstName}
-                      maxLength={INPUT_LIMITS.text}
-                      onChange={(event) => handleInputChange('firstName', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Vorname</span>
+                      <input
+                        type="text"
+                        autoComplete={NO_AUTOFILL}
+                        value={formData.firstName}
+                        maxLength={INPUT_LIMITS.text}
+                        onChange={(event) => handleInputChange('firstName', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nachname</label>
-                    <input
-                      type="text"
-                      autoComplete={NO_AUTOFILL}
-                      value={formData.lastName}
-                      maxLength={INPUT_LIMITS.text}
-                      onChange={(event) => handleInputChange('lastName', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nachname</span>
+                      <input
+                        type="text"
+                        autoComplete={NO_AUTOFILL}
+                        value={formData.lastName}
+                        maxLength={INPUT_LIMITS.text}
+                        onChange={(event) => handleInputChange('lastName', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Telefonnummer</label>
-                    <input
-                      type="text"
-                      autoComplete={NO_AUTOFILL}
-                      value={formData.phone}
-                      maxLength={INPUT_LIMITS.shortText}
-                      onChange={(event) => handleInputChange('phone', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Telefonnummer</span>
+                      <input
+                        type="text"
+                        autoComplete={NO_AUTOFILL}
+                        value={formData.phone}
+                        maxLength={INPUT_LIMITS.shortText}
+                        onChange={(event) => handleInputChange('phone', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                     {phoneError ? <p className="mt-1 text-xs text-rose-600">{phoneError}</p> : null}
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Führerscheinklasse</label>
-                    <input
-                      type="text"
-                      value={formData.driverLicense}
-                      maxLength={INPUT_LIMITS.shortText}
-                      onChange={(event) => handleInputChange('driverLicense', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Führerscheinklasse</span>
+                      <input
+                        type="text"
+                        value={formData.driverLicense}
+                        maxLength={INPUT_LIMITS.shortText}
+                        onChange={(event) => handleInputChange('driverLicense', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Letzte G25</label>
-                    <input
-                      type="date"
-                      value={formData.lastG25}
-                      onChange={(event) => handleInputChange('lastG25', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Letzte G25</span>
+                      <input
+                        type="date"
+                        value={formData.lastG25}
+                        onChange={(event) => handleInputChange('lastG25', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nächste G25</label>
-                    <input
-                      type="date"
-                      value={formData.nextG25}
-                      onChange={(event) => handleInputChange('nextG25', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nächste G25</span>
+                      <input
+                        type="date"
+                        value={formData.nextG25}
+                        onChange={(event) => handleInputChange('nextG25', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Straße</label>
-                    <input
-                      type="text"
-                      autoComplete={NO_AUTOFILL}
-                      value={formData.street}
-                      maxLength={INPUT_LIMITS.text}
-                      onChange={(event) => handleInputChange('street', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Straße</span>
+                      <input
+                        type="text"
+                        autoComplete={NO_AUTOFILL}
+                        value={formData.street}
+                        maxLength={INPUT_LIMITS.text}
+                        onChange={(event) => handleInputChange('street', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Postleitzahl</label>
-                    <input
-                      type="text"
-                      autoComplete={NO_AUTOFILL}
-                      value={formData.postCode}
-                      maxLength={INPUT_LIMITS.shortText}
-                      onChange={(event) => handleInputChange('postCode', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Postleitzahl</span>
+                      <input
+                        type="text"
+                        autoComplete={NO_AUTOFILL}
+                        value={formData.postCode}
+                        maxLength={INPUT_LIMITS.shortText}
+                        onChange={(event) => handleInputChange('postCode', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Ort</label>
-                    <input
-                      type="text"
-                      autoComplete={NO_AUTOFILL}
-                      value={formData.city}
-                      maxLength={INPUT_LIMITS.text}
-                      onChange={(event) => handleInputChange('city', event.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Ort</span>
+                      <input
+                        type="text"
+                        autoComplete={NO_AUTOFILL}
+                        value={formData.city}
+                        maxLength={INPUT_LIMITS.text}
+                        onChange={(event) => handleInputChange('city', event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkung</label>
-                    <textarea
-                      value={formData.remarks}
-                      maxLength={INPUT_LIMITS.remark}
-                      onChange={(event) => handleInputChange('remarks', event.target.value)}
-                      rows={4}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                      disabled={isSaving || isDeleting}
-                    />
+                    <label className="block">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkung</span>
+                      <textarea
+                        value={formData.remarks}
+                        maxLength={INPUT_LIMITS.remark}
+                        onChange={(event) => handleInputChange('remarks', event.target.value)}
+                        rows={4}
+                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        disabled={isSaving || isDeleting}
+                      />
+                    </label>
                   </div>
                   {!isOwnProfile ? (
                     <div>
-                      <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Status</label>
-                      <select
-                        value={formData.accountActive}
-                        onChange={(event) => handleInputChange('accountActive', event.target.value)}
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
-                        disabled={isSaving || isDeleting}
-                      >
-                        <option value="true">Aktiv</option>
-                        <option value="false">Inaktiv</option>
-                      </select>
+                      <label className="block">
+                        <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Status</span>
+                        <select
+                          value={formData.accountActive}
+                          onChange={(event) => handleInputChange('accountActive', event.target.value)}
+                          className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                          disabled={isSaving || isDeleting}
+                        >
+                          <option value="true">Aktiv</option>
+                          <option value="false">Inaktiv</option>
+                        </select>
+                      </label>
                     </div>
                   ) : null}
 

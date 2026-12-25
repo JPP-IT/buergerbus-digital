@@ -100,6 +100,106 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
         AssertSame(ride, await ReadRideAsync(ride.Id));
     }
 
+    // The driver profile normally follows the account. Older data can still hold an active one.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADriverWhoCannotDriveAnymoreIsNotPlanned(bool isBlocked)
+    {
+        var (driver, email) = await DriverAsync();
+        await api.WithDbAsync(db => isBlocked
+            ? db.Benutzer.Where(user => user.Email == email).ExecuteUpdateAsync(setters => setters.SetProperty(user => user.Aktiv, false))
+            : db.BenutzerRollen.Where(role => role.Benutzer!.Email == email).ExecuteDeleteAsync());
+        var ride = await CreateRideAsync(Passenger("Anna"));
+
+        foreach (var status in new[] { "Offen", "Gespeichert" })
+        {
+            var sent = Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrerId = driver, Status = status } };
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrer ist inaktiv", await PutAsync(sent, ride.Id));
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrer ist inaktiv", await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", sent));
+        }
+
+        AssertSame(ride, await ReadRideAsync(ride.Id));
+    }
+
+    // A ride keeps what was accepted once. That does not hold for one that is over and is planned again for a later day.
+    [MariaDbFact]
+    public async Task AnOldRideThatIsPlannedAgainIsCheckedLikeANewOne()
+    {
+        var (driver, _) = await DriverAsync();
+        var vehicle = await AddVehicleAsync(capacity: 4);
+        var past = Request(new DateTime(2025, 3, 4, 9, 0, 0), Passenger("Anna"));
+        using var created = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", past with { Fahrt = past.Fahrt with { FahrerId = driver, FahrzeugId = vehicle } });
+        var ride = await ReadRideAsync((await ReadAnswerAsync(created)).Id);
+        await DeactivateAsync(driver, vehicle);
+
+        // Still the same ride, also with a corrected day.
+        ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Bemerkung = "Nachgetragen" } }, ride.Id);
+        ride = await SaveAsync(On(ride, new DateTime(2025, 3, 5, 9, 0, 0)), ride.Id);
+
+        var later = On(ride, NextStart());
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrzeug ist inaktiv", await PutAsync(later, ride.Id));
+        later = later with { Fahrt = later.Fahrt with { FahrzeugId = api.Data.VehicleA } };
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrer ist inaktiv", await PutAsync(later, ride.Id));
+        AssertSame(ride, await ReadRideAsync(ride.Id));
+        Assert.Null((await SaveAsync(later with { Fahrt = later.Fahrt with { FahrerId = null } }, ride.Id)).FahrerId);
+
+        static UpdateFahrtRequest On(FahrtenDto ride, DateTime start) => new(
+            Edit(ride).Fahrt with { Datum = start.Date, Startzeit = start, Endzeit = start.AddHours(2) },
+            [.. Edit(ride).Teilnehmer.Select(passenger => passenger with { Startzeit = start })]);
+    }
+
+    // Without an end it lasts until the end of its last day.
+    [MariaDbTheory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task ARentalKeepsItsVehicleAndDriverUntilItIsOver(int lastDay, bool isKept)
+    {
+        var (driver, _) = await DriverAsync();
+        var vehicle = await AddVehicleAsync(capacity: 4);
+        var today = RideTimes.LocalNow().Date;
+        var request = Request(today.AddDays(-5));
+        using var created = await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", request with
+        {
+            Fahrt = request.Fahrt with { Fahrttyp = "rental", DatumBis = today.AddDays(lastDay), Endzeit = null, FahrerId = driver, FahrzeugId = vehicle }
+        });
+        var rental = await ReadRideAsync((await ReadAnswerAsync(created)).Id);
+        await DeactivateAsync(driver, vehicle);
+
+        var start = today.AddDays(1).AddHours(10);
+        var later = Edit(rental) with { Fahrt = Edit(rental).Fahrt with { Datum = start.Date, DatumBis = start.Date, Startzeit = start } };
+
+        if (isKept)
+            await SaveAsync(later, rental.Id);
+        else
+            await AssertRefusedAsync(HttpStatusCode.BadRequest, "Fahrzeug ist inaktiv", await PutAsync(later, rental.Id));
+    }
+
+    // Older data can hold an end before the start. It counts as missing, so such a ride is not over yet.
+    [MariaDbFact]
+    public async Task AWrongEndCanBeCorrectedWithoutPlanningTheRideAnew()
+    {
+        var (driver, _) = await DriverAsync();
+        var vehicle = await AddVehicleAsync(capacity: 4);
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrerId = driver, FahrzeugId = vehicle } }, ride.Id);
+        await DeactivateAsync(driver, vehicle);
+        await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Endzeit, new DateTime(2025, 3, 4, 0, 30, 0))));
+
+        AssertSameContent(ride, await SaveAsync(Edit(ride), ride.Id));
+    }
+
+    [MariaDbTheory]
+    [InlineData("standard")]
+    [InlineData("rental")]
+    public async Task ARideNeedsAnInitiativeThatExists(string kind)
+    {
+        var draft = Request(NextStart());
+        draft = draft with { Fahrt = draft.Fahrt with { Fahrttyp = kind, Status = "Gespeichert", FahrzeugId = null, InitiativeId = int.MaxValue } };
+
+        await AssertRefusedAsync(HttpStatusCode.NotFound, "Initiative wurde nicht gefunden", await (await api.ClientAsync(TestAccounts.AdminA)).PostAsJsonAsync("/api/v1/rides", draft));
+    }
+
     [MariaDbFact]
     public async Task TheDriverIsToldWhatHasChanged()
     {
@@ -208,6 +308,12 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
     {
         var (user, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
         return (await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == user).Select(item => item.Id).SingleAsync()), email);
+    }
+
+    private async Task DeactivateAsync(int driver, int vehicle)
+    {
+        await api.WithDbAsync(db => db.Fahrer.Where(item => item.Id == driver).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Aktiv, false)));
+        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Aktiv, false)));
     }
 
     private async Task<string[]> MailsAsync(string email)

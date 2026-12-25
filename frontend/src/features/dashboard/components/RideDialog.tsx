@@ -5,11 +5,13 @@ import type { FollowingDayTarget, RideFormField, RideFormState, RideSeriesChange
 import type { RideStatus, RideType } from "../../../types/DashboardRide";
 import type { BlockedPeriod } from "../../../types/BlockedPeriod";
 import type { Fahrgast } from "../../../types/Fahrgast";
+import type { Absence } from "../../../types/Absence";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { Zieladresse } from "../../../types/Zieladresse";
 import type { WriteOptions } from "../../../services/fahrtApi";
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
+import type { VehiclesState } from "../hooks/useDashboardData";
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from "../hooks/useRideDialogState";
 
 import { RentalRideForm } from "./ride-dialog/RentalRideForm";
@@ -36,9 +38,13 @@ type RideDialogProps = {
   closeRideDialog: () => void;
 
   visibleFahrzeuge: Fahrzeug[];
+  vehiclesState: VehiclesState;
   // To mark the vehicles that are not available.
   blockedPeriods: BlockedPeriod[];
   fahrerListe: FahrerListItem[];
+  hasDriverError: boolean;
+  absences: Absence[];
+  hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
   targetAddresses: Zieladresse[];
 
@@ -113,8 +119,12 @@ function OpenRideDialog({
   rideChangeNotice,
   closeRideDialog,
   visibleFahrzeuge,
+  vehiclesState,
   blockedPeriods,
   fahrerListe,
+  hasDriverError,
+  absences,
+  hasAbsenceError,
   knownGuests,
   targetAddresses,
   rentalName,
@@ -275,6 +285,7 @@ function OpenRideDialog({
               setRentalName={setRentalName}
               rentalVehicleId={rentalVehicleId}
               visibleFahrzeuge={visibleFahrzeuge}
+              vehiclesState={vehiclesState}
               blockedPeriods={blockedPeriods}
               autofillFahrzeug={autofillFahrzeug}
               rentalDateFrom={rentalDateFrom}
@@ -291,8 +302,12 @@ function OpenRideDialog({
               rideType={rideType}
               activeRideForm={activeRideForm}
               visibleFahrzeuge={visibleFahrzeuge}
+              vehiclesState={vehiclesState}
               blockedPeriods={blockedPeriods}
               fahrerListe={fahrerListe}
+              hasDriverError={hasDriverError}
+              absences={absences}
+              hasAbsenceError={hasAbsenceError}
               knownGuests={knownGuests}
               targetAddresses={targetAddresses}
               selectedRideVehicle={selectedRideVehicle}

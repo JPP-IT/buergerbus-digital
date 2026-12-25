@@ -3,7 +3,9 @@ import { apiFetch } from '../../../services/httpClient'
 import type { AdminFooterLink, CreateFooterLinkRequest, PublicFooterResponse, UpdateFooterLinkRequest } from '../types'
 import { readErrorMessage } from '../../../services/errorMessage'
 
-export async function getPublicFooter(): Promise<PublicFooterResponse> {
+let knownFooter: Promise<PublicFooterResponse> | null = null
+
+async function loadPublicFooter(): Promise<PublicFooterResponse> {
   const response = await apiFetch(`${API_BASE_URL}/api/v1/public/footer`, {
     auth: false,
   })
@@ -13,6 +15,24 @@ export async function getPublicFooter(): Promise<PublicFooterResponse> {
   }
 
   return response.json()
+}
+
+export function getPublicFooter(): Promise<PublicFooterResponse> {
+  const footer = loadPublicFooter()
+  knownFooter = footer
+  footer.catch(() => {
+    if (knownFooter === footer) knownFooter = null
+  })
+  return footer
+}
+
+// For the menu, which is on every page and opens again and again. The login page asks for the links anew.
+export function getKnownPublicFooter(): Promise<PublicFooterResponse> {
+  return knownFooter ?? getPublicFooter()
+}
+
+export function forgetPublicFooter() {
+  knownFooter = null
 }
 
 export async function getAdminFooterLinks(): Promise<AdminFooterLink[]> {
@@ -49,6 +69,7 @@ export async function createFooterLink(request: CreateFooterLinkRequest): Promis
     throw new Error(await readErrorMessage(response, 'Footer-Link konnte nicht erstellt werden.'))
   }
 
+  forgetPublicFooter()
   return response.json()
 }
 
@@ -65,6 +86,7 @@ export async function updateFooterLink(id: string, request: UpdateFooterLinkRequ
     throw new Error(await readErrorMessage(response, 'Footer-Link konnte nicht aktualisiert werden.'))
   }
 
+  forgetPublicFooter()
   return response.json()
 }
 
@@ -76,4 +98,6 @@ export async function deleteFooterLink(id: string): Promise<void> {
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, 'Footer-Link konnte nicht gelöscht werden.'))
   }
+
+  forgetPublicFooter()
 }

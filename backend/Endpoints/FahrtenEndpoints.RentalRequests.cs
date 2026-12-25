@@ -383,8 +383,8 @@ public static partial class FahrtenEndpoints
             Bemerkung: item.Bemerkung,
             Status: item.Status,
             Antwort: item.Antwort,
-            AngelegtAm: DateTime.SpecifyKind(item.AngelegtAm, DateTimeKind.Utc),
-            BearbeitetAm: item.BearbeitetAm is { } decidedAt ? DateTime.SpecifyKind(decidedAt, DateTimeKind.Utc) : null,
+            AngelegtAm: item.AngelegtAm,
+            BearbeitetAm: item.BearbeitetAm,
             BearbeitetVon: item.BearbeitetVonUserId is int plannerId ? planners.GetValueOrDefault(plannerId) : null,
             FahrtId: forPlanning ? item.FahrtId : null))];
     }

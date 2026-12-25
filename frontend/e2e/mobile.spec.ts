@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout, findHorizontalOverflow, MIN_TARGET_PX } from './layout'
 import {
-  buildRides, colleague, dayFromToday, driver, loginRejected, mockApi, password, rentalRequest, ride, targetAddress, today, type MockApi,
+  buildRides, colleague, dayFromToday, driver, furtherDrivers, loginRejected, mockApi, password, rentalRequest, ride, targetAddress, today, type MockApi,
 } from './mockApi'
 
 // F15: login, calendar and day plan, own ride and the driver's availability on a phone and a tablet,
@@ -337,7 +337,7 @@ test.describe('F15 password pages', () => {
 
   // Mails sent before the token moved behind "#" are still in the mailbox.
   for (const link of ['/konto-aktivieren#token=a_b-c', '/konto-aktivieren?token=a_b-c']) {
-    test(`the token of ${link} reaches the server only when the password is set`, async ({ page }) => {
+    test(`the token of ${link} reaches the server only when the password is set`, { tag: '@F01' }, async ({ page }) => {
       api = await mockApi(page)
       const requests: string[] = []
       page.on('request', request => requests.push(request.url()))
@@ -355,7 +355,7 @@ test.describe('F15 password pages', () => {
     })
   }
 
-  test('a new password needs eight characters and counts exactly as typed', async ({ page }) => {
+  test('a new password needs eight characters and counts exactly as typed', { tag: '@F01' }, async ({ page }) => {
     api = await mockApi(page)
     await page.route(url => url.pathname === '/api/v1/auth/reset-password', route =>
       route.fulfill({ json: { message: 'ok' } }))
@@ -542,6 +542,8 @@ test.describe('F19 blocked vehicles', () => {
     await expect(question).toBeHidden()
     await expect(dialog).toBeVisible()
     await list.getByRole('button', { name: 'Löschen' }).click()
+    // The browser may draw the next frame before the question is gone.
+    await page.evaluate(() => { window.requestAnimationFrame = callback => { callback(performance.now()); return 0 } })
     await question.getByRole('button', { name: 'Sperrzeit löschen' }).click()
     await expect(list).toContainText('Keine Sperrzeiten eingetragen.')
     await expect(list).toBeFocused()
@@ -941,6 +943,21 @@ test.describe('F09 ride form and series', () => {
     await expect(page.getByRole('dialog', { name: 'Fahrt bearbeiten' })).toBeVisible()
   })
 
+  test('the form of a ride says when the vehicles could not be loaded', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === '/api/v1/vehicles', route => route.fulfill({ status: 500 }))
+    await page.goto('/dashboard')
+    await (await openToday(page)).getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    for (const type of ['Standardfahrt', 'Vermietung']) {
+      await form.getByRole('button', { name: type }).click()
+      await expect(form.getByRole('button', { pressed: true })).toHaveText([type])
+      await expect(form.getByRole('alert')).toHaveText('Die Fahrzeuge konnten nicht geladen werden. Bitte die Seite neu laden.')
+      await expect(form.getByText('Kein Fahrzeug verfügbar.')).toHaveCount(0)
+    }
+    await expectMobileLayout(page)
+  })
+
   // Sideways on a phone the list of overlaps must not push the button out of the dialog.
   // Who opens the form right after signing in is faster than the vehicles.
   test('a new ride gets the only vehicle even when it arrives after the form opened', { tag: '@F09' }, async ({ page }) => {
@@ -951,7 +968,8 @@ test.describe('F09 ride form and series', () => {
     const day = await openToday(page)
     await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
     const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
-    await expect(form.getByText('Kein Fahrzeug verfügbar.')).toBeVisible()
+    await expect(form.getByText('Die Fahrzeuge werden geladen …')).toBeVisible()
+    await expect(form.getByText('Kein Fahrzeug verfügbar.')).toHaveCount(0)
     await form.getByRole('textbox', { name: 'Bemerkungen' }).fill('Schon getippt')
 
     vehicles.release()
@@ -1616,7 +1634,7 @@ test.describe('F15 slow network and details', () => {
     const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
     await dialog.getByRole('textbox').nth(0).fill('Anna')
     await dialog.getByRole('textbox').nth(1).fill('Musterfrau')
-    await dialog.getByRole('button', { name: 'Gast anlegen' }).dblclick()
+    await dialog.getByRole('button', { name: 'Fahrgast anlegen' }).dblclick()
     await dialog.getByRole('textbox').nth(1).press('Enter')
 
     await expect(dialog).toBeHidden()
@@ -1837,6 +1855,562 @@ test.describe('F15 slow network and details', () => {
         .map(box => getComputedStyle(box).backgroundColor))
     expect(backgrounds.length).toBeGreaterThan(0)
     expect(new Set(backgrounds)).toEqual(new Set(['rgb(43, 45, 49)']))
+  })
+})
+
+test.describe('F04 absences', () => {
+  // As the page writes a day, "Di., 12.01.2027".
+  const shown = (isoDate: string) => {
+    const [year, month, day] = isoDate.split('-').map(Number)
+    return new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(year, month - 1, day))
+  }
+
+  test('a driver enters, changes and deletes an absence in the own profile', { tag: '@F04' }, async ({ page }) => {
+    const [first, last, later] = [dayFromToday(3), dayFromToday(5), dayFromToday(8)]
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    const section = page.getByRole('region', { name: 'Abwesenheiten' })
+    await expect(section).toContainText('Es ist keine Abwesenheit eingetragen.')
+
+    const add = section.getByRole('button', { name: 'Abwesenheit eintragen' })
+    await add.click()
+    await expect(section.getByLabel('Art')).toBeFocused()
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(section.getByRole('alert')).toHaveText('Bitte wähle eine Art aus.')
+    await section.getByLabel('Art').selectOption('Urlaub')
+    await section.getByLabel('Datum von').fill(first)
+    // The last day follows the first one.
+    await expect(section.getByLabel('Datum bis')).toHaveValue(first)
+    await section.getByLabel('Datum bis').fill(last)
+    await expectMobileLayout(page)
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+
+    await expect(section.getByRole('status')).toHaveText('Die Abwesenheit wurde eingetragen.')
+    await expect(add).toBeFocused()
+    expect(api.absences).toEqual([{ id: 900, fahrerId: 7, von: `${first}T00:00:00`, bis: `${dayFromToday(6)}T00:00:00`, art: 'Urlaub' }])
+    const entry = section.getByRole('listitem')
+    await expect(entry).toContainText(`${shown(first)} bis ${shown(last)}`)
+    await expectMobileLayout(page)
+
+    await entry.getByRole('button', { name: /^Bearbeiten/ }).click()
+    await expect(section.getByLabel('Datum bis')).toHaveValue(last)
+    await section.getByLabel('Datum bis').fill(later)
+    await section.getByLabel('Uhrzeit bis (optional): Stunde').selectOption('12')
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(entry).toContainText(`${shown(first)} bis ${shown(later)}, 12:00 Uhr`)
+
+    // A time can be added and taken away again, each on its own.
+    await entry.getByRole('button', { name: /^Bearbeiten/ }).click()
+    await expect(section.getByLabel('Uhrzeit bis (optional): Stunde')).toHaveValue('12')
+    await section.getByLabel('Uhrzeit bis (optional): Stunde').selectOption('')
+    await section.getByLabel('Uhrzeit von (optional): Stunde').selectOption('09')
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(entry).toContainText(`${shown(first)}, 09:00 Uhr bis ${shown(later)}`)
+
+    await entry.getByRole('button', { name: /^Löschen/ }).click()
+    await page.getByRole('dialog', { name: 'Abwesenheit löschen?' }).getByRole('button', { name: 'Löschen' }).click()
+    await expect(section.getByRole('status')).toHaveText('Die Abwesenheit wurde gelöscht.')
+    await expect(section).toContainText('Es ist keine Abwesenheit eingetragen.')
+    await expect(add).toBeFocused()
+    expect(api.absences).toEqual([])
+  })
+
+  test('a refused absence keeps the entries and shows what is in the way', { tag: '@F04' }, async ({ page }) => {
+    const day = dayFromToday(3)
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    const section = page.getByRole('region', { name: 'Abwesenheiten' })
+    await expect(section).toContainText('Es ist keine Abwesenheit eingetragen.')
+    // The disposition enters the same day meanwhile.
+    api.absences = [{ id: 1, fahrerId: 7, von: `${day}T00:00:00`, bis: `${dayFromToday(4)}T00:00:00`, art: 'Fortbildung' }]
+
+    await section.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+    await section.getByLabel('Art').selectOption('Krank')
+    await section.getByLabel('Datum von').fill(day)
+    await section.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+
+    await expect(section.getByRole('alert')).toHaveText('In dieser Zeit ist schon eine Abwesenheit eingetragen.')
+    await expect(section.getByLabel('Art')).toHaveValue('Krank')
+    await expect(section.getByRole('listitem')).toContainText('Fortbildung')
+  })
+
+  test('the disposition enters an absence of a driver', { tag: '@F04' }, async ({ page }) => {
+    const [first, last] = [dayFromToday(-1), dayFromToday(2)]
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    const open = page.getByRole('button', { name: 'Abwesenheiten', exact: true })
+    // Neither a duty time nor an absence.
+    await expect(page.getByText('Keine eingetragen').filter({ visible: true })).toHaveCount(2)
+    await expect(open).toBeDisabled()
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
+    await dialog.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+    await dialog.getByLabel('Art').selectOption('Krank')
+    // It has started already.
+    await dialog.getByLabel('Datum von').fill(first)
+    await dialog.getByLabel('Datum bis').fill(last)
+    await expectMobileLayout(page)
+    // A key pressed by mistake does not throw away the entries.
+    await page.keyboard.press('Escape')
+    await dialog.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(dialog.getByRole('listitem')).toContainText('Zurzeit')
+    await expectMobileLayout(page)
+
+    await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(open).toBeFocused()
+    const summary = page.getByText(`${shown(first)} bis ${shown(last)}`).filter({ visible: true })
+    await expect(summary).toBeVisible()
+    await expectMobileLayout(page)
+  })
+
+  test('the disposition changes the contact data and the remark of a driver', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    // As with the passengers: tick somebody, then use a button below the list.
+    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
+    const selection = page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' })
+    await expect(selection).toBeVisible()
+    await expect(open).toBeDisabled()
+    await selection.check()
+    await expect(open).toBeEnabled()
+    // Whoever the search hides is not edited by mistake.
+    await page.getByPlaceholder(/^Suche/).fill('niemand')
+    await expect(open).toBeDisabled()
+    await page.getByPlaceholder(/^Suche/).fill('')
+    await expect(selection).toBeChecked()
+    await expectMobileLayout(page)
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await expect(dialog.getByLabel('Straße und Hausnummer')).toHaveValue(driver.strasse)
+    await expect(dialog.getByText(driver.email)).toBeVisible()
+    await expectMobileLayout(page)
+    const phone = dialog.getByLabel('Telefonnummer')
+    await phone.fill('0987 654321 abends')
+    await dialog.getByLabel('Ort').fill('Neustadt')
+    await dialog.getByLabel('Bemerkung').fill('Nur dienstags')
+    // A key pressed by mistake does not throw away the entries.
+    await page.keyboard.press('Escape')
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Die Telefonnummer darf nur Ziffern')
+    await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByLabel('Ort')).toHaveValue('Neustadt')
+    await expectMobileLayout(page)
+
+    const sent = page.waitForRequest(request => request.method() === 'PUT')
+    await phone.fill('0987 654321')
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    // Nothing else, so that the disposition cannot change the account by mistake.
+    expect((await sent).postDataJSON()).toEqual({
+      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags',
+    })
+    await expect(dialog).toHaveCount(0)
+    await expect(open).toBeFocused()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Angaben zu Erika Beispiel wurden gespeichert.' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '0987 654321' })).toBeVisible()
+    await expect(page.getByText('Nur dienstags').filter({ visible: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    // It is the own account here, so the own profile must not write the old data back later.
+    await page.evaluate(() => {
+      history.pushState({}, '', '/profil')
+      dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.getByRole('textbox', { name: 'Ort', exact: true })).toHaveValue('Neustadt')
+  })
+
+  test('only one driver is selected for editing', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    await page.goto('/fahrerinfos')
+    const [erika, max] = ['Erika Beispiel', 'Max Albrecht'].map(name => page.getByRole('checkbox', { name: `${name} auswählen` }))
+    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
+
+    await erika.check()
+    await max.check()
+    await expect(erika).not.toBeChecked()
+    await max.uncheck()
+    await expect(open).toBeDisabled()
+    await max.check()
+    await page.route(url => url.pathname === '/api/v1/users/4', route => route.fulfill({ json: driver }))
+    await open.click()
+    await expect(page.getByRole('dialog', { name: 'Profil von Max Albrecht bearbeiten' }).getByLabel('Ort')).toBeVisible()
+  })
+
+  test('the list of the drivers is filtered and sorted and shows inactive ones', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(2)}T00:00:00`, art: 'Urlaub' }]
+    await page.goto('/fahrerinfos')
+    const [erika, max, ina] = ['Erika Beispiel', 'Max Albrecht', 'Ina Zander'].map(name => `${name} auswählen`)
+    const expectList = async (...names: string[]) =>
+      expect.poll(() => page.getByRole('checkbox').evaluateAll(boxes => boxes.map(box => box.getAttribute('aria-label')))).toEqual(names)
+
+    await expectList(max, erika, ina)
+    await expect(page.getByText('3 von 3 angezeigt')).toBeVisible()
+    await expect(page.getByText('Inaktiv', { exact: true }).filter({ visible: true })).toHaveCount(1)
+    await expect(page.getByRole('checkbox', { name: ina })).toBeDisabled()
+    await expect(page.getByText('Inaktive Fahrer lassen sich hier nur ansehen.')).toBeVisible()
+    await expectMobileLayout(page)
+
+    await page.getByPlaceholder(/^Suche/).fill('albrecht')
+    await expectList(max)
+    await page.getByPlaceholder(/^Suche/).fill('')
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('Inaktiv')
+    await expectList(ina)
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('Aktiv')
+    await expectList(max, erika)
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('Alle')
+
+    const availability = page.getByRole('combobox', { name: 'Verfügbarkeit' })
+    await availability.selectOption('Abwesend')
+    await expectList(erika)
+    await expect(page.getByText(`Abwesend am ${shown(today())}. 1 von 3 angezeigt`)).toBeVisible()
+    await expectMobileLayout(page)
+    await page.getByLabel('Verfügbarkeit am').fill(dayFromToday(2))
+    await expectList()
+    await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
+    await availability.selectOption('Verfügbar')
+    await expectList(max, erika)
+    await availability.selectOption('Alle')
+
+    // Max drives from Monday to Friday between 8 and 12.
+    await expect(page.getByText('Mo. bis Fr. 08:00–12:00 Uhr').filter({ visible: true })).toHaveCount(1)
+    const dutyTime = page.getByRole('combobox', { name: 'Dienstzeit', exact: true })
+    await dutyTime.selectOption('Freitag')
+    await expectList(max)
+    await page.getByLabel('Dienstzeit um: Stunde').selectOption('11')
+    await expectList(max)
+    await expectMobileLayout(page)
+    await page.getByLabel('Dienstzeit um: Stunde').selectOption('12')
+    await expectList()
+    await dutyTime.selectOption('Keine eingetragen')
+    await expectList(erika, ina)
+    await dutyTime.selectOption('Alle')
+
+    await page.getByRole('combobox', { name: 'Fahrer seit' }).selectOption('Unter 1 Jahr')
+    await expectList(max)
+    await page.getByRole('combobox', { name: 'Fahrer seit' }).selectOption('Alle')
+    const order = page.getByRole('combobox', { name: 'Sortieren nach' })
+    await order.selectOption('Am längsten Fahrer zuerst')
+    await expectList(ina, erika, max)
+    await order.selectOption('Nächste Abwesenheit zuerst')
+    await expectList(erika, max, ina)
+    await order.selectOption('Nachname Z-A')
+    await expectList(ina, erika, max)
+    await order.selectOption('Früheste Dienstzeit zuerst')
+    await expectList(max, erika, ina)
+  })
+
+  test('an absence that hides its driver in the filtered list leaves the dialog open', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    await page.getByRole('combobox', { name: 'Verfügbarkeit' }).selectOption('Verfügbar')
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    const open = page.getByRole('button', { name: 'Abwesenheiten', exact: true })
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Abwesenheiten von Erika Beispiel' })
+    await dialog.getByRole('button', { name: 'Abwesenheit eintragen' }).click()
+    await dialog.getByLabel('Art').selectOption('Urlaub')
+    await dialog.getByLabel('Datum von').fill(today())
+    await dialog.getByLabel('Datum bis').fill(today())
+    await dialog.getByRole('button', { name: 'Abwesenheit speichern' }).click()
+    await expect(page.getByText('0 von 1 angezeigt')).toBeAttached()
+    await expect(dialog.getByRole('listitem')).toContainText('Urlaub')
+
+    await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(page.getByText('Keine passenden Fahrer gefunden.')).toBeVisible()
+    await expect(open).toBeDisabled()
+    // The button cannot take the focus back.
+    await expect(page.getByText('0 von 1 angezeigt')).toBeFocused()
+  })
+
+  test('a late answer about a driver does not close the dialog of the next one', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    await page.route(url => url.pathname === '/api/v1/users/4', route => route.fulfill({ json: driver }))
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/drivers/7', async route => { await isAnswered; await route.fallback() })
+    await page.goto('/fahrerinfos')
+    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await open.click()
+    const first = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await first.getByLabel('Telefonnummer').fill('0987 654321')
+    await first.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await first.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('checkbox', { name: 'Max Albrecht auswählen' }).check()
+    await open.click()
+    const next = page.getByRole('dialog', { name: 'Profil von Max Albrecht bearbeiten' })
+    await next.getByLabel('Ort').fill('Neustadt')
+    answer()
+    // It was saved all the same, so the list shows it.
+    await expect(page.getByText('0987 654321').filter({ visible: true })).toBeVisible()
+    await expect(next.getByLabel('Ort')).toHaveValue('Neustadt')
+  })
+
+  for (const { kind, save, path } of [
+    { kind: 'Abwesenheit', save: 'Abwesenheit speichern', path: '/api/v1/drivers/7/absences' },
+    { kind: 'Dienstzeit', save: 'Dienstzeit speichern', path: '/api/v1/drivers/7/duty-times' },
+  ]) {
+    test(`nothing changes in the form while it is being saved, ${kind}`, { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      let answer = () => {}
+      const isAnswered = new Promise<void>(resolve => { answer = resolve })
+      await page.route(url => url.pathname === path, async route => {
+        if (route.request().method() === 'POST') await isAnswered
+        await route.fallback()
+      })
+      await page.goto('/profil')
+      const form = page.getByRole('form', { name: `${kind} eintragen` })
+      await page.getByRole('button', { name: `${kind} eintragen` }).click()
+      if (kind === 'Abwesenheit') {
+        await form.getByLabel('Art').selectOption('Urlaub')
+        await form.getByLabel('Datum von').fill(dayFromToday(3))
+      } else {
+        await form.getByRole('button', { name: 'Samstag' }).click()
+        await form.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+        await form.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
+      }
+      await form.getByRole('button', { name: save }).click()
+
+      const sending = form.getByRole('button', { name: 'Wird gespeichert …' })
+      await expect(sending).toBeFocused()
+      await expect(form.getByRole('button', { name: 'Abbrechen' })).toBeDisabled()
+      await expect(kind === 'Abwesenheit' ? form.getByLabel('Art') : form.getByLabel('Uhrzeit von: Stunde')).toBeDisabled()
+      answer()
+      await expect(page.getByRole('button', { name: `${kind} eintragen` })).toBeFocused()
+    })
+  }
+
+  test('a driver enters and deletes duty times in the own profile', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/profil')
+    const section = page.getByRole('region', { name: 'Dienstzeiten' })
+    await expect(section).toContainText('Es ist keine Dienstzeit eingetragen.')
+    await expect(section).toContainText('Fahrten außerhalb davon sind weiterhin möglich.')
+
+    const add = section.getByRole('button', { name: 'Dienstzeit eintragen' })
+    const save = section.getByRole('button', { name: 'Dienstzeit speichern' })
+    await add.click()
+    await expect(section.getByRole('button', { name: 'Montag' })).toBeFocused()
+    await save.click()
+    await expect(section.getByRole('alert')).toHaveText('Bitte wähle mindestens einen Wochentag aus.')
+    for (const day of ['Donnerstag', 'Dienstag', 'Montag', 'Montag']) await section.getByRole('button', { name: day }).click()
+    await expect(section.getByRole('button', { pressed: true })).toHaveText(['Dienstag', 'Donnerstag'])
+    await section.getByLabel('Uhrzeit von: Stunde').selectOption('08')
+    await section.getByLabel('Uhrzeit bis: Stunde').selectOption('12')
+    await section.getByLabel('Uhrzeit bis: Minute').selectOption('30')
+    await expectMobileLayout(page)
+    await save.click()
+
+    await expect(section.getByRole('status')).toHaveText('Die Dienstzeit wurde eingetragen.')
+    await expect(add).toBeFocused()
+    const entries = section.getByRole('listitem')
+    await expect(entries).toContainText(['Dienstag, 08:00 bis 12:30 Uhr', 'Donnerstag, 08:00 bis 12:30 Uhr'])
+    await expectMobileLayout(page)
+
+    // The refused entry stays in the form, to be corrected.
+    await add.click()
+    await section.getByRole('button', { name: 'Dienstag' }).click()
+    await section.getByLabel('Uhrzeit von: Stunde').selectOption('12')
+    await section.getByLabel('Uhrzeit bis: Stunde').selectOption('14')
+    await save.click()
+    await expect(section.getByRole('alert')).toHaveText('Zu dieser Zeit ist schon eine Dienstzeit eingetragen.')
+    await section.getByLabel('Uhrzeit von: Minute').selectOption('30')
+    await save.click()
+    await expect(entries).toHaveCount(3)
+
+    await section.getByRole('button', { name: 'Löschen: Dienstag, 08:00 bis 12:30 Uhr' }).click()
+    await page.getByRole('dialog', { name: 'Dienstzeit löschen?' }).getByRole('button', { name: 'Löschen' }).click()
+    await expect(section.getByRole('status')).toHaveText('Die Dienstzeit wurde gelöscht.')
+    await expect(entries).toContainText(['Dienstag, 12:30 bis 14:00 Uhr', 'Donnerstag, 08:00 bis 12:30 Uhr'])
+    await expect(add).toBeFocused()
+  })
+
+  test('the disposition enters a duty time of a driver', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    await page.getByRole('combobox', { name: 'Dienstzeit', exact: true }).selectOption('Keine eingetragen')
+    const open = page.getByRole('button', { name: 'Dienstzeiten', exact: true })
+    await expect(open).toBeDisabled()
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await open.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Dienstzeiten von Erika Beispiel' })
+    await dialog.getByRole('button', { name: 'Dienstzeit eintragen' }).click()
+    for (const day of ['Samstag', 'Sonntag']) await dialog.getByRole('button', { name: day }).click()
+    await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+    await dialog.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
+    await expectMobileLayout(page)
+    await dialog.getByRole('button', { name: 'Dienstzeit speichern' }).click()
+    await expect(dialog.getByRole('listitem')).toContainText(['Samstag, 09:00 bis 17:00 Uhr', 'Sonntag, 09:00 bis 17:00 Uhr'])
+    await expectMobileLayout(page)
+
+    // The filter hides the driver now, but the dialog stayed.
+    await dialog.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(page.getByText('0 von 1 angezeigt')).toBeVisible()
+    await expect(open).toBeDisabled()
+    await page.getByRole('combobox', { name: 'Dienstzeit', exact: true }).selectOption('Sonntag')
+    await expect(page.getByText('Sa., So. 09:00–17:00 Uhr').filter({ visible: true })).toBeVisible()
+    await expectMobileLayout(page)
+  })
+
+  test('the profile of a driver that cannot be loaded cannot be saved either', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === `/api/v1/users/${driver.id}`, route => route.fulfill({ status: 500 }))
+    await page.goto('/fahrerinfos')
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await expect(dialog.getByRole('alert')).toContainText('Profil konnte nicht geladen werden.')
+    await expect(dialog.getByRole('button', { name: 'Speichern' })).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
+  test('the form of a ride marks a driver who is absent at that time', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T10:00:00`, bis: `${today()}T12:00:00`, art: 'Fortbildung' }]
+    await page.goto('/dashboard')
+    const day = await openToday(page)
+    await day.getByRole('button', { name: 'Neue Fahrt erstellen' }).click()
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+
+    // Without a departure the whole day counts. The driver can be chosen all the same.
+    await form.getByLabel('Fahrer (max. 1)').fill('Erika')
+    const choice = form.getByRole('option', { name: /^Erika Beispiel/ })
+    await expect(choice).toContainText(`Abwesend: Fortbildung, ${shown(today())}, 10:00 bis 12:00 Uhr`)
+    expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
+    expect(await findHorizontalOverflow(page)).toEqual([])
+    await choice.click()
+    const notice = form.getByRole('status').filter({ hasText: 'Fahrer abwesend: Erika Beispiel, Fortbildung' })
+    await expect(notice).toBeVisible()
+    expect(await findHorizontalOverflow(page)).toEqual([])
+
+    const departure = form.getByRole('group', { name: 'Abfahrt' })
+    await departure.getByLabel('Abfahrt: Stunde').selectOption('12')
+    await expect(notice).toHaveCount(0)
+    await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
+    // Planned for an hour, the ride reaches the absence.
+    await departure.getByLabel('Abfahrt: Stunde').selectOption('09')
+    await departure.getByLabel('Abfahrt: Minute').selectOption('30')
+    await expect(notice).toBeVisible()
+  })
+
+  for (const role of ['disponent', 'fahrer'] as const) {
+    test(`the day marks a ride whose driver is absent, role ${role}`, { tag: '@F04' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role })
+      api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(3)}T00:00:00`, art: 'Urlaub' }]
+      await page.goto('/dashboard')
+      const day = await openToday(page)
+
+      const mark = role === 'fahrer' ? 'Du bist abwesend: Urlaub' : 'Fahrer abwesend: Erika Beispiel, Urlaub'
+      await expect(day.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) }))
+        .toContainText(`${mark}, ${shown(today())} bis ${shown(dayFromToday(2))}`)
+      await expect(day.getByText(/abwesend:/)).toHaveCount(1)
+      await expectMobileLayout(page)
+    })
+  }
+
+  test('month, week and day of the calendar show the absent drivers', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.absences = [
+      { id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Urlaub' },
+      { id: 2, fahrerId: 8, von: `${today()}T14:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Fortbildung' },
+    ]
+    const colleague = { fahrerId: 8, benutzerId: 4, name: 'Maximilian Mustermann-Beispielhausen', status: 'Aktiv', aktiv: true }
+    await page.route(url => url.pathname === '/api/v1/drivers', async route => {
+      const own = { ...colleague, fahrerId: 7, benutzerId: 3, name: 'Erika Beispiel' }
+      await route.fulfill({ json: [own, colleague] })
+    })
+    await page.goto('/dashboard')
+    const names = `Erika Beispiel, ${colleague.name} (ab 14:00 Uhr)`
+    const absentToday = page.getByRole('button', { name: new RegExp(`${dayLabel(today())}.*, abwesend: ${names.replace(/[()]/g, '\\$&')}$`) })
+
+    // The month has a sign with the number of drivers.
+    await expect(absentToday).toBeVisible()
+    await expect(page.getByTitle(`Abwesend: ${names}`)).toHaveText('2')
+    await expect(page.getByTitle(/^Abwesend/)).toHaveCount(1)
+    await expect(page.getByText('Fahrer abwesend', { exact: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    await page.getByRole('button', { name: 'Woche', exact: true }).click()
+    await expect(absentToday).toBeVisible()
+    await expect(absentToday.getByText(names, { exact: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    const entries = [`Erika Beispiel: Urlaub, ${shown(today())}`, `${colleague.name}: Fortbildung, ${shown(today())}, ab 14:00 Uhr`]
+    await page.getByRole('button', { name: 'Tag', exact: true }).click()
+    await expect(page.getByRole('listitem').filter({ hasText: /Urlaub|Fortbildung/ })).toHaveText(entries)
+    await expectMobileLayout(page)
+
+    // The opened day names them as well, the month has no room for that.
+    await page.getByRole('button', { name: 'Monat', exact: true }).click()
+    const day = await openToday(page)
+    await expect(day.getByRole('listitem').filter({ hasText: /Urlaub|Fortbildung/ })).toHaveText(entries)
+    await expectMobileLayout(page)
+  })
+
+  test('the signs for absent drivers and a blocked vehicle fit into one day of the month', { tag: ['@F04', '@F19'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push(...furtherDrivers)
+    const wholeDay = { von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00` }
+    api.absences = [7, furtherDrivers[0].fahrerId].map((fahrerId, index) => ({ id: index + 1, fahrerId, ...wholeDay, art: 'Urlaub' }))
+    api.blockedPeriods = [{ id: 900, fahrzeugId: 1, ...wholeDay, grund: 'Werkstatt' }]
+    await page.goto('/dashboard')
+
+    const day = page.getByRole('button', { name: /, abwesend: .+\. Gesperrt: Bürgerbus 1 \(ganztägig\)$/ })
+    await expect(day.getByTitle(/^Abwesend/)).toHaveText('2')
+    const { x, width } = (await day.boundingBox())!
+    const signs = await day.locator('svg').filter({ visible: true }).all()
+    expect(signs).toHaveLength(2)
+    for (const sign of signs) {
+      const box = (await sign.boundingBox())!
+      expect.soft(box.x).toBeGreaterThanOrEqual(x)
+      expect.soft(box.x + box.width).toBeLessThanOrEqual(x + width - 2)
+    }
+    await expectMobileLayout(page)
+  })
+
+  test('the calendar follows a changed absence and says when it could not load them', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    const sign = page.getByTitle('Abwesend: Erika Beispiel')
+    const day = await openToday(page)
+    await expect(sign).toHaveCount(0)
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Krank' }]
+    await day.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(sign).toBeVisible()
+
+    await page.route(url => url.pathname === '/api/v1/absences', route => route.fulfill({ status: 500 }))
+    await page.reload()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Abwesenheiten der Fahrer konnten nicht geladen werden. Im Kalender fehlen sie deshalb.' })).toBeVisible()
+    await expect(sign).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
+  test('a driver sees the own absence in the calendar', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.absences = [{ id: 1, fahrerId: 7, von: `${today()}T00:00:00`, bis: `${dayFromToday(1)}T00:00:00`, art: 'Urlaub' }]
+    await page.goto('/dashboard')
+    await expect(page.getByTitle('Abwesend: Erika Beispiel')).toBeVisible()
+    // The legend does not speak of the other drivers, whose absences are not shown.
+    await expect(page.getByText('Du bist abwesend', { exact: true })).toBeVisible()
+    await expect(page.getByText('Fahrer abwesend', { exact: true })).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
+  test('without the role of a driver the own profile has no absences and duty times', { tag: '@F04' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/profil')
+    await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+    await expect(page.getByRole('heading', { name: /Abwesenheiten|Dienstzeiten/ })).toHaveCount(0)
   })
 })
 
@@ -2101,7 +2675,7 @@ test.describe('F03 target addresses', () => {
 
     // Right below the passengers.
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-    const menu = page.getByRole('complementary', { name: 'Seitliche Navigation' })
+    const menu = page.getByRole('dialog', { name: 'Navigation' })
     const items = await menu.getByRole('button').allTextContents()
     expect(items[items.indexOf('Fahrgastinfos') + 1]).toBe('Zieladressen')
     await menu.getByRole('button', { name: 'Zieladressen' }).click()
@@ -2446,12 +3020,35 @@ test.describe('F03 no addresses or persons from the device', () => {
     expect(await deviceFields(page.getByRole('dialog'))).toEqual(protectedFields('Name oder Verein', 'Verantwortliche Person', 'Telefon für Rückfragen'))
   })
 
+  test('nor for the place of a maintenance', { tag: '@F03' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => /^\/api\/v1\/vehicles\/1\/(maintenance|damages)$/.test(url.pathname), route => route.fulfill({ json: [] }))
+    await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: [{ id: 1, name: 'Testinitiative' }] }))
+    await page.goto('/fahrzeuginfos')
+    await page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' })).filter({ visible: true }).first().click()
+    await page.getByRole('button', { name: /bearbeiten/i }).filter({ visible: true }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrzeugdaten bearbeiten' })
+    await dialog.getByRole('button', { name: 'Wartungen' }).click()
+    await expect(dialog.getByRole('button', { name: 'Wartung anlegen' })).toBeVisible()
+    expect(await deviceFields(dialog)).toEqual(protectedFields('Ort'))
+  })
+
   test('nor in the profile of somebody else', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'admin' })
     await page.route(url => url.pathname === '/api/v1/users/8', route => route.fulfill({ json: { ...driver, id: 8 } }))
     await page.goto('/users/8/profile')
     await page.getByRole('button', { name: 'Profil bearbeiten' }).click()
     expect(await deviceFields(page)).toEqual(profileFields)
+  })
+
+  test('nor for a driver whose data the disposition changes', { tag: ['@F03', '@F04'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+    await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
+    await expect(dialog.getByLabel('Straße und Hausnummer')).toBeVisible()
+    expect(await deviceFields(dialog)).toEqual(protectedFields('Telefonnummer', 'Straße und Hausnummer', 'Postleitzahl', 'Ort'))
   })
 
   test('nor for a new user', { tag: '@F03' }, async ({ page }) => {
@@ -2462,6 +3059,6 @@ test.describe('F03 no addresses or persons from the device', () => {
     await page.route(url => url.pathname in lists, route => route.fulfill({ json: lists[new URL(route.request().url()).pathname] }))
     await page.goto('/rollenverteilung')
     await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
-    expect(await deviceFields(page.getByRole('region', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
+    expect(await deviceFields(page.getByRole('dialog', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
   })
 })

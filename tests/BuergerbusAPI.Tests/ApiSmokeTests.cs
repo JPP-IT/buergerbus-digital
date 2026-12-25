@@ -9,6 +9,8 @@ using Xunit;
 
 namespace BuergerbusAPI.Tests;
 
+[Trait("Bereich", "Betrieb")]
+[Trait("Anforderung", "P6")]
 public sealed class ApiSmokeTests
 {
     [Fact]

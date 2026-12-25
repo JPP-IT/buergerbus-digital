@@ -1,6 +1,10 @@
-import type { FormEvent } from 'react'
+import { useRef, type FormEvent, type MouseEvent } from 'react'
+import { Pencil } from 'lucide-react'
 import type { Schaden, SchadenFormData } from '../../../types/Schaden'
 import { formatDisplayDate } from '../utils'
+
+// The margin keeps a field clear of the bar with the buttons, also with a message in it.
+const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
 
 interface DamageSectionProps {
   detailsError: string
@@ -35,6 +39,21 @@ function DamageSection({
   onSave,
   onStartEdit,
 }: DamageSectionProps) {
+  const firstField = useRef<HTMLTextAreaElement>(null)
+
+  const goToForm = () => {
+    firstField.current?.focus()
+    // For a text field, focus() ignores the scroll margin.
+    firstField.current?.scrollIntoView({ block: 'nearest' })
+  }
+
+  const edit = (schaden: Schaden, event: MouseEvent) => {
+    if (isCrudRestricted || isSaving) return
+    onStartEdit(schaden)
+    // Only with the keyboard: a click must not move anything, the second one of a double click would hit something else.
+    if (event.detail === 0) goToForm()
+  }
+
   return (
     <>
       {detailsError ? (
@@ -44,7 +63,7 @@ function DamageSection({
       ) : null}
 
       {successMessage ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {successMessage}
         </div>
       ) : null}
@@ -75,37 +94,36 @@ function DamageSection({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onStartEdit(schaden)}
+                      onClick={(event) => edit(schaden, event)}
+                      aria-label={`Bearbeiten: ${schaden.beschreibung}`}
                       className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
                     >
                       Bearbeiten
                     </button>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                    <div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <div className="col-span-2">
                       <dt className="text-xs font-semibold uppercase text-slate-500">
                         Beschreibung
                       </dt>
                       <dd className="mt-1 break-words text-slate-800">{schaden.beschreibung}</dd>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">
-                          Entstanden am
-                        </dt>
-                        <dd className="mt-1 tabular-nums text-slate-800">
-                          {formatDisplayDate(schaden.entstandenAm)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">
-                          Behoben am
-                        </dt>
-                        <dd className="mt-1 tabular-nums text-slate-800">
-                          {formatDisplayDate(schaden.behobenAm ?? '')}
-                        </dd>
-                      </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">
+                        Entstanden am
+                      </dt>
+                      <dd className="mt-1 tabular-nums text-slate-800">
+                        {formatDisplayDate(schaden.entstandenAm)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">
+                        Behoben am
+                      </dt>
+                      <dd className="mt-1 tabular-nums text-slate-800">
+                        {formatDisplayDate(schaden.behobenAm ?? '')}
+                      </dd>
                     </div>
                   </dl>
                 </article>
@@ -115,17 +133,20 @@ function DamageSection({
             <table className="hidden w-full border-collapse text-sm md:table">
               <thead className="bg-slate-50">
                 <tr className="border-b border-slate-200">
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Beschreibung
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Entstanden am
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Behoben am
                   </th>
-                  <th className="sticky top-0 z-10 bg-slate-50 px-4 py-2 text-left font-semibold text-slate-700">
+                  <th className="sticky top-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700">
                     Status
+                  </th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-2">
+                    <span className="sr-only">Aktion</span>
                   </th>
                 </tr>
               </thead>
@@ -133,21 +154,32 @@ function DamageSection({
                 {schaeden.map((schaden) => (
                   <tr
                     key={schaden.id}
-                    onClick={() => onStartEdit(schaden)}
+                    onClick={(event) => edit(schaden, event)}
                     className={`cursor-pointer border-b border-slate-100 transition hover:bg-slate-50 ${
                       editingSchadenId === schaden.id ? 'bg-[#0053a0]/10' : ''
                     }`}
                   >
-                    <td className="px-4 py-2 text-slate-700 max-w-[220px] truncate">
+                    <td className="px-2 py-2 text-slate-700 max-w-[220px] truncate">
                       {schaden.beschreibung}
                     </td>
-                    <td className="px-4 py-2 text-slate-700">
+                    <td className="px-2 py-2 text-slate-700">
                       {formatDisplayDate(schaden.entstandenAm)}
                     </td>
-                    <td className="px-4 py-2 text-slate-700">
+                    <td className="px-2 py-2 text-slate-700">
                       {formatDisplayDate(schaden.behobenAm ?? '')}
                     </td>
-                    <td className="px-4 py-2 text-slate-700">{schaden.status}</td>
+                    <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{schaden.status}</td>
+                    <td className="py-1 pr-2 text-right">
+                      {/* A click goes on to the row. The button is there for the keyboard, and scrolls clear of the head. */}
+                      <button
+                        type="button"
+                        aria-label={`Bearbeiten: ${schaden.beschreibung}`}
+                        title="Bearbeiten"
+                        className="inline-flex h-11 w-11 scroll-mt-20 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -158,41 +190,50 @@ function DamageSection({
 
       <form
         onSubmit={onSave}
+        // The next field, or the same one after a message. Not on focus, so that nothing moves under the pointer.
+        onKeyUp={(event) => {
+          if (event.key === 'Tab' || event.key === 'Enter') (event.target as HTMLElement).scrollIntoView({ block: 'nearest' })
+        }}
         className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2"
       >
         <div className="sm:col-span-2">
-          <label className="block text-sm font-medium text-slate-700">Beschreibung</label>
+          <label htmlFor="schaden-beschreibung" className="block text-sm font-medium text-slate-700">Beschreibung</label>
           <textarea
+            ref={firstField}
+            id="schaden-beschreibung"
             value={formData.beschreibung}
             onChange={(event) => onFieldChange('beschreibung', event.target.value)}
             rows={3}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Entstanden am</label>
+          <label htmlFor="schaden-entstanden" className="block text-sm font-medium text-slate-700">Entstanden am</label>
           <input
+            id="schaden-entstanden"
             type="date"
             value={formData.entstandenAm}
             onChange={(event) => onFieldChange('entstandenAm', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Behoben am</label>
+          <label htmlFor="schaden-behoben" className="block text-sm font-medium text-slate-700">Behoben am</label>
           <input
+            id="schaden-behoben"
             type="date"
             value={formData.behobenAm}
             onChange={(event) => onFieldChange('behobenAm', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Status</label>
+          <label htmlFor="schaden-status" className="block text-sm font-medium text-slate-700">Status</label>
           <select
+            id="schaden-status"
             value={formData.status}
             onChange={(event) => onFieldChange('status', event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={fieldClass}
           >
             {schadenStatusOptions.map((option) => (
               <option key={option} value={option}>
@@ -202,13 +243,17 @@ function DamageSection({
           </select>
         </div>
 
-        {formError ? <p className="text-sm text-red-600 sm:col-span-2">{formError}</p> : null}
-
-        <div className="sticky bottom-0 -mx-4 grid grid-cols-1 gap-2 bg-slate-50/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:col-span-2 sm:mx-0 sm:flex sm:justify-end sm:px-0 sm:pb-3">
+        <div className="sticky bottom-0 -mx-4 grid grid-cols-1 gap-2 bg-slate-50/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:col-span-2 sm:mx-0 sm:flex sm:flex-wrap sm:justify-end sm:px-0 sm:pb-3">
+          {/* Next to the button, because the bar lies over the end of the form. */}
+          {formError ? (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:w-full" role="alert">
+              {formError}
+            </p>
+          ) : null}
           {editingSchadenId ? (
             <button
               type="button"
-              onClick={onCancelEdit}
+              onClick={() => { onCancelEdit(); goToForm() }}
               disabled={isSaving}
               className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50"
             >
@@ -217,11 +262,13 @@ function DamageSection({
           ) : null}
           <button
             type="submit"
-            disabled={isCrudRestricted || isSaving}
+            disabled={isCrudRestricted}
+            // Only marked while waiting, so that the focus stays on it.
+            aria-disabled={isSaving || undefined}
             className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
               isCrudRestricted || isSaving
                 ? 'cursor-not-allowed bg-blue-400'
-                : 'bg-blue-500 hover:bg-blue-600'
+                : 'bg-[#0053a0] hover:bg-[#004783]'
             }`}
           >
             {isSaving ? 'Speichern...' : editingSchadenId ? 'Änderungen speichern' : 'Schaden anlegen'}

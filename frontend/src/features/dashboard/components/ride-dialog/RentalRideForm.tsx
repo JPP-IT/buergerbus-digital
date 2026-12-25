@@ -5,10 +5,11 @@ import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
 
 import { BlockedVehicleHint } from "../../../vehicles/components/BlockedVehicleHint";
 import { toPeriod } from "../../../vehicles/blockedPeriods";
-import { VehicleOptions } from "./VehicleOptions";
+import { VehicleCountHint, VehicleOptions } from "./VehicleOptions";
 
 import type { BlockedPeriod } from "../../../../types/BlockedPeriod";
 import type { Fahrzeug } from "../../../../types/Fahrzeug";
+import type { VehiclesState } from "../../hooks/useDashboardData";
 import { NO_AUTOFILL } from "../../../../utils/autofill";
 
 type RentalRideFormProps = {
@@ -17,6 +18,7 @@ type RentalRideFormProps = {
 
   rentalVehicleId: number | null;
   visibleFahrzeuge: Fahrzeug[];
+  vehiclesState: VehiclesState;
   blockedPeriods: BlockedPeriod[];
   autofillFahrzeug: (selectedFahrzeugId: number) => void;
 
@@ -38,6 +40,7 @@ export function RentalRideForm({
   setRentalName,
   rentalVehicleId,
   visibleFahrzeuge,
+  vehiclesState,
   blockedPeriods,
   autofillFahrzeug,
   rentalDateFrom,
@@ -78,7 +81,7 @@ export function RentalRideForm({
           id="rental-vehicle"
           value={rentalVehicleId ?? ""}
           onChange={(event) => autofillFahrzeug(Number(event.target.value))}
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
+          className="mt-2 h-12.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-4 focus:ring-[#0053a0]/15"
         >
           <option value="">Fahrzeug auswählen</option>
 
@@ -86,15 +89,7 @@ export function RentalRideForm({
         </select>
         <BlockedVehicleHint blocks={blockedPeriods} vehicleId={rentalVehicleId} period={period} />
 
-        {visibleFahrzeuge.length === 0 ? (
-          <p className="mt-2 text-sm text-amber-700">
-            Kein Fahrzeug verfügbar.
-          </p>
-        ) : visibleFahrzeuge.length === 1 ? (
-          <p className="mt-2 text-sm text-emerald-700">
-            Ein Fahrzeug wurde automatisch vorausgewählt.
-          </p>
-        ) : null}
+        <VehicleCountHint count={visibleFahrzeuge.length} state={vehiclesState} />
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">

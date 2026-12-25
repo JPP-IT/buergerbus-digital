@@ -7,6 +7,7 @@ import {
   parseTimeToMinutes,
 } from './timeUtils.ts'
 import {
+  addDays,
   isSameDay,
 } from './dateUtils.ts'
 import { timeOfTimestamp } from './rideTimes.ts'
@@ -49,6 +50,12 @@ function getValidTimes(values: Array<string | null | undefined>) {
 // in between, and from midnight until its end, as in the day view (F15).
 function isPartOfLongerRental(ride: TimeRangeRide, day?: Date): day is Date {
   return ride.type === 'rental' && !!day && !!ride.date && !!ride.dateBis && !isSameDay(ride.date, ride.dateBis)
+}
+
+// The last day a ride takes up. A rental until midnight ends with the day before, not on the day that starts then.
+export function getLastDay(ride: TimeRangeRide & Pick<CalendarRide, 'date'>) {
+  if (ride.type !== 'rental' || !ride.dateBis) return ride.date
+  return isPartOfLongerRental(ride, ride.dateBis) && getTripTimeRange(ride).end === '00:00' ? addDays(ride.dateBis, -1) : ride.dateBis
 }
 
 /**
@@ -173,6 +180,21 @@ export function getRideTimeSummary(ride: TimeRangeRide) {
 
 export function getRideCalendarTitle(ride: CalendarRide) {
   return `${ride.title} • ${formatTripTimeRange(ride)} (${getRideLabel(ride)})`
+}
+
+// There is one, but which one is not known here.
+export const REGISTERED = 'eingetragen'
+
+/**
+ * Who drives, or only whether there is somebody: drivers do not get the name for the rides of others. Empty for a
+ * rental, which needs no driver, for a completed ride without one, which needs none any more, and in the calendar of
+ * the guests, who do not learn whether there is one.
+ */
+export function getRideDriver(ride: Pick<CalendarRide, 'type' | 'status' | 'driverName' | 'hasDriver' | 'vehicleColor'>) {
+  if (ride.vehicleColor) return ''
+  if (ride.driverName) return ride.driverName
+  if (ride.hasDriver) return REGISTERED
+  return ride.type === 'rental' || ride.status === 'completed' ? '' : 'noch keiner'
 }
 
 // Status and type functions
