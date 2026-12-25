@@ -17,7 +17,7 @@ const berlinClock = new Intl.DateTimeFormat('en-GB', {
 /** What the clocks in Berlin show at this instant, as "YYYY-MM-DDTHH:mm". */
 export function wallClockAt(instant: number) {
   const parts = Object.fromEntries(berlinClock.formatToParts(new Date(instant)).map(part => [part.type, part.value]))
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
 }
 
 function clockAsUtc(wallClock: string) {

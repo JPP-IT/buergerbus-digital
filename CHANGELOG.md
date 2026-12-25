@@ -11,7 +11,10 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - Das Backend ändert die Datenbank beim ersten Start, danach passt die alte Version nicht mehr dazu. Zurück auf 1.1.0 geht es mit [eigenen Befehlen](docs/betrieb.md#zurück-auf-110).
 - `SEED_ADMIN_PASSWORD` in `.env` braucht mindestens 8 Zeichen, sonst startet die Anwendung nicht.
 - Beispielwerte aus früheren Vorlagen werden abgelehnt. `./start.sh` sagt, welcher Wert zu ersetzen ist.
-- Wer die Anwendung noch offen hat, lädt die Seite nach dem Update neu.
+- Nach dem Update laden alle die Seite neu und melden sich einmal neu an. Bestehende Passwörter gelten weiter, aber ohne Leerzeichen davor oder dahinter.
+- Ab dem ersten Start löscht die Anwendung täglich Änderungsprotokoll, Rundmails und Mitteilungen, die älter als 180 Tage sind. Die [Fristen](docs/data-retention.md) lassen sich in den Einstellungen ändern.
+- Bitte die G25-Daten aller Konten einmal prüfen. Version 1.1.0 konnte sie bei jedem Speichern des Profils um einen Tag vorverlegen.
+- Wer die Mailvorlage „Account-Einladung“ angepasst hat, fügt dort `{{ExpirationDays}}` ein. Sonst nennt die Einladung nicht, wie lange der Link gilt.
 - Anstelle des Nginx Proxy Managers gibt es jetzt Caddy oder einen eigenen Proxy, siehe [Umstieg](README.md#umstieg-einer-bestehenden-installation).
 
 ### Neu
