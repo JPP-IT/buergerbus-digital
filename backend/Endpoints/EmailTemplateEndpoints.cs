@@ -2,6 +2,7 @@ using BuergerbusAPI.Data;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
@@ -51,19 +52,25 @@ public static class EmailTemplateEndpoints
             return Results.NoContent();
         }).RequireAuthorization("AdminOnly");
 
-        app.MapPost("/api/v1/admin/email/templates/{type}/preview", async (string type, EmailTemplateService templates, CancellationToken ct) =>
+        app.MapPost("/api/v1/admin/email/templates/{type}/preview", async (string type, [FromBody] EmailTemplateDto? draft, AppDbContext db, EmailTemplateService templates, CancellationToken ct) =>
         {
-            try { var rendered = await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct); return Results.Ok(new { rendered.Subject, rendered.Html, rendered.PlainText }); }
+            try
+            {
+                if (await RejectDraftAsync(db, type, draft, ct) is { } error) return Results.BadRequest(error);
+                var rendered = await RenderSampleAsync(templates, type, draft, ct);
+                return Results.Ok(new { rendered.Subject, rendered.Html, rendered.PlainText });
+            }
             catch (InvalidOperationException) { return Results.NotFound(); }
         }).RequireAuthorization("AdminOnly");
 
-        app.MapPost("/api/v1/admin/email/templates/{type}/test-send", async (string type, TestMailRequest request, HttpContext context, EmailTemplateService templates, EmailOutboxService outbox, AuditService audit, CancellationToken ct) =>
+        app.MapPost("/api/v1/admin/email/templates/{type}/test-send", async (string type, TestMailRequest request, HttpContext context, AppDbContext db, EmailTemplateService templates, EmailOutboxService outbox, AuditService audit, CancellationToken ct) =>
         {
             var email = request.Email?.Trim() ?? "";
             if (InputRules.RejectEmail(email) is { } refusal) return Results.BadRequest(refusal);
             try
             {
-                var rendered = await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct);
+                if (await RejectDraftAsync(db, type, request.Template, ct) is { } error) return Results.BadRequest(error);
+                var rendered = await RenderSampleAsync(templates, type, request.Template, ct);
                 var delivery = await outbox.EnqueueAsync($"Test:{type}", email, null, rendered.Subject, rendered.Html, ct: ct);
                 var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (int?)null;
                 await audit.WriteAsync("EMAIL_TEMPLATE_TEST_SENT", "EmailTemplate", "success", userId, delivery.Id.ToString(), metadata: new { TemplateType = type, TestDeliveryId = delivery.Id });
@@ -73,6 +80,18 @@ public static class EmailTemplateEndpoints
         }).RequireAuthorization("AdminOnly");
 
         return app;
+    }
+
+    // The preview and the test mail show what is in the form, so a change can be checked before it goes out in real mails.
+    private static async Task<RenderedEmail> RenderSampleAsync(EmailTemplateService templates, string type, EmailTemplateDto? draft, CancellationToken ct)
+        => draft is null ? await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct) : EmailTemplateService.RenderDraft(type, draft);
+
+    private static async Task<string?> RejectDraftAsync(AppDbContext db, string type, EmailTemplateDto? draft, CancellationToken ct)
+    {
+        var definition = EmailTemplateService.GetDefinition(type);
+        if (draft is null) return null;
+        var stored = await db.EmailTemplates.AsNoTracking().SingleOrDefaultAsync(x => x.TemplateType == type, ct) ?? new EmailTemplate { TemplateType = type };
+        return RejectLength(draft, stored) ?? (Valid(draft, definition, out var error) ? null : error);
     }
 
     private static string? RejectLength(EmailTemplateDto item, EmailTemplate stored)

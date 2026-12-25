@@ -258,6 +258,30 @@ for (const { title, path, opener, submit, list, entry, name, isGone = false } of
   })
 }
 
+// Whoever reads that a saved notice could not be saved writes it a second time.
+test('a list of notices that does not load is not called a notice that could not be saved', { tag: '@F20' }, async ({ page }) => {
+  await open(page, '/admin/benachrichtigungen')
+  await button(page, 'Bearbeiten').click()
+  await page.route(url => url.pathname === '/api/v1/admin/notifications', route => route.fulfill({ status: 503 }))
+  await button(page, 'Änderungen speichern').click()
+  await expect(page.getByText('Mitteilung gespeichert.')).toBeVisible()
+  await expect(page.getByText('Die Mitteilungen konnten nicht geladen werden. Bitte versuche es in ein paar Minuten noch einmal.')).toBeVisible()
+  await expect(page.getByText('nicht gespeichert')).toHaveCount(0)
+})
+
+test('switching a notice on or off tells what failed', { tag: '@F20' }, async ({ page }) => {
+  let isAway = true
+  await open(page, '/admin/benachrichtigungen', route => isAway ? route.fulfill({ status: 503 }) : undefined)
+  await button(page, 'Deaktivieren').click()
+  const failed = page.getByText('Der Status konnte nicht geändert werden. Bitte versuche es in ein paar Minuten noch einmal.')
+  await expect(failed).toBeVisible()
+
+  isAway = false
+  await button(page, 'Deaktivieren').click()
+  await expect(page.getByText('Mitteilung deaktiviert.')).toBeVisible()
+  await expect(failed).toHaveCount(0)
+})
+
 test('a notice that was switched off is not switched on again by editing it', { tag: '@F13' }, async ({ page }) => {
   await open(page, '/admin/benachrichtigungen')
   await expect(button(page, 'Deaktivieren')).toBeVisible()
@@ -346,6 +370,18 @@ test('a new user needs an address that can receive the invitation', { tag: '@F20
   expect(sent.map(request => request.body?.email)).toEqual(['joerg@example.test'])
 })
 
+// Trying again would only bring "this address is taken".
+test('a new user is there although the list does not load', { tag: '@F20' }, async ({ page }) => {
+  await open(page, '/rollenverteilung')
+  await button(page, '+ Benutzer anlegen').click()
+  const dialog = await fillUser(page, 'Fahrer')
+  await page.route(url => url.pathname === '/api/v1/users', route => route.request().method() === 'GET' ? route.fulfill({ status: 503 }) : route.fallback())
+  await dialog.getByLabel('E-Mail').press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Benutzer wurde angelegt. Die Einladung wird per E-Mail verschickt.')).toBeVisible()
+  await expect(page.getByText(/konnten nicht geladen werden/)).toBeVisible()
+})
+
 test('a new admin is asked about once more, and cancelling leads back to the form', { tag: '@F20' }, async ({ page }) => {
   const sent = await open(page, '/rollenverteilung')
   await button(page, '+ Benutzer anlegen').click()
@@ -386,6 +422,24 @@ test('the form of a template says itself what happened', { tag: '@F20' }, async 
   await expect(dialog.getByRole('status')).toHaveText('Die Testmail wurde zur Versandwarteschlange hinzugefügt.')
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   expect(sent.map(request => request.key)).toEqual(['PUT admin/email/templates/UserCreated', 'POST admin/email/templates/UserCreated/test-send'])
+})
+
+// Otherwise a change can only be checked once it goes out in real mails.
+test('the preview and the test mail take what is in the form', { tag: '@F20' }, async ({ page }) => {
+  const sent = await open(page, '/admin/email/templates', (route, key) =>
+    key.endsWith('/preview') ? route.fulfill({ json: { subject: 'Neuer Betreff', html: '<p>Hallo</p>', plainText: 'Hallo' } }) : undefined)
+  await button(page, 'Bearbeiten').click()
+  const dialog = page.getByRole('dialog', { name: 'Einladung bearbeiten' })
+  await dialog.getByLabel('Betreff').fill('Neuer Betreff')
+  await button(dialog, 'Vorschau').click()
+  await button(page.getByRole('dialog', { name: 'Vorschau: Neuer Betreff' }), 'Schließen').click()
+  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+  await button(dialog, 'Testmail senden').click()
+  await expect(dialog.getByRole('status')).toBeVisible()
+  expect(sent.map(request => request.body)).toMatchObject([
+    { subject: 'Neuer Betreff', heading: 'Willkommen' },
+    { email: 'test@example.test', template: { subject: 'Neuer Betreff', heading: 'Willkommen' } },
+  ])
 })
 
 test('a template can be saved while its test mail is on its way', { tag: '@F20' }, async ({ page }) => {

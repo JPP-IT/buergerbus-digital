@@ -114,17 +114,18 @@ export default function EmailTemplatesPage() {
     await finishChange('Standardvorlage aktiviert.')
   }
 
+  // The preview and the test mail take what is in the form, so a change can be checked before it is saved.
   const showPreview = async () => {
     if (!edit) return
     const { signal } = previewRequest.current = new AbortController()
-    const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/preview`, { method: 'POST', signal })
+    const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit), signal })
     if (!response.ok) { setError(await readErrorMessage(response, 'Die Vorschau konnte nicht geladen werden.')); return }
     setPreview(await response.json())
   }
 
   const sendTest = async () => {
     if (!edit || !test) return
-    const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/test-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: test }) })
+    const response = await apiFetch(`/api/v1/admin/email/templates/${edit.templateType}/test-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: test, template: edit }) })
     if (!response.ok) { setError(await readErrorMessage(response, 'Die Testmail konnte nicht verschickt werden.')); return }
     setNotice('Die Testmail wurde zur Versandwarteschlange hinzugefügt.')
     setTest('')
