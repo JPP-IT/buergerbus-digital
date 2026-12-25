@@ -32,18 +32,18 @@ export function mailPageUrl(email: string) {
   return `${mailpitUrl}/view/latest.html?${latestMailTo(email)}`
 }
 
-// The server sends its mails every ten seconds.
-export async function waitForMail(email: string) {
+// The server sends its mails every ten seconds. Whoever has had a mail before names a part of the next one.
+export async function waitForMail(email: string, part = '') {
   let text = ''
   await expect.poll(async () => {
     const response = await fetch(`${mailpitUrl}/view/latest.txt?${latestMailTo(email)}`)
     text = response.ok ? await response.text() : ''
-    return response.status
-  }, { message: `Mail an ${email}`, timeout: 30_000 }).toBe(200)
+    return response.ok && text.includes(part)
+  }, { message: `Mail an ${email} ${part}`.trim(), timeout: 30_000 }).toBe(true)
   return text
 }
 
-async function createAccount(role: 'Disponent' | 'Fahrer', initiativeId: number, name: string): Promise<Account> {
+export async function createAccount(role: 'Disponent' | 'Fahrer' | 'Gast', initiativeId: number, name: string): Promise<Account> {
   const account = { name, email: `${name.toLowerCase().replaceAll(' ', '.')}@example.invalid`, password: 'Synthetic-password-1!' }
   const roles = await asAdmin<Array<{ id: number; name: string }>>('GET', '/api/v1/roles')
   const roleId = roles.find(entry => entry.name === role)?.id
