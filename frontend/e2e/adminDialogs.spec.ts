@@ -407,8 +407,12 @@ test('a new admin is asked about once more, and cancelling leads back to the for
 // These messages were on the page behind the form.
 test('the form of a template says itself what happened', { tag: '@F20' }, async ({ page }) => {
   let status = 400
-  const sent = await open(page, '/admin/email/templates', route =>
-    status === 400 ? route.fulfill({ status, json: 'Der Platzhalter {{Link}} fehlt.' }) : undefined)
+  const { goOn, allowed } = hold()
+  const sent = await open(page, '/admin/email/templates', async route => {
+    if (status === 400) return route.fulfill({ status, json: 'Der Platzhalter {{Link}} fehlt.' })
+    await allowed
+    return route.fulfill({ json: {} })
+  })
   await button(page, 'Bearbeiten').click()
   const dialog = page.getByRole('dialog', { name: 'Einladung bearbeiten' })
   await dialog.getByLabel('Haupttext').fill('Hallo')
@@ -419,6 +423,7 @@ test('the form of a template says itself what happened', { tag: '@F20' }, async 
   status = 200
   await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
   await button(dialog, 'Testmail senden').dblclick()
+  goOn()
   await expect(dialog.getByRole('status')).toHaveText('Die Testmail wurde zur Versandwarteschlange hinzugefügt.')
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   expect(sent.map(request => request.key)).toEqual(['PUT admin/email/templates/UserCreated', 'POST admin/email/templates/UserCreated/test-send'])
