@@ -32,6 +32,7 @@ namespace BuergerbusAPI.Data
         public DbSet<SystemSettings> SystemSettings { get; set; }
         public DbSet<EmailOutbox> EmailOutbox { get; set; }
         public DbSet<EmailTemplate> EmailTemplates { get; set; }
+        public DbSet<WaitingNews> WaitingNews { get; set; }
 
         // Fahrten-System
         public DbSet<Fahrten> Fahrten { get; set; }
@@ -324,7 +325,14 @@ namespace BuergerbusAPI.Data
                 entity.Property(item => item.LastError).HasMaxLength(300);
                 entity.HasIndex(item => new { item.Status, item.NextAttemptUtc });
                 entity.HasIndex(item => item.CreatedAtUtc);
+                entity.HasIndex(item => item.ProcessingStartedAtUtc);
                 entity.HasIndex(item => item.NotificationId);
+            });
+
+            modelBuilder.Entity<WaitingNews>(entity =>
+            {
+                entity.ToTable("WaitingNews");
+                entity.HasOne<Benutzer>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.SetNull);
             });
 
             modelBuilder.Entity<EmailTemplate>(entity =>

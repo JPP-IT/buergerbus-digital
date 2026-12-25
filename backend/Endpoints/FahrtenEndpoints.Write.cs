@@ -16,7 +16,6 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext,
             AuditService audit,
-            TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
             SystemSettingsService settings,
@@ -74,26 +73,7 @@ public static partial class FahrtenEndpoints
                 return refusal;
             }
 
-            // If a driver was assigned during creation, notify them
-            if (ride.FahrerId.HasValue && !IsSavedRideStatus(ride.Status))
-            {
-                try
-                {
-                    var assignedDriver = await db.Fahrer
-                        .Include(f => f.Benutzer)
-                        .FirstOrDefaultAsync(f => f.Id == ride.FahrerId.Value);
-
-                    if (assignedDriver is not null)
-                    {
-                        await tripEmailService.SendTripDriverAssignedEmailAsync(ride, assignedDriver, httpContext.User);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    LogFailedMail(httpContext, exception, ride.Id);
-                }
-            }
-
+            await TellAboutAsync(httpContext, ride, null, alsoIfOver: true);
             return Results.Ok(saved);
         })
         .RequireAuthorization();
@@ -104,7 +84,6 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext,
             AuditService audit,
-            TripEmailNotificationService tripEmailService,
             RideTimeValidationService timeValidation,
             RideConflictService conflictService,
             SystemSettingsService settings,
@@ -151,9 +130,7 @@ public static partial class FahrtenEndpoints
                 return writeValidation;
             }
 
-            // Capture old relevant values to decide whether to send change notifications
-            var old = new { ride.Fahrttyp, ride.Datum, ride.Startzeit, ride.Endzeit, ride.Zielort, ride.FahrzeugId, ride.Status, ride.FahrerId };
-
+            var before = StateOf(ride);
             var (saved, refusal) = await SaveRideAsync(db, httpContext, audit, ride, version, "Updated", async () =>
             {
                 ApplyRideMetadata(ride, request.Fahrt);
@@ -164,40 +141,7 @@ public static partial class FahrtenEndpoints
                 return refusal;
             }
 
-            var changedFields = new List<string>();
-            if (old.Datum != ride.Datum) changedFields.Add($"Datum: {old.Datum:dd.MM.yyyy} → {ride.Datum:dd.MM.yyyy}");
-            // The times have a date too. If only the day changes, they are still the same for the driver.
-            if (old.Startzeit - old.Datum.Date != ride.Startzeit - ride.Datum.Date) changedFields.Add($"Startzeit: {old.Startzeit:HH\\:mm} → {ride.Startzeit:HH\\:mm}");
-            if (old.Endzeit - old.Datum.Date != ride.Endzeit - ride.Datum.Date) changedFields.Add("Endzeit wurde geändert");
-            if (!string.Equals(old.Zielort, ride.Zielort, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Ziel wurde geändert");
-            if (!string.Equals(old.Fahrttyp, ride.Fahrttyp, StringComparison.OrdinalIgnoreCase)) changedFields.Add("Fahrtart wurde geändert");
-            if (old.FahrzeugId != ride.FahrzeugId) changedFields.Add("Fahrzeug wurde geändert");
-            if (!string.Equals(old.Status, ride.Status, StringComparison.OrdinalIgnoreCase)) changedFields.Add($"Status: {old.Status ?? "nicht angegeben"} → {ride.Status ?? "nicht angegeben"}");
-
-            try
-            {
-                // Drivers do not see drafts, so a ride that was one is new to them.
-                var isNewToDriver = old.FahrerId != ride.FahrerId || IsSavedRideStatus(old.Status);
-                if (ride.FahrerId.HasValue && (isNewToDriver || changedFields.Count > 0) && !IsSavedRideStatus(ride.Status))
-                {
-                    // A driver who is blocked or has moved to another initiative stays in the ride, but gets no more data of it.
-                    var driver = await db.Fahrer.Include(f => f.Benutzer)
-                        .FirstOrDefaultAsync(f => f.Id == ride.FahrerId.Value && f.Aktiv && f.Benutzer!.InitiativeId == ride.InitiativeId);
-                    if (driver is not null && isNewToDriver)
-                    {
-                        await tripEmailService.SendTripDriverAssignedEmailAsync(ride, driver, httpContext.User);
-                    }
-                    else if (driver is not null)
-                    {
-                        await tripEmailService.SendTripUpdatedEmailAsync(ride, driver, string.Join("\n", changedFields));
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                LogFailedMail(httpContext, exception, ride.Id);
-            }
-
+            await TellAboutAsync(httpContext, ride, before, alsoIfOver: true);
             return Results.Ok(saved);
         })
         .RequireAuthorization();
@@ -229,13 +173,16 @@ public static partial class FahrtenEndpoints
                 return access;
             }
 
+            var before = StateOf(ride);
             AddRideEntry(audit, "Deleted", AuthUtils.GetUserId(httpContext.User), ride, FactsOf(ride));
-            await FollowRentalAsync(db, ride, isDeleted: true);
+            var rentalRequest = await FollowRentalAsync(db, ride, isDeleted: true);
             db.Fahrten.Remove(ride);
             await db.SaveChangesAsync();
             await RemoveSeriesWithoutRidesAsync(db, ride.SerieId);
             await db.Database.CommitTransactionAsync();
 
+            await TellAboutAsync(httpContext, [new StoredChange(id, before, null)]);
+            await TellGuestAsync(httpContext, rentalRequest);
             return Results.Ok("Fahrt wurde gelöscht.");
         })
         .RequireAuthorization();
@@ -282,11 +229,11 @@ public static partial class FahrtenEndpoints
         return IsThemeRide(ride.Fahrttyp) ? "Themenfahrt" : "Offen";
     }
 
-    // The ride is stored, so a mail that fails does not fail the request. Only the id of the ride, no names or addresses.
-    private static void LogFailedMail(HttpContext httpContext, Exception exception, int rideId)
+    // The ride is stored, so a mail that fails does not fail the request. Only an id, no names or addresses.
+    private static void LogFailedMail(HttpContext httpContext, Exception exception, string concerned)
         => httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
             .CreateLogger(nameof(FahrtenEndpoints))
-            .LogError(exception, "Fahrt {RideId}: Die Mail an den Fahrer konnte nicht vorbereitet werden.", rideId);
+            .LogError(exception, "{Concerned}: Eine Mail dazu konnte nicht vorbereitet werden.", concerned);
 
     private static void ApplyRideMetadata(Fahrten ride, FahrtMetaDto meta)
     {

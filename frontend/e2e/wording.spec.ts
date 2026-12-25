@@ -47,7 +47,7 @@ test('mails and groups are counted in the singular', { tag: '@F20' }, async ({ p
     '/api/v1/admin/email/dashboard': { pending: 0, processing: 0, sentToday: 1, failed: 1, activeAutomaticEmails: 2 },
     '/api/v1/admin/email/outbox': { items: [sent], page: 1, pageSize: 25, totalCount: 1 },
   })
-  await expect(page.getByText('1 E-Mail konnte nicht zugestellt werden.')).toBeVisible()
+  await expect(page.getByText('Bei 1 E-Mail ist der Versand gescheitert oder unklar.')).toBeVisible()
   await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
   await expect(page.getByText('1 Vorlage', { exact: true })).toBeVisible()
   await expect(page.getByText(/\b1 (E-Mails|Mails|Einträge|Vorlagen)/)).toHaveCount(0)

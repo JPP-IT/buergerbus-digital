@@ -24,7 +24,7 @@ public sealed class StoredTimesApiTests(SeededApiFixture api) : IClassFixture<Se
     private static readonly string[] OnTheClockInBerlin =
     [
         "Abwesenheit.Bis", "Abwesenheit.Von",
-        "Benutzer.LetzteG25", "Benutzer.NaechsteG25",
+        "Benutzer.LetzteG25", "Benutzer.NaechsteG25", "Benutzer.TagesuebersichtErledigtBis",
         "FahrtSerie.Beginn", "FahrtSerie.Ende",
         "Fahrten.Datum", "Fahrten.DatumBis", "Fahrten.Endzeit", "Fahrten.Startzeit",
         "Fahrzeug.Betriebsaufnahme",

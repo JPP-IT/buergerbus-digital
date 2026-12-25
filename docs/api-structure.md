@@ -7,7 +7,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Bereich | Kanonische Route(n) | Backend-Datei | Zugriff |
 | --- | --- | --- | --- |
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
-| Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
+| Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/me/mail-settings`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
 | Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
@@ -103,7 +103,7 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 
 - `regel`: `Taeglich`, `Woechentlich` oder `Monatlich`, `intervall` 1 bis 99, Ende entweder mit `ende` (Datum, einschließlich) oder `anzahl`. Eine Serie hat 2 bis 366 Termine und beginnt am Datum der Fahrt. Wöchentlich mit `wochentage` (ISO, Montag = 1); ohne sie am Wochentag des Datums. Monatlich am selben Tag, in kürzeren Monaten am letzten Tag. Vermietungen können keine Serie sein.
 - Die Uhrzeiten bleiben über die Zeitumstellung gleich. Fällt ein Termin in die übersprungene Stunde, lehnt der Server die Serie mit dem Datum des Termins ab.
-- Ein Stammgast wird für die ganze Serie nur einmal angelegt. Die Mail an den Fahrer geht bei Serien nicht.
+- Ein Stammgast wird für die ganze Serie nur einmal angelegt. Zu einer Serie gibt es je Person und Ereignis nur eine Meldung, die alle Termine zusammenfasst, siehe [E-Mails zu Fahrten](#e-mails-zu-fahrten).
 - Wird ein Termin über `PUT /api/v1/rides/{id}` oder die Fahrzeugzuweisung geändert, merkt sich der Server das (`serieEinzelnGeaendert`). Haken, der Fahrer und das Eintragen als Fahrer zählen nicht.
 - `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
 - `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
@@ -231,9 +231,10 @@ Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
 - Der Beginn liegt in der Zukunft und höchstens zwei Jahre voraus. Je Konto sind höchstens zehn Anfragen offen, dieselbe nur einmal.
 - **Annehmen:** Vermietung und Entscheidung werden zusammen gespeichert oder gar nicht. Es gelten die Prüfungen einer Fahrt, also auch der Hinweis auf Überschneidungen mit `409` und `?confirmOverlaps=true`. Mit `fahrzeugId`, `von` und `bis` ändert die Disposition Fahrzeug und Zeitraum, ohne sie gilt, was der Gast angefragt hat. Geprüft wird der geänderte Zeitraum. Er steht danach an der Anfrage, und die Mail an den Gast nennt auch den angefragten. Mieter wird der Titel, Zweck, Personenzahl und Kontakt stehen in den Bemerkungen.
 - Entschieden wird einmal. Kommt eine zweite Entscheidung, antwortet der Server mit `409`.
-- **Spätere Änderungen im Kalender:** Die angenommene Anfrage übernimmt Zeitraum und Fahrzeug der Vermietung, sobald die Disposition sie im Kalender ändert. Gast und Disposition sehen also den neuen Stand. Wird die Vermietung vor ihrem Ende gelöscht, zum Entwurf oder zu einer anderen Fahrt, ist der Status `Entfallen`, und die Anfrage behält, was zuletzt geplant war. Aus einem Entwurf lässt sie sich wieder einplanen, dann ist die Anfrage wieder `Angenommen`. Eine Vermietung, die schon vorbei ist, darf aus dem Kalender gelöscht werden, die Anfrage bleibt `Angenommen`. Der Gast bekommt zu späteren Änderungen keine Mail, die Disposition gibt selbst Bescheid.
+- **Spätere Änderungen im Kalender:** Die angenommene Anfrage übernimmt Zeitraum und Fahrzeug der Vermietung, sobald die Disposition sie im Kalender ändert. Gast und Disposition sehen also den neuen Stand. Wird die Vermietung vor ihrem Ende gelöscht, zum Entwurf oder zu einer anderen Fahrt, ist der Status `Entfallen`, und die Anfrage behält, was zuletzt geplant war. Aus einem Entwurf lässt sie sich wieder einplanen, dann ist die Anfrage wieder `Angenommen`. Eine Vermietung, die schon vorbei ist, darf aus dem Kalender gelöscht werden, die Anfrage bleibt `Angenommen`. Zu einem neuen Zeitraum oder Fahrzeug bekommt der Gast keine Mail, die Disposition gibt selbst Bescheid.
 - Wird die Vermietung gelöscht, ist `fahrtId` leer. Wird das Fahrzeug gelöscht, bleibt die Anfrage ohne Fahrzeug stehen.
-- **E-Mails:** Über eine neue Anfrage bekommen alle aktiven Disponenten der Initiative eine Mail, ohne Zweck und Kontaktdaten. Gibt es keine, geht sie an die Admins. Der Gast bekommt eine Mail zur Entscheidung, mit `antwort`, wenn eine angegeben ist. Die Vorlagen heißen `RentalRequestReceived`, `RentalRequestAccepted` und `RentalRequestRejected`.
+- **E-Mails:** Über eine neue Anfrage bekommen alle aktiven Disponenten der Initiative eine Mail, ohne Zweck und Kontaktdaten. Gibt es keine Disponenten, geht sie an die Admins. Beginnt die Vermietung nicht bald, kommt sie mit der [Sammelmail](#sammelmail). Der Gast bekommt eine Mail zur Entscheidung, mit `antwort`, wenn eine angegeben ist. Die Vorlagen heißen `RentalRequestReceived`, `RentalRequestAccepted` und `RentalRequestRejected`.
+- **Vermietung entfällt:** Wechselt der Status von `Angenommen` zu `Entfallen`, bekommt der Gast die Mail `RentalRequestCancelled` mit Fahrzeug und Zeitraum. Wird die Vermietung danach wieder eingeplant, bekommt er noch einmal `RentalRequestAccepted`, mit einem Hinweis darauf. Ist die Vermietung schon vorbei, kommt keine Mail, ebenso bei Vermietungen ohne Anfrage. Gesperrte Konten und Konten, die die Initiative gewechselt haben, bekommen keine. Beide Mails gehen nach dem Speichern hinaus, ein Fehler dabei steht nur im Log.
 - Im Änderungsprotokoll stehen nur Nummern und der Zeitraum, keine Namen, kein Zweck und keine Kontaktdaten.
 
 Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er eine Anfrage bisher nicht.
@@ -298,6 +299,120 @@ Fahrer und Disposition tragen ein, an welchen Wochentagen und zu welchen Zeiten 
 - **Keine Sperre:** Dienstzeiten sind eine Angabe für die Planung. Fahrer können sich auch außerhalb davon in Fahrten eintragen und eingetragen werden. Einen Hinweis gibt es dabei nicht.
 - **Überschneidung:** Zwei Dienstzeiten eines Fahrers am selben Wochentag überschneiden sich nicht. Sonst antwortet der Server mit `409`, nennt die eingetragene Zeit und trägt keinen der Tage ein.
 - Im Änderungsprotokoll stehen unter `DriverDutyTime` die Nummer des Fahrers, die Wochentage und die Uhrzeiten.
+
+## E-Mails zu Fahrten
+
+Jede gespeicherte Änderung einer Fahrt wird mit dem Stand davor verglichen (F12, `RideEvents`). Deshalb gelten dieselben Regeln, egal ob eine Fahrt einzeln, über die Serie, über einen Fahrgast oder durch das Löschen eines Fahrzeugs oder Kontos geändert wird.
+
+| Ereignis | Vorlage | Wann | Wer |
+| --- | --- | --- | --- |
+| Fahrerzuweisung | `TripDriverAssigned` | neuer Fahrer, oder die Fahrt ist kein Entwurf mehr | der Fahrer |
+| Selbstanmeldung | `TripSelfRegistered` | der Fahrer trägt sich selbst ein | der Fahrer |
+| Fahrt geändert | `TripUpdated` | Datum, Zeiten, Ziel, Fahrtart, Fahrzeug oder Status; war und bleibt die Fahrt vorbei oder abgeschlossen, nur, wenn sie einzeln im Formular geändert wird | der Fahrer |
+| Kurzfristige Änderung | `TripChangedShortNotice` | ab 48 Stunden vor der Abfahrt anstelle von „Fahrt geändert“, dann auch bei Fahrgästen, Bemerkungen, Titel und Tour | der Fahrer |
+| Fahrt abgesagt | `TripCancelled` | die Fahrt wird gelöscht oder wieder zum Entwurf | der bisherige Fahrer |
+| Fahrer ausgetragen | `TripDriverRemoved` | die Disposition trägt ihn aus oder jemand anderen ein | der bisherige Fahrer |
+| Fahrt wieder offen | `TripReopened` | eine geplante Fahrt hat keinen Fahrer mehr: ausgetragen, selbst abgemeldet oder Konto gelöscht; auch wenn Konto oder Fahrerprofil eines eingetragenen Fahrers gesperrt wird oder er die Rolle Fahrer verliert | die Disposition der Initiative |
+
+- Zur Disposition gehören alle aktiven Disponenten der Initiative. Gibt es keine, geht die Mail an die Admins, wie bei Mietanfragen.
+- Wer eine Fahrt selbst absagt, abgibt oder wieder öffnet, bekommt darüber keine Mail. Wer ein Konto sperrt oder löscht oder die Rolle Fahrer entzieht, bekommt sie dagegen wie alle anderen, denn dabei ist nicht zu sehen, welche Fahrten betroffen sind. Für vergangene, abgeschlossene und stornierte Fahrten gibt es weder „abgesagt“ noch „ausgetragen“ noch „wieder offen“, und eine Vermietung sucht nie einen Fahrer.
+- Ein Fahrer bekommt nur Mails, solange Konto und Fahrerprofil aktiv sind und er zur Initiative der Fahrt gehört. Eine Ausnahme steht unter [Sammelmail](#sammelmail).
+- Betrifft eine Änderung mehrere Fahrten, bekommt jede Person je Ereignis eine Meldung. Nur wenn sich Uhrzeit, Ziel oder Änderung unterscheiden, sind es mehrere.
+- Dringende Meldungen gehen sofort und einzeln hinaus, alle anderen mit der [Sammelmail](#sammelmail).
+- Von Fahrgästen steht nur in der Mail, wie viele es betrifft und welche Angaben sich geändert haben, nie Namen, Nummern, Abholorte oder Hinweise. Das Ziel der Fahrt kann die Adresse eines Fahrgasts sein. Es steht deshalb nur dort, wo es schon immer stand: in den Mails an den eingetragenen Fahrer zu Zuweisung und Änderung.
+- Die Meldungen entstehen nach dem Speichern. Scheitert eine, bleibt die Änderung bestehen, die anderen gehen hinaus, und im Log steht die Nummer der Fahrt. Bricht der Server genau zwischen dem Speichern und dem Vormerken ab, geht die Meldung verloren.
+- Keine Mail gibt es beim Abhaken von Fahrgästen, beim Löschen von Fahrgastdaten und beim Löschen einer Initiative.
+
+Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelten nur für diese beiden Mails und gehen der Auswahl im Profil vor.
+
+### Sammelmail
+
+Was nicht dringend ist, wartet bis zu einer Stunde und kommt dann zusammen in einer Mail (F12, `MailBundleService`). Das gilt für alle Mails zu Fahrten und für neue Mietanfragen. Einladungen, neue Passwörter, Testmails, Rundmails und Mails an Gäste werden nie gebündelt.
+
+- Jedes Ereignis wird zuerst vorgemerkt, je Person und Fahrt eine Zeile in `WaitingNews`. Die Stunde zählt ab der ältesten Vormerkung einer Person, es kommt also höchstens eine Sammelmail je Stunde. Nur was jemand von einer anderen Person übernimmt, kommt gleich.
+- Der Text entsteht erst beim Versand, aus dem Stand, den Fahrt oder Mietanfrage dann haben. Mehrere Änderungen einer Fahrt werden zu einer. Eine Änderung, die inzwischen zurückgenommen ist, entfällt. Wird eine neue oder geänderte Fahrt gelöscht, kommt nur die Absage. Wer eingetragen und wieder ausgetragen wird, erfährt das trotzdem. Wer ausgetragen und wieder eingetragen wird, bekommt die Fahrt als neue; hat sie jetzt eine andere Zeit, kommt auch, dass die alte nicht mehr gilt. Eine Fahrt, die wieder einen Fahrer hat, und eine beantwortete Mietanfrage stehen nicht mehr darin.
+- Bleibt nur eine Meldung übrig, kommt sie als gewohnte Mail mit eigenem Betreff. Mehrere kommen mit der Vorlage `NewsBundle`. Überschrift und Haupttext jeder Meldung stammen aus ihrer eigenen Vorlage; Anrede, Schluss und Signatur stehen nur einmal da. Nennt eine eigene Vorlage den Termin oder die Änderung nur in Betreff, Einleitung oder Schluss, kommt auch dieser Teil mit.
+- Eine dringende Meldung nimmt mit, was zu derselben Fahrt noch wartet. Der Rest wartet weiter. Beim Versand wird noch einmal geprüft, ob eine Meldung inzwischen dringend ist. Dann bekommt sie eine eigene Mail. Wurde eine der Fahrten in den letzten 30 Sekunden geändert, wartet die Sammelmail so lange, damit die Vormerkung dazu nicht erst danach kommt.
+- Auch Empfänger, Schalter und Auswahl im Profil werden beim Versand noch einmal geprüft. Wer inzwischen gesperrt ist, bekommt nichts. Wer nicht mehr fährt oder die Initiative gewechselt hat, erfährt nur noch von Fahrten, die nicht mehr seine sind, mit Datum und Uhrzeit.
+- Ist von den benachrichtigten Personen der Disposition niemand mehr zuständig, geht die Vormerkung an die jetzige Disposition oder die Admins. `ToldTo` nennt dafür die Nummern der benachrichtigten Konten.
+- Die Mail anlegen und die Vormerkungen löschen ist ein Schritt in der Datenbank. Scheitert er, bleibt alles vorgemerkt, und der Versand versucht es nach einer Minute wieder. Im Log steht dann die Nummer des Kontos. So geht auch bei einem Neustart nichts verloren und nichts doppelt hinaus.
+
+### Dringende E-Mails
+
+Dringende Mails gehen vor allen anderen hinaus (F12, `MailUrgency`), auch während eine Rundmail läuft. Sonst entscheidet das Alter.
+
+| Dringend | Mails |
+| --- | --- |
+| immer | Einladung, neues Passwort, Testmails, kurzfristige Änderung einer Fahrt und jede Mail an den Gast zu seiner Mietanfrage |
+| wenn die Fahrt oder Vermietung in höchstens 48 Stunden beginnt | alle übrigen Mails zu Fahrten und die Mail über eine neue Mietanfrage |
+| nie | Rundmails und die Tagesübersicht |
+
+- Es gilt dieselbe Frist wie bei „Kurzfristige Änderung“ (`RideEvents.ShortNotice`). Betrifft eine Mail mehrere Fahrten, genügt eine, die so bald beginnt.
+- Festgelegt wird das, wenn die Mail entsteht, und in `EmailOutbox.IsUrgent` gespeichert. Mails, die beim Update schon warten, gelten als nicht dringend und gehen wie bisher hinaus.
+- Warten auf dieselbe Person noch ältere Mails zu Fahrten oder Mietanfragen, gehen sie vor der dringenden hinaus. Sonst käme die überholte Nachricht zuletzt an. Ausnahme: Ist der Versand einer älteren Mail gerade gescheitert, wartet sie auf ihren nächsten Versuch und kann nach der dringenden ankommen.
+- Der Versand sieht alle 10 Sekunden nach neuen Mails, und jeder Server nimmt immer eine nach der anderen. Das Minutenlimit gilt auch für dringende Mails: Ist es ausgeschöpft, warten sie in der Regel höchstens gut eine Minute, siehe [Zuverlässiger Versand](#zuverlässiger-versand).
+
+### Zuverlässiger Versand
+
+Alle Mails stehen in `EmailOutbox`, und ihr Status entscheidet, wer sie versenden darf (F12, `EmailBackgroundWorker`). So geht keine von selbst zweimal hinaus.
+
+| Status | Anzeige | Bedeutung |
+| --- | --- | --- |
+| `Pending` | Wartend | wartet auf den ersten oder den nächsten Versuch; nur solche Mails nimmt der Versand |
+| `Processing` | In Verarbeitung | ein Server versendet sie gerade, kein anderer nimmt sie |
+| `Sent` | Gesendet | der Mailserver hat sie angenommen |
+| `Failed` | Fehler | gescheitert oder unklar, der Grund steht darunter; von selbst geht sie nicht mehr hinaus |
+
+- **Minutenlimit:** In einer Minute beginnt der Versand von höchstens so vielen Mails, wie `maxEmailsPerMinute` erlaubt (zuerst 100). Auch gescheiterte Versuche zählen, je Mail der letzte. Gezählt wird in der Datenbank, also auch über einen Neustart hinweg und für mehrere Server zusammen.
+- **Noch ein Versuch:** Den gibt es nur, wenn die Mail sicher nicht angekommen ist, zum Beispiel weil der Mailserver nicht erreichbar war, keine Verschlüsselung anbietet oder die Anmeldung oder die Mail abgelehnt hat. Die Pausen dauern 1, 5, 30 und 120 Minuten. Nach `maxEmailAttempts` Versuchen (1 bis 5, zuerst 5) steht die Mail auf `Failed`.
+- **Antwort fehlt:** Hat die Übergabe begonnen und der Mailserver antwortet nicht mehr, weiß niemand, ob die Mail angekommen ist. Sie steht dann sofort auf `Failed`, mit dem Grund „Unklar, ob die E-Mail angekommen ist“. Von selbst wird sie nicht wiederholt, sonst käme sie womöglich doppelt an.
+- **Erneut senden:** Darüber entscheidet die Administration unter „E-Mail“. Klicken zwei Personen gleichzeitig, zählt nur der erste Klick. Eine Einladung geht nur unter „Rollenverteilung“ noch einmal hinaus, mit neuem Link.
+- **Neustart:** Wird die Anwendung beendet, solange sie sich noch mit dem Mailserver verbindet oder anmeldet, bricht sie ab. Die Mail wartet weiter und verliert keinen Versuch. Ist sie schon weiter, bringt sie den Versand noch zu Ende, wenn ihr die Zeit bleibt. Docker lässt ihr ohne eigene Einstellung 10 Sekunden; reicht das nicht, ist es wie bei einem Absturz.
+- **Absturz:** Die Mail, die gerade versendet wurde, bleibt auf `Processing`. Läuft der Versand wieder, setzt er sie frühestens 5 Minuten nach ihrem Beginn auf `Failed`, ebenfalls mit „Unklar“. Das trifft je Absturz höchstens eine Mail pro Server, alle anderen warten weiter.
+- **Datenbank nicht erreichbar:** Das Ergebnis eines Versands zu speichern versucht der Server bis zu 20-mal, mit 10 Sekunden Pause. Gelingt es nie, gilt die Mail als unklar.
+- **Dauer:** Ein Versuch dauert höchstens eine Minute (`SmtpEmailService.MaxDuration`). So lange kann eine dringende Mail warten, wenn der Mailserver bei der Mail davor nicht antwortet.
+
+### Tagesübersicht
+
+Wer sie im Profil einschaltet, bekommt einmal am Tag eine Mail mit dem, was ansteht (F12, `DailyOverviewService`, Vorlage `DailyOverview`). Bei allen Konten ist sie zuerst aus.
+
+| Rolle | Inhalt |
+| --- | --- |
+| Fahrer | die eigenen Fahrten mit Uhrzeit, Fahrzeug und Zahl der Fahrgäste |
+| Disponent | alle Fahrten und Vermietungen der Initiative, dazu wo ein Fahrer fehlt und wie viele Mietanfragen auf eine Antwort warten |
+| Admin | je Initiative nur Zahlen: Fahrten, Fahrten ohne Fahrer, offene Mietanfragen |
+
+- Kommt sie vor 12 Uhr, geht es um denselben Tag, ab 12 Uhr um den nächsten. Wer mehrere Rollen hat, bekommt alles in einer Mail. Gäste bekommen keine.
+- Steht nichts an, kommt keine Mail. Entwürfe, stornierte und abgeschlossene Fahrten und was schon vorbei ist, zählen nicht. Eine Fahrt über Mitternacht steht nur an dem Tag, an dem sie beginnt, eine Vermietung an jedem Tag, den sie dauert. Offene Mietanfragen stehen jeden Tag darin, bis sie beantwortet sind. Ein Fahrer fehlt auch dann, wenn der eingetragene gesperrt ist oder die Initiative gewechselt hat.
+- Von Fahrgästen steht nur die Zahl darin, keine Namen, Nummern, Orte oder Hinweise. Auch das Ziel fehlt, weil es die Adresse eines Fahrgasts sein kann.
+- Die Uhrzeit gilt in Deutschland, auch bei der Zeitumstellung kommt genau eine Mail. Läuft der Server zu dieser Zeit nicht, kommt sie bis zu vier Stunden später, danach erst wieder am nächsten Tag.
+- Eine neue Uhrzeit gilt sofort: Liegt sie heute noch vor einem, kommt an diesem Tag eine Mail, auch wenn zur alten Uhrzeit schon eine kam. Ist sie heute schon vorbei, geht es morgen los.
+- Die Mail anlegen und in `Benutzer.TagesuebersichtErledigtBis` festhalten ist ein Schritt in der Datenbank. Scheitert er, folgt der nächste Versuch nach einer Minute, und im Log steht die Nummer des Kontos.
+- Sie gilt nicht als dringend. Läuft gerade eine Rundmail oder ist das Minutenlimit erreicht, kommt sie etwas später.
+
+### Auswahl im Profil
+
+`GET`/`PUT /api/v1/users/me/mail-settings` lesen und ändern, welche dieser E-Mails das eigene Konto bekommt (F12, `MailSelection`). Das geht nur für das eigene Konto, auch Admins ändern keine fremde Auswahl.
+
+| `art` | Vorlagen | Wer sie wählen kann |
+| --- | --- | --- |
+| `NeueFahrten` | `TripDriverAssigned` | Fahrer |
+| `EigeneAnmeldungen` | `TripSelfRegistered` | Fahrer |
+| `Aenderungen` | `TripUpdated` | Fahrer |
+| `KurzfristigeAenderungen` | `TripChangedShortNotice` | Fahrer |
+| `Absagen` | `TripCancelled`, `TripDriverRemoved` | Fahrer |
+| `FahrerGesucht` | `TripReopened` | Disponent, Admin |
+| `Mietanfragen` | `RentalRequestReceived` | Disponent, Admin |
+
+- Geprüft wird die Auswahl beim Ereignis (`TripEmailNotificationService`) und noch einmal, wenn die Mail entsteht (`MailBundleService`). Eine abgewählte Mail kommt gar nicht erst in die Warteschlange und steht auch nicht im Mailverlauf. Was dort schon wartet, geht noch hinaus.
+- Die Auswahl gilt je Person. Wer in der Disposition eine Mail abwählt, bleibt zuständig: Haben alle sie abgewählt, geht sie an niemanden, auch nicht an die Admins.
+- Ändern andere die Fahrt ab 48 Stunden vor der Abfahrt, zählt das als `KurzfristigeAenderungen`. Wer nur diese abwählt, bekommt dann auch bei einer neuen Uhrzeit keine Mail mehr. Ändert der Fahrer seine Fahrt selbst oder wird eine vergangene Fahrt korrigiert, zählt das als `Aenderungen`. Absage und Austragen gehören immer zu `Absagen`, auch kurzfristig.
+- Einladung, neues Passwort, Rundmails und alle Mails zur eigenen Mietanfrage kommen immer. Gäste haben kein Profil und deshalb nichts zu wählen.
+- `PUT` nennt nur, was sich ändert, zum Beispiel `{ "arten": { "Absagen": false } }`. Alles andere bleibt, auch wenn ein zweiter Tab gleichzeitig speichert. Ein unbekannter Name ergibt `400`, und nichts wird geändert.
+- Die Tagesübersicht steht daneben: `{ "tagesuebersicht": { "um": "07:00" } }` schaltet sie ein, `"um": null` aus. Fehlt `um` oder ist es keine Uhrzeit, ergibt das `400`, ebenso das Einschalten durch einen Gast. Für Gäste fehlt `tagesuebersicht` in der Antwort.
+- Gespeichert ist in `Benutzer.AbgewaehlteMails` nur, was jemand abgewählt hat. Bestehende und neue Konten bekommen also zuerst alles, ebenso Arten, die später dazukommen.
+- Was in den Einstellungen für alle ausgeschaltet ist, steht nicht zur Wahl. Verliert ein Konto eine Rolle, bleibt die Auswahl gespeichert und gilt wieder, sobald es die Rolle zurückbekommt.
+- Eine Änderung steht im Änderungsprotokoll beim Konto als „E-Mail-Auswahl“ oder „Tagesübersicht“, ohne zu nennen, was gewählt wurde.
 
 ## Sperrzeiten
 

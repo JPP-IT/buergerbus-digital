@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AbsenceSection } from '../features/absences/components/AbsenceSection'
 import { DutyTimeSection } from '../features/dutyTimes/components/DutyTimeSection'
+import { MailSelection } from '../features/profile/components/MailSelection'
 import { PasswordChangeForm } from '../features/profile/components/PasswordChangeForm'
 import { ProfileActions } from '../features/profile/components/ProfileActions'
 import { ProfileHeader } from '../features/profile/components/ProfileHeader'
@@ -303,6 +304,7 @@ function ProfilePage() {
             onSaveProfile={handleSaveProfile}
           />
           <ThemeSettings />
+          {currentUser ? <MailSelection key={currentUser.id} /> : null}
         </section>
       </div>
     </main>

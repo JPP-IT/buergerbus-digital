@@ -64,7 +64,7 @@ public static class EmailTemplateEndpoints
             try
             {
                 var rendered = await templates.RenderAsync(type, EmailTemplateService.SampleContext(type), ct);
-                var delivery = await outbox.EnqueueAsync($"Test:{type}", email, null, rendered.Subject, rendered.Html, ct: ct);
+                var delivery = await outbox.EnqueueAsync($"Test:{type}", email, null, rendered.Subject, rendered.Html, isUrgent: true, ct: ct);
                 var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (int?)null;
                 await audit.WriteAsync("EMAIL_TEMPLATE_TEST_SENT", "EmailTemplate", "success", userId, delivery.Id.ToString(), metadata: new { TemplateType = type, TestDeliveryId = delivery.Id });
                 return Results.Ok(new { delivery.Id });
@@ -88,9 +88,11 @@ public static class EmailTemplateEndpoints
     {
         error = string.Empty;
         if (new[] { item.Subject, item.Heading, item.Intro, item.Body, item.Signature, item.Footer }.Any(string.IsNullOrWhiteSpace)) { error = "Pflichtfelder dürfen nicht leer sein."; return false; }
-        var placeholders = Regex.Matches(string.Join(" ", item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer), @"\{\{\s*([^} ]+)\s*\}\}").Select(match => match.Groups[1].Value).ToHashSet();
+        var placeholders = EmailTemplateService.PlaceholdersIn(item.Subject, item.Heading, item.Intro, item.Body, item.Closing, item.Signature, item.Footer);
         if (placeholders.Any(name => !definition.AllowedPlaceholders.Contains(name))) { error = "Unbekannter Platzhalter."; return false; }
         if (definition.RequiredPlaceholders.Any(name => !placeholders.Contains(name))) { error = $"Erforderlicher Platzhalter fehlt: {string.Join(", ", definition.RequiredPlaceholders.Where(name => !placeholders.Contains(name)).Select(name => $"{{{{{name}}}}}"))}."; return false; }
+        // These are long. Anywhere else they would be cut off or missing.
+        if (definition.Type is EmailTemplateService.NewsBundle or EmailTemplateService.DailyOverview && definition.RequiredPlaceholders[0] is var name && !EmailTemplateService.PlaceholdersIn(item.Body).Contains(name)) { error = $"{{{{{name}}}}} muss im Haupttext stehen."; return false; }
         return true;
     }
 

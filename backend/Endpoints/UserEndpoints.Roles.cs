@@ -201,6 +201,7 @@ public static partial class UserEndpoints
             }
 
             // Wenn die Rolle "Fahrer" entfernt wurde, Fahrer-Datensatz deaktivieren
+            var stopsDriving = !hasFahrerRole && user.Fahrer?.Aktiv == true;
             if (!hasFahrerRole && user.Fahrer != null)
             {
                 user.Fahrer.Aktiv = false;
@@ -239,6 +240,11 @@ public static partial class UserEndpoints
                     refreshSessions.WriteCookie(httpContext.Response, renewed.Token, renewed.Session.ExpiresAtUtc);
                     refreshedToken = jwtService.CreateToken(user, renewed.Session);
                 }
+            }
+
+            if (stopsDriving)
+            {
+                await FahrtenEndpoints.TellDriverIsBlockedAsync(httpContext, user.Fahrer!.Id);
             }
 
             return Results.Ok(new UserRolesDto(
