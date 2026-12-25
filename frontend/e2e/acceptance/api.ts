@@ -90,3 +90,7 @@ export async function createInitiative(seats: number): Promise<Initiative> {
 export async function createRegularPassenger(initiativeId: number, passenger: Record<string, string>) {
   await asAdmin('POST', '/api/v1/passengers', { ...passenger, aktiv: true, initiativeId })
 }
+
+export async function createTargetAddress(initiativeId: number, address: Record<string, string>) {
+  await asAdmin('POST', '/api/v1/target-addresses', { ...address, initiativeId })
+}

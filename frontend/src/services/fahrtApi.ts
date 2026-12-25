@@ -29,7 +29,7 @@ export class RideOverlapError extends Error {
   }
 }
 
-// The ride has been changed since it was loaded (F13), so nothing was saved.
+// The ride, or another entry that is edited in a form, has been changed since it was loaded (F13), so nothing was saved.
 export class RideChangedError extends Error {
   // The last change came from the own account, for example because its answer got lost on the way.
   byYourself: boolean

@@ -182,7 +182,7 @@ Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle
 
 ## Mehrere Personen gleichzeitig (F13)
 
-Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, den er gesehen hat. Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben, sondern abgelehnt.
+**Fahrten.** Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, den er gesehen hat. Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben, sondern abgelehnt.
 
 - `version` steht in jeder Antwort mit einer Fahrt und geht unverändert als `?version=…` zurück. Der Inhalt ist nur für den Server bestimmt. Das gilt für alle Aufrufe, die eine bestehende Fahrt ändern: speichern, löschen, Serie, Fahrgäste, Haken, Fahrer- und Fahrzeugzuweisung, übernehmen und abgeben.
 - Der Server sperrt die Fahrt, vergleicht dann den Stand und speichert in derselben Transaktion. Von zwei gleichzeitigen Änderungen gelingt deshalb genau eine.
@@ -202,6 +202,14 @@ Jede Fahrt hat einen Stand (`version`). Wer sie ändert, schickt den Stand mit, 
 - Ohne neuen Stand bleibt die nächtliche Anonymisierung. Ältere Formulare lehnt der Server hier am Fahrgast ab.
 - Sperren immer in dieser Reihenfolge: Fahrten nach `id`, Stammgast, Fahrzeuge nach `id`, Serie. Wer einen Fahrer einplant, sperrt vor der Serie dessen Konto gegen Änderungen, damit es nicht gleichzeitig die Initiative wechselt. Wer ein Konto löscht, sperrt nach den Fahrten Rollen, Benutzer und Fahrer. Wer eine Mietanfrage annimmt, sperrt zuerst das Fahrzeug und dann die Anfrage. Wer eine Initiative löscht, sperrt nach den Fahrzeugen ihre Zieladressen, die Rollen, ihre Mietanfragen, ihre Konten und zuletzt die Initiative, alles einzeln nach `id`. Ist die Initiative gerade belegt, wartet das Löschen nicht, sondern gibt alles frei und beginnt von vorn, denn wer etwas Neues anlegt, braucht erst die Initiative und dann das eigene Konto. Nach zehn Sekunden gibt es auf und antwortet mit `409`. Sonst können zwei Anfragen aufeinander warten.
 - Jeder Eintrag im Protokoll braucht auch das eigene Konto und die Initiative. Wer Profil, Rollen oder Initiative eines Kontos ändert, sperrt deshalb zuerst die Rollen. Bei Abwesenheiten und Dienstzeiten folgt danach das Konto des Fahrers. Wer eine Initiative ändert, sperrt zuerst das eigene Konto und dann die Initiative. Wer sein Passwort ändert, sperrt zuerst das eigene Konto und vergleicht dann noch einmal: Wurde das Passwort inzwischen ersetzt, gilt das alte als falsch. Ist die Anmeldung inzwischen ungültig, antwortet der Server mit `401`.
+
+**Stammdaten.** Fahrgäste, Zieladressen, Fahrzeuge und Fahrer haben ebenfalls eine `version`. Wer sie mit `PUT` speichert, schickt sie im Formular mit.
+
+- Die Antworten sind dieselben: `409` mit `inzwischenGeaendert: true`, wenn inzwischen etwas geändert wurde, und `428`, wenn `version` fehlt.
+- `version` ist eine Prüfsumme über alle Angaben, die das Formular speichert (`DataVersion.cs`). So zählt auch, was die Anwendung selbst ändert, etwa wenn sie einen Fahrgast inaktiv setzt. Was nicht im Formular steht, zählt nicht, zum Beispiel die letzte Nutzung oder ein neuer Schaden.
+- Bei Fahrern steht sie im Profil (`GET /api/v1/users/{id}`, `fahrer.version`), denn dort holt das Formular die Angaben. Fahrer selbst bekommen bei Fahrzeugen keine `version`.
+- Die Oberfläche lädt nach einer Ablehnung den aktuellen Stand, behält die eigenen Eingaben und sagt, was sich geändert hat. Gespeichert wird erst mit dem nächsten Klick (`useOpenedEntry.ts`).
+- Alle anderen Formulare prüfen das nicht. Das eigene Profil und die Benutzerverwaltung können deshalb überschreiben, was die Disposition an einem Fahrer geändert hat. Auch das Löschen von Stammdaten verlangt keine `version`.
 
 **Verlauf.** `GET /api/v1/rides/{id}/history` zeigt Admins und Disponenten die letzten 200 Änderungen, neueste zuerst: `zeitpunkt`, `person`, `art` (`Angelegt`, `Geaendert`) und je Angabe `feld`, `alt`, `neu` und `fahrgast`. Mit `?since=<version>` kommt nur, was seit diesem Stand geschehen ist. `geaendertAm` und `geaendertVon` an der Fahrt nennen die letzte Änderung ohne Haken.
 
@@ -247,7 +255,7 @@ Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er
 
 ## Fahrerprofil durch die Disposition
 
-`PUT /api/v1/drivers/{driverId}` ändert Telefonnummer, Straße, Postleitzahl, Ort und Bemerkung eines Fahrers (F04). Admins und Disponenten dürfen das, Disponenten nur in der eigenen Initiative. Die Antwort ist der Eintrag aus `GET /api/v1/drivers`.
+`PUT /api/v1/drivers/{driverId}` ändert Telefonnummer, Straße, Postleitzahl, Ort und Bemerkung eines Fahrers (F04). Admins und Disponenten dürfen das, Disponenten nur in der eigenen Initiative. Die Anfrage braucht die `version`, siehe [Mehrere Personen gleichzeitig](#mehrere-personen-gleichzeitig-f13). Die Antwort ist der Eintrag aus `GET /api/v1/drivers`.
 
 - Es zählt immer die ganze Anfrage: Ein leeres oder fehlendes Feld wird geleert.
 - Die Höchstlängen sind dieselben wie im eigenen Profil, siehe [Verwaltung](#verwaltung). Eine neue Telefonnummer besteht nur aus Ziffern, Leerzeichen und den Zeichen + ( ) / -. Was schon gespeichert ist, darf bleiben.

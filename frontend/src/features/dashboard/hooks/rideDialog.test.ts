@@ -58,7 +58,7 @@ const guests = [{
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
 // Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
 const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
-  id: index + 1, bezeichnung, adresse: `${bezeichnung} Neubau`, hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative',
+  id: index + 1, bezeichnung, adresse: `${bezeichnung} Neubau`, hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative', version: '',
 }))
 const nothing = () => undefined
 

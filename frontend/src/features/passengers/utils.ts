@@ -5,7 +5,9 @@ import {
   type Fahrgast,
   type FahrgastFormData,
 } from '../../types/Fahrgast'
+import type { Initiative } from '../../types/Initiative'
 import { formatMoment } from '../../utils/berlinTime'
+import { field, initiativeField, type Field } from '../../utils/mergeFields'
 
 export function formatDateDisplay(value: string) {
   if (!value) {
@@ -22,6 +24,23 @@ export function formatDateDisplay(value: string) {
 
 export function createFormFromGuest(guest: Fahrgast): FahrgastFormData {
   return normalizeFahrgastFormData(guest)
+}
+
+// What is compared when somebody else has saved the passenger meanwhile. The last use follows the rides.
+export function passengerFields(initiatives: Initiative[]): Field<FahrgastFormData>[] {
+  return [
+    field('Vorname', ['vorname']),
+    field('Nachname', ['nachname']),
+    field('Adresse', ['adresse']),
+    field('E-Mail', ['email']),
+    field('Telefonnummer', ['telefonnummer']),
+    field('Festnetznummer', ['festnetznummer']),
+    field('Handynummer', ['handynummer']),
+    field('Aktiv', ['aktiv'], undefined, ({ aktiv }) => aktiv === 'true' ? 'Ja' : 'Nein'),
+    initiativeField(initiatives),
+    field('Hinweise', ['hinweise']),
+    field('Bemerkungen', ['bemerkung']),
+  ]
 }
 
 export function createEmptyForm(): FahrgastFormData {

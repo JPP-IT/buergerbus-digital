@@ -7,7 +7,7 @@ import {
 } from './utils.ts'
 
 function address(id: number, bezeichnung: string, overrides: Partial<Zieladresse> = {}): Zieladresse {
-  return { id, bezeichnung, adresse: 'Testweg 1, 00000 Testort', hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative', ...overrides }
+  return { id, bezeichnung, adresse: 'Testweg 1, 00000 Testort', hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative', version: '', ...overrides }
 }
 
 const addresses = [

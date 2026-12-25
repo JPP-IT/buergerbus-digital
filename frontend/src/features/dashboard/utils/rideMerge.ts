@@ -1,6 +1,7 @@
 import type { PassengerForm, PassengerTimeField } from '../../../types/DashboardRide'
 import type { Fahrzeug } from '../../../types/Fahrzeug'
 import type { FollowingDayTarget, RentalFormState, RideFormState, RideFormType } from '../types/rideFormTypes'
+import { describe, field, isSame, mergeFields, plain, type Both, type Field } from '../../../utils/mergeFields.ts'
 import { splitName } from './rideEditing.ts'
 import {
   applyThemeDestinationToPassengers,
@@ -34,52 +35,6 @@ export type RideMerge<T> = {
 }
 
 export type NamedVehicle = Pick<Fahrzeug, 'id' | 'kennzeichen' | 'bezeichnung'>
-
-type Field<T> = {
-  label: string
-  // Everything that belongs to the field, so that it is never taken over in part.
-  keys: Array<keyof T>
-  // What counts when two states are compared, as the server would store it.
-  value: (form: T) => unknown
-  // The value for people. Empty means that there is none.
-  text: (form: T) => string
-}
-
-const plain = (value: unknown) => typeof value === 'string' ? value.trim() : value || ''
-
-function field<T>(
-  label: string,
-  keys: Array<keyof T>,
-  value: Field<T>['value'] = form => keys.map(key => plain(form[key])),
-  text: Field<T>['text'] = form => String(plain(form[keys[0]])),
-): Field<T> {
-  return { label, keys, value, text }
-}
-
-const isSame = <T>({ value }: Field<T>, left: T, right: T) => JSON.stringify(value(left)) === JSON.stringify(value(right))
-
-/**
- * The current state with every field that was changed here and is not already the same there. Where a field counts
- * as a whole with others (isOwn), it is taken over although it was not changed itself.
- */
-function mergeFields<T>(fields: Field<T>[], base: T, own: T, current: T, isOwn: (item: Field<T>) => boolean = () => false) {
-  const isChanged = (item: Field<T>) => !isSame(item, own, base)
-  const taken = fields.filter(item => (isOwn(item) || isChanged(item)) && !isSame(item, own, current))
-  const keys = taken.flatMap(item => item.keys)
-  const form = { ...current }
-  for (const key of keys) form[key] = own[key]
-
-  return {
-    form,
-    keys,
-    changedByBoth: taken.filter(item => !isOwn(item) && !isSame(item, current, base)).map((item): Both => [item.label, item.text(current)]),
-    alreadyThere: fields.filter(item => isChanged(item) && isSame(item, own, current)).map(item => item.label),
-  }
-}
-
-// The name of a field, and what the ride has there.
-type Both = [label: string, saved: string]
-const describe = ([label, saved]: Both) => `${label}: ${saved || 'leer'}`
 
 const timeText = (time: string | null | undefined, onFollowingDay?: boolean | null) =>
   time ? `${time} Uhr${onFollowingDay ? ' am Folgetag' : ''}` : ''

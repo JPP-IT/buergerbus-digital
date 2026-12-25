@@ -31,7 +31,7 @@ public static class ZieladresseEndpoints
                 .OrderBy(item => item.Bezeichnung)
                 .ThenBy(item => item.Id)
                 .Select(item => new ZieladresseDto(
-                    item.Id, item.Bezeichnung, item.Adresse, item.Hinweise, item.InitiativeId, item.Initiative!.Name))
+                    item.Id, item.Bezeichnung, item.Adresse, item.Hinweise, item.InitiativeId, item.Initiative!.Name, DataVersion.Of(item)))
                 .ToListAsync());
         })
         .RequireAuthorization();
@@ -69,6 +69,11 @@ public static class ZieladresseEndpoints
             if (address is null)
             {
                 return Results.NotFound(NotFoundMessage);
+            }
+
+            if (DataVersion.RefuseOutdated(request.Version, DataVersion.Of(address), "Diese Zieladresse wurde inzwischen geändert.") is { } outdated)
+            {
+                return outdated;
             }
 
             Apply(request, initiative, address);
@@ -179,5 +184,5 @@ public static class ZieladresseEndpoints
     }
 
     private static ZieladresseDto ToDto(Zieladresse address, Initiativen initiative)
-        => new(address.Id, address.Bezeichnung, address.Adresse, address.Hinweise, initiative.Id, initiative.Name);
+        => new(address.Id, address.Bezeichnung, address.Adresse, address.Hinweise, initiative.Id, initiative.Name, DataVersion.Of(address));
 }
