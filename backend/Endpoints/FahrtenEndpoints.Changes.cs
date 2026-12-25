@@ -27,7 +27,7 @@ public static partial class FahrtenEndpoints
 
     private static readonly JsonSerializerOptions WithoutNulls = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
-    private sealed record RideState(FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer, HashSet<int> Abgehakt, HashSet<int> HierGespeichert);
+    internal sealed record RideState(FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer, HashSet<int> Abgehakt, HashSet<int> HierGespeichert);
 
     private static RideState StateOf(Fahrten ride) => new(
         MetaOf(ride),
@@ -201,28 +201,38 @@ public static partial class FahrtenEndpoints
 
     /// <summary>Changes, counts and logs the rides that <see cref="LockRidesAsync"/> has locked.</summary>
     // A vehicle or a passenger can have moved to another initiative. Its rides there change too, with an entry there.
-    internal static Task ChangeRidesAsync(
+    /// <returns>What to tell the drivers and the disposition after the commit, see <see cref="TellAboutAsync"/>.</returns>
+    internal static async Task<List<StoredChange>> ChangeRidesAsync(
         AppDbContext db, AuditService audit, string action, int? userId, Expression<Func<Fahrten, bool>> concerned, RideChange description, Action<Fahrten>? change = null)
-        => db.AcrossInitiativesAsync(async () =>
     {
-        var rides = await db.Fahrten.Include(ride => ride.Teilnehmer).Where(concerned).ToListAsync();
-        if (change is not null)
+        var stored = new List<StoredChange>();
+        await db.AcrossInitiativesAsync(async () =>
         {
-            foreach (var ride in rides)
+            var rides = await db.Fahrten.Include(ride => ride.Teilnehmer).Where(concerned).ToListAsync();
+            if (change is not null)
             {
-                change(ride);
-                // Completing it once more would keep the names of its passengers longer.
-                if (!IsCompleted(ride.Status))
-                    ApplyStatus(ride);
+                // Without an end of its own a ride lasts until the last passenger is out.
+                var ids = rides.Select(ride => ride.Id).ToList();
+                await db.Teilstrecken.Where(leg => ids.Contains(leg.FahrtId)).LoadAsync();
+                foreach (var ride in rides)
+                {
+                    var before = StateOf(ride);
+                    change(ride);
+                    // Completing it once more would keep the names of its passengers longer.
+                    if (!IsCompleted(ride.Status))
+                        ApplyStatus(ride);
+                    stored.Add(new StoredChange(ride.Id, before, StateOf(ride)));
+                }
             }
-        }
 
-        await CountChangeAsync(db, userId, rides);
-        foreach (var ride in rides)
-            AddRideEntry(audit, action, userId, ride, null, [description]);
+            await CountChangeAsync(db, userId, rides);
+            foreach (var ride in rides)
+                AddRideEntry(audit, action, userId, ride, null, [description]);
 
-        await db.SaveChangesAsync();
-    });
+            await db.SaveChangesAsync();
+        });
+        return stored;
+    }
 
     /// <summary>
     /// Before an initiative is deleted: vehicles and passengers that have moved there can still be entered in rides of

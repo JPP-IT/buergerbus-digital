@@ -145,15 +145,20 @@ public static class AdminNotificationEndpoints
 
         app.MapPost("/api/v1/admin/email/outbox/{id:guid}/retry", async (Guid id, HttpContext context, AppDbContext db, AuditService audit, CancellationToken ct) =>
         {
-            var item = await db.EmailOutbox.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var item = await db.EmailOutbox.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
             if (item is null) return Results.NotFound();
             if (item.Status != "Failed") return Results.BadRequest("Nur fehlgeschlagene E-Mails können erneut versendet werden.");
             // The stored mail carries the old link; its deadline keeps running from the first attempt.
             if (item.EmailType == "UserCreated") return Results.BadRequest("Bitte unter „Rollenverteilung“ auf „Einladung erneut senden“ klicken.");
-            item.Status = "Pending"; item.Attempts = 0; item.NextAttemptUtc = DateTime.UtcNow; item.LastError = null; item.ProcessingStartedAtUtc = null;
-            await db.SaveChangesAsync(ct);
+            // Without the entry in the change log nobody would know who has sent an unclear mail once more.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // Only once, also if two people click: the second one would send a mail again that is already on its way.
+            if (await db.EmailOutbox.Where(x => x.Id == id && x.Status == "Failed").ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "Pending")
+                .SetProperty(x => x.Attempts, 0).SetProperty(x => x.NextAttemptUtc, DateTime.UtcNow).SetProperty(x => x.LastError, (string?)null), ct) == 0)
+                return Results.BadRequest("Nur fehlgeschlagene E-Mails können erneut versendet werden.");
             var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : (int?)null;
-            await audit.WriteAsync("EMAIL_RETRY_MANUAL", "EmailOutbox", "success", userId, item.Id.ToString(), item.InitiativeId, new { item.EmailType });
+            await audit.WriteAsync("EMAIL_RETRY_MANUAL", "EmailOutbox", "success", userId, item.Id.ToString(), await audit.ExistingInitiativeAsync(item.InitiativeId), new { item.EmailType });
+            await transaction.CommitAsync(CancellationToken.None);
             return Results.Ok();
         }).RequireAuthorization("AdminOnly");
 

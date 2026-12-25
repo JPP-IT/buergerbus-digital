@@ -31,12 +31,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
+      mailpit:
+        # Same image as docker-compose.yml.
+        image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+        ports:
+          - 1027:1025
+          - 8027:8025
     env:
       DOTNET_NOLOGO: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "true"
-      # Throwaway database of this job; only synthetic test data.
+      # Throwaway database and mailbox of this job; only synthetic test data.
       BUERGERBUS_TEST_MARIADB: Server=127.0.0.1;Port=3306;User ID=root;Password=ci-only-test-password
       BUERGERBUS_TEST_MARIADB_REQUIRED: "true"
+      BUERGERBUS_TEST_MAILPIT: SmtpPort=1027;WebPort=8027
       Logging__LogLevel__Default: Warning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
