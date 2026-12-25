@@ -21,7 +21,7 @@
 | Frontend Build            | `npm run build`                               | ⬜       |           |
 | Frontend mobil            | `npm run test:mobile`                         | ⬜       | F15, Smartphone 360 px und Tablet 768 px |
 | Frontend Lesbarkeit       | `npm run test:readability`                    | ⬜       | F20, hell und dunkel, 360 px und 1280 px |
-| Abnahmeszenarien          | `npm run test:acceptance`                     | ✅       | Szenarien 1, 4, 5, 6 und 9 (F01, F05 bis F08), 1280 px und 360 px, lokal am 22.12.2026 |
+| Abnahmeszenarien          | `npm run test:acceptance`                     | ✅       | Szenarien 1, 4, 5, 6 und 9 (F01, F05 bis F08), 1280 px und 360 px, lokal am 22.12.2026; dazu Stammdaten mit zwei Personen (F13), 360 px, lokal am 25.12.2026 |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
 | Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
@@ -113,6 +113,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Überschneidung als Hinweis | Fahrzeug oder Fahrer doppelt verplant: Der Dialog zeigt den Hinweis mit der anderen Fahrt, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F09.4, automatisiert getestet |
 | Fahrzeugtour | Zwei Fahrten derselben Tour mit demselben Fahrzeug am selben Tag überschneiden sich ohne Hinweis, außer mit verschiedenen Fahrern oder wenn zusammen mehr Plätze belegt sind, als das Fahrzeug hat | ⬜ | F09.5, automatisiert getestet |
 | Zwei Personen bearbeiten dieselbe Fahrt | Die zweite Speicherung überschreibt nichts: Der Dialog sagt, dass die Fahrt inzwischen geändert wurde, und zeigt, wer was geändert hat; „Aktuellen Stand laden“ behält die eigenen Eingaben und nennt doppelt geänderte Angaben | ⬜ | F13.1, F13.2, automatisiert getestet |
+| Zwei Personen bearbeiten denselben Fahrgast, dieselbe Zieladresse, dasselbe Fahrzeug oder unter „Fahrerinfos“ denselben Fahrer | Die zweite Speicherung überschreibt nichts: Das Formular lädt den aktuellen Stand, behält die eigenen Eingaben und nennt, was sich geändert hat. Erst der nächste Klick speichert | ⬜ | F13, automatisiert getestet |
 | Zwei Fahrer übernehmen dieselbe Fahrt | Der erste bekommt sie, der zweite liest, dass sie schon jemand anderes übernommen hat | ⬜ | F13, automatisiert getestet |
 | Verlauf einer Fahrt | Admin und Disponent sehen im Tagesdialog die letzte Änderung mit Person und Zeitpunkt und über „Verlauf anzeigen“ alle Änderungen; Fahrer und Gäste sehen beides nicht | ⬜ | F13, automatisiert getestet |
 | Kalender lädt nur, was er zeigt | Monat, Woche und Tag fragen beim Server genau ihre sichtbaren Tage ab; beim Blättern steht bei einer langsamen Verbindung „Kalender wird geladen …“, nicht „keine Fahrt“; eine Vermietung über mehrere Tage steht an jedem davon | ⬜ | F10.4, automatisiert getestet |

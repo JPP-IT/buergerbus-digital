@@ -1,4 +1,6 @@
+import type { Initiative } from '../../types/Initiative'
 import type { Zieladresse, ZieladresseInput } from '../../types/Zieladresse'
+import { field, initiativeField, type Field } from '../../utils/mergeFields.ts'
 
 export type TargetAddressSortOrder = 'az' | 'za'
 
@@ -55,6 +57,16 @@ export function createTargetAddressForm(address: Zieladresse | null, initiativeI
     hints: address?.hinweise ?? '',
     initiativeId: String(address?.initiativeId ?? initiativeId ?? ''),
   }
+}
+
+// What is compared when somebody else has saved the target address meanwhile.
+export function targetAddressFields(initiatives: Initiative[]): Field<TargetAddressForm>[] {
+  return [
+    field('Bezeichnung', ['name']),
+    field('Adresse', ['address']),
+    field('Hinweise', ['hints']),
+    initiativeField(initiatives),
+  ]
 }
 
 export function findTargetAddressFormError(form: TargetAddressForm, isAdmin: boolean): string | null {

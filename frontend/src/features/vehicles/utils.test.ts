@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { formatCurrency, formatKilometerstand, parseKilometerstand, parseKosten, toKostenInput } from './utils.ts'
+import { mergeEntry } from '../../utils/mergeFields.ts'
+import { createEmptyVehicleForm, formatCurrency, formatKilometerstand, parseKilometerstand, parseKosten, toKostenInput, vehicleFields } from './utils.ts'
 
 test('F20: a mileage is read with and without a separator for the thousands', () => {
   for (const text of ['123000', '123.000', '123 000', ' 123.000 ', '123.000 km', '123000km', '123\u00a0000']) {
@@ -42,4 +43,19 @@ test('F20: an amount that the list or the form shows can be typed in again', () 
   assert.equal(toKostenInput(1250.5), '1250,50')
   assert.equal(toKostenInput(1250), '1250')
   assert.equal(toKostenInput(null), '')
+})
+
+test('F13: what two people have changed about a vehicle is compared as it is meant', () => {
+  const opened = { ...createEmptyVehicleForm(), kilometerstand: '122000', initiativeId: '1', status: 'Aktiv' }
+  const merge = (own: Partial<typeof opened>, current: Partial<typeof opened>) => {
+    const { form, ...rest } = mergeEntry(vehicleFields([{ id: 2, name: 'Testinitiative B' }]), opened, { ...opened, ...own }, { ...opened, ...current })
+    return { ...rest, saved: [form.kilometerstand, form.initiativeId, form.status] }
+  }
+
+  assert.deepEqual(merge({ kilometerstand: '123.000' }, { kilometerstand: '123000', status: 'Defekt' }),
+    { hasOwnChanges: false, takenOver: ['Status'], changedByBoth: [], saved: ['123000', '1', 'Defekt'] })
+  assert.deepEqual(merge({ kilometerstand: '123.000', initiativeId: '3' }, { kilometerstand: '122500', initiativeId: '2' }),
+    { hasOwnChanges: true, takenOver: [], changedByBoth: ['Initiative: Testinitiative B', 'Kilometerstand: 122.500 km'], saved: ['123.000', '3', 'Aktiv'] })
+  assert.deepEqual(merge({ status: ' ' }, { status: 'Defekt', initiativeId: '4' }),
+    { hasOwnChanges: true, takenOver: ['Initiative'], changedByBoth: ['Status: Defekt'], saved: ['122000', '4', ' '] })
 })

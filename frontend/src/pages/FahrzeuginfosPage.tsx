@@ -35,6 +35,7 @@ import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import VehicleFormDialog from '../features/vehicles/components/VehicleFormDialog'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
+import { useOpenedEntry, type OpenedEntry } from '../components/dialogs/useOpenedEntry'
 import { ui } from '../design/ui'
 import VehicleTable from '../features/vehicles/components/VehicleTable'
 import type { FahrzeugTab } from '../features/vehicles/types'
@@ -49,6 +50,7 @@ import {
   toSchadenFormData,
   toVehicleFormData,
   toWartungFormData,
+  vehicleFields,
 } from '../features/vehicles/utils'
 
 const vehicleFormFields: FahrzeugFieldConfig[] = [
@@ -78,6 +80,10 @@ function withSavedMeanwhile<T extends { id: number }>(loaded: T[], saved: T[]) {
 function newestFirst<T>(list: T[], dateOf: (item: T) => string) {
   const timeOf = (item: T) => new Date(dateOf(item)).getTime() || 0
   return [...list].sort((first, second) => timeOf(second) - timeOf(first))
+}
+
+function toOpenedVehicle(vehicle: Fahrzeug): OpenedEntry<FahrzeugFormData> {
+  return { form: toVehicleFormData(vehicle), version: vehicle.version ?? '' }
 }
 
 function FahrzeuginfosPage() {
@@ -121,6 +127,7 @@ function FahrzeuginfosPage() {
   // The vehicle is saved, and the dialog is still open for what was begun in its other tabs.
   const [isVehicleSaved, setIsVehicleSaved] = useState(false)
   const latestReload = useRef(0)
+  const openedVehicle = useOpenedEntry(vehicleFields(initiativen))
 
   const selectedVehicle = useMemo(
     () => vehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
@@ -161,12 +168,23 @@ function FahrzeuginfosPage() {
     }
   }, [canViewInitiativeOptions, currentUser?.id])
 
+  async function loadVehiclesAgain() {
+    const reload = ++latestReload.current
+    const loaded = await getFahrzeuge()
+    if (reload === latestReload.current) setVehicles(loaded)
+    return loaded
+  }
+
   // The server works out the open damages and the next maintenance of the list. Without an answer the list keeps what
   // was saved.
   async function reloadVehicles() {
-    const reload = ++latestReload.current
-    const loaded = await getFahrzeuge().catch(() => null)
-    if (loaded && reload === latestReload.current) setVehicles(loaded)
+    await loadVehiclesAgain().catch(() => undefined)
+  }
+
+  async function loadCurrentVehicle(id: number) {
+    const current = (await loadVehiclesAgain()).find((vehicle) => vehicle.id === id)
+    if (!current) throw new NotFoundError('Dieses Fahrzeug gibt es nicht mehr.')
+    return toOpenedVehicle(current)
   }
 
   useEffect(() => {
@@ -251,6 +269,7 @@ function FahrzeuginfosPage() {
     }
 
     const defaultInitiativeId = currentUser?.initiative?.id ?? initiativen[0]?.id ?? null
+    openedVehicle.open(null)
     openDialog('create', {
       ...createEmptyVehicleForm(),
       initiativeId: defaultInitiativeId ? String(defaultInitiativeId) : '',
@@ -267,7 +286,9 @@ function FahrzeuginfosPage() {
       return
     }
 
-    openDialog('edit', toVehicleFormData(selectedVehicle))
+    const opened = toOpenedVehicle(selectedVehicle)
+    openedVehicle.open(opened)
+    openDialog('edit', opened.form)
   }
 
   // Not while something is saved: nobody would see a refusal, and opened again the form would still have the old values.
@@ -369,7 +390,10 @@ function FahrzeuginfosPage() {
     try {
       const saved = isCreating || !selectedVehicle
         ? await createFahrzeug(currentUser?.id, request)
-        : await updateFahrzeug(selectedVehicle.id, currentUser?.id, request)
+        : await updateFahrzeug(selectedVehicle.id, currentUser?.id, { ...request, version: openedVehicle.version() })
+          .catch(async (reason: unknown) => setFormData(await openedVehicle.goOnFromCurrent(reason, formData, () => loadCurrentVehicle(selectedVehicle.id))))
+      if (!saved) return
+      openedVehicle.open(toOpenedVehicle(saved))
       setVehicles((previous) => withSaved(previous, saved))
       setSelectedVehicleId(saved.id)
       setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
@@ -734,6 +758,7 @@ function FahrzeuginfosPage() {
       {isModalOpen ? (
         <VehicleFormDialog
           activeTab={activeTab}
+          change={openedVehicle.change}
           detailsError={detailsError}
           detailsLoading={detailsLoading}
           editingSchadenId={editingSchadenId}

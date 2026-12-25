@@ -82,7 +82,9 @@ public static class FahrzeugServiceEndpoints
                         .FirstOrDefault(),
                     db.Schaeden
                         .Where(s => s.FahrzeugId == f.Id && s.Status == "Offen")
-                        .Count()
+                        .Count(),
+                    // Without the remark, a driver must not see either when it changes.
+                    canManage ? DataVersion.Of(f) : null
                 ))
                 .ToListAsync();
 
@@ -178,7 +180,8 @@ public static class FahrzeugServiceEndpoints
                 initiativeName,
                 null,
                 null,
-                0
+                0,
+                DataVersion.Of(fahrzeug)
             ));
         })
         .Accepts<CreateFahrzeugRequest>("application/json")
@@ -224,6 +227,11 @@ public static class FahrzeugServiceEndpoints
             if (!AuthUtils.IsAdmin(httpContext.User) && request.InitiativeId != userResult.User!.InitiativeId)
             {
                 return Results.Forbid();
+            }
+
+            if (DataVersion.RefuseOutdated(request.Version, DataVersion.Of(fahrzeug), "Dieses Fahrzeug wurde inzwischen geändert.") is { } outdated)
+            {
+                return outdated;
             }
 
             var validationError = ValidateFahrzeugRequest(
@@ -332,7 +340,8 @@ public static class FahrzeugServiceEndpoints
                 initiativeName,
                 letzteWartung,
                 naechsteWartung,
-                offeneSchaeden
+                offeneSchaeden,
+                DataVersion.Of(fahrzeug)
             ));
         })
         .Accepts<UpdateFahrzeugRequest>("application/json")

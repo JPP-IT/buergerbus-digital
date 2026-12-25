@@ -95,8 +95,9 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         }), Comparable(after));
     }
 
-    // Lists compare by reference in a record.
-    private static object Comparable(UserProfileDto profile) => (string.Join(",", profile.Roles), profile with { Roles = null! });
+    // Lists compare by reference in a record. The version follows the other fields, see DataVersionApiTests.
+    private static object Comparable(UserProfileDto profile)
+        => (string.Join(",", profile.Roles), profile with { Roles = null!, Fahrer = profile.Fahrer! with { Version = "" } });
 
     [MariaDbFact]
     public async Task DriverChangesTheOwnProfileAndTheDispositionSeesIt()

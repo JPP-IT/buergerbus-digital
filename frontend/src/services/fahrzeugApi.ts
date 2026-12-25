@@ -3,7 +3,7 @@ import { apiFetch } from './httpClient'
 import type { Fahrzeug } from '../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../types/FahrzeugBelegung'
 import { readErrorMessage } from './errorMessage'
-import { NotFoundError } from './fahrtApi'
+import { NotFoundError, readError } from './fahrtApi'
 
 export type CreateFahrzeugRequest = {
   kennzeichen: string
@@ -16,14 +16,14 @@ export type CreateFahrzeugRequest = {
   status?: string | null
 }
 
-export type UpdateFahrzeugRequest = CreateFahrzeugRequest
+export type UpdateFahrzeugRequest = CreateFahrzeugRequest & { version?: string }
 
 async function parseResponse<T>(response: Response, fallbackMessage: string): Promise<T> {
   if (!response.ok) {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error(await readErrorMessage(response, fallbackMessage))
+    throw await readError(response, fallbackMessage)
   }
 
   return response.json()

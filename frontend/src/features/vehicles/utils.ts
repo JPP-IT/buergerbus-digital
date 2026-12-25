@@ -1,6 +1,7 @@
 import type { Fahrzeug, FahrzeugFormData } from '../../types/Fahrzeug'
 import type { Schaden, SchadenFormData } from '../../types/Schaden'
 import type { Wartung, WartungFormData } from '../../types/Wartung'
+import { field, initiativeField, type Field } from '../../utils/mergeFields.ts'
 import { WHOLE_NUMBER } from '../../utils/wholeNumber.ts'
 
 export function createEmptyVehicleForm(): FahrzeugFormData {
@@ -27,6 +28,22 @@ export function toVehicleFormData(vehicle: Fahrzeug): FahrzeugFormData {
     bemerkung: vehicle.bemerkung ?? '',
     status: vehicle.status,
   }
+}
+
+// What is compared when somebody else has saved the vehicle meanwhile.
+export function vehicleFields(initiatives: Array<{ id: number; name: string }>): Field<FahrzeugFormData>[] {
+  return [
+    field('Kennzeichen', ['kennzeichen']),
+    field('Bezeichnung', ['bezeichnung']),
+    initiativeField(initiatives),
+    field('Kapazität', ['kapazitaet']),
+    // "123.000" is the same as "123000".
+    field('Kilometerstand', ['kilometerstand'], ({ kilometerstand }) => parseKilometerstand(kilometerstand) ?? kilometerstand.trim(),
+      ({ kilometerstand }) => formatKilometerstand(parseKilometerstand(kilometerstand))),
+    field('Betriebsaufnahme', ['betriebsaufnahme'], undefined, ({ betriebsaufnahme }) => formatDisplayDate(betriebsaufnahme)),
+    field('Status', ['status']),
+    field('Bemerkung', ['bemerkung']),
+  ]
 }
 
 export function formatDisplayDate(value: string) {

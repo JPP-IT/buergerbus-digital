@@ -2004,7 +2004,7 @@ test.describe('F04 absences', () => {
     await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
     // Nothing else, so that the disposition cannot change the account by mistake.
     expect((await sent).postDataJSON()).toEqual({
-      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags',
+      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags', version: '',
     })
     await expect(dialog).toHaveCount(0)
     await expect(open).toBeFocused()

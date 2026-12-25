@@ -2,7 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import { mapDtoToFahrgast, type Fahrgast, type FahrgastBackendDto } from '../types/Fahrgast'
 import { readErrorMessage } from './errorMessage'
-import { NotFoundError } from './fahrtApi'
+import { NotFoundError, readError } from './fahrtApi'
 
 export type FahrgastUpsertRequest = {
   vorname: string
@@ -17,6 +17,7 @@ export type FahrgastUpsertRequest = {
   letzteNutzung?: string | null
   aktiv: boolean
   initiativeId?: number
+  version?: string
 }
 
 
@@ -36,6 +37,13 @@ export async function getFahrgaeste(initiativeId?: number | null): Promise<Fahrg
 
   const data = (await response.json()) as FahrgastBackendDto[]
   return data.map(mapDtoToFahrgast)
+}
+
+export async function getFahrgast(fahrgastId: number): Promise<Fahrgast> {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/passengers/${fahrgastId}`)
+  if (!response.ok) throw await readError(response, 'Der Fahrgast konnte nicht geladen werden.')
+
+  return mapDtoToFahrgast((await response.json()) as FahrgastBackendDto)
 }
 
 export async function createFahrgast(payload: FahrgastUpsertRequest): Promise<Fahrgast> {
@@ -73,7 +81,7 @@ export async function updateFahrgast(fahrgastId: number, payload: FahrgastUpsert
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    throw new Error(await readErrorMessage(response, 'Der Fahrgast konnte nicht gespeichert werden.'))
+    throw await readError(response, 'Der Fahrgast konnte nicht gespeichert werden.')
   }
 
   const data = (await response.json()) as FahrgastBackendDto
