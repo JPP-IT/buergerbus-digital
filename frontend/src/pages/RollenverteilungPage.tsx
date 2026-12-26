@@ -216,9 +216,18 @@ function RollenverteilungPage() {
           await refreshProfile()
         }
 
+        // The server switches the driver profile on and off together with the role.
+        const [wasDriver, isDriver] = [previousRoles, saved.roles].map((names) => names.some((name) => name.toLowerCase() === 'fahrer'))
         setUsers((prev) =>
           prev.map((entry) =>
-            entry.id === userId ? { ...entry, roles: saved.roles, activeRole: saved.activeRole ?? nextActiveRole } : entry,
+            entry.id === userId
+              ? {
+                  ...entry,
+                  roles: saved.roles,
+                  activeRole: saved.activeRole ?? nextActiveRole,
+                  isActive: wasDriver === isDriver ? entry.isActive : isDriver,
+                }
+              : entry,
           ),
         )
       })
@@ -399,6 +408,8 @@ function RollenverteilungPage() {
 
       changes.delete(userId)
       setUsers((prev) => prev.map((entry) => (entry.id === userId ? { ...entry, initiative } : entry)))
+      // The calendar and the forms start with the own initiative.
+      if (userId === currentUser?.id) void refreshProfile()
     })
   }
 

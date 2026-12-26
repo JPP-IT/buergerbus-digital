@@ -48,6 +48,7 @@ type RegularRideFormProps = {
   absences: Absence[];
   hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
+  hasGuestsError: boolean;
   targetAddresses: Zieladresse[];
 
   selectedRideVehicle: Fahrzeug | null;
@@ -87,6 +88,7 @@ export function RegularRideForm({
   absences,
   hasAbsenceError,
   knownGuests,
+  hasGuestsError,
   targetAddresses,
   selectedRideVehicle,
   defaultRideDurationMinutes,
@@ -308,6 +310,7 @@ export function RegularRideForm({
         rideType={rideType}
         activeRideForm={activeRideForm}
         knownGuests={knownGuests}
+        hasGuestsError={hasGuestsError}
         targetAddresses={targetAddresses}
         selectedRideVehicle={selectedRideVehicle}
         updatePassengerField={updatePassengerField}

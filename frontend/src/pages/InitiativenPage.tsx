@@ -6,6 +6,7 @@ import { InitiativeHeader } from '../features/initiatives/components/InitiativeH
 import { InitiativeMembersSection } from '../features/initiatives/components/InitiativeMembersSection'
 import type { InitiativeFormState } from '../features/initiatives/types'
 import { createEmptyForm, isDefaultInitiative } from '../features/initiatives/utils'
+import { useInitiative } from '../context/InitiativeContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import {
   createInitiative,
@@ -19,6 +20,7 @@ import type { Initiative, InitiativeDeletePreview } from '../types/Initiative'
 function InitiativenPage() {
   const navigate = useNavigate()
   const { canManageInitiatives } = useRoleVisibility()
+  const { keepChoiceAmong } = useInitiative()
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false)
 
   const [initiatives, setInitiatives] = useState<Initiative[]>([])
@@ -91,6 +93,11 @@ function InitiativenPage() {
       isMounted = false
     }
   }, [])
+
+  // Also when somebody else has deleted the chosen one. An empty list has not been loaded.
+  useEffect(() => {
+    if (initiatives.length > 0) keepChoiceAmong(initiatives)
+  }, [initiatives, keepChoiceAmong])
 
   function closeSideMenu() {
     setIsSideMenuOpen(false)
@@ -258,6 +265,8 @@ function InitiativenPage() {
 
     try {
       await deleteInitiative(initiativeToDelete.id)
+      // Not only with the new list, which may fail to load.
+      keepChoiceAmong(initiatives.filter(({ id }) => id !== initiativeToDelete.id))
       await loadInitiatives()
       setIsDeleteModalOpen(false)
       setSuccessMessage('Initiative wurde gelöscht.')

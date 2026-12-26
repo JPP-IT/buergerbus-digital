@@ -46,6 +46,7 @@ html.dark .text-slate-600 { color: #d1d3d7; }
 html.dark .text-slate-500, html.dark .text-slate-400 { color: #adb1b8; }
 html.dark .border-slate-100, html.dark .border-slate-200, html.dark .border-slate-300 { border-color: #4a4d53; }
 html.dark input.bg-white, html.dark select.bg-white, html.dark textarea.bg-white { background-color: #18191b; color: #f5f5f5; }
+html.dark .disabled\:bg-slate-100:disabled { background-color: #2b2d31; color: #adb1b8; }
 html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-100:hover { background-color: #35373c; }
 html.dark .shadow-sm, html.dark .shadow-xl, html.dark .shadow-2xl { --tw-shadow-color: rgb(0 0 0 / 0.35); }
 

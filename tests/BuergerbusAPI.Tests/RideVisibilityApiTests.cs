@@ -22,8 +22,11 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
     private static readonly string[] ForTheTour =
         ["Gastvorname", "Gastnachname", "+49 000 111", "Abholstelle 1", "Zielstelle 2", "Fahrtbemerkung", "Test Disponent A"];
 
+    // Master data that stands in the list of the passengers, not in the rides.
+    private static readonly string[] OnlyInMasterData = ["gastmail@example.invalid", "Gastbemerkung"];
+
     // Master data of the passenger, only for planning.
-    private static readonly string[] OnlyForPlanning = ["Wohnanschrift 3", "gastmail@example.invalid", "Gastbemerkung"];
+    private static readonly string[] OnlyForPlanning = ["Wohnanschrift 3", .. OnlyInMasterData];
 
     private static readonly string[] Personal = [.. ForTheTour, .. OnlyForPlanning, "Titel mit Namen"];
 
@@ -189,7 +192,7 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
     [InlineData(AuthUtils.DisponentRole)]
     [InlineData(AuthUtils.DisponentRole, AuthUtils.FahrerRole)]
     [InlineData(AuthUtils.AdminRole, AuthUtils.GastRole)]
-    public async Task PlannersSeeEverything(params string[] roles)
+    public async Task PlannersSeeTheWholeRide(params string[] roles)
     {
         var (_, planner) = await LoginWithRolesAsync(roles);
         var colleague = api.Data.DriverIds[TestAccounts.FahrerA.Key];
@@ -197,7 +200,9 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
 
         foreach (var ride in await ReadRideAsync(planner, rideId))
         {
-            AssertContainsAll(ride, Personal);
+            AssertContainsAll(ride, [.. ForTheTour, "Wohnanschrift 3", "Titel mit Namen"]);
+            // It would come once more with every segment of every ride.
+            AssertContainsNone(ride, OnlyInMasterData);
             Assert.Matches("\"fahrgastId\":\\d", ride.ToString());
             Assert.Contains("\"istTemporaer\":true", ride.ToString());
             Assert.Equal(colleague, ride.GetProperty("fahrerId").GetInt32());

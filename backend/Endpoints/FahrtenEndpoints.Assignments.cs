@@ -10,7 +10,7 @@ public static partial class FahrtenEndpoints
 {
     private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService,
+        app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext,
             RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
@@ -75,15 +75,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "DriverAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)], _ => new { previousDriverId = previous, driverId = fahrerId });
             await db.Database.CommitTransactionAsync();
 
-            try
-            {
-                await tripEmailService.SendTripDriverAssignedEmailAsync(fahrt, fahrer, httpContext.User);
-            }
-            catch (Exception exception)
-            {
-                LogFailedMail(httpContext, exception, fahrt.Id);
-            }
-
+            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true);
             return Results.Ok("Fahrer wurde zugewiesen.");
         })
         .RequireAuthorization();
@@ -92,7 +84,6 @@ public static partial class FahrtenEndpoints
             int fahrtId,
             AppDbContext db,
             HttpContext httpContext,
-            TripEmailNotificationService tripEmailService,
             RideConflictService conflictService,
             AuditService audit,
             string? version,
@@ -215,16 +206,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "DriverSelfRegistered", userId, [(fahrt, before)], _ => new { driverId = fahrer.Id });
             await db.Database.CommitTransactionAsync();
 
-            try
-            {
-                await tripEmailService.SendTripSelfRegistrationEmailAsync(fahrt, fahrer);
-            }
-            catch (Exception exception)
-            {
-                LogFailedMail(httpContext, exception, fahrt.Id);
-            }
-
-            await TellDispositionAsync(httpContext, db, fahrt.Id, () => tripEmailService.SendRideTakenEmailsAsync(fahrt, fahrer.Id, overlaps));
+            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true, isSelfRegistration: true);
 
             return Results.Ok(new
             {
@@ -239,7 +221,6 @@ public static partial class FahrtenEndpoints
             int fahrtId,
             AppDbContext db,
             HttpContext httpContext,
-            TripEmailNotificationService tripEmailService,
             AuditService audit,
             string? version) =>
         {
@@ -309,8 +290,8 @@ public static partial class FahrtenEndpoints
             fahrt.Status = IsThemeRide(fahrt.Fahrttyp) ? "Themenfahrt" : "Offen";
             await RecordChangesAsync(db, audit, "DriverSelfRegistrationCancelled", userId, [(fahrt, before)], _ => new { driverId = fahrerId.Value });
             await db.Database.CommitTransactionAsync();
-            await TellDispositionAsync(httpContext, db, fahrt.Id, () => tripEmailService.SendRideGivenBackEmailsAsync(fahrt, fahrerId.Value));
 
+            await TellAboutAsync(httpContext, fahrt, before, DriverLeft);
             return Results.Ok(new
             {
                 fahrt.Id,
@@ -372,10 +353,12 @@ public static partial class FahrtenEndpoints
             var before = StateOf(fahrt);
             fahrt.SerieEinzelnGeaendert |= fahrt.SerieId.HasValue && fahrt.FahrzeugId != fahrzeugId;
             fahrt.FahrzeugId = fahrzeugId;
-            await FollowRentalAsync(db, fahrt);
+            var rentalRequest = await FollowRentalAsync(db, fahrt);
             await RecordChangesAsync(db, audit, "VehicleAssigned", AuthUtils.GetUserId(httpContext.User), [(fahrt, before)]);
             await db.Database.CommitTransactionAsync();
 
+            await TellAboutAsync(httpContext, fahrt, before);
+            await TellGuestAsync(httpContext, rentalRequest);
             return Results.Ok("Fahrzeug wurde zugewiesen.");
         })
         .RequireAuthorization();
@@ -386,20 +369,6 @@ public static partial class FahrtenEndpoints
         => db.Initiativen.Where(initiative => initiative.Id == initiativeId).Select(initiative => initiative.FahrerDuerfenUebernehmen).FirstOrDefaultAsync();
 
     private static IResult DispositionAssigns(string message) => Results.Json(message, statusCode: StatusCodes.Status403Forbidden);
-
-    // The ride is stored by now. What the mail to the driver could not save must not be saved again with these.
-    private static async Task TellDispositionAsync(HttpContext httpContext, AppDbContext db, int rideId, Func<Task> sendAsync)
-    {
-        db.ChangeTracker.Clear();
-        try
-        {
-            await sendAsync();
-        }
-        catch (Exception exception)
-        {
-            LogFailedMail(httpContext, exception, rideId, "die Disposition");
-        }
-    }
 
     private static bool IsDriverSelfAssignableRide(Fahrten ride)
         => IsThemeRide(ride.Fahrttyp) || IsStandardRide(ride.Fahrttyp);

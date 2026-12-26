@@ -217,7 +217,7 @@ export function PassengerFormDialog({
 
               <div>
                 <label className="block">
-                  <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Initiative</span>
+                  <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Initiative{isAdmin ? <span className="text-rose-700" aria-hidden="true"> *</span> : null}</span>
                   {isAdmin ? (
                     <select
                       value={form.initiativeId ?? ''}

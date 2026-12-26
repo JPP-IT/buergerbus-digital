@@ -37,7 +37,7 @@ Für die Person, die Bürgerbus Digital auf dem Server aktualisiert. Installatio
    ./start.sh --start
    ```
 
-6. **[Kurzprüfung](#kurzprüfung) machen.** Wer die Anwendung noch offen hat, lädt die Seite neu.
+6. **[Kurzprüfung](#kurzprüfung) machen.** Wer die Anwendung noch offen hat, lädt die Seite neu. Fehlt beim Wechsel auf eine andere Seite eine Datei der alten Version, lädt sich die Anwendung einmal selbst neu.
 
 Startet die neue Version nicht oder fällt die Kurzprüfung durch, geh zurück.
 
@@ -96,7 +96,7 @@ Mit dem alten Stand kommt auch zurück, was seitdem gelöscht oder geändert wur
 
 - Konten, die seitdem gelöscht oder inaktiv gesetzt wurden, sind wieder da und aktiv, ebenso alte Rollen und Passwörter. Setze sie erneut inaktiv.
 - Daten, deren [Löschfrist](data-retention.md) inzwischen um ist, löscht der nächste tägliche Lauf wieder. Fahrgäste, die jemand von Hand gelöscht hat, musst du noch einmal löschen.
-- Mails, die beim Sichern noch warteten, gehen noch einmal hinaus.
+- Mails und vorgemerkte Meldungen, die beim Sichern noch warteten, gehen noch einmal hinaus. Auch die Tagesübersicht kann an diesem Tag noch einmal kommen.
 
 **Auf einem neuen Server:** Repository klonen, die gesicherte `.env` in den Ordner legen, einmal `./start.sh --start`, dann die Sicherung einspielen und noch einmal starten.
 

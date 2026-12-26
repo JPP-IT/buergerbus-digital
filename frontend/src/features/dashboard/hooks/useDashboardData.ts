@@ -45,6 +45,7 @@ type UseDashboardDataResult = {
   vehiclesState: VehiclesState;
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
+  hasGuestsError: boolean;
   // The rides of the days on the screen are still on their way. Until then the calendar shows those it already has.
   isLoadingRides: boolean;
   // When the server answered with the rides on the screen.
@@ -78,6 +79,7 @@ export function useDashboardData({
   const [loaded, setLoaded] = useState<LoadedRides>({ view: null, rides: NO_RIDES, at: null });
   const [failure, setFailure] = useState<{ view: RidesView; message: string } | null>(null);
   const [knownGuests, setKnownGuests] = useState<Fahrgast[]>([]);
+  const [hasGuestsError, setHasGuestsError] = useState(false);
   const [fahrerListe, setFahrerListe] = useState<FahrerListItem[]>([]);
   const [hasFahrerError, setHasFahrerError] = useState(false);
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
@@ -153,17 +155,14 @@ export function useDashboardData({
 
     const reload = ++reloadCount.current;
     const isOutdated = () => reload < shownReload.current || shown !== shownView.current;
-    if (fahrerLoadPromiseRef.current) {
-      await fahrerLoadPromiseRef.current.catch(() => undefined);
-    }
-    // Who pages through the months quickly only loads the one they stop at.
-    if (isOutdated()) {
-      return;
-    }
 
     runningReloads.current += 1;
     try {
-      const data = await getFahrten(shown, shown.initiativeId);
+      // The names of the drivers belong to the rides, so both have to be there. They load at the same time.
+      const [data] = await Promise.all([
+        getFahrten(shown, shown.initiativeId),
+        fahrerLoadPromiseRef.current?.catch(() => undefined),
+      ]);
       if (isOutdated()) {
         return;
       }
@@ -186,7 +185,7 @@ export function useDashboardData({
     }
   }, []);
 
-  // After the effect that loads the drivers, because the rides wait for their names.
+  // After the effect that loads the drivers, because the rides are shown together with their names.
   useEffect(() => {
     shownView.current = view;
     void reloadFahrten().catch(() => undefined);
@@ -224,6 +223,7 @@ export function useDashboardData({
     let isCancelled = false;
 
     async function loadKnownGuests() {
+      setHasGuestsError(false);
       if (!canManagePassengers) {
         setKnownGuests([]);
         return;
@@ -243,6 +243,7 @@ export function useDashboardData({
       } catch {
         if (!isCancelled) {
           setKnownGuests([]);
+          setHasGuestsError(true);
         }
       }
     }
@@ -311,6 +312,7 @@ export function useDashboardData({
     vehiclesState,
     initiativeListe,
     knownGuests,
+    hasGuestsError,
     isLoadingRides: view !== null && !isLoaded && ridesError === null,
     ridesLoadedAt: isLoaded ? loaded.at : null,
     ridesError,

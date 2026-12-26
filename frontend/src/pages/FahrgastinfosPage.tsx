@@ -61,16 +61,17 @@ function FahrgastinfosPage() {
   const openedGuest = useOpenedEntry(passengerFields(initiatives))
 
   const selectedGuest = guests.find((entry) => entry.id === selectedGuestId) ?? null
-  const filteredGuests = sortGuestsByLastName(
-    applyGuestStatusFilter(
+  const filteredGuests = sortGuestsByLastName(applyFilters(guests), nameSortOrder)
+
+  function applyFilters(entries: Fahrgast[]) {
+    return applyGuestStatusFilter(
       filterGuests(
-        initiativeFilterId == null ? guests : guests.filter((guest) => guest.initiativeId === initiativeFilterId),
+        initiativeFilterId == null ? entries : entries.filter((guest) => guest.initiativeId === initiativeFilterId),
         searchQuery,
       ),
       statusFilter,
-    ),
-    nameSortOrder,
-  )
+    )
+  }
 
   useEffect(() => {
     if (!canManagePassengers) {
@@ -260,10 +261,9 @@ function FahrgastinfosPage() {
       return
     }
 
-    const defaultInitiativeId = isAdmin && initiatives.length > 0 ? String(initiatives[0].id) : ''
     setCreateForm({
       ...createEmptyForm(),
-      initiativeId: defaultInitiativeId,
+      initiativeId: initiativeFilterId == null ? '' : String(initiativeFilterId),
     })
     setCreateError('')
     setDeleteError('')
@@ -293,6 +293,12 @@ function FahrgastinfosPage() {
       setGuests((prev) => [...prev, savedGuest])
       setSelectedGuestId(savedGuest.id)
       setIsCreateModalOpen(false)
+      // Whoever was just added is always in sight.
+      if (applyFilters([savedGuest]).length === 0) {
+        setSearchQuery('')
+        setStatusFilter('all')
+        setInitiativeFilterId(null)
+      }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Fahrgast konnte nicht angelegt werden.')
     } finally {
