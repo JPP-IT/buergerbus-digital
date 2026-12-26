@@ -23,6 +23,8 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
 
+Große Dateien sind aufgeteilt. Die übrigen Teile liegen daneben und tragen ihr Thema im Namen, zum Beispiel `FahrzeugServiceEndpoints.Maintenance.cs` für die Wartungen.
+
 ## Zeiten in den Antworten (F08)
 
 Es gibt zwei Arten von Zeiten:
