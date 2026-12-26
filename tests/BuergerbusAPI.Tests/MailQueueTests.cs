@@ -243,6 +243,7 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
     // What the administration reads about a broadcast, and that the addresses do not stay in it.
     [MariaDbFact]
     [Trait("Anforderung", "F12")]
+    [Trait("Anforderung", "F17")]
     public async Task ABroadcastTellsWhoHasGotIt()
     {
         await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());

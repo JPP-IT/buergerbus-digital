@@ -505,6 +505,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task AMailToOneInitiativeReachesNobodyElse()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);

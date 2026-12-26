@@ -144,8 +144,38 @@ public sealed class MailDeliveryTests : MailApiTests
         Assert.Single(await TestMailServer.ReceivedAsync(driver.Email));
     }
 
+    // From the page to the mailbox and back into the history, as the disposition uses it (F17).
+    [MailServerFact]
+    [Trait("Anforderung", "F17")]
+    public async Task ABroadcastOfTheDispositionArrivesAndItsHistoryTellsSo()
+    {
+        var people = new[] { await api.CreateExtraAccountAsync(AuthUtils.FahrerRole), await api.CreateExtraAccountAsync(AuthUtils.GastRole) };
+        var notChosen = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        using var queued = await disposition.PostAsJsonAsync("/api/v1/admin/broadcast-emails",
+            new { subject = "Sommerfest <2027>", message = "Am 3. Juli.\nKaffee & Kuchen", type = "GeneralInfo", userIds = people.Select(person => person.Id) });
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, queued);
+        var broadcast = (await queued.Content.ReadFromJsonAsync<NotificationResultDto>())!.NotificationId;
+
+        await SendAllAsync();
+        await SendAllAsync();
+
+        foreach (var (id, email) in people)
+        {
+            var name = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).Select(user => user.Nutzername).SingleAsync());
+            var mail = Assert.Single(await TestMailServer.ReceivedAsync(email));
+            Assert.Equal("Sommerfest <2027>", mail.Subject);
+            Assert.Equal(email, Assert.Single(mail.To).Address);
+            AssertInOrder(mail.Text, "Sommerfest <2027>", $"Hallo {name},", "Am 3. Juli.", "Kaffee & Kuchen");
+        }
+        Assert.Empty(await TestMailServer.ReceivedAsync(notChosen.Email));
+        var history = (await disposition.GetFromJsonAsync<NotificationDetailsDto>($"/api/v1/admin/broadcast-emails/{broadcast}"))!;
+        Assert.Equal(("Sent", 2), (history.Status, history.Recipients.Count(person => person.Status == "Sent")));
+    }
+
     // As when a new version is started while the old one is still sending.
     [MailServerFact]
+    [Trait("Anforderung", "F17")]
     public async Task ABroadcastArrivesOnceForEverybodyAlthoughOneOfTwoWorkersIsReplaced()
     {
         var everybody = await BroadcastAsync(12);
@@ -186,6 +216,7 @@ public sealed class MailDeliveryTests : MailApiTests
     }
 
     [MailServerFact]
+    [Trait("Anforderung", "F17")]
     public async Task AnUrgentMailArrivesBeforeTheRestOfABroadcast()
     {
         var everybody = await BroadcastAsync(6);

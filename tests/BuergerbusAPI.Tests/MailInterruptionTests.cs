@@ -93,6 +93,7 @@ public sealed class MailInterruptionTests(SeededApiFixture api) : IClassFixture<
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task AMailWithoutAnAnswerIsNotSentAgainAndTheBroadcastTellsWhy()
     {
         var (broadcast, mails) = await QueueBroadcastAsync(1);
@@ -309,6 +310,7 @@ public sealed class MailInterruptionTests(SeededApiFixture api) : IClassFixture<
 
     // Each of the two servers would still see the mail of the other one waiting, and nobody would complete the broadcast.
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task ABroadcastIsCompleteWhenTwoServersFinishItsLastMailsAtTheSameTime()
     {
         var (broadcast, mails) = await QueueBroadcastAsync(2);

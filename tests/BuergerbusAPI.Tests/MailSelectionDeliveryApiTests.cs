@@ -83,6 +83,7 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
 
     // Whatever is stored for the account, also by mistake.
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task WhatNobodyCanDoWithoutAlwaysComes()
     {
         var (guest, invited) = (await api.CreateExtraAccountAsync(AuthUtils.GastRole), await api.InviteAsync());

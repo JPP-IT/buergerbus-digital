@@ -56,11 +56,30 @@ Die Grenze zieht der Server (`MayBroadcast` in `AdminNotificationEndpoints.cs`, 
 - Eingereiht heißt noch nicht gesendet. Bei 100 Mails in der Minute dauert eine Rundmail an 1.700 Personen etwa 17 Minuten. Dringende Mails gehen dazwischen hinaus.
 - Der Verlauf nennt zu jeder Person, ob die Mail wartet, gesendet ist, nicht gesendet werden konnte oder ob unklar ist, ob sie angekommen ist. Im Änderungsprotokoll stehen Absender, Art und Zahl der Empfänger, keine Adressen.
 
+## Tests
+
+| Was | Wo |
+| --- | --- |
+| Welche Auswahl eindeutig ist, ohne Datenbank | `BroadcastChoiceTests`, in der Oberfläche `recipients.test.ts` |
+| Empfänger, Rechte, Initiativen, Warteschlange, Verlauf und Protokoll | `BroadcastApiTests` |
+| Wer die Wege überhaupt aufrufen darf | `EndpointRulesApiTests` |
+| Versand bis ins Testpostfach, auch mit zwei Servern | `MailDeliveryTests` |
+| Minutenlimit, abgelehnte Mails, Abbruch beim Senden | `MailQueueTests`, `MailInterruptionTests` |
+| Dringende Mails gehen vor, eine Rundmail lässt sich nicht abwählen | `UrgentMailApiTests`, `MailSelectionDeliveryApiTests` |
+| Bedienung im Browser | `frontend/e2e/broadcast.spec.ts` |
+
+Die Tests zu Rundmails auf dem Server tragen die Kennung F17. Ohne sie sind nur Tests, die viele Wege zusammen prüfen, vor allem `EndpointRulesApiTests`:
+
+```bash
+dotnet test backend/BuergerbusAPI.sln -c Release --filter "Anforderung=F17"
+```
+
 ## Annahmen
 
 Diese Punkte sind noch nicht mit dem Auftraggeber abgestimmt:
 
 - Auch Gäste lassen sich anschreiben.
+- Auch wer eingeladen ist und noch kein Passwort gesetzt hat, bekommt Rundmails.
 - Rollen und einzelne Personen lassen sich nicht in einer Rundmail verbinden.
 - Die Disposition sieht nicht, was die Admins an ihre Initiative geschickt haben.
 - Die Disposition kann auch Admins anschreiben, deren Konto zu ihrer Initiative gehört.

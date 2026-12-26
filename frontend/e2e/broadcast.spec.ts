@@ -195,6 +195,34 @@ test('another try after a lost answer is the same mail, and another text is a ne
   await expect.poll(() => new Set(ids).size, 'another text is another mail').toBe(2)
 })
 
+// The first try may still be running on the server. With another id everybody would get the mail twice.
+test('another try after "maybe still being queued" is the same mail, and after a success it is a new one', { tag: '@F17' }, async ({ page }) => {
+  await openPage(page)
+  const told = 'Die Rundmail wird vielleicht noch eingereiht. Ein neuer Versuch ohne Änderung schickt sie nicht doppelt.'
+  let isBusy = true
+  await page.route(url => url.pathname.endsWith('/broadcast-emails'), route => isBusy && route.request().method() === 'POST' ? route.fulfill({ status: 409, json: told }) : route.fallback())
+  const send = summary(page).getByRole('button', { name: 'Jetzt senden' })
+  const prepareMail = async () => {
+    await choice(page, 'Alle aktiven Nutzer').check()
+    await write(page)
+    await prepare(page)
+  }
+  await prepareMail()
+  await send.click()
+  await expect(summary(page).getByRole('alert')).toHaveText(told)
+  isBusy = false
+  await send.click()
+  await expect(page.getByRole('status')).toHaveText('Rundmail an 3 Empfänger zur Zustellung eingereiht.')
+  expect(ids).toHaveLength(2)
+  expect(ids[1]).toBe(ids[0])
+
+  // The same text to the same people, for example as a reminder. The server would leave it out if it had the old id.
+  await prepareMail()
+  await send.click()
+  await expect.poll(() => ids.length).toBe(3)
+  expect(ids[2]).not.toBe(ids[0])
+})
+
 // For single people the initiative only shortens the list, and the order of the ticks means nothing.
 test('single people keep their mail while the list is shortened and somebody is gone', { tag: '@F17' }, async ({ page }) => {
   const sent = await openPage(page, 'admin')
