@@ -192,6 +192,8 @@ for (const theme of ['light', 'dark'] as const) {
       api = await mockApi(page, { signedIn: true, role: 'disponent' })
       await page.goto('/fahrerinfos')
       const setting = page.getByRole('checkbox', { name: 'Fahrer dürfen offene Fahrten selbst übernehmen und wieder abgeben' })
+      // While it is loading the box is empty, and there would be nothing to uncheck.
+      await expect(setting).toBeChecked()
       await setting.uncheck()
       await expect(page.getByText('Gespeichert. Fahrten teilt jetzt nur noch die Disposition ein.')).toBeVisible()
       await expectReadable(page)

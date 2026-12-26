@@ -217,6 +217,48 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         }
     }
 
+    // A ride that was given back is open like any other: it stands against nobody, and whoever is first takes it.
+    [MariaDbTheory]
+    [InlineData("standard", "Offen")]
+    [InlineData("theme", "Themenfahrt")]
+    public async Task ARideThatIsGivenBackIsOpenAgain(string type, string status)
+    {
+        var (driver, colleague) = (await CreateDriverAsync(), await CreateDriverAsync());
+        var request = Request(NextStart(), Passenger("Anna"));
+        async Task<FahrtenDto> PlanAsync(string rideType) => await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides",
+            request with { Fahrt = request.Fahrt with { Fahrttyp = rideType, FahrzeugId = await AddVehicleAsync(8) } }));
+        var (ride, atTheSameTime) = (await PlanAsync(type), await PlanAsync("standard"));
+        await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+        await ReadOverlapsAsync(await TakeAsync(driver, atTheSameTime.Id), "Du bist in diesem Zeitraum bereits eingeplant.");
+
+        await AssertDoneAsync(await GiveBackAsync(driver, ride.Id));
+
+        var open = await ReadRideAsync(ride.Id);
+        Assert.Equal((null, status), (open.FahrerId, open.Status));
+        await AssertDoneAsync(await TakeAsync(driver, atTheSameTime.Id));
+        await AssertDoneAsync(await TakeAsync(colleague, ride.Id));
+        Assert.Equal((colleague.DriverId, driver.DriverId), ((await ReadRideAsync(ride.Id)).FahrerId, (await ReadRideAsync(atTheSameTime.Id)).FahrerId));
+    }
+
+    // On two devices. The second request finds the ride given back already.
+    [MariaDbFact]
+    public async Task ARideThatIsGivenBackTwiceIsReportedOnce()
+    {
+        var driver = await CreateDriverAsync();
+        for (var round = 0; round < 5; round++)
+        {
+            var ride = await CreateRideAsync(Passenger("Anna"));
+            await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+
+            var codes = await TogetherAsync(GiveBackAsync(driver, ride.Id), GiveBackAsync(driver, ride.Id));
+
+            Assert.Equal(HttpStatusCode.OK, codes[0]);
+            Assert.Contains(codes[1], new[] { HttpStatusCode.Forbidden, HttpStatusCode.Conflict });
+            Assert.Null((await ReadRideAsync(ride.Id)).FahrerId);
+            Assert.Single(await MailsToDispositionAsync(ride), mail => mail.Type == RideEvents.Reopened && mail.Recipient == TestAccounts.DisponentA.Email);
+        }
+    }
+
     [MariaDbFact]
     public async Task ANewInitiativeStartsWithItAndKeepsItsChoiceWhenItIsRenamed()
     {
@@ -249,11 +291,17 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         Assert.True((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(other))!.FahrerDuerfenUebernehmen);
 
-        // The switch of one initiative does not change the other.
+        // The switch of one initiative does not change the other. Its drivers still take rides and give them back.
+        var request = Request(NextStart(), Passenger("Anna"));
+        var ride = await ReadAnswerAsync(await (await api.ClientAsync(TestAccounts.DisponentB)).PostAsJsonAsync("/api/v1/rides",
+            request with { Fahrt = request.Fahrt with { FahrzeugId = api.Data.VehicleB } }));
         await SwitchAsync(false);
         try
         {
             Assert.True((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(other))!.FahrerDuerfenUebernehmen);
+            var driver = await api.ClientAsync(TestAccounts.FahrerB);
+            await AssertDoneAsync(await driver.PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+            await AssertDoneAsync(await driver.DeleteAsync($"/api/v1/rides/{ride.Id}/self-registration"));
         }
         finally
         {

@@ -135,6 +135,26 @@ public sealed class RideDriverOverlapApiTests(SeededApiFixture fixture) : RideAp
         Assert.Equal((first.Id, start, start.AddMinutes(150)), (overlap.FahrtId, overlap.Startzeit, overlap.Ende));
     }
 
+    // The other way round: the ride that is taken is the long one and reaches what the driver has later that day.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALongRideReachesWhatTheDriverHasLater(bool isSelf)
+    {
+        var driver = await CreateDriverAsync();
+        var start = NextStart();
+        var later = await PlanAsync(start.AddHours(2), driver.Id);
+        await AddAbsenceAsync(driver.Id, start.AddMinutes(135), start.AddHours(5));
+        var ride = await PlanAsync(start);
+        using (var added = await AddAsync(ride.Id, Passenger("Bert") with { Startzeit = start.AddMinutes(30), Endzeit = start.AddMinutes(150) }))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, added);
+
+        var overlaps = await ReadOverlapsAsync(isSelf ? await RegisterAsync(driver, ride.Id) : await AssignAsync(ride.Id, $"driver/{driver.Id}"),
+            isSelf ? "Du bist in diesem Zeitraum bereits eingeplant." : "Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.");
+
+        Assert.Equal([(RideConflictService.Driver, later.Id), (RideConflictService.Absence, null)], overlaps.Select(overlap => (overlap.Art, overlap.FahrtId)));
+    }
+
     [MariaDbFact]
     public async Task ATourHasOneDriver()
     {

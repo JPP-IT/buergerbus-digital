@@ -1055,6 +1055,8 @@ test.describe('F15 availability', () => {
     })
     await page.goto('/fahrerinfos')
     const setting = page.getByRole('checkbox', { name: 'Fahrer dürfen offene Fahrten selbst übernehmen und wieder abgeben' })
+    // While it is loading the box is empty, and there would be nothing to uncheck.
+    await expect(setting).toBeChecked()
 
     await setting.uncheck()
 

@@ -112,12 +112,14 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
 
     // Nobody gets a mail that is switched off for everybody, although they have not deselected it.
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task TheSettingsOfTheAdministrationComeFirst()
     {
         var (user, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
         var driver = await api.WithDbAsync(db => db.Fahrer.Where(item => item.BenutzerId == user).Select(item => item.Id).SingleAsync());
         var client = await api.LoginAsync(email, SeededApiFixture.Password);
         await ChooseAsync(client, "Absagen", false);
+        var dispatcher = await api.CreateExtraAccountAsync();
 
         await SwitchAsync(false);
         try
@@ -130,6 +132,8 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
         }
 
         Assert.Equal(["TripUpdated", "TripChangedShortNotice"], await TypesAsync(email));
+        // Both switches are about mails to the driver. The disposition still hears who takes a ride (F18).
+        Assert.Equal(["TripReopened", "RideTaken"], await TypesAsync(dispatcher.Email));
 
         Task<bool> SwitchAsync(bool isOn) => api.WithScopeAsync(async services =>
         {

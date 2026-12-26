@@ -162,6 +162,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbTheory]
+    [Trait("Anforderung", "F18")]
     [InlineData(AuthUtils.FahrerRole)]
     [InlineData(AuthUtils.FahrerRole, AuthUtils.DisponentRole)]
     public async Task DriversCannotTakeOverOrLeaveDrafts(params string[] roles)
@@ -180,6 +181,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbTheory]
+    [Trait("Anforderung", "F18")]
     [InlineData(AuthUtils.FahrerRole)]
     [InlineData(AuthUtils.FahrerRole, AuthUtils.DisponentRole)]
     [InlineData(AuthUtils.FahrerRole, AuthUtils.GastRole)]
@@ -199,6 +201,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbTheory]
+    [Trait("Anforderung", "F18")]
     [InlineData("rental", "Vermietung")]
     [InlineData("standard", "Abgeschlossen")]
     public async Task DriversCannotTakeOverOrLeaveRentalsAndFinishedRides(string type, string status)
@@ -221,6 +224,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
 
     // Admins work across all initiatives, but they drive only for their own.
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task AdminsTakeNoRideOfAnotherInitiative()
     {
         var (_, admin) = await LoginWithRolesAsync(AuthUtils.AdminRole, AuthUtils.FahrerRole);
@@ -248,6 +252,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task DriversCannotTakeARideFromAColleague()
     {
         var (_, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole);
@@ -263,6 +268,7 @@ public sealed class RolePermissionApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task DriversWithADisabledProfileTakeNoRidesAndAreNotListed()
     {
         var (id, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole);

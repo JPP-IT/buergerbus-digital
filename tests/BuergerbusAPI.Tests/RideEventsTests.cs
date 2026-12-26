@@ -64,6 +64,7 @@ public sealed class RideEventsTests
     }
 
     [Fact]
+    [Trait("Anforderung", "F18")]
     public void ARideWithoutItsDriverIsOpenAgain()
     {
         Assert.Equal(["TripDriverRemoved 7", "TripReopened Disposition"], Types(Later, Later with { DriverId = null }));
@@ -83,6 +84,7 @@ public sealed class RideEventsTests
     }
 
     [Fact]
+    [Trait("Anforderung", "F18")]
     public void NobodyIsToldWhatTheyDidThemselves()
     {
         Assert.Equal(["TripReopened Disposition"], Types(Later, Later with { DriverId = null }, acting: Driver));

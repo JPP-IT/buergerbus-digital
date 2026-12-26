@@ -142,6 +142,7 @@ public sealed class RideVisibilityApiTests(SeededApiFixture api) : IClassFixture
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task PersonalDataAppearsWithTheRegistrationAndDisappearsWithIt()
     {
         var (_, driver) = await LoginWithRolesAsync(AuthUtils.FahrerRole);
