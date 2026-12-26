@@ -14,9 +14,14 @@ public readonly record struct RideLegTimes(DateTime? Abholung, DateTime? Termin,
     public static IEnumerable<RideLegTimes> Of(CreateFahrtTeilnehmerDto participant)
     {
         yield return new(participant.Startzeit, participant.Terminzeit, participant.Endzeit);
-        if (participant.Rueckfahrt is { } back)
+        if (participant.Rueckfahrt is { } back && (back.Startzeit.HasValue || back.Endzeit.HasValue))
             yield return new(back.Startzeit, null, back.Endzeit);
     }
+
+    /// <summary>All legs of a passenger. The way back of a draft without any time yet is none: nobody knows when it needs a seat.</summary>
+    public static IEnumerable<RideLegTimes> Of(FahrtTeilnehmer passenger) => passenger.Teilstrecken
+        .Where(leg => leg.Art != TeilstreckenArt.Rueckfahrt || leg.Startzeit.HasValue || leg.Endzeit.HasValue)
+        .Select(Of);
 }
 
 /// <summary>

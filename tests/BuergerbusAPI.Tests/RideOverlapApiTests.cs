@@ -151,6 +151,33 @@ public sealed class RideOverlapApiTests(SeededApiFixture fixture) : RideApiTests
         await SaveAsync(form with { Teilnehmer = [form.Teilnehmer[0] with { Telefonnummer = "+49 000 222" }] }, saved.Id);
     }
 
+    // More passengers than seats, as after the vehicle got fewer of them. Only what the tour adds is a hint of the tour.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOverbookedRideAsksOnlyWhereTheTourAddsSomebody(bool isEmptyBeforeTheNext)
+    {
+        var vehicle = await AddVehicleAsync(8);
+        var start = NextStart();
+        var next = start.AddHours(2);
+        var plan = Plan(start, vehicle, tour: "Vormittag", end: start.AddHours(3));
+        var crowd = Enumerable.Range(1, 4).Select(number => Passenger($"Gast{number}") with { Startzeit = start, Endzeit = isEmptyBeforeTheNext ? start.AddMinutes(30) : null });
+        var first = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", new CreateFahrtRequest(plan, [.. crowd])));
+        var second = await PlanAsync(Plan(next, vehicle, tour: "Vormittag", end: start.AddHours(3)));
+        await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Kapazitaet, 3)));
+
+        var form = Edit(first);
+        var withDriver = form with { Fahrt = form.Fahrt with { FahrerId = DriverA } };
+        if (!isEmptyBeforeTheNext)
+        {
+            var overlap = Assert.Single(await ReadOverlapsAsync(await PutAsync(withDriver, first.Id, confirm: false), SeatsTaken));
+            Assert.Equal(new RideOverlapDto("Plätze", $"In derselben Tour sind am {start:dd.MM.yyyy} von 11:00 bis 12:00 Uhr 5 Plätze belegt, das Fahrzeug hat 3.",
+                second.Id, next, start.AddHours(3)), overlap);
+        }
+
+        Assert.Equal(DriverA, (await ReadAnswerAsync(await PutAsync(withDriver, first.Id, confirm: !isEmptyBeforeTheNext))).FahrerId);
+    }
+
     [MariaDbFact]
     public async Task MovingARideIntoATourChecksTheDriverOfTheTour()
     {

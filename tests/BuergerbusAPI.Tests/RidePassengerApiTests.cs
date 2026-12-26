@@ -1137,6 +1137,40 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1 Fahrgastplätze", await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", tooMany with { Fahrt = tooMany.Fahrt with { FahrzeugId = smaller } }));
     }
 
+    // The form shows two of two seats taken. What is missing is the name of the third passenger.
+    [MariaDbTheory]
+    [InlineData("Offen", "Vorname und Nachname")]
+    [InlineData("Gespeichert", "mehr als 2 Fahrgastplätze")]
+    public async Task AnIncompletePassengerInAFullRideIsNamedBeforeTheSeats(string status, string expected)
+    {
+        var request = Request(NextStart(), Passenger("Anna"), Passenger("Bert"), Passenger("") with { Nachname = "", Abholadresse = "" });
+        request = request with { Fahrt = request.Fahrt with { Status = status, FahrzeugId = await AddVehicleAsync(capacity: 2) } };
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, expected, await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", request));
+    }
+
+    // The seat of somebody whose way back has no time yet is free for the next passenger, as in the preview of the form.
+    [MariaDbFact]
+    public async Task ADraftWithAWayBackWithoutATimeCanBeSaved()
+    {
+        var start = NextStart();
+        var change = start.AddMinutes(30);
+        var anna = Passenger("Anna") with { Endzeit = change, Rueckfahrt = new CreateRueckfahrtDto("Testziel", "Abholstelle Anna", null, null) };
+        var request = Request(start, anna, Passenger("Bert"));
+        request = new CreateFahrtRequest(request.Fahrt with { Status = "Gespeichert", FahrzeugId = await AddVehicleAsync(capacity: 1) },
+            [request.Teilnehmer[0], request.Teilnehmer[1] with { Startzeit = change }]);
+
+        var draft = await ReadRideAsync((await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides", request))).Id);
+        Assert.Equal((2, 1), (draft.Teilnehmer[0].Teilstrecken.Count, draft.Belegung!.MaximaleBelegung));
+        AssertSame(draft, await SaveAsync(Edit(draft), draft.Id));
+
+        // With a time it needs the seat that Bert has.
+        var form = Edit(draft);
+        var wayBack = form.Teilnehmer[0].Rueckfahrt! with { Startzeit = change.AddMinutes(30) };
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, "mehr als 1",
+            await PutAsync(form with { Teilnehmer = [form.Teilnehmer[0] with { Rueckfahrt = wayBack }, form.Teilnehmer[1]] }, draft.Id));
+    }
+
     // Without an end the ride lasts until its last time, for one passenger as for the whole ride, but not
     // into the day after next.
     [MariaDbFact]
