@@ -1028,30 +1028,58 @@ test.describe('F15 availability', () => {
     })
   }
 
-  // The day may be scrolled down to the ride: the question still covers what is on the screen.
-  test('the question whether to delete a ride stands on the screen with large letters', { tag: '@F20' }, async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 740 })
-    api = await mockApi(page, { signedIn: true, role: 'disponent' })
-    await page.goto('/dashboard')
-    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  // The day may be scrolled down to the ride: the question still covers what is on the screen. It can be higher than
+  // the screen itself. What is asked stays above the buttons then.
+  for (const { width, height, percent } of [
+    { width: 360, height: 740, percent: 100 },
+    { width: 360, height: 740, percent: 200 },
+    { width: 320, height: 568, percent: 200 },
+    { width: 667, height: 331, percent: 200 },
+  ]) {
+    test(`the question whether to delete a ride stands on the screen at ${width}x${height} with letters at ${percent} %`, { tag: '@F20' }, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
 
-    const dialog = await openToday(page)
-    const remove = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Löschen' })
-    await remove.scrollIntoViewIfNeeded()
-    await dialog.evaluate(day => day.scrollTo({ top: day.scrollHeight, behavior: 'instant' }))
-    await remove.click()
+      const dialog = await openToday(page)
+      const remove = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Löschen' })
+      await remove.scrollIntoViewIfNeeded()
+      await dialog.evaluate(day => day.scrollTo({ top: day.scrollHeight, behavior: 'instant' }))
+      await remove.click()
 
-    await expect(dialog.getByRole('heading', { name: 'Fahrt wirklich löschen?' })).toBeInViewport({ ratio: 1 })
-    const covered = await dialog.getByRole('button', { name: 'Dialog schließen' }).or(remove).evaluateAll(buttons => buttons.every(button => {
-      const { x, y, width, height } = button.getBoundingClientRect()
-      const [middleX, middleY] = [x + width / 2, y + height / 2]
-      if (middleY < 0 || middleY > innerHeight) return true
-      return !button.contains(document.elementFromPoint(middleX, middleY))
-    }))
-    expect(covered, 'nothing of the day can be pressed behind the question').toBe(true)
-    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
-    await expect(remove).toBeInViewport()
-  })
+      const question = dialog.getByRole('heading', { name: 'Fahrt wirklich löschen?' })
+      const isOnTop = (button: Locator) => button.evaluate(element => {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      })
+      await expect(question).toBeInViewport({ ratio: 1 })
+      const covered = await dialog.getByRole('button', { name: 'Dialog schließen' }).or(remove).evaluateAll(buttons => buttons.every(button => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        const [middleX, middleY] = [x + width / 2, y + height / 2]
+        if (middleY < 0 || middleY > innerHeight) return true
+        return !button.contains(document.elementFromPoint(middleX, middleY))
+      }))
+      expect(covered, 'nothing of the day can be pressed behind the question').toBe(true)
+      // At the very top of its box, and with all of the box in reach nothing is hidden behind it.
+      const { above, hidden } = await question.evaluate(heading => {
+        const [box, own] = [heading.parentElement!, heading.getBoundingClientRect()]
+        const isHigher = box.scrollHeight > box.clientHeight
+        return { above: own.top - box.getBoundingClientRect().top, hidden: isHigher ? 0 : own.bottom - heading.nextElementSibling!.getBoundingClientRect().top }
+      })
+      expect(above, 'nothing shows above the question').toBeLessThanOrEqual(1)
+      expect(hidden, 'nothing is hidden behind the question').toBeLessThanOrEqual(0)
+      for (const name of ['Abbrechen', 'Endgültig löschen', 'Abbrechen']) {
+        const button = dialog.getByRole('button', { name })
+        await button.focus()
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+        expect(await isOnTop(button), `${name} is not behind the question`).toBe(true)
+        await expect(question).toBeInViewport({ ratio: 1 })
+      }
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(remove).toBeInViewport()
+    })
+  }
 
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
