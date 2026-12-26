@@ -793,6 +793,104 @@ test.describe('F15 availability', () => {
     await expect(openRide.getByRole('button', { name: 'Anmelden' })).toBeVisible()
   })
 
+  // F18: planned elsewhere at that time, the driver is asked first and can take the ride anyway.
+  test('a driver is asked before taking a second ride at the same time', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const day = today()
+    api.changeRide(3, { startzeit: `${day}T09:00:00`, geplantesEnde: `${day}T10:00:00` }, [])
+    api.absences.push({ id: 1, fahrerId: 7, von: `${day}T09:30:00`, bis: `${day}T12:00:00`, art: 'Fortbildung' })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    const takeRide = openRide.getByRole('button', { name: 'Anmelden' })
+    await takeRide.click()
+
+    const question = dialog.getByRole('alert')
+    await expect(question).toContainText('Mögliche Überschneidung: Du bist in diesem Zeitraum bereits eingeplant.')
+    await expect(question.getByRole('listitem')).toHaveText([
+      /^Du bist am .* von 08:45 bis 09:45 Uhr schon für eine andere Fahrt eingeplant\.$/, /^Du bist am .* abwesend \(Fortbildung\)\.$/,
+    ])
+    await expect(question).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}.`)
+    await expect(question.getByRole('button', { name: 'Trotzdem anmelden' })).toBeInViewport()
+    await expectMobileLayout(page)
+
+    // Not taken. The focus does not get lost with the button, so Escape still closes the day.
+    await question.getByRole('button', { name: 'Abbrechen' }).press('Enter')
+    await expect(question).toHaveCount(0)
+    await expect(takeRide).toBeVisible()
+    await expect(dialog).toBeFocused()
+
+    await takeRide.click()
+    await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await expect(question).toHaveCount(0)
+    await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+  })
+
+  // Large letters, as set in the phone. The day may scroll, but the buttons must not lie below the screen for good.
+  for (const percent of [150, 200, 300]) {
+    test(`the question about an overlap can be answered with letters at ${percent} %`, { tag: ['@F18', '@F20'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const dialog = await openToday(page)
+      await dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' }).click()
+      const question = dialog.getByRole('alert')
+      await expect(question.getByText('Mögliche Überschneidung')).toBeInViewport()
+      for (const name of ['Abbrechen', 'Trotzdem anmelden']) {
+        const button = question.getByRole('button', { name })
+        await button.scrollIntoViewIfNeeded()
+        // The browser also scrolls a box that hides what does not fit. A finger does not.
+        expect(await button.evaluate(element => {
+          for (let box = element.parentElement; box; box = box.parentElement) {
+            if (box.scrollTop > 0 && getComputedStyle(box).overflowY === 'hidden') return 'scrolled where a finger cannot'
+          }
+          return 'reached'
+        })).toBe('reached')
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+      }
+      await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+      await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+    })
+  }
+
+  // The answer comes after the day was closed: the calendar says that the ride was not taken.
+  test('a refusal that arrives after the day was closed stands in the calendar', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    await page.route('**/self-registration*', async route => {
+      await new Promise<void>(resolve => { answer = resolve })
+      await route.fallback()
+    })
+    await page.goto('/dashboard')
+
+    const takeAndClose = async (meanwhile = () => {}) => {
+      const dialog = await openToday(page)
+      const asked = page.waitForRequest('**/self-registration*')
+      await dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' }).click()
+      await asked
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      meanwhile()
+      answer()
+    }
+
+    await takeAndClose()
+    const notice = page.getByRole('status').filter({ hasText: OPEN_RIDE })
+    await expect(notice).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}. Du bist in diesem Zeitraum bereits eingeplant.`)
+    await expect(notice).toBeInViewport()
+    await expectMobileLayout(page)
+    await page.getByRole('button', { name: 'Hinweis schließen' }).click()
+
+    // Any other refusal as well.
+    await takeAndClose(() => api.changeRide(3, { titel: 'Neuer Titel' }, [{ feld: 'Titel', alt: null, neu: 'Neuer Titel', fahrgast: null }]))
+    await expect(notice).toContainText(`${OPEN_RIDE}: Diese Fahrt wurde inzwischen geändert.`)
+  })
+
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.goto('/profil')

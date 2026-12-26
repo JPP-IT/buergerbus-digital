@@ -18,7 +18,7 @@ export type RideOverlap = {
   termin?: string | null
 }
 
-// The server saves an overlap only once the planner has seen it and confirms it.
+// The server saves an overlap only once the planner, or the driver who takes a ride (F18), has seen it and confirms it.
 export class RideOverlapError extends Error {
   overlaps: RideOverlap[]
 
@@ -242,8 +242,9 @@ export async function updateFahrtteilnehmerAbgehakt(id: number, version: string,
   return await res.json()
 }
 
-export async function meldeFahrerAn(fahrtId: number, version: string) {
-  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${fahrtId}/self-registration`, { version }), {
+// Like saving a ride, it asks first when the driver is planned elsewhere or absent at that time (RideOverlapError).
+export async function meldeFahrerAn(fahrtId: number, version: string, options?: WriteOptions) {
+  const res = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/rides/${fahrtId}/self-registration`, { version, ...options }), {
     method: 'POST',
   })
 

@@ -741,6 +741,7 @@ function DashboardPage() {
           toggleRideExpanded={toggleRideExpanded}
           toggleDriverRideCollapsed={toggleDriverRideCollapsed}
           toggleDriverSelfAssignment={toggleDriverSelfAssignment}
+          onRefusedAfterClosing={setRideNotice}
           canToggleDriverAssignment={canToggleDriverAssignment}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}

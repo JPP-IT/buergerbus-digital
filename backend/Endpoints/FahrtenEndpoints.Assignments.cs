@@ -11,7 +11,7 @@ public static partial class FahrtenEndpoints
     private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
     {
         app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext, TripEmailNotificationService tripEmailService,
-            SystemSettingsService settings, RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
+            RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -60,11 +60,11 @@ public static partial class FahrtenEndpoints
             if (previous == fahrerId)
                 return Results.Ok("Fahrer wurde zugewiesen.");
 
-            // Only absences (F04). Other rides of the driver at the same time are not checked here yet (F18).
-            if (!IsRentalRide(fahrt.Fahrttyp) && !IsCancelledRideStatus(fahrt.Status))
+            // Other rides (F18) and absences (F04) of the driver at that time are a hint, as when the ride is saved.
+            if (!IsRentalRide(fahrt.Fahrttyp) && !IsCancelledRideStatus(fahrt.Status) && confirmOverlaps != true)
             {
-                var plannedEnd = PlannedEndOf(fahrt, (await settings.GetAsync()).DefaultRideDurationMinutes);
-                var refusal = OverlapRefusal(await conflictService.FindAbsencesAsync(fahrerId, fahrt.Startzeit, plannedEnd), confirmOverlaps == true);
+                var overlaps = await conflictService.FindForDriverAsync(fahrt, fahrerId);
+                var refusal = OverlapRefusal(overlaps, confirmed: false, RideConflictService.SummaryForDriver(overlaps));
                 if (refusal is not null)
                     return refusal;
             }
@@ -93,8 +93,10 @@ public static partial class FahrtenEndpoints
             AppDbContext db,
             HttpContext httpContext,
             TripEmailNotificationService tripEmailService,
+            RideConflictService conflictService,
             AuditService audit,
-            string? version) =>
+            string? version,
+            bool? confirmOverlaps) =>
         {
             var user = httpContext.User;
             var userId = AuthUtils.GetUserId(user);
@@ -191,6 +193,17 @@ public static partial class FahrtenEndpoints
             if (IsCompleted(fahrt.Status) || IsCancelledRideStatus(fahrt.Status))
             {
                 return Results.BadRequest("Fahrt ist nicht mehr für Fahrerregistrierungen verfügbar.");
+            }
+
+            // The driver is told about another own ride or an absence at that time and decides (F18).
+            if (confirmOverlaps != true)
+            {
+                var overlaps = await conflictService.FindForDriverAsync(fahrt, fahrer.Id, isSelf: true);
+                var refusal = OverlapRefusal(overlaps, confirmed: false, RideConflictService.SummaryForDriver(overlaps, isSelf: true));
+                if (refusal is not null)
+                {
+                    return refusal;
+                }
             }
 
             var before = StateOf(fahrt);
