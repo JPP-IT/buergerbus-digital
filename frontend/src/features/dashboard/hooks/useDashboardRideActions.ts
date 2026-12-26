@@ -467,6 +467,13 @@ export function useDashboardRideActions({
           return;
         }
 
+        const fromDate = parseDateInputValue(rentalDateFrom);
+        const toDate = parseDateInputValue(rentalDateTo);
+        if (fromDate > toDate) {
+          setRideSaveError("„Datum bis“ darf nicht vor „Datum von“ liegen.");
+          return;
+        }
+
         // Without a time from which it is needed, the vehicle is away from the start of the first day. Until midnight of
         // the same day is the whole day.
         const isWholeDay = !rentalTimeFrom && rentalTimeTo === "00:00" && rentalDateFrom === rentalDateTo;
@@ -475,16 +482,14 @@ export function useDashboardRideActions({
           : rentalTimeFrom;
 
         if (rideInEditId !== null) {
-          const editedDate = parseDateInputValue(rentalDateFrom);
-
           const existingRide = calendarRides.find(
             (ride) => ride.id === rideInEditId,
           );
 
           const editedRentalRide: CalendarRideDraft = {
             id: rideInEditId,
-            date: editedDate,
-            dateBis: parseDateInputValue(rentalDateTo),
+            date: fromDate,
+            dateBis: toDate,
             type: "rental",
             status: statusOverride ?? "rental",
             title: rentalName.trim() || "Vermietung",
@@ -532,27 +537,20 @@ export function useDashboardRideActions({
           );
 
           setCurrentMonth(
-            new Date(editedDate.getFullYear(), editedDate.getMonth(), 1),
+            new Date(fromDate.getFullYear(), fromDate.getMonth(), 1),
           );
 
-          setSelectedDate(editedDate);
+          setSelectedDate(fromDate);
           setRideInEditId(null);
           setIsRideDialogOpen(false);
 
           return;
         }
 
-        const fromDate = parseDateInputValue(rentalDateFrom);
-        const toDate = parseDateInputValue(rentalDateTo);
-
-        const startsAfterEnds = fromDate.getTime() > toDate.getTime();
-        const startDate = startsAfterEnds ? toDate : fromDate;
-        const endDate = startsAfterEnds ? fromDate : toDate;
-
         const rentalRide: CalendarRideDraft = {
           id: nextRideId,
-          date: startDate,
-          dateBis: endDate,
+          date: fromDate,
+          dateBis: toDate,
           type: "rental",
           status: statusOverride ?? "rental",
           title: rentalName.trim() || "Vermietung",
@@ -594,9 +592,9 @@ export function useDashboardRideActions({
 
         onRideSaved?.(backendRide);
 
-        setSelectedDate(startDate);
+        setSelectedDate(fromDate);
         setCurrentMonth(
-          new Date(startDate.getFullYear(), startDate.getMonth(), 1),
+          new Date(fromDate.getFullYear(), fromDate.getMonth(), 1),
         );
 
         setRideInEditId(null);

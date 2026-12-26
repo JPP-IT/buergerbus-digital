@@ -428,6 +428,14 @@ for (const clear of [(dialog: Dialog) => dialog.setRentalDateFrom(''), (dialog: 
   const incompleteRental = await save(rental, [clear])
   assertEqual([incompleteRental.sent, incompleteRental.message, incompleteRental.isOpen], [null, 'Bitte ein gültiges Datum von und bis auswählen.', true], 'Vermietung ohne Datum')
 }
+// The days are not swapped: which of the two is wrong, only the planner knows.
+for (const [from, steps] of [
+  [null, [(dialog) => dialog.openRideDialog('2027-01-10', 3), (dialog) => dialog.setRideType('rental'), (dialog) => dialog.setRentalDateTo('2027-01-08')]],
+  [rental, [(dialog) => dialog.setRentalDateTo('2026-12-15')]],
+] as Array<[BackendFahrtDto | null, Step[]]>) {
+  const endsTooEarly = await save(from, steps)
+  assertEqual([endsTooEarly.sent, endsTooEarly.message, endsTooEarly.isOpen], [null, '„Datum bis“ darf nicht vor „Datum von“ liegen.', true], `${from ? 'geänderte' : 'neue'} Vermietung mit Ende vor dem Beginn`)
+}
 await check('Bemerkung', nightRide, [(dialog) => dialog.updateRideField('remarks', 'Neu')], { fahrt: { bemerkung: 'Neu' } })
 await check('zu kleines Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(4)], { fahrt: { fahrzeugId: 4 } })
 await check('Fahrer entfernt', nightRide, [(dialog) => dialog.updateRideField('driverName', '')], { fahrt: { fahrerId: null, status: 'Offen' } })
