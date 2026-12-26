@@ -167,6 +167,8 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Asked before taking a second ride at the same time.
     test('overlap question for a driver', { tag: '@F18' }, async ({ page }) => {
+      // The day is long on a phone, and every part of it is checked.
+      test.slow()
       api = await mockApi(page, { signedIn: true })
       api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
       await page.goto('/dashboard')

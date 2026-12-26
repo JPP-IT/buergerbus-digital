@@ -84,6 +84,9 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
                     await givenBack.Content.ReadFromJsonAsync<string>());
             }
             Assert.Equal((null, driver.DriverId), ((await ReadRideAsync(open.Id)).FahrerId, (await ReadRideAsync(own.Id)).FahrerId));
+            // What they have taken before is still their ride, with everything a driver does in it.
+            foreach (var isChecked in new[] { true, false })
+                await AssertDoneAsync(await driver.Client.PatchAsJsonAsync($"/api/v1/participants/{own.Teilnehmer[0].Id}/completion", new FahrtTeilnehmerCheckDto(isChecked)));
 
             // The disposition still assigns the same driver.
             await AssertDoneAsync(await AssignAsync(open.Id, $"driver/{driver.DriverId}"));
@@ -95,6 +98,139 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
 
         await AssertDoneAsync(await GiveBackAsync(driver, own.Id));
         Assert.Null((await ReadRideAsync(own.Id)).FahrerId);
+    }
+
+    // Neither a kind of ride nor another request lets a driver in.
+    [MariaDbFact]
+    public async Task SwitchedOffThereIsNoOtherWayIntoARide()
+    {
+        var driver = await CreateDriverAsync();
+        var (single, theme, tour, series) = (await CreateRideAsync(Passenger("Anna")), await CreateRideAsync(Passenger("Berta")), await CreateRideAsync(Passenger("Carla")), await CreateSeriesAsync(2));
+        await SaveAsync(Edit(theme) with { Fahrt = Edit(theme).Fahrt with { Fahrttyp = "theme" } }, theme.Id);
+        await SaveAsync(Edit(tour) with { Fahrt = Edit(tour).Fahrt with { Tour = "Vormittag" } }, tour.Id);
+        await SwitchAsync(false);
+
+        try
+        {
+            foreach (var ride in new[] { single, theme, tour, series[0], series[1] })
+                await AssertRefusedAsync(HttpStatusCode.Forbidden, "teilt die Disposition die Fahrten ein", await TakeAsync(driver, ride.Id, confirm: true));
+
+            var withDriver = Edit(single) with { Fahrt = Edit(single).Fahrt with { FahrerId = driver.DriverId } };
+            var created = Request(NextStart(), Passenger("Dora"));
+            created = created with { Fahrt = created.Fahrt with { FahrerId = driver.DriverId } };
+            HttpResponseMessage[] answers =
+            [
+                await driver.Client.PatchAsync($"/api/v1/rides/{single.Id}/driver/{driver.DriverId}", null),
+                await driver.Client.PutAsJsonAsync($"/api/v1/rides/{single.Id}", withDriver),
+                await driver.Client.PutAsJsonAsync($"/api/v1/rides/{series[0].Id}/series", Edit(series[0]) with { Fahrt = Edit(series[0]).Fahrt with { FahrerId = driver.DriverId } }),
+                await driver.Client.PostAsJsonAsync("/api/v1/rides", created),
+                await driver.Client.PostAsJsonAsync("/api/v1/ride-series", new CreateFahrtSerieRequest(created.Fahrt, created.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2))),
+                await driver.Client.PutAsJsonAsync(SettingsOf(api.Data.InitiativeA), new InitiativeEinstellungenDto(true))
+            ];
+            foreach (var answer in answers)
+            {
+                using (answer)
+                    await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, answer);
+            }
+
+            Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.FahrerId == driver.DriverId)));
+        }
+        finally
+        {
+            await SwitchAsync(true);
+        }
+
+        await AssertDoneAsync(await TakeAsync(driver, theme.Id));
+        await AssertDoneAsync(await TakeAsync(driver, tour.Id));
+        await AssertDoneAsync(await TakeAsync(driver, series[1].Id));
+    }
+
+    // Whoever comes later waits for the disposition to finish and then sees what it has decided.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ItAlreadyCountsWhenItIsSwitchedOffAtTheSameMoment(bool isTaking)
+    {
+        var driver = await CreateDriverAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        if (!isTaking)
+            await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+
+        try
+        {
+            var codes = await DuringAsync(
+                db => db.Initiativen.Where(initiative => initiative.Id == api.Data.InitiativeA).ExecuteUpdateAsync(set => set.SetProperty(initiative => initiative.FahrerDuerfenUebernehmen, false)),
+                _ => [isTaking ? TakeAsync(driver, ride.Id) : GiveBackAsync(driver, ride.Id)],
+                SeededApiFixture.SomebodyWaitsAsync);
+
+            Assert.Equal([HttpStatusCode.Forbidden], codes);
+            Assert.Equal(isTaking ? null : driver.DriverId, (await ReadRideAsync(ride.Id)).FahrerId);
+        }
+        finally
+        {
+            await SwitchAsync(true);
+        }
+    }
+
+    // Somebody assigns another date of the series, a driver takes this one, and the disposition saves the setting. A driver
+    // who already held the initiative while waiting for the series would let all three wait for each other.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADateOfASeriesAndTheSettingDoNotBlockEachOther(bool isTaking)
+    {
+        var driver = await CreateDriverAsync();
+        var disposition = await DispatcherAsync();
+        var ride = (await CreateSeriesAsync(2))[0];
+        if (!isTaking)
+            await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+
+        await AssertDoneAsync(await api.WithDbAsync(async db =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM FahrtSerien WHERE Id = {ride.SerieId} FOR UPDATE");
+            var change = isTaking ? TakeAsync(driver, ride.Id) : GiveBackAsync(driver, ride.Id);
+            await SeededApiFixture.SomebodyWaitsAsync(db);
+
+            // It does not have to wait for the driver, and neither does the entry in the log.
+            await AssertDoneAsync(await disposition.PutAsJsonAsync(SettingsOf(api.Data.InitiativeA), new InitiativeEinstellungenDto(true)).WaitAsync(TimeSpan.FromSeconds(30)));
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {api.Data.InitiativeA} LOCK IN SHARE MODE");
+            await other.CommitAsync();
+            return await change;
+        }));
+
+        Assert.Equal(isTaking ? driver.DriverId : null, (await ReadRideAsync(ride.Id)).FahrerId);
+    }
+
+    [MariaDbFact]
+    public async Task OfTwoDriversAtTheSameMomentOnlyOneTakesTheRide()
+    {
+        var (first, second) = (await CreateDriverAsync(), await CreateDriverAsync());
+        for (var round = 0; round < 5; round++)
+        {
+            var ride = await CreateRideAsync(Passenger("Anna"));
+
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], await TogetherAsync(TakeAsync(first, ride.Id), TakeAsync(second, ride.Id)));
+
+            Assert.Contains((await ReadRideAsync(ride.Id)).FahrerId, new int?[] { first.DriverId, second.DriverId });
+            Assert.Single(await MailsToDispositionAsync(ride), mail => mail.Recipient == TestAccounts.DisponentA.Email);
+        }
+    }
+
+    [MariaDbFact]
+    public async Task ANewInitiativeStartsWithItAndKeepsItsChoiceWhenItIsRenamed()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var name = $"Testinitiative {Guid.NewGuid():N}";
+        using var created = await admin.PostAsJsonAsync("/api/v1/admin/initiatives", new { name });
+        await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
+        var id = (await created.Content.ReadFromJsonAsync<InitiativeDetailsDto>())!.Id;
+        Assert.True((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(SettingsOf(id)))!.FahrerDuerfenUebernehmen);
+
+        await AssertDoneAsync(await admin.PutAsJsonAsync(SettingsOf(id), new InitiativeEinstellungenDto(false)));
+        await AssertDoneAsync(await admin.PutAsJsonAsync($"/api/v1/admin/initiatives/{id}", new { name = $"{name} neu" }));
+
+        Assert.False((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(SettingsOf(id)))!.FahrerDuerfenUebernehmen);
     }
 
     [MariaDbFact]

@@ -196,17 +196,18 @@ export function useDashboardRideActions({
 
   const toggleDriverSelfAssignment = useCallback(
     async (ride: CalendarRide, options?: WriteOptions) => {
-      if (!canSelfRegisterAsDriver || !currentDriverIdentity) {
+      if (!currentDriverIdentity) {
         return;
       }
 
+      // Also if drivers may not any more, for example while a question is open: the server refuses it and says why.
       await runAndReload(() =>
         isRideAssignedToDriver(ride, currentDriverIdentity)
           ? meldeFahrerAb(ride.id, ride.version)
           : meldeFahrerAn(ride.id, ride.version, options),
       );
     },
-    [canSelfRegisterAsDriver, currentDriverIdentity, runAndReload],
+    [currentDriverIdentity, runAndReload],
   );
 
   const canToggleDriverAssignment = useCallback(

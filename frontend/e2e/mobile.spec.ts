@@ -852,8 +852,73 @@ test.describe('F15 availability', () => {
     api.driversMayTakeRides = false
     await takeRide.click()
 
+    // The buttons go together with the message, and the focus does not get lost with them.
     await expect(dialog.getByRole('alert')).toContainText('In deiner Initiative teilt die Disposition die Fahrten ein.')
+    await expect(dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: /^(Anmelden|Abmelden)$/ })).toHaveCount(0)
+    await expect(dialog).toBeFocused()
+
+    // Switched on again, it holds as soon as a day is opened.
+    api.driversMayTakeRides = true
+    await page.keyboard.press('Escape')
+    await openToday(page)
     await expect(takeRide).toBeVisible()
+    await expect(dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')).toHaveCount(0)
+  })
+
+  // The answer to the day that has just been opened comes late.
+  test('a driver at a button or a question is told when it no longer applies', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    await page.goto('/dashboard')
+    const dialog = await openToday(page)
+    const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
+    const assigned = dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')
+    await expect(takeRide).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    let answer = () => {}
+    const isSetting = (url: URL) => url.pathname === '/api/v1/initiatives/1/settings'
+    const holdSetting = () => page.route(isSetting, async route => {
+      await new Promise<void>(resolve => { answer = resolve })
+      await route.fulfill({ json: { fahrerDuerfenUebernehmen: false } })
+    }, { times: 1 })
+
+    // The button with the focus goes away: the focus stays in the day, so Escape still closes it.
+    await holdSetting()
+    let asked = page.waitForRequest(request => isSetting(new URL(request.url())))
+    await openToday(page)
+    await asked
+    await takeRide.focus()
+    answer()
+    await expect(assigned).toBeVisible()
+    await expect(takeRide).toHaveCount(0)
+    await expect(dialog).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+
+    // The server still allows it here, so the buttons are back.
+    await openToday(page)
+    await expect(takeRide).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Nothing is said to be taken that is not: the server is asked and refuses.
+    await holdSetting()
+    asked = page.waitForRequest(request => isSetting(new URL(request.url())))
+    await openToday(page)
+    await asked
+    await takeRide.click()
+    const question = dialog.getByRole('alert')
+    await expect(question).toContainText('Mögliche Überschneidung')
+    api.driversMayTakeRides = false
+    answer()
+    await expect(assigned).toBeVisible()
+    await expect(dialog).toBeFocused()
+    await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(question).toContainText('In deiner Initiative teilt die Disposition die Fahrten ein.')
+    await expect(question.getByRole('button', { name: 'Trotzdem anmelden' })).toHaveCount(0)
+    await expect(dialog.getByText('Du fährst am')).toHaveCount(0)
+    await expect(dialog).toBeFocused()
   })
 
   test('the disposition decides whether drivers take rides themselves', { tag: '@F18' }, async ({ page }) => {

@@ -298,13 +298,13 @@ export function DayDialog({
       (target.isConnected ? target : dialogRef.current)?.focus();
     }
   }, [ridePendingDelete, dialogRef]);
-  // The same when a refused action has taken its ride, and with it the pressed button, out of the day, and when
-  // the question about an overlap is answered.
+  // The same when a refused action has taken its ride, and with it the pressed button, out of the day, when the
+  // question about an overlap is answered, and when the disposition assigns the rides by now.
   useEffect(() => {
-    if ((actionError || !overlapQuestion) && document.activeElement === document.body) {
+    if ((actionError || !overlapQuestion || isAssignedByDisposition) && document.activeElement === document.body) {
       dialogRef.current?.focus();
     }
-  }, [actionError, overlapQuestion, dialogRef]);
+  }, [actionError, overlapQuestion, isAssignedByDisposition, dialogRef]);
 
   // Only when the day opens. Later the person decides what to look at.
   const initialRideRef = useRef<HTMLElement>(null);
@@ -585,7 +585,7 @@ export function DayDialog({
               <AbsencesOfDay absences={absencesOfDay} />
               {dayRole === "fahrer" && isAssignedByDisposition
                 && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, currentDriverDisplayName)) ? (
-                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                <p role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                   Die Fahrten teilt in deiner Initiative die Disposition ein. Bitte wende dich an sie, wenn du eine Fahrt übernehmen oder abgeben möchtest.
                 </p>
               ) : null}

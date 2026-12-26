@@ -120,14 +120,14 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            if (!await MayDriversTakeRidesAsync(db, fahrt.InitiativeId))
-            {
-                return DispositionAssigns("In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt übernehmen möchtest.");
-            }
-
             if (await ResolveFahrerIdAsync(db, userId) is int ownDriverId)
             {
                 await RideOccupancyService.LockDriverAsync(db, ownDriverId);
+            }
+
+            if (!await MayDriversTakeRidesAsync(db, fahrt))
+            {
+                return DispositionAssigns("In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt übernehmen möchtest.");
             }
 
             var fahrer = await db.Fahrer
@@ -255,7 +255,12 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
-            if (!await MayDriversTakeRidesAsync(db, fahrt.InitiativeId))
+            if (await ResolveFahrerIdAsync(db, userId) is int ownDriverId)
+            {
+                await RideOccupancyService.LockDriverAsync(db, ownDriverId);
+            }
+
+            if (!await MayDriversTakeRidesAsync(db, fahrt))
             {
                 return DispositionAssigns("In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt nicht fahren kannst.");
             }
@@ -364,9 +369,19 @@ public static partial class FahrtenEndpoints
         .RequireAuthorization();
     }
 
-    // Each initiative decides whether its drivers take open rides themselves and give them back (F18).
-    private static Task<bool> MayDriversTakeRidesAsync(AppDbContext db, int initiativeId)
-        => db.Initiativen.Where(initiative => initiative.Id == initiativeId).Select(initiative => initiative.FahrerDuerfenUebernehmen).FirstOrDefaultAsync();
+    // Each initiative decides whether its drivers take open rides themselves and give them back (F18). Until the ride is
+    // stored nobody can switch it, so no driver gets in after the disposition has been told that it is off.
+    private static async Task<bool> MayDriversTakeRidesAsync(AppDbContext db, Fahrten ride)
+    {
+        // The initiative comes last: whoever assigns another date of the series has the series first and needs the
+        // initiative for the entry in the log, and whoever saves the setting has the own account first.
+        if (ride.SerieId is int seriesId)
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM FahrtSerien WHERE Id = {seriesId} FOR UPDATE");
+        }
+
+        return await db.Database.SqlQuery<bool>($"SELECT FahrerDuerfenUebernehmen FROM Initiativen WHERE Id = {ride.InitiativeId} LOCK IN SHARE MODE").ToListAsync() is [true];
+    }
 
     private static IResult DispositionAssigns(string message) => Results.Json(message, statusCode: StatusCodes.Status403Forbidden);
 

@@ -49,6 +49,14 @@ export class NotFoundError extends Error {
   }
 }
 
+// Not allowed, or not any more: for example the disposition assigns the rides by now (F18).
+export class ForbiddenError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ForbiddenError'
+  }
+}
+
 export type WriteOptions = { confirmOverlaps?: boolean }
 
 export type BackendFahrtSerieDto = {
@@ -74,6 +82,7 @@ export async function readError(res: Response, fallback: string): Promise<Error>
     return new Error(`${detail || fallback} ${SERVER_ERROR_HINT}`)
   }
   if (res.status === 404) return new NotFoundError(typeof body === 'string' && body ? body : fallback)
+  if (res.status === 403) return new ForbiddenError(typeof body === 'string' && body ? body : fallback)
   if (typeof body === 'string' && body) return new Error(body)
 
   if (body && typeof body === 'object') {

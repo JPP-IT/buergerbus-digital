@@ -26,6 +26,7 @@ import { useTargetAddresses } from "../features/targetAddresses/useTargetAddress
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
 import { useDriversMayTakeRides } from "../features/dashboard/hooks/useDriversMayTakeRides";
 import { normalizeErrorMessage, useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
+import { ForbiddenError } from "../services/fahrtApi";
 import { downloadOwnRidesCalendar, downloadRideCalendar } from "../services/rideCalendarApi";
 import {
   normalizeDate,
@@ -249,7 +250,7 @@ function DashboardPage() {
     currentCreatorDisplayName,
   } = useCurrentDriverIdentity(currentUser);
   // The own initiative decides, also for admins who are looking at another one.
-  const driversMayTakeRides = useDriversMayTakeRides(hasFahrerRole ? currentUser?.initiative?.id ?? null : null);
+  const { driversMayTakeRides, reloadDriversMayTakeRides } = useDriversMayTakeRides(hasFahrerRole ? currentUser?.initiative?.id ?? null : null);
 
   const {
     saveRide,
@@ -336,6 +337,7 @@ function DashboardPage() {
     setSelectedDate(normalizeDate(date));
     setDayDialogRideId(rideId);
     setIsDayDialogOpen(true);
+    void reloadDriversMayTakeRides();
   }
 
   // Aus dem Tagesplan: der Tag öffnet sich mit dieser Fahrt aufgeklappt
@@ -343,6 +345,17 @@ function DashboardPage() {
     setExpandedRideIds([rideId]);
     setCollapsedDriverRideIds([rideId]);
     openDayDialog(selectedDate, rideId);
+  }
+
+  // Refused because the disposition assigns the rides by now: the buttons go together with the message. Every other
+  // reason is said at once.
+  async function changeSelfAssignment(...change: Parameters<typeof toggleDriverSelfAssignment>) {
+    try {
+      await toggleDriverSelfAssignment(...change);
+    } catch (error) {
+      if (error instanceof ForbiddenError) await reloadDriversMayTakeRides();
+      throw error;
+    }
   }
 
   function closeDayDialog() {
@@ -743,7 +756,7 @@ function DashboardPage() {
           exportRide={exportRide}
           toggleRideExpanded={toggleRideExpanded}
           toggleDriverRideCollapsed={toggleDriverRideCollapsed}
-          toggleDriverSelfAssignment={toggleDriverSelfAssignment}
+          toggleDriverSelfAssignment={changeSelfAssignment}
           canToggleDriverAssignment={canToggleDriverAssignment}
           isAssignedByDisposition={!driversMayTakeRides}
           canManagePassengerChecks={canManagePassengerChecks}
