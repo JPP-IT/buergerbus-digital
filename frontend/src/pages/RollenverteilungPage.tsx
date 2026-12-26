@@ -399,6 +399,8 @@ function RollenverteilungPage() {
 
       changes.delete(userId)
       setUsers((prev) => prev.map((entry) => (entry.id === userId ? { ...entry, initiative } : entry)))
+      // The calendar and the forms start with the own initiative.
+      if (userId === currentUser?.id) void refreshProfile()
     })
   }
 

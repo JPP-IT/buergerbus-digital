@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 import { findSqueezedText } from './layout'
-import { dayFromToday, initiatives, mockApi, type MockApi } from './mockApi'
+import { dayFromToday, driver, initiatives, mockApi, type MockApi } from './mockApi'
 
 // The pages of the vehicles, the passengers and the initiatives: whatever is saved, deleted or loaded
 // belongs to the entry it was meant for, also when the answer takes long.
@@ -821,6 +821,30 @@ for (const deleted of ['here', 'here, although the list does not load after that
     await expect.poll(() => asked.at(-1)).toBe('1')
   })
 }
+
+test('admins who move themselves go on with their new initiative', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const me = { ...driver, activeRole: 'admin', roles: ['admin'] }
+  await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: me }))
+  await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: initiatives }))
+  await page.route(url => url.pathname === '/api/v1/roles', route => route.fulfill({ json: [{ id: 1, name: 'Admin' }] }))
+  await page.route(url => url.pathname === '/api/v1/users', route =>
+    route.fulfill({ json: { items: [me], page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } }))
+  await page.route(url => url.pathname === `/api/v1/users/${driver.id}/initiative`, route => {
+    me.initiative = initiatives[1]
+    return route.fulfill({ json: me.initiative })
+  })
+  await page.goto('/rollenverteilung')
+  const saved = page.waitForResponse(response => response.url().endsWith('/initiative'))
+  await page.getByLabel(`Initiative von ${driver.username}`).filter({ visible: true }).selectOption('2')
+  await saved
+
+  await goTo(page, 'Dashboard')
+  await expect(page.getByRole('combobox', { name: /^Initiative(?! von)/ })).toHaveValue('2')
+  await goTo(page, 'Fahrzeuginfos')
+  await page.getByRole('button', { name: 'Fahrzeug hinzufügen' }).first().click()
+  await expect(page.getByRole('dialog', { name: 'Fahrzeug hinzufügen' }).getByLabel('Initiative')).toHaveValue('2')
+})
 
 test('the change log can be narrowed to each kind of master data', { tag: '@F14' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true, role: 'admin' })
