@@ -9,7 +9,7 @@
 ## Initiative-bound operation
 
 - `GET /api/v1/drivers?initiativeId={id}` filters `Fahrer` through `Fahrer.Benutzer.InitiativeId` in the database.
-- The dashboard requests drivers and known passengers with its active initiative ID. It clears these lists on a switch and closes any open ride dialog.
+- The dashboard requests drivers and known passengers with its active initiative ID. It clears these lists on a switch and closes any open ride dialog. Once the page of the initiatives shows that the active one is deleted, the admin's own becomes active again.
 - Ride writes in `ValidateRideWriteAsync` already verify that the assigned driver and referenced regular passengers belong to the ride initiative. A driver from another initiative is rejected even if an API request is manipulated.
 - `PUT /api/v1/drivers/{driverId}` finds the driver through the central filter. A driver of another initiative answers `404`, except for admins.
 - `GET /api/v1/absences?initiativeId={id}` returns the absences of the drivers of one initiative. A new absence takes the initiative of the driver's account.

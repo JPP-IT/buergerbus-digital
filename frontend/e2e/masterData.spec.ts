@@ -771,6 +771,57 @@ test('what is deleted with an initiative is never shown for another one', { tag:
   await expect(dialog.getByText('5 Fahrten')).toBeVisible()
 })
 
+// Without loading the page again, as somebody goes on working.
+async function goTo(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+  await page.getByRole('navigation', { name: 'Seiten' }).getByRole('button', { name, exact: true }).click()
+}
+
+for (const deleted of ['here', 'here, although the list does not load after that', 'by somebody else']) {
+  test(`the calendar leaves an initiative that was deleted ${deleted}`, { tag: '@F14' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    let existing = initiatives.map(({ id, name }) => ({ id, name, beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }))
+    const remove = () => { existing = existing.filter(({ id }) => id !== 2) }
+    let isListBroken = false
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives', route =>
+      isListBroken ? route.fulfill({ status: 500, json: 'Die Initiativen konnten gerade nicht geladen werden.' }) : route.fulfill({ json: existing }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives/2/delete-preview', route => route.fulfill({ json: {
+      initiativeId: 2, initiativeName: initiatives[1].name, canDelete: true, isDefault: false, reason: null,
+      affected: { users: 0, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0, rentalRequests: 0, blockedPeriods: 0, targetAddresses: 0 },
+    } }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives/2', route => {
+      remove()
+      isListBroken = deleted.includes('does not load')
+      return route.fulfill({ status: 204 })
+    })
+    const asked: (string | null)[] = []
+    await page.route(url => url.pathname === '/api/v1/rides', route => {
+      asked.push(new URL(route.request().url()).searchParams.get('initiativeId'))
+      return asked.at(-1) === '1' ? route.fallback() : route.fulfill({ json: [] })
+    })
+    await page.goto('/dashboard')
+    const initiative = page.getByRole('combobox', { name: /^Initiative/ })
+    await initiative.selectOption('2')
+    await expect.poll(() => asked.at(-1)).toBe('2')
+
+    const isOwn = deleted.startsWith('here')
+    if (!isOwn) remove()
+    await goTo(page, 'Initiativen')
+    if (isOwn) {
+      await page.getByRole('button', { name: 'Löschen', exact: true }).filter({ visible: true }).nth(1).click()
+      const dialog = page.getByRole('dialog', { name: 'Initiative löschen' })
+      await dialog.getByRole('button', { name: 'Löschen', exact: true }).click()
+      await expect(dialog).toBeHidden()
+    }
+    await expect(page.getByRole('button', { name: 'Bearbeiten', exact: true }).filter({ visible: true })).toHaveCount(isListBroken ? 0 : 1)
+    isListBroken = false
+    await goTo(page, 'Dashboard')
+
+    await expect(initiative).toHaveValue('1')
+    await expect.poll(() => asked.at(-1)).toBe('1')
+  })
+}
+
 test('the change log can be narrowed to each kind of master data', { tag: '@F14' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true, role: 'admin' })
   const asked: (string | null)[] = []
