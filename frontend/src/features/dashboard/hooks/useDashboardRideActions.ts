@@ -55,7 +55,7 @@ import {
   isRideAssignedToDriver,
 } from "../utils/driverAssignmentUtils";
 
-import { getRideDestination } from "../utils/rideEditing";
+import { getRideDestination, splitName } from "../utils/rideEditing";
 
 type UseDashboardRideActionsParams = {
   isRideCrudRestricted: boolean;
@@ -645,6 +645,18 @@ export function useDashboardRideActions({
         !getDepartureTime(activeRideForm)
       ) {
         setRideSaveError(MISSING_DEPARTURE_ERROR);
+        return;
+      }
+
+      // The server would save a draft without the regular passenger, and nobody would know.
+      const isGuestNameMissing = passengers.some((passenger) => {
+        const { vorname, nachname } = splitName(passenger);
+        return passenger.saveAsGuest && passenger.sourceGuestId == null && !(vorname && nachname);
+      });
+      if (isGuestNameMissing) {
+        setRideSaveError(
+          "Wer als Stammgast gespeichert wird, braucht Vorname und Nachname. Bitte ergänze den Namen.",
+        );
         return;
       }
 

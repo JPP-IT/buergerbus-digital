@@ -65,12 +65,25 @@ assertEqual(merge(form({ remarks: 'Meine' }), form({ remarks: ' ' })).changedByB
 assertEqual(merge(form({ remarks: '' }), form()).form.remarks, '', 'geleertes Feld bleibt leer')
 assertEqual(outcome(merge(form(), form({ remarks: 'Andere Bemerkung' }))), [false, [], []], 'nichts Eigenes')
 
-// The answer to the own save was lost: everything is there already, apart from spaces and the name of a single word.
+// The answer to the own save was lost: everything is there already, apart from spaces.
 const lost = merge(
-  form({ remarks: ' Neu ', passengers: [...change(21, { phone: ' 123 ' }), added(23, 'Cora')] }),
-  form({ remarks: 'Neu', passengers: [...change(21, { phone: '123' }), { ...stored(40, 'Cora Cora'), pickupAddress: 'Neuweg 1', time: '09:30', phone: '' }] }),
+  form({ remarks: ' Neu ', passengers: [...change(21, { phone: ' 123 ' }), added(23, ' Cora  Test ')] }),
+  form({ remarks: 'Neu', passengers: [...change(21, { phone: '123' }), { ...stored(40, 'Cora Test'), pickupAddress: 'Neuweg 1', time: '09:30', phone: '' }] }),
 )
-assertEqual([outcome(lost), names(lost)], [[false, [], []], ['Anna Test', 'Bert Test', 'Cora Cora']], 'verlorene Antwort: nichts übrig, niemand doppelt')
+assertEqual([outcome(lost), names(lost)], [[false, [], []], ['Anna Test', 'Bert Test', 'Cora Test']], 'verlorene Antwort: nichts übrig, niemand doppelt')
+// A draft can have passengers with only one name.
+const lostDraft = merge(form({ passengers: [added(23, 'Cora')] }), form({ passengers: [{ ...stored(40, 'Cora'), pickupAddress: 'Neuweg 1', time: '09:30', phone: '' }] }), form({ passengers: [] }))
+assertEqual([outcome(lostDraft), names(lostDraft)], [[false, [], []], ['Cora']], 'verlorene Antwort: nur ein Name')
+// Older rides have the only name twice.
+const doubled = form({ passengers: [stored(21, 'Cora Cora')] })
+const onceOnly = merge(form({ passengers: change(21, { name: 'Cora' }, doubled) }), form({ passengers: change(21, { phone: '456' }, doubled) }), doubled)
+assertEqual([outcome(onceOnly), names(onceOnly), onceOnly.form.passengers[0].phone], [[true, [], []], ['Cora'], '456'], 'doppelten Namen berichtigt')
+const single = form({ passengers: [stored(21, 'Max')] })
+const surname = merge(form({ passengers: change(21, { name: 'Max Muster' }, single) }), form({ passengers: change(21, { phone: '456' }, single) }), single)
+assertEqual([outcome(surname), names(surname), surname.form.passengers[0].phone], [[true, [], []], ['Max Muster'], '456'], 'Nachname ergänzt')
+assertEqual(merge(form({ passengers: change(21, { name: 'Erika Max' }, single) }), form({ passengers: change(21, { phone: '456' }, single) }), single).form.passengers[0].phone, '456', 'Vorname ergänzt')
+const other = merge(form({ passengers: change(21, { name: 'Moritz' }, single) }), form({ passengers: change(21, { phone: '456' }, single) }), single)
+assertEqual([outcome(other), names(other), other.form.passengers[0].phone], [[true, ['Fahrgast Max: inzwischen geändert'], []], ['Moritz'], '+49 000 21'], 'jemand anderes mit nur einem Namen bekommt keine fremde Telefonnummer')
 
 // F07: the order of the passengers. Whoever moves somebody puts all of them in order.
 const [first, second] = base.passengers

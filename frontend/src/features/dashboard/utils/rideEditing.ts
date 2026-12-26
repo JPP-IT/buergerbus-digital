@@ -16,7 +16,7 @@ export function splitName({ name: typedName, stored }: PassengerForm) {
   }
 
   const [vorname, ...rest] = name.split(' ')
-  return { vorname, nachname: rest.join(' ') || name }
+  return { vorname, nachname: rest.join(' ') }
 }
 
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}/.test(value)

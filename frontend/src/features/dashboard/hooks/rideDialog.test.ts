@@ -55,6 +55,8 @@ const vehicles = [{ id: 3, kapazitaet: 8 }, { id: 4, kapazitaet: 2 }] as Fahrzeu
 const guests = [{
   id: 5, vorname: 'Eva Marie', nachname: 'Stamm', adresse: 'Stammweg 5', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt',
 }] as Fahrgast[]
+// Older entries can have the only name twice.
+guests.push({ ...guests[0], id: 6, vorname: 'Cora', nachname: 'Cora' })
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
 // Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
 const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
@@ -305,6 +307,17 @@ await check('Hinweise und Handynummer nur für diese Fahrt', nightRide, [
   (dialog) => dialog.updatePassengerField(23, 'handynummer', ''),
 ], { teilnehmer: { 23: { hinweise: 'nur heute: Rollator und Stock', handynummer: null } } })
 await check('als Stammgast speichern', nightRide, [(dialog) => dialog.updatePassengerSaveAsGuest(23, true)], { teilnehmer: { 23: { alsStammgastSpeichern: true, adresse: 'Testweg 23' } } })
+// Nothing is made up for a missing name. A draft may go without it, but nobody becomes a regular passenger then.
+await check('Entwurf mit nur einem Namen', draft, [change(1, 'name', 'Max')], { added: { vorname: 'Max', nachname: '' } }, 'saved')
+const cora = ride({ teilnehmer: [passenger(24, 'Cora', 'Cora', `${day}09:00:00`)] })
+await check('doppelter Name bleibt', cora, [change(24, 'phone', '+49 000 999')], { teilnehmer: { 24: { telefonnummer: '+49 000 999' } } })
+await check('doppelter Name als Stammgast', cora, [(dialog) => dialog.updatePassengerSaveAsGuest(24, true)], { teilnehmer: { 24: { alsStammgastSpeichern: true, adresse: 'Testweg 24' } } })
+await check('Stammgast mit doppeltem Namen', nightRide, [(dialog) => dialog.autofillPassengerFromKnownGuest(22, 6)],
+  { teilnehmer: { 22: { fahrgastId: 6, vorname: 'Cora', nachname: 'Cora', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' } } })
+for (const [name, status] of [['Max', undefined], ['Max', 'saved'], [' ', 'saved']] as const) {
+  const nameless = await save(cora, [change(24, 'name', name), (dialog) => dialog.updatePassengerSaveAsGuest(24, true)], status)
+  assertEqual([nameless.sent, nameless.message, nameless.isOpen], [null, 'Wer als Stammgast gespeichert wird, braucht Vorname und Nachname. Bitte ergänze den Namen.', true], `Stammgast ohne ganzen Namen: ${name}, ${status}`)
+}
 await check('erster Fahrgast entfernt', nightRide, [remove(21)], { teilnehmer: { 21: null } })
 await check('einer entfernt, einer dazu', nightRide, [remove(22), ...add({ name: 'Dora Neu', pickupAddress: 'Neuweg 1', destinationAddress: 'Rathaus', time: '23:50' })],
   { teilnehmer: { 22: null }, added: { vorname: 'Dora', nachname: 'Neu', abholadresse: 'Neuweg 1', zieladresse: 'Rathaus', startzeit: `${day}23:50:00` } })

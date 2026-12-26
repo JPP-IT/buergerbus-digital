@@ -3239,7 +3239,7 @@ test.describe('F03 no addresses or persons from the device', () => {
   }))
   const protectedFields = (...labels: string[]) => labels.map(label => `${label} | none`)
   const phones = ['Telefonnummer', 'Festnetznummer', 'Handynummer']
-  const PASSENGER = 'Name des Fahrgasts (z. B. Max)'
+  const PASSENGER = 'Name des Fahrgasts (Vor- und Nachname)'
 
   test('neither in a ride nor for a passenger or a target address', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })

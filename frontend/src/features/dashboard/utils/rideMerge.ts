@@ -86,7 +86,7 @@ const timeField = (label: string, key: PassengerTimeField): Field<PassengerForm>
   passenger => timeText(passenger[key], passenger.followingDay?.[key]),
 )
 
-// The form has one field for the name, the server first and last name: "Cora" comes back as "Cora Cora".
+// Without the extra spaces that somebody may have typed, as it is saved.
 const fullName = (passenger: PassengerForm) => {
   const { vorname, nachname } = splitName(passenger)
   return `${vorname} ${nachname}`.trim()
@@ -99,7 +99,8 @@ const deletedPassenger = 'Gelöschter Fahrgast'
 function isSomebodyElse(earlier: PassengerForm, now: PassengerForm) {
   const [was, is] = [earlier, now].map(passenger => {
     const { vorname, nachname } = splitName(passenger)
-    return { vorname: vorname.toLowerCase(), nachname: nachname.toLowerCase() }
+    // The only name of somebody in a draft can be either of the two.
+    return { vorname: vorname.toLowerCase(), nachname: (nachname || vorname).toLowerCase() }
   })
   if (earlier.sourceGuestId == null && !was.vorname && !was.nachname) return false
   if (earlier.sourceGuestId != null && now.sourceGuestId != null) return earlier.sourceGuestId !== now.sourceGuestId

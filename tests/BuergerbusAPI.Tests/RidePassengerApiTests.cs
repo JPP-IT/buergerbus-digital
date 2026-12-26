@@ -1289,6 +1289,9 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         Assert.Empty((await ReadAnswerAsync(await RemoveAsync(ride.Teilnehmer[0].Id))).Teilnehmer);
         var saved = await ReadAnswerAsync(await AddAsync(ride.Id, Passenger("") with { Abholadresse = "", Zieladresse = "" }));
         Assert.Equal(("Gespeichert", 1), (saved.Status, saved.AnzahlFahrgaeste));
+        // The form leaves a missing last name empty.
+        saved = await ReadAnswerAsync(await ChangeAsync(saved.Teilnehmer[0].Id, Passenger("Max") with { Nachname = "", Abholadresse = "", Zieladresse = "" }));
+        Assert.Equal(("Max", ""), (saved.Teilnehmer[0].Vorname, saved.Teilnehmer[0].Nachname));
 
         // Everything is checked when the draft is published, also what has not changed.
         var draft = await SaveAsync(Edit(saved), ride.Id);
