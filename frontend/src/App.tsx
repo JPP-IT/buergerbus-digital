@@ -46,7 +46,8 @@ function App() {
   return (
     <Suspense fallback={<div className="p-6 text-sm text-slate-500">Lade Seite...</div>}>
       <AdminHeader />
-      <PageErrorBoundary path={pathname}>
+      {/* Whoever is logged out while the message stands goes to the login as on any other page. */}
+      <PageErrorBoundary page={`${currentUser?.id ?? ''} ${pathname}`}>
         <Routes>
           <Route
             path="/"

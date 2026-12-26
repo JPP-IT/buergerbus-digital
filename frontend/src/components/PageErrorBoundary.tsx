@@ -37,7 +37,7 @@ function MissingPage() {
   )
 }
 
-type PageErrorBoundaryProps = { path: string; children: ReactNode }
+type PageErrorBoundaryProps = { page: string; children: ReactNode }
 type PageErrorBoundaryState = { hasFailed: boolean }
 
 /** Without it a page that cannot be shown would leave nothing but an empty window. */
@@ -50,7 +50,7 @@ class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErrorBound
 
   componentDidUpdate(previousProps: PageErrorBoundaryProps, previousState: PageErrorBoundaryState) {
     // The message belongs to one page only. Whoever goes on gets the next one.
-    if (previousState.hasFailed && previousProps.path !== this.props.path) this.setState({ hasFailed: false })
+    if (previousState.hasFailed && previousProps.page !== this.props.page) this.setState({ hasFailed: false })
   }
 
   render() {

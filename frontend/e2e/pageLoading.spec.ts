@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { mockApi, type MockApi } from './mockApi'
 
@@ -88,6 +88,40 @@ test('without a login the message has no menu', { tag: '@F20' }, async ({ page }
 
   await expect(missing(page).getByRole('button', { name: 'Neu laden' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Navigation öffnen' })).toHaveCount(0)
+})
+
+// While the server is being updated, or without a connection, the page itself would not arrive either.
+for (const [state, answer] of [
+  ['no connection', route => route.abort()],
+  ['a server that is being updated', route => route.fulfill({ status: 502, body: '' })],
+] satisfies [string, (route: Route) => Promise<void>][]) {
+  test(`with ${state} the page stays and says what is missing`, { tag: '@F20' }, async ({ page }) => {
+    const count = countPages(page)
+    await openCalendar(page)
+    let isGone = true
+    await page.route(url => !url.pathname.startsWith('/api/'), route => isGone ? answer(route) : route.fallback())
+    await choose(page, 'Fahrgastinfos')
+
+    await expect(missing(page)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Navigation öffnen' })).toBeVisible()
+    expect(count.pages).toBe(1)
+
+    isGone = false
+    await missing(page).getByRole('button', { name: 'Neu laden' }).click()
+    await expect(heading(page, 'Fahrgastinfos')).toBeVisible()
+  })
+}
+
+test('a login that ends while the message stands leads to the login', { tag: '@F20' }, async ({ page }) => {
+  await page.route(isFile('FahrgastinfosPage'), route => route.abort())
+  await openCalendar(page)
+  await choose(page, 'Fahrgastinfos')
+  await expect(missing(page)).toBeVisible()
+
+  // The way another tab tells that somebody has logged out there.
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'bb:logout-pending', newValue: 'true' })))
+  await expect(heading(page, 'Login')).toBeVisible()
+  await expect(page.getByText('Die Anmeldung wurde in einem anderen Tab beendet.')).toBeVisible()
 })
 
 // Whoever has gone on to another page may be typing there.
