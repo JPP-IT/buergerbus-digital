@@ -90,11 +90,7 @@ public class NotificationService : INotificationService
         _db.Notifications.Add(notification);
         await _db.SaveChangesAsync();
 
-        foreach (var recipient in notification.Recipients)
-        {
-            // To many people at once. A mail that somebody waits for must not wait until all of them are sent.
-            await _outbox.EnqueueAsync(type, recipient.Email, recipient.DisplayName, subject, BuildBroadcastHtml(notification, recipient), isUrgent: false, notification.Id, recipient.Id, onlyInitiativeId);
-        }
+        await _outbox.EnqueueBroadcastAsync(notification, recipient => BuildBroadcastHtml(notification, recipient));
         return new NotificationResultDto(notification.Id, notification.Recipients.Count, notification.Status);
     }
 

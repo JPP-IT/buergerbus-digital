@@ -1,12 +1,17 @@
 using BuergerbusAPI.Data;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace BuergerbusAPI.Services;
 
 public sealed class EmailOutboxService(AppDbContext db, AuditService audit, IHttpContextAccessor httpContextAccessor)
 {
+    // The text is only read as JSON again and never becomes part of a page. Escaping every "&" and "<" of it once more can
+    // nearly double the size of a long broadcast, and with it the time to save it.
+    private static readonly JsonSerializerOptions StoredText = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     /// <summary>A mail to one account, which also appears among the messages of the administration.</summary>
     public async Task EnqueueAsync(string mailType, RenderedEmail mail, Benutzer user, int? initiativeId, bool isUrgent, CancellationToken ct = default)
     {
@@ -33,18 +38,33 @@ public sealed class EmailOutboxService(AppDbContext db, AuditService audit, IHtt
                 await db.EmailOutbox.Where(mail => older.Contains(mail.Id)).ExecuteUpdateAsync(set => set.SetProperty(mail => mail.IsUrgent, true), ct);
         }
 
-        // Names from before the limits and subjects with filled-in names can be longer than the columns.
-        var item = new EmailOutbox
-        {
-            Id = Guid.NewGuid(), EmailType = emailType, Recipient = recipient,
-            RecipientName = recipientName is null ? null : InputRules.Shorten(recipientName, InputRules.TextLength),
-            Subject = InputRules.Shorten(subject, InputRules.SubjectLength), TemplateName = "HtmlBody", TemplateDataJson = JsonSerializer.Serialize(new { htmlBody }),
-            Status = "Pending", IsUrgent = isUrgent, CreatedAtUtc = DateTime.UtcNow, NextAttemptUtc = DateTime.UtcNow,
-            NotificationId = notificationId, NotificationRecipientId = notificationRecipientId, InitiativeId = initiativeId
-        };
+        var item = NewMail(emailType, recipient, recipientName, subject, htmlBody, isUrgent, notificationId, notificationRecipientId, initiativeId);
         db.EmailOutbox.Add(item);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("EMAIL_QUEUED", "EmailOutbox", "success", entityId: item.Id.ToString(), initiativeId: initiativeId, metadata: new { item.EmailType });
         return item;
     }
+
+    /// <summary>
+    /// A broadcast to all its recipients (F17). They can be more than a thousand, so the mails are saved many at once and get no
+    /// entry in the log of their own. The caller writes one for all of them, in the same transaction: everybody gets the mail or nobody.
+    /// </summary>
+    public async Task EnqueueBroadcastAsync(Notification broadcast, Func<NotificationRecipient, string> htmlBodyFor)
+    {
+        // A mail that somebody waits for must not wait until all of these are sent.
+        db.EmailOutbox.AddRange(broadcast.Recipients.Select(recipient => NewMail(broadcast.Type, recipient.Email, recipient.DisplayName, broadcast.Subject,
+            htmlBodyFor(recipient), isUrgent: false, broadcast.Id, recipient.Id, broadcast.InitiativeId)));
+        await db.SaveChangesAsync();
+    }
+
+    // Names from before the limits and subjects with filled-in names can be longer than the columns.
+    private static EmailOutbox NewMail(string emailType, string recipient, string? recipientName, string subject, string htmlBody, bool isUrgent, Guid? notificationId, Guid? notificationRecipientId, int? initiativeId)
+        => new()
+        {
+            Id = Guid.NewGuid(), EmailType = emailType, Recipient = recipient,
+            RecipientName = recipientName is null ? null : InputRules.Shorten(recipientName, InputRules.TextLength),
+            Subject = InputRules.Shorten(subject, InputRules.SubjectLength), TemplateName = "HtmlBody", TemplateDataJson = JsonSerializer.Serialize(new { htmlBody }, StoredText),
+            Status = "Pending", IsUrgent = isUrgent, CreatedAtUtc = DateTime.UtcNow, NextAttemptUtc = DateTime.UtcNow,
+            NotificationId = notificationId, NotificationRecipientId = notificationRecipientId, InitiativeId = initiativeId
+        };
 }

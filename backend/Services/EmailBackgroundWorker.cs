@@ -160,8 +160,10 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         {
             case Outcome.Sent:
                 email.Status = "Sent"; email.SentAtUtc = DateTime.UtcNow; email.LastError = null; email.TemplateDataJson = null; email.Recipient = MaskEmail(email.Recipient);
-                await UpdateNotificationAsync(db, email, null);
-                Audit("EMAIL_SENT", "success");
+                var isInHistory = await UpdateNotificationAsync(db, email, null);
+                // A broadcast has one entry for all its mails (F17), because its history tells when each of them has left. The
+                // history can be deleted before a mail that is sent once more.
+                if (!isInHistory || !NotificationService.BroadcastTypes.Contains(email.EmailType)) Audit("EMAIL_SENT", "success");
                 break;
             case Outcome.NotTried:
                 email.Status = "Pending";
@@ -201,17 +203,19 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
     };
 
     /// <param name="error">Missing if the mail was sent.</param>
-    private static async Task UpdateNotificationAsync(AppDbContext db, EmailOutbox email, string? error)
+    /// <returns>Whether the history has the recipient of this mail.</returns>
+    private static async Task<bool> UpdateNotificationAsync(AppDbContext db, EmailOutbox email, string? error)
     {
-        if (!email.NotificationId.HasValue || !email.NotificationRecipientId.HasValue) return;
+        if (!email.NotificationId.HasValue || !email.NotificationRecipientId.HasValue) return false;
         // Two servers that finish the last two mails of a broadcast would each still see the other one waiting.
         await db.Database.SqlQuery<Guid>($"SELECT Id FROM Notifications WHERE Id = {email.NotificationId.Value} FOR UPDATE").ToListAsync();
         var notification = await db.Notifications.Include(item => item.Recipients).FirstOrDefaultAsync(item => item.Id == email.NotificationId.Value);
-        if (notification?.Recipients.FirstOrDefault(item => item.Id == email.NotificationRecipientId.Value) is not { } recipient) return;
+        if (notification?.Recipients.FirstOrDefault(item => item.Id == email.NotificationRecipientId.Value) is not { } recipient) return false;
         recipient.Status = error is null ? "Sent" : "Failed"; recipient.SentAt = error is null ? DateTime.UtcNow : null; recipient.ErrorMessage = error; recipient.Email = MaskEmail(recipient.Email);
         var statuses = notification.Recipients.Select(item => item.Status).ToList();
         notification.Status = statuses.All(item => item == "Sent") ? "Sent" : statuses.All(item => item == "Failed") ? "Failed" : statuses.Any(item => item == "Failed") ? "PartiallyFailed" : "Pending";
         if (statuses.All(item => item is "Sent" or "Failed")) notification.SentAt = DateTime.UtcNow;
+        return true;
     }
 
     private static string MaskEmail(string email) { var at = email.IndexOf('@'); return at <= 1 ? "***" : $"{email[0]}***{email[at..]}"; }
