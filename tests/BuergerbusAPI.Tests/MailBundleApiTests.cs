@@ -490,6 +490,112 @@ public sealed class MailBundleApiTests : MailApiTests
         Assert.False(await api.WithDbAsync(db => db.WaitingNews.AnyAsync(item => item.InitiativeId == initiative)));
     }
 
+    // F18: what the disposition hears about rides that drivers take themselves is bundled like everything else.
+    [MariaDbFact]
+    [Trait("Anforderung", "F18")]
+    public async Task TheDispositionHearsOnceWhoHasTakenWhichRides()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var (planner, first, second) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(initiative, AuthUtils.FahrerRole), await AddMemberAsync(initiative, AuthUtils.FahrerRole));
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == first.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Vorname, "Erika").SetProperty(user => user.Nachname, "Musterfrau")));
+        var otherName = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == second.Id).Select(user => user.Nutzername).SingleAsync());
+        var (kept, alsoKept, other, givenBack) = (await AddOpenRideAsync(initiative, vehicle), await AddOpenRideAsync(initiative, vehicle), await AddOpenRideAsync(initiative, vehicle), await AddOpenRideAsync(initiative, vehicle));
+        var (driver, colleague) = (await api.LoginAsync(first.Email, SeededApiFixture.Password), await api.LoginAsync(second.Email, SeededApiFixture.Password));
+        foreach (var (client, ride) in new[] { (driver, kept), (driver, alsoKept), (colleague, other), (driver, givenBack) })
+            await OkAsync(await client.PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+        await OkAsync(await driver.DeleteAsync($"/api/v1/rides/{givenBack.Id}/self-registration"));
+
+        await SendAsync(AnHour - TimeSpan.FromMinutes(1));
+        Assert.Empty(await MailsAsync(planner.Email));
+        await SendAsync(AnHour);
+        await SendAsync(AnHour);
+
+        var mail = Assert.Single(await MailsAsync(planner.Email));
+        Assert.Equal(("NewsBundle", "3 Neuigkeiten vom Bürgerbus", false), (mail.Type, mail.Subject, mail.IsUrgent));
+        AssertInOrder(mail.Text,
+            "▸ Fahrt wieder offen", $"{givenBack.Start:dd.MM.yyyy}, 09:00 Uhr",
+            "▸ Fahrt übernommen", "hat sich Erika Musterfrau selbst eingetragen für:", $"{kept.Start:dd.MM.yyyy}, 09:00 Uhr", $"{alsoKept.Start:dd.MM.yyyy}, 09:00 Uhr",
+            "▸ Fahrt übernommen", $"hat sich {otherName} selbst eingetragen für:", $"{other.Start:dd.MM.yyyy}, 09:00 Uhr");
+        Assert.Equal(2, mail.Text.Split("▸ Fahrt übernommen").Length - 1);
+        // Where the ride goes can be the home of a passenger.
+        Assert.DoesNotContain("Testziel", mail.Text);
+        Assert.False(await api.WithDbAsync(db => db.WaitingNews.AnyAsync(item => item.InitiativeId == initiative)));
+    }
+
+    // As with every other mail for the disposition: whoever has it now is told instead.
+    [MariaDbFact]
+    [Trait("Anforderung", "F18")]
+    public async Task ATakenRideGoesToTheNextDispatcher()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var (first, driver) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(initiative, AuthUtils.FahrerRole));
+        var ride = await AddOpenRideAsync(initiative, vehicle);
+        await OkAsync(await (await api.LoginAsync(driver.Email, SeededApiFixture.Password)).PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == first.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)));
+        var next = await AddMemberAsync(initiative, AuthUtils.DisponentRole);
+
+        await SendAsync(AnHour);
+        await SendAsync(AnHour);
+
+        Assert.Empty(await MailsAsync(first.Email));
+        Assert.Equal(["RideTaken"], await TypesAsync(next.Email));
+    }
+
+    // Whoever plans and drives has their confirmation, also if they are the only one left to tell.
+    [MariaDbFact]
+    [Trait("Anforderung", "F18")]
+    public async Task NobodyIsToldThatTheyHaveTakenARide()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var (planner, both) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(initiative, AuthUtils.DisponentRole, AuthUtils.FahrerRole));
+        var ride = await AddOpenRideAsync(initiative, vehicle);
+        await OkAsync(await (await api.LoginAsync(both.Email, SeededApiFixture.Password)).PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == planner.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)));
+
+        await SendAsync(AnHour);
+        await SendAsync(AnHour);
+
+        Assert.Equal(["TripSelfRegistered"], await TypesAsync(both.Email));
+        Assert.False(await api.WithDbAsync(db => db.WaitingNews.AnyAsync(item => item.InitiativeId == initiative)));
+    }
+
+    // What is handed over is stored last, but it happened first.
+    [MariaDbFact]
+    [Trait("Anforderung", "F18")]
+    public async Task ATakenRideIsNotLostWhenOlderNewsIsHandedOver()
+    {
+        var (initiative, vehicle) = await AddInitiativeAsync();
+        var (planner, both, driver) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(initiative, AuthUtils.DisponentRole, AuthUtils.FahrerRole), await AddMemberAsync(initiative, AuthUtils.FahrerRole));
+        var ride = await AddOpenRideAsync(initiative, vehicle, both.Id);
+        // Only the other planner is told about this, both about the next.
+        await OkAsync(await (await api.LoginAsync(both.Email, SeededApiFixture.Password)).DeleteAsync($"/api/v1/rides/{ride.Id}/self-registration"));
+        await OkAsync(await (await api.LoginAsync(driver.Email, SeededApiFixture.Password)).PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+        Assert.Equal((2, 1), (await WaitingAsync(planner.Id), await WaitingAsync(both.Id)));
+        await MakeOlderAsync(planner.Id, AnHour);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == planner.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)));
+
+        await SendAsync(TimeSpan.FromMinutes(1));
+        await SendAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(["RideTaken"], await TypesAsync(both.Email));
+    }
+
+    private async Task<(int Id, DateTime Start)> AddOpenRideAsync(int initiative, int vehicle, int? driverUser = null)
+    {
+        var start = NextStart();
+        return (await api.WithDbAsync(async db =>
+        {
+            var added = new Fahrten
+            {
+                Titel = "Testfahrt", InitiativeId = initiative, Datum = start.Date, Startzeit = start, Zielort = "Testziel", Fahrttyp = "standard", Status = driverUser is null ? "Offen" : "Zugewiesen", FahrzeugId = vehicle,
+                FahrerId = await db.Fahrer.Where(item => item.BenutzerId == driverUser).Select(item => (int?)item.Id).SingleOrDefaultAsync(), AngelegtAm = DateTime.UtcNow, AngelegtVonUserId = await db.Benutzer.Where(user => user.InitiativeId == initiative).Select(user => user.Id).FirstAsync()
+            };
+            db.Fahrten.Add(added);
+            await db.SaveChangesAsync();
+            return added.Id;
+        }), start);
+    }
+
     // Somebody else waits for a message as well, but about another request.
     [MariaDbFact]
     public async Task AnotherRequestDoesNotKeepBackWhatIsHandedOver()

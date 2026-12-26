@@ -15,7 +15,7 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "F12")]
 public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
 {
-    private const Mailarten Everything = (Mailarten)127;
+    private const Mailarten Everything = (Mailarten)255;
 
     // Every mail a driver can get, in the order in which it comes about below.
     private static readonly string[] DriverMails =
@@ -54,16 +54,19 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
     [MariaDbFact]
     public async Task TheDispositionGetsOnlyWhatEachOfThemHasChosen()
     {
-        var (all, noDriver, noRental) = (await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync());
+        var (all, noDriver, noRental, notTaken) = (await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync());
         await ChooseAsync(await api.LoginAsync(noDriver.Email, SeededApiFixture.Password), "FahrerGesucht", false);
         await ChooseAsync(await api.LoginAsync(noRental.Email, SeededApiFixture.Password), "Mietanfragen", false);
+        await ChooseAsync(await api.LoginAsync(notTaken.Email, SeededApiFixture.Password), "Uebernahmen", false);
 
         await LoseADriverAsync();
         await AskForAVehicleAsync();
+        await OkAsync(await RegisterAsync((await CreateRideAsync(Passenger("Anna"))).Id));
 
-        Assert.Equal(["TripReopened", "RentalRequestReceived"], await TypesAsync(all.Email));
-        Assert.Equal(["RentalRequestReceived"], await TypesAsync(noDriver.Email));
-        Assert.Equal(["TripReopened"], await TypesAsync(noRental.Email));
+        Assert.Equal(["TripReopened", "RentalRequestReceived", "RideTaken"], await TypesAsync(all.Email));
+        Assert.Equal(["RentalRequestReceived", "RideTaken"], await TypesAsync(noDriver.Email));
+        Assert.Equal(["TripReopened", "RideTaken"], await TypesAsync(noRental.Email));
+        Assert.Equal(["TripReopened", "RentalRequestReceived"], await TypesAsync(notTaken.Email));
     }
 
     // They are still responsible and see it in the application. The administration is there for initiatives without anybody.

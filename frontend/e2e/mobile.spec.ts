@@ -793,6 +793,108 @@ test.describe('F15 availability', () => {
     await expect(openRide.getByRole('button', { name: 'Anmelden' })).toBeVisible()
   })
 
+  // F18: planned elsewhere at that time, the driver is asked first and can take the ride anyway.
+  test('a driver is asked before taking a second ride at the same time', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const day = today()
+    api.changeRide(3, { startzeit: `${day}T09:00:00`, geplantesEnde: `${day}T10:00:00` }, [])
+    api.absences.push({ id: 1, fahrerId: 7, von: `${day}T09:30:00`, bis: `${day}T12:00:00`, art: 'Fortbildung' })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    const takeRide = openRide.getByRole('button', { name: 'Anmelden' })
+    await takeRide.click()
+
+    const question = dialog.getByRole('alert')
+    await expect(question).toContainText('Mögliche Überschneidung: Du bist in diesem Zeitraum bereits eingeplant.')
+    await expect(question.getByRole('listitem')).toHaveText([
+      /^Du bist am .* von 08:45 bis 09:45 Uhr schon für eine andere Fahrt eingeplant\.$/, /^Du bist am .* abwesend \(Fortbildung\)\.$/,
+    ])
+    // With day and time, because most rides have the same title.
+    await expect(question).toContainText(new RegExp(`Du bist am .+ um 09:00 Uhr noch nicht angemeldet: ${OPEN_RIDE}\\.`))
+    await expect(question.getByRole('button', { name: 'Trotzdem anmelden' })).toBeInViewport()
+    await expectMobileLayout(page)
+
+    // Not taken. The focus does not get lost with the button, so Escape still closes the day.
+    await question.getByRole('button', { name: 'Abbrechen' }).press('Enter')
+    await expect(question).toHaveCount(0)
+    await expect(takeRide).toBeVisible()
+    await expect(dialog).toBeFocused()
+
+    await takeRide.click()
+    await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await expect(question).toHaveCount(0)
+    await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+  })
+
+  // F18: where the disposition assigns the rides, a driver is offered nothing that the server would refuse.
+  test('a driver is told that the disposition assigns the rides', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.driversMayTakeRides = false
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    await expect(dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')).toBeVisible()
+    await expect(dialog.getByRole('article').filter({ hasText: OPEN_RIDE })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: /^(Anmelden|Abmelden)$/ })).toHaveCount(0)
+    await expectMobileLayout(page)
+  })
+
+  test('a driver hears it when the setting changes while the day is open', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+    const dialog = await openToday(page)
+    const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
+    await expect(takeRide).toBeVisible()
+
+    api.driversMayTakeRides = false
+    await takeRide.click()
+
+    await expect(dialog.getByRole('alert')).toContainText('In deiner Initiative teilt die Disposition die Fahrten ein.')
+    await expect(takeRide).toBeVisible()
+  })
+
+  test('the disposition decides whether drivers take rides themselves', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/fahrerinfos')
+    const setting = page.getByRole('checkbox', { name: 'Fahrer dürfen offene Fahrten selbst übernehmen und wieder abgeben' })
+    await expect(setting).toBeChecked()
+
+    await setting.press('Space')
+    await expect(page.getByText('Gespeichert. Fahrten teilt jetzt nur noch die Disposition ein.')).toBeVisible()
+    await expect(setting).toBeFocused()
+    expect(api.driversMayTakeRides).toBe(false)
+    await expectMobileLayout(page)
+
+    await page.reload()
+    await expect(setting).toBeEnabled()
+    await expect(setting).not.toBeChecked()
+
+    // Not saved: the box shows again what applies, and the page says so.
+    await page.route(url => url.pathname === '/api/v1/initiatives/1/settings', route => route.fulfill({ status: 500 }))
+    await setting.click()
+    await expect(page.getByRole('alert')).toContainText('Die Einstellung konnte nicht gespeichert werden.')
+    await expect(setting).not.toBeChecked()
+  })
+
+  test('after a lost answer the setting shows what the server has', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.route(url => url.pathname === '/api/v1/initiatives/1/settings', route => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      api.driversMayTakeRides = false
+      return route.abort('connectionreset')
+    })
+    await page.goto('/fahrerinfos')
+    const setting = page.getByRole('checkbox', { name: 'Fahrer dürfen offene Fahrten selbst übernehmen und wieder abgeben' })
+
+    await setting.uncheck()
+
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(setting).not.toBeChecked()
+  })
+
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.goto('/profil')
@@ -2046,7 +2148,7 @@ test.describe('F04 absences', () => {
     await page.goto('/fahrerinfos')
     const [erika, max, ina] = ['Erika Beispiel', 'Max Albrecht', 'Ina Zander'].map(name => `${name} auswählen`)
     const expectList = async (...names: string[]) =>
-      expect.poll(() => page.getByRole('checkbox').evaluateAll(boxes => boxes.map(box => box.getAttribute('aria-label')))).toEqual(names)
+      expect.poll(() => page.getByRole('checkbox', { name: /auswählen$/ }).evaluateAll(boxes => boxes.map(box => box.getAttribute('aria-label')))).toEqual(names)
 
     await expectList(max, erika, ina)
     await expect(page.getByText('3 von 3 angezeigt')).toBeVisible()

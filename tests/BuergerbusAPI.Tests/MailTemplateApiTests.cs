@@ -166,12 +166,28 @@ public sealed class MailTemplateApiTests(SeededApiFixture api) : IClassFixture<S
         }
     }
 
+    // Everywhere else the driver is the one who is greeted. Here nobody would know who it was.
+    [MariaDbFact]
+    [Trait("Anforderung", "F18")]
+    public async Task WhoHasTakenARideComesAlong()
+    {
+        await SaveAsync(EmailTemplateService.Default(RideEvents.Taken) with { Intro = "Hallo {{RecipientName}}, {{DriverName}} fährt.", Body = "{{RideList}}\n{{OverlapNote}}" }, HttpStatusCode.OK);
+        try
+        {
+            Assert.Equal("▸ Fahrt übernommen\nHallo Max Mustermann, Erika Musterfrau fährt.\n\n17.07.2026, 13:30 Uhr\nBeim Übernehmen wurde keine Überschneidung gefunden.", await PartAsync(RideEvents.Taken));
+        }
+        finally
+        {
+            await ResetAsync(RideEvents.Taken);
+        }
+    }
+
     // The defaults have everything in the main text. Nothing around it is repeated for each message.
     [MariaDbFact]
     [Trait("Anforderung", "F12")]
     public async Task ADefaultMessageInABundleHasNoGreetingAndNoEnd()
     {
-        foreach (var type in new[] { RideEvents.DriverAssigned, RideEvents.SelfRegistered, RideEvents.Updated, RideEvents.Cancelled, RideEvents.DriverRemoved, RideEvents.Reopened, "RentalRequestReceived" })
+        foreach (var type in new[] { RideEvents.DriverAssigned, RideEvents.SelfRegistered, RideEvents.Updated, RideEvents.Cancelled, RideEvents.DriverRemoved, RideEvents.Reopened, RideEvents.Taken, "RentalRequestReceived" })
         {
             var template = EmailTemplateService.Default(type);
             var part = await PartAsync(type);

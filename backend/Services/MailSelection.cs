@@ -22,6 +22,7 @@ public static class MailSelection
         new(Mailarten.KurzfristigeAenderungen, Drivers, [RideEvents.ChangedAtShortNotice]),
         new(Mailarten.Absagen, Drivers, [RideEvents.Cancelled, RideEvents.DriverRemoved]),
         new(Mailarten.FahrerGesucht, Planners, [RideEvents.Reopened]),
+        new(Mailarten.Uebernahmen, Planners, [RideEvents.Taken]),
         new(Mailarten.Mietanfragen, Planners, ["RentalRequestReceived"])
     ];
 

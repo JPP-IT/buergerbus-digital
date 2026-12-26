@@ -8,7 +8,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | --- | --- | --- | --- |
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/me/mail-settings`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
-| Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
+| Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options`, `/api/v1/initiatives/{id}/settings` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent; Einstellungen lesen auch Fahrer, ändern nur Admin/Disponent, siehe [Offene Fahrten selbst übernehmen](#offene-fahrten-selbst-übernehmen) |
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
@@ -108,7 +108,9 @@ Eine Serie ist eine Regel, nach der eine Fahrt wiederkehrt. Jeder Termin ist ein
 - `PUT …/series` übernimmt nur, was sich gegenüber dem gespeicherten Termin ändert, auf die folgenden Termine, Feld für Feld, auch bei den Fahrgästen. Uhrzeiten gelten am Tag des jeweiligen Termins. Fahrgäste werden über den Stammgast oder den Namen zugeordnet (auch Stammgast in einem Termin, frei eingegeben im anderen), bei gleichem Namen zusätzlich über Abholort und Abholzeit. Wer in einem späteren Termin fehlt, kommt nicht zurück; nur neue Fahrgäste werden hinzugefügt. Ein neues Ziel einer Themenfahrt gilt für alle Fahrgäste. Den Fahrer übernimmt ein Termin, wenn dort noch der bisherige Fahrer oder kein Fahrer steht; steht dort jemand anderes, behält er ihn (`fahrerBehalten`). Das Datum lässt sich so nicht ändern. Abgeschlossene, stornierte und abgehakte Termine bleiben, einzeln geänderte nur ohne `einzelnGeaenderteEinbeziehen`; mit ihm übernehmen alle Termine auch den Fahrer. Die Antwort nennt die Zahl der unveränderten Termine (`unveraendert`). Die Regel selbst lässt sich nicht ändern.
 - `DELETE …/series` behält abgeschlossene Termine und Termine mit abgehaktem Fahrgast, mit `?all=true` auch vergangene Termine. Die Antwort nennt `geloescht` und `behalten`. Bleibt kein Termin übrig, entfällt die Serie.
 
-Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Eine Sperrzeit des Fahrzeugs steht mit `art` „Sperrzeit“ und ohne `fahrtId` darin, siehe [Sperrzeiten](#sperrzeiten). Ist der Fahrer in der Zeit abwesend, steht das ebenfalls dort, mit `art` „Abwesenheit“ und ohne `fahrtId`, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet. Die Fahrerzuweisung prüft bisher nur Abwesenheiten, das Eintragen als Fahrer prüft nichts davon.
+Überschneidungen von Fahrzeug und Fahrer sind ein Hinweis, keine Sperre. Der Server antwortet mit `409`, Titel „Mögliche Überschneidung“, und listet sie in `ueberschneidungen` (`art`, `hinweis`, `fahrtId`, `startzeit`, `ende`, bei Serien `termin`). Eine Sperrzeit des Fahrzeugs steht mit `art` „Sperrzeit“ und ohne `fahrtId` darin, siehe [Sperrzeiten](#sperrzeiten). Ist der Fahrer in der Zeit abwesend, steht das ebenfalls dort, mit `art` „Abwesenheit“ und ohne `fahrtId`, siehe [Abwesenheiten](#abwesenheiten). Mit `?confirmOverlaps=true` speichert er trotzdem. Das gilt für Fahrten, Serien, Fahrgäste und die Fahrzeugzuweisung, auch für Vermietungen, und außer bei Vermietungen für die Fahrerzuweisung und das Eintragen als Fahrer. Zeiträume sind halboffen: Eine Fahrt darf beginnen, wenn die vorige endet.
+
+Die Fahrerzuweisung und das Eintragen als Fahrer (`POST /api/v1/rides/{id}/self-registration`, F18) nennen nur, was am Fahrer liegt: andere Fahrten und Abwesenheiten in dieser Zeit und einen anderen Fahrer in derselben Tour. Was das Fahrzeug sonst noch vorhat, wurde schon beim Planen der Fahrt gefragt. Wer sich selbst einträgt, wird mit „Du“ angesprochen und bestätigt mit „Trotzdem anmelden“.
 
 `tour` (höchstens 60 Zeichen) fasst Fahrten eines Fahrzeugs am selben Tag zusammen. Sie dürfen sich überschneiden, außer sie haben verschiedene Fahrer. Ihre Plätze zählen zusammen: Sind gleichzeitig mehr belegt, als das Fahrzeug hat, kommt ein Hinweis mit `art` „Plätze“, der sich ebenso bestätigen lässt. Fahrer sehen die Tour.
 
@@ -219,8 +221,6 @@ Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle
 - Einzelne Haken stehen nicht im Verlauf, nur wenn einer entfernt oder die Fahrt dadurch abgeschlossen oder wieder geöffnet wird.
 - Eine neue Angabe an der Fahrt gehört in `ChangesOf` (`FahrtenEndpoints.Changes.cs`). Was dort fehlt, gilt nicht als Änderung. `RideHistoryApiTests` geht alle Angaben durch und schlägt sonst fehl.
 
-Noch offen (F18): Die Fahrerzuweisung und das Eintragen als Fahrer prüfen nicht, ob der Fahrer zur selben Zeit eine andere Fahrt hat.
-
 ## Mietanfragen
 
 Gäste fragen ein Fahrzeug an, die Disposition entscheidet (F16).
@@ -266,6 +266,25 @@ Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er
 - Im Änderungsprotokoll steht unter `DriverUpdated`, welche Felder geändert wurden, aber nicht ihr Inhalt.
 - Wann ein Fahrer nicht kann, steht in den Abwesenheiten, wann er üblicherweise fährt, in den Dienstzeiten.
 
+## Offene Fahrten selbst übernehmen
+
+Fahrer übernehmen offene Fahrten selbst und geben sie wieder ab (F18), wenn ihre Initiative das vorsieht.
+
+| Methode und Pfad | Zweck |
+| --- | --- |
+| `GET /api/v1/initiatives/{id}/settings` | `fahrerDuerfenUebernehmen` lesen, auch als Fahrer |
+| `PUT /api/v1/initiatives/{id}/settings` | ändern, nur Admin und Disposition |
+| `POST /api/v1/rides/{id}/self-registration` | Fahrt übernehmen |
+| `DELETE /api/v1/rides/{id}/self-registration` | Fahrt abgeben |
+
+- Die Einstellung steht an der Initiative (`Initiativen.FahrerDuerfenUebernehmen`). Vorgabe ist Ja, auch für alle Initiativen, die es vor der Einstellung schon gab. In der Oberfläche steht sie unter „Fahrerinfos“. Eine fremde Initiative beantwortet der Server mit `404`, außer für Admins.
+- Ist sie aus, antworten Übernehmen und Abgeben mit `403` und dem Hinweis, dass die Disposition die Fahrten einteilt. Eingetragene Fahrer bleiben eingetragen. Die Disposition weist weiter zu.
+- Die Oberfläche blendet „Anmelden“ und „Abmelden“ dann aus und nennt den Grund. Konnte sie die Einstellung nicht laden, zeigt sie die Knöpfe; es entscheidet der Server.
+- Vor dem Übernehmen fragt der Server bei Überschneidungen nach, siehe [Serien und Überschneidungen](#serien-und-überschneidungen-f09).
+- **E-Mails:** Der Fahrer bekommt wie bisher eine Bestätigung (`TripSelfRegistered`), wenn sie in den Systemeinstellungen eingeschaltet ist. Die Disposition erfährt vom Übernehmen (`RideTaken`) und vom Abgeben (`TripReopened`), beides nach den Regeln unter [E-Mails zu Fahrten](#e-mails-zu-fahrten). `RideTaken` nennt Fahrer, Datum und Uhrzeit, aber weder Fahrgäste noch das Ziel. Hat der Fahrer eine Überschneidung bestätigt, steht auch das darin, bei einer Abwesenheit ohne ihre Art.
+- Andere Fahrer bekommen über eine wieder offene Fahrt keine Nachricht.
+- Im Änderungsprotokoll steht unter `Initiative`, wer die Einstellung wann geändert hat.
+
 ## Abwesenheiten
 
 Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
@@ -286,12 +305,11 @@ Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
 **Bei der Planung** ist eine Abwesenheit ein Hinweis, keine Sperre:
 
 - Trägt die Disposition einen Fahrer ein, der zwischen Abfahrt und geplantem Ende abwesend ist, antwortet der Server mit `409` wie bei einer Überschneidung, bis sie es bestätigt. Das gilt für Fahrten, jeden Termin einer Serie, zusätzliche Fahrgäste, die eine Fahrt verlängern, und `PATCH /api/v1/rides/{id}/driver/{fahrerId}`. Entwürfe und Vermietungen prüft er nicht.
+- Trägt sich ein Fahrer selbst in eine Fahrt ein, wird er ebenso gefragt (F18).
 - In der Fahrerauswahl sind abwesende Fahrer mit Art und Zeitraum gekennzeichnet. Ohne Abfahrt zählt der ganze Tag.
 - Der Kalender zeigt abwesende Fahrer: im Monat ein Zeichen, bei mehreren mit der Anzahl, in der Woche die Namen, am Tag und im Tagesdialog auch Art und Zeitraum. Ist ein Fahrer nur einen Teil des Tages abwesend, steht die Uhrzeit dabei. Weil die Liste vergangene Abwesenheiten nicht enthält, verschwinden sie auch aus dem Kalender.
 - An bestehenden Fahrten ändert eine Abwesenheit nichts. Der Tagesdialog kennzeichnet sie, solange sie nicht abgeschlossen sind. Fahrer sehen das nur bei den eigenen.
 - Die Oberfläche rechnet das aus der Liste der Abwesenheiten aus (`driverAbsences.ts`). Die Fahrten selbst enthalten keine Angabe dazu.
-
-Noch offen (F04): Trägt sich ein Fahrer selbst in eine Fahrt ein, prüft der Server seine Abwesenheit nicht. Der Hinweis steht danach an der Fahrt.
 
 ## Dienstzeiten
 
@@ -321,9 +339,10 @@ Jede gespeicherte Änderung einer Fahrt wird mit dem Stand davor verglichen (F12
 | Fahrt abgesagt | `TripCancelled` | die Fahrt wird gelöscht oder wieder zum Entwurf | der bisherige Fahrer |
 | Fahrer ausgetragen | `TripDriverRemoved` | die Disposition trägt ihn aus oder jemand anderen ein | der bisherige Fahrer |
 | Fahrt wieder offen | `TripReopened` | eine geplante Fahrt hat keinen Fahrer mehr: ausgetragen, selbst abgemeldet oder Konto gelöscht; auch wenn Konto oder Fahrerprofil eines eingetragenen Fahrers gesperrt wird oder er die Rolle Fahrer verliert | die Disposition der Initiative |
+| Fahrt übernommen | `RideTaken` | ein Fahrer trägt sich selbst ein (F18), auch bei einer vergangenen Fahrt | die Disposition der Initiative |
 
 - Zur Disposition gehören alle aktiven Disponenten der Initiative. Gibt es keine, geht die Mail an die Admins, wie bei Mietanfragen.
-- Wer eine Fahrt selbst absagt, abgibt oder wieder öffnet, bekommt darüber keine Mail. Wer ein Konto sperrt oder löscht oder die Rolle Fahrer entzieht, bekommt sie dagegen wie alle anderen, denn dabei ist nicht zu sehen, welche Fahrten betroffen sind. Für vergangene, abgeschlossene und stornierte Fahrten gibt es weder „abgesagt“ noch „ausgetragen“ noch „wieder offen“, und eine Vermietung sucht nie einen Fahrer.
+- Wer eine Fahrt selbst absagt, abgibt oder wieder öffnet, bekommt darüber keine Mail. Wer fährt und disponiert, bekommt für eine selbst übernommene Fahrt nur die Bestätigung. Wer ein Konto sperrt oder löscht oder die Rolle Fahrer entzieht, bekommt sie dagegen wie alle anderen, denn dabei ist nicht zu sehen, welche Fahrten betroffen sind. Für vergangene, abgeschlossene und stornierte Fahrten gibt es weder „abgesagt“ noch „ausgetragen“ noch „wieder offen“, und eine Vermietung sucht nie einen Fahrer.
 - Ein Fahrer bekommt nur Mails, solange Konto und Fahrerprofil aktiv sind und er zur Initiative der Fahrt gehört. Eine Ausnahme steht unter [Sammelmail](#sammelmail).
 - Betrifft eine Änderung mehrere Fahrten, bekommt jede Person je Ereignis eine Meldung. Nur wenn sich Uhrzeit, Ziel oder Änderung unterscheiden, sind es mehrere.
 - Dringende Meldungen gehen sofort und einzeln hinaus, alle anderen mit der [Sammelmail](#sammelmail).
@@ -338,7 +357,7 @@ Die Schalter für Fahrerzuweisung und Selbstanmeldung in den Einstellungen gelte
 Was nicht dringend ist, wartet bis zu einer Stunde und kommt dann zusammen in einer Mail (F12, `MailBundleService`). Das gilt für alle Mails zu Fahrten und für neue Mietanfragen. Einladungen, neue Passwörter, Testmails, Rundmails und Mails an Gäste werden nie gebündelt.
 
 - Jedes Ereignis wird zuerst vorgemerkt, je Person und Fahrt eine Zeile in `WaitingNews`. Die Stunde zählt ab der ältesten Vormerkung einer Person, es kommt also höchstens eine Sammelmail je Stunde. Nur was jemand von einer anderen Person übernimmt, kommt gleich.
-- Der Text entsteht erst beim Versand, aus dem Stand, den Fahrt oder Mietanfrage dann haben. Mehrere Änderungen einer Fahrt werden zu einer. Eine Änderung, die inzwischen zurückgenommen ist, entfällt. Wird eine neue oder geänderte Fahrt gelöscht, kommt nur die Absage. Wer eingetragen und wieder ausgetragen wird, erfährt das trotzdem. Wer ausgetragen und wieder eingetragen wird, bekommt die Fahrt als neue; hat sie jetzt eine andere Zeit, kommt auch, dass die alte nicht mehr gilt. Eine Fahrt, die wieder einen Fahrer hat, und eine beantwortete Mietanfrage stehen nicht mehr darin.
+- Der Text entsteht erst beim Versand, aus dem Stand, den Fahrt oder Mietanfrage dann haben. Mehrere Änderungen einer Fahrt werden zu einer. Eine Änderung, die inzwischen zurückgenommen ist, entfällt. Wird eine neue oder geänderte Fahrt gelöscht, kommt nur die Absage. Wer eingetragen und wieder ausgetragen wird, erfährt das trotzdem. Wer ausgetragen und wieder eingetragen wird, bekommt die Fahrt als neue; hat sie jetzt eine andere Zeit, kommt auch, dass die alte nicht mehr gilt. Eine Fahrt, die wieder einen Fahrer hat, und eine beantwortete Mietanfrage stehen nicht mehr darin. Wer eine Fahrt übernommen hat, steht nur darin, solange er noch eingetragen ist: Gibt er sie vorher zurück, kommt nur „Fahrt wieder offen“, und trägt die Disposition jemand anderen ein, kommt nichts.
 - Bleibt nur eine Meldung übrig, kommt sie als gewohnte Mail mit eigenem Betreff. Mehrere kommen mit der Vorlage `NewsBundle`. Überschrift und Haupttext jeder Meldung stammen aus ihrer eigenen Vorlage; Anrede, Schluss und Signatur stehen nur einmal da. Nennt eine eigene Vorlage den Termin oder die Änderung nur in Betreff, Einleitung oder Schluss, kommt auch dieser Teil mit.
 - Eine dringende Meldung nimmt mit, was zu derselben Fahrt noch wartet. Der Rest wartet weiter. Beim Versand wird noch einmal geprüft, ob eine Meldung inzwischen dringend ist. Dann bekommt sie eine eigene Mail. Wurde eine der Fahrten in den letzten 30 Sekunden geändert, wartet die Sammelmail so lange, damit die Vormerkung dazu nicht erst danach kommt.
 - Auch Empfänger, Schalter und Auswahl im Profil werden beim Versand noch einmal geprüft. Wer inzwischen gesperrt ist, bekommt nichts. Wer nicht mehr fährt oder die Initiative gewechselt hat, erfährt nur noch von Fahrten, die nicht mehr seine sind, mit Datum und Uhrzeit.
@@ -410,6 +429,7 @@ Wer sie im Profil einschaltet, bekommt einmal am Tag eine Mail mit dem, was anst
 | `KurzfristigeAenderungen` | `TripChangedShortNotice` | Fahrer |
 | `Absagen` | `TripCancelled`, `TripDriverRemoved` | Fahrer |
 | `FahrerGesucht` | `TripReopened` | Disponent, Admin |
+| `Uebernahmen` | `RideTaken` | Disponent, Admin |
 | `Mietanfragen` | `RentalRequestReceived` | Disponent, Admin |
 
 - Geprüft wird die Auswahl beim Ereignis (`TripEmailNotificationService`) und noch einmal, wenn die Mail entsteht (`MailBundleService`). Eine abgewählte Mail kommt gar nicht erst in die Warteschlange und steht auch nicht im Mailverlauf. Was dort schon wartet, geht noch hinaus.

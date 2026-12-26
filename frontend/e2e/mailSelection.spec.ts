@@ -47,6 +47,8 @@ test('a choice that could not be saved is taken back', { tag: '@F12' }, async ({
     route.request().postData()?.includes('FahrerGesucht') ? route.fulfill({ status: 500, json: {} }) : route.fallback())
   await page.goto('/profil')
 
+  await expect(mail(page, 'Fahrt übernommen')).toBeChecked()
+
   // The next mail can be saved. That does not hide the failure.
   await mail(page, 'Fahrer gesucht').click()
   await mail(page, 'Neue Mietanfragen').click()

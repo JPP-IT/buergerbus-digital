@@ -51,7 +51,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
 
         Assert.Equal(
             [("TripSelfRegistered", isSoon), (isSoon ? "TripChangedShortNotice" : "TripUpdated", isSoon), ("TripDriverRemoved", isSoon), ("TripDriverAssigned", isSoon), ("TripCancelled", isSoon)], mails);
-        Assert.Equal([("TripReopened", isSoon)], await MailsAsync(dispatcher.Email));
+        Assert.Equal([("RideTaken", isSoon), ("TripReopened", isSoon)], await MailsAsync(dispatcher.Email));
     }
 
     // One mail for all dates. The first of them cannot wait, so none of them does.
@@ -112,7 +112,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
         var entered = await PlanAsync(InDays(-3), driver.Id);
         var open = await PlanAsync(InDays(-3), null);
 
-        await OkAsync(await client.PostAsync($"/api/v1/rides/{open.Id}/self-registration", null));
+        await OkAsync(await client.PostAsync($"/api/v1/rides/{open.Id}/self-registration?confirmOverlaps=true", null));
 
         Assert.NotEqual(entered.Id, open.Id);
         Assert.Equal([("TripDriverAssigned", false), ("TripSelfRegistered", false)], await MailsAsync(driver.Email));

@@ -195,7 +195,7 @@ export function useDashboardRideActions({
   );
 
   const toggleDriverSelfAssignment = useCallback(
-    async (ride: CalendarRide) => {
+    async (ride: CalendarRide, options?: WriteOptions) => {
       if (!canSelfRegisterAsDriver || !currentDriverIdentity) {
         return;
       }
@@ -203,7 +203,7 @@ export function useDashboardRideActions({
       await runAndReload(() =>
         isRideAssignedToDriver(ride, currentDriverIdentity)
           ? meldeFahrerAb(ride.id, ride.version)
-          : meldeFahrerAn(ride.id, ride.version),
+          : meldeFahrerAn(ride.id, ride.version, options),
       );
     },
     [canSelfRegisterAsDriver, currentDriverIdentity, runAndReload],

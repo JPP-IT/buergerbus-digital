@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using BuergerbusAPI.DTOs;
+using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,20 +42,26 @@ public sealed class DriverMailFailureApiTests(SeededApiFixture fixture) : RideAp
 
             using var registration = await RegisterAsync(taken.Id);
             await ApiAssert.StatusAsync(HttpStatusCode.OK, registration);
-            AssertLogged(taken.Id);
+            // The disposition hears about it as well (F18). All that could not be told to is logged, each on its own.
+            AssertLogged(taken.Id, 1 + await api.WithDbAsync(db => db.Benutzer.CountAsync(user => user.InitiativeId == api.Data.InitiativeA && user.Aktiv && user.AktiviertAm != null
+                && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.DisponentRole))));
         }
         finally
         {
             await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER TestRefusesMail"));
         }
 
-        void AssertLogged(int rideId)
+        void AssertLogged(int rideId, int people = 1)
         {
-            var entry = Assert.Single(log.Entries, entry => entry.Contains($"Fahrt {rideId}:", StringComparison.Ordinal));
-            Assert.Contains("refused by the test", entry);
-            Assert.DoesNotContain("example.invalid", entry);
-            Assert.DoesNotContain(TestAccounts.FahrerA.Name, entry);
-            Assert.DoesNotContain("Testgast", entry);
+            var entries = log.Entries.Where(entry => entry.Contains($"Fahrt {rideId}:", StringComparison.Ordinal)).ToList();
+            Assert.Equal(people, entries.Count);
+            Assert.All(entries, entry =>
+            {
+                Assert.Contains("refused by the test", entry);
+                Assert.DoesNotContain("example.invalid", entry);
+                Assert.DoesNotContain(TestAccounts.FahrerA.Name, entry);
+                Assert.DoesNotContain("Testgast", entry);
+            });
         }
     }
 

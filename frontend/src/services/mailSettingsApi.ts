@@ -11,6 +11,7 @@ export type MailKind =
   | 'KurzfristigeAenderungen'
   | 'Absagen'
   | 'FahrerGesucht'
+  | 'Uebernahmen'
   | 'Mietanfragen'
 
 // The overview is chosen with its time. Off is false, like every other mail.

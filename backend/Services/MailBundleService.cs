@@ -33,7 +33,7 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
     private static readonly string[] Order =
     [
         RideEvents.Cancelled, RideEvents.DriverRemoved, RideEvents.ChangedAtShortNotice, RideEvents.Reopened,
-        RentalRequestReceived, RideEvents.Updated, RideEvents.DriverAssigned, RideEvents.SelfRegistered
+        RentalRequestReceived, RideEvents.Taken, RideEvents.Updated, RideEvents.DriverAssigned, RideEvents.SelfRegistered
     ];
 
     // By account, 0 for the news of deleted ones.
@@ -129,7 +129,8 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
     private static async Task<List<WaitingNews>> LockAsync(AppDbContext db, int? userId, CancellationToken ct)
     {
         var locked = (await db.Database.SqlQuery<long>($"SELECT Id FROM WaitingNews WHERE UserId <=> {userId} FOR UPDATE SKIP LOCKED").ToListAsync(ct)).ToHashSet();
-        var rows = await db.WaitingNews.AsNoTracking().Where(row => row.UserId == userId).OrderBy(row => row.Id).ToListAsync(ct);
+        // As it happened. What was handed over is stored later than what came after it.
+        var rows = await db.WaitingNews.AsNoTracking().Where(row => row.UserId == userId).OrderBy(row => row.CreatedAtUtc).ThenBy(row => row.Id).ToListAsync(ct);
         // Somebody else is at it. What they leave is taken by the next run.
         return rows.All(row => locked.Contains(row.Id)) ? rows : [];
     }
@@ -229,12 +230,13 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
         var initiatives = settled.Select(item => item.Ride.InitiativeId).Concat(requests.Select(request => request.InitiativeId)).Distinct().ToList();
         var names = await db.Initiativen.AsNoTracking().Where(item => initiatives.Contains(item.Id)).ToDictionaryAsync(item => item.Id, item => item.Name, ct);
         (int? Id, string Name) InitiativeOf(int id) => names.TryGetValue(id, out var name) ? (id, name) : (null, "Bürgerbus");
+        var drivers = await FahrtenEndpoints.DriverNamesAsync(db, [.. settled.Where(item => item.Type == RideEvents.Taken).Select(item => item.Ride.DriverId!.Value).Distinct()], ct);
         foreach (var group in RideEvents.GroupsOf(settled))
         {
             var type = group[0].Type;
             var (id, name) = InitiativeOf(group[0].Ride.InitiativeId);
             var isUrgent = MailUrgency.IsUrgent(type, group.Any(item => RideEvents.IsAtShortNotice(item.Ride, now)));
-            news.Add(new News(type, ContextOf(user, group, name), id, name, isUrgent, group[0].Ride.Start));
+            news.Add(new News(type, ContextOf(user, group, name, drivers), id, name, isUrgent, group[0].Ride.Start));
         }
 
         foreach (var request in requests)
@@ -254,11 +256,14 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
     private static bool MayKnow(Benutzer user, RideEvent item) => item.Type switch
     {
         RideEvents.Reopened => MailRecipients.PlansFor(user, item.Ride.InitiativeId),
+        // Whoever plans and drives has their confirmation.
+        RideEvents.Taken => MailRecipients.PlansFor(user, item.Ride.InitiativeId) && user.Fahrer?.Id != item.Ride.DriverId,
         RideEvents.Cancelled or RideEvents.DriverRemoved => user.Aktiv,
         _ => user.Aktiv && user.InitiativeId == item.Ride.InitiativeId && user.Fahrer is { Aktiv: true } driver && driver.Id == item.DriverId
     };
 
-    private static object ContextOf(Benutzer user, IReadOnlyList<RideEvent> group, string initiativeName)
+    /// <param name="drivers">The names of those who have taken a ride. No other mail names a driver to somebody else.</param>
+    private static object ContextOf(Benutzer user, IReadOnlyList<RideEvent> group, string initiativeName, Dictionary<int, string> drivers)
     {
         var rides = group.Select(item => item.Ride).ToList();
         var (name, days, time, text) = (user.Nutzername ?? user.Vorname ?? "", RideEvents.DaysOf(rides), rides[0].Start.ToString("HH:mm"), group[0].Text);
@@ -270,6 +275,7 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
             RideEvents.Updated => new TripUpdatedTemplateContext(name, days, time, destination, initiativeName, text),
             RideEvents.ChangedAtShortNotice => new TripChangedShortNoticeTemplateContext(name, days, time, initiativeName, text),
             RideEvents.Reopened => new TripReopenedTemplateContext(name, days, RideEvents.ListOf(rides), initiativeName, text),
+            RideEvents.Taken => new RideTakenTemplateContext(name, drivers.GetValueOrDefault(rides[0].DriverId!.Value, "Ein Fahrer"), days, RideEvents.ListOf(rides), initiativeName, text),
             RideEvents.Cancelled or RideEvents.DriverRemoved => new TripEndedForDriverTemplateContext(name, days, RideEvents.ListOf(rides), initiativeName),
             var type => throw new InvalidOperationException($"Unbekannte Meldung {type}.")
         };

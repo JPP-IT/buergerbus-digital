@@ -84,6 +84,12 @@ public static partial class FahrtenEndpoints
         }
     }
 
+    /// <summary>As the disposition sees them everywhere, with the name of the account as long as somebody has entered no other.</summary>
+    internal static async Task<Dictionary<int, string>> DriverNamesAsync(AppDbContext db, IReadOnlyCollection<int> driverIds, CancellationToken ct = default)
+        => await db.Fahrer.AcrossInitiatives().Where(driver => driverIds.Contains(driver.Id))
+            .Select(driver => new { driver.Id, driver.Benutzer!.Vorname, driver.Benutzer.Nachname, driver.Benutzer.Nutzername })
+            .ToDictionaryAsync(driver => driver.Id, driver => FullName(driver.Vorname ?? string.Empty, driver.Nachname ?? string.Empty) is { Length: > 0 } name ? name : driver.Nutzername, ct);
+
     // Newest first. The ids become names only here, so somebody whose data is deleted has no name in the history either.
     private static async Task<List<FahrtVerlaufDto>> DescribeAsync(AppDbContext db, Fahrten ride, List<(AuditLog Log, RideEntry? Entry)> steps)
     {
@@ -91,9 +97,7 @@ public static partial class FahrtenEndpoints
         // Admins plan rides for every initiative, so these can be accounts of another one.
         var users = await db.Benutzer.AcrossInitiatives().Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Nutzername);
         var driverIds = steps.SelectMany(step => step.Entry?.Changes ?? []).SelectMany(change => new[] { change.AltFahrerId, change.NeuFahrerId }).OfType<int>().Distinct().ToList();
-        var drivers = await db.Fahrer.AcrossInitiatives().Where(driver => driverIds.Contains(driver.Id))
-            .Select(driver => new { driver.Id, driver.Benutzer!.Vorname, driver.Benutzer.Nachname, driver.Benutzer.Nutzername })
-            .ToDictionaryAsync(driver => driver.Id, driver => FullName(driver.Vorname ?? string.Empty, driver.Nachname ?? string.Empty) is { Length: > 0 } name ? name : driver.Nutzername);
+        var drivers = await DriverNamesAsync(db, driverIds);
         string? DriverName(int? id) => id is int known ? drivers.GetValueOrDefault(known, "gelöschtes Konto") : null;
 
         // Before somebody took their place, a passenger was somebody else, who is not in the ride anymore.

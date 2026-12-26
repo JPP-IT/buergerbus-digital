@@ -1,5 +1,5 @@
 import type { CalendarRide } from '../../../types/DashboardRide'
-import { canManagePassengerChecksForRide, describeSelfAssignment } from './driverAssignmentUtils.ts'
+import { canManagePassengerChecksForRide, describeOpenSelfAssignment, describeSelfAssignment } from './driverAssignmentUtils.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
   if (actual !== expected) {
@@ -49,3 +49,4 @@ assertEqual(asStaff({ ...ownRide, status: 'saved' }), false, 'Entwurf')
 assertEqual(describeSelfAssignment(ownRide, true), 'Du fährst am Mittwoch, 10.03. um 09:00 Uhr: Testfahrt.', 'assigned')
 assertEqual(describeSelfAssignment(ownRide, false), 'Du bist am Mittwoch, 10.03. um 09:00 Uhr abgemeldet: Testfahrt.', 'given back')
 assertEqual(describeSelfAssignment({ ...ownRide, time: '' }, true), 'Du fährst am Mittwoch, 10.03.: Testfahrt.', 'without a time')
+assertEqual(describeOpenSelfAssignment(ownRide), 'Du bist am Mittwoch, 10.03. um 09:00 Uhr noch nicht angemeldet: Testfahrt.', 'asked about an overlap')

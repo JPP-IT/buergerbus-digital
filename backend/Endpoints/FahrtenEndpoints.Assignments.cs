@@ -11,7 +11,7 @@ public static partial class FahrtenEndpoints
     private static void MapAssignmentEndpoints(IEndpointRouteBuilder app)
     {
         app.MapPatch("/api/v1/rides/{id:int}/driver/{fahrerId:int}", async (int id, int fahrerId, AppDbContext db, HttpContext httpContext,
-            SystemSettingsService settings, RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
+            RideConflictService conflictService, AuditService audit, string? version, bool? confirmOverlaps) =>
         {
             if (!AuthUtils.CanManageRides(httpContext.User))
             {
@@ -60,11 +60,11 @@ public static partial class FahrtenEndpoints
             if (previous == fahrerId)
                 return Results.Ok("Fahrer wurde zugewiesen.");
 
-            // Only absences (F04). Other rides of the driver at the same time are not checked here yet (F18).
-            if (!IsRentalRide(fahrt.Fahrttyp) && !IsCancelledRideStatus(fahrt.Status))
+            // Other rides (F18) and absences (F04) of the driver at that time are a hint, as when the ride is saved.
+            if (!IsRentalRide(fahrt.Fahrttyp) && !IsCancelledRideStatus(fahrt.Status) && confirmOverlaps != true)
             {
-                var plannedEnd = PlannedEndOf(fahrt, (await settings.GetAsync()).DefaultRideDurationMinutes);
-                var refusal = OverlapRefusal(await conflictService.FindAbsencesAsync(fahrerId, fahrt.Startzeit, plannedEnd), confirmOverlaps == true);
+                var overlaps = await conflictService.FindForDriverAsync(fahrt, fahrerId);
+                var refusal = OverlapRefusal(overlaps, confirmed: false, RideConflictService.SummaryForDriver(overlaps));
                 if (refusal is not null)
                     return refusal;
             }
@@ -84,8 +84,10 @@ public static partial class FahrtenEndpoints
             int fahrtId,
             AppDbContext db,
             HttpContext httpContext,
+            RideConflictService conflictService,
             AuditService audit,
-            string? version) =>
+            string? version,
+            bool? confirmOverlaps) =>
         {
             var user = httpContext.User;
             var userId = AuthUtils.GetUserId(user);
@@ -116,6 +118,11 @@ public static partial class FahrtenEndpoints
             if (IsDraft(fahrt.Status))
             {
                 return Results.Forbid();
+            }
+
+            if (!await MayDriversTakeRidesAsync(db, fahrt.InitiativeId))
+            {
+                return DispositionAssigns("In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt übernehmen möchtest.");
             }
 
             if (await ResolveFahrerIdAsync(db, userId) is int ownDriverId)
@@ -184,13 +191,22 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest("Fahrt ist nicht mehr für Fahrerregistrierungen verfügbar.");
             }
 
+            // The driver is told about another own ride or an absence at that time and decides (F18). Confirmed, the
+            // disposition is told as well.
+            var overlaps = await conflictService.FindForDriverAsync(fahrt, fahrer.Id, isSelf: true);
+            var refusal = OverlapRefusal(overlaps, confirmOverlaps == true, RideConflictService.SummaryForDriver(overlaps, isSelf: true));
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+
             var before = StateOf(fahrt);
             fahrt.FahrerId = fahrer.Id;
             fahrt.Status = "Zugewiesen";
             await RecordChangesAsync(db, audit, "DriverSelfRegistered", userId, [(fahrt, before)], _ => new { driverId = fahrer.Id });
             await db.Database.CommitTransactionAsync();
 
-            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true, isSelfRegistration: true);
+            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true, takenNote: RideConflictService.NoteForDisposition(overlaps));
 
             return Results.Ok(new
             {
@@ -237,6 +253,11 @@ public static partial class FahrtenEndpoints
             if (IsDraft(fahrt.Status))
             {
                 return Results.Forbid();
+            }
+
+            if (!await MayDriversTakeRidesAsync(db, fahrt.InitiativeId))
+            {
+                return DispositionAssigns("In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt nicht fahren kannst.");
             }
 
             // Before the driver is compared: somebody else may have the ride by now.
@@ -342,6 +363,12 @@ public static partial class FahrtenEndpoints
         })
         .RequireAuthorization();
     }
+
+    // Each initiative decides whether its drivers take open rides themselves and give them back (F18).
+    private static Task<bool> MayDriversTakeRidesAsync(AppDbContext db, int initiativeId)
+        => db.Initiativen.Where(initiative => initiative.Id == initiativeId).Select(initiative => initiative.FahrerDuerfenUebernehmen).FirstOrDefaultAsync();
+
+    private static IResult DispositionAssigns(string message) => Results.Json(message, statusCode: StatusCodes.Status403Forbidden);
 
     private static bool IsDriverSelfAssignableRide(Fahrten ride)
         => IsThemeRide(ride.Fahrttyp) || IsStandardRide(ride.Fahrttyp);

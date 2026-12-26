@@ -317,6 +317,8 @@ export type MockApi = {
   // F04: the drivers, only one unless a test adds others, and their absences.
   drivers: typeof drivers
   absences: Absence[]
+  // F18: whether the drivers of the initiative take open rides themselves.
+  driversMayTakeRides: boolean
   // F03: what the server sends, for the disposition only the addresses of its own initiative.
   targetAddresses: TargetAddress[]
 }
@@ -331,7 +333,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
   // F12: the mails this role can choose. Guests have no profile.
   const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
-    : ['FahrerGesucht', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
+    : ['FahrerGesucht', 'Uebernahmen', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
   let dailyOverview = { um: null as string | null }
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({
@@ -358,6 +360,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     rentalRequests: [],
     drivers: drivers.map(entry => ({ ...entry, dienstzeiten: [...entry.dienstzeiten] })),
     absences: [],
+    driversMayTakeRides: true,
     targetAddresses: [],
   }
 
@@ -408,6 +411,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
+    if (key === 'GET /api/v1/initiatives/1/settings' && role !== 'gast') return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
+    if (key === 'PUT /api/v1/initiatives/1/settings' && (role === 'disponent' || role === 'admin')) {
+      state.driversMayTakeRides = (request.postDataJSON() as { fahrerDuerfenUebernehmen: boolean }).fahrerDuerfenUebernehmen
+      return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
+    }
     // F10: only what lies in the days asked for, both included.
     const from = searchParams.get('from') ?? ''
     const to = searchParams.get('to') ?? ''
@@ -623,8 +631,27 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const target = rides.find(entry => entry.id === Number(registration[1]))
       if (!target) return json(route, { message: 'Nicht gefunden.' }, 404)
       const signUp = method === 'POST'
+      if (!state.driversMayTakeRides) {
+        return json(route, `In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt ${signUp ? 'übernehmen möchtest' : 'nicht fahren kannst'}.`, 403)
+      }
       const refused = refuseOutdated(target)
       if (refused) return refused
+      // F18: another own ride or an absence at that time is a question, not a refusal.
+      const overlaps = [
+        ...rides.filter(({ id, fahrerId }) => id !== target.id && fahrerId === 7)
+          .map(({ id, startzeit, geplantesEnde }) => ({ art: 'Fahrer', what: 'schon für eine andere Fahrt eingeplant', fahrtId: id as number | null, startzeit, ende: geplantesEnde })),
+        ...state.absences.filter(({ fahrerId }) => fahrerId === 7)
+          .map(({ von, bis, art }) => ({ art: 'Abwesenheit', what: `abwesend (${art})`, fahrtId: null, startzeit: von, ende: bis })),
+      ].filter(({ startzeit, ende }) => startzeit < target.geplantesEnde && ende > target.startzeit)
+      if (signUp && overlaps.length > 0 && searchParams.get('confirmOverlaps') !== 'true') {
+        return json(route, {
+          title: 'Mögliche Überschneidung',
+          detail: `Du bist in diesem Zeitraum ${overlaps[0].art === 'Fahrer' ? 'bereits eingeplant' : 'abwesend'}.`,
+          ueberschneidungen: overlaps.map(({ what, ...overlap }) => ({
+            ...overlap, hinweis: `Du bist am ${overlap.startzeit.slice(0, 10).split('-').reverse().join('.')} von ${overlap.startzeit.slice(11, 16)} bis ${overlap.ende.slice(11, 16)} Uhr ${what}.`, termin: null,
+          })),
+        }, 409)
+      }
       countChange(target, driver.username, [{ feld: 'Fahrer', alt: signUp ? null : 'Erika Beispiel', neu: signUp ? 'Erika Beispiel' : null, fahrgast: null }])
       Object.assign(target, signUp
         ? { fahrerId: 7, fahrerEingetragen: true, status: 'Zugewiesen', nurUebersicht: false }

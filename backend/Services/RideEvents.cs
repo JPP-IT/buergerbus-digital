@@ -37,6 +37,7 @@ public static class RideEvents
     public const string Cancelled = "TripCancelled";
     public const string DriverRemoved = "TripDriverRemoved";
     public const string Reopened = "TripReopened";
+    public const string Taken = "RideTaken";
 
     // Why a ride needs a driver again.
     public const string DriverTakenOut = "Der bisherige Fahrer wurde ausgetragen.";
@@ -82,6 +83,12 @@ public static class RideEvents
             yield return new RideEvent(Reopened, after, null, reason);
     }
 
+    /// <summary>A driver has taken an open ride (F18): the confirmation for them and the news for the disposition.</summary>
+    /// <param name="assigned">What <see cref="Between"/> says about it.</param>
+    /// <param name="note">Whether something stands against it that the driver has confirmed.</param>
+    public static IEnumerable<RideEvent> OfSelfRegistration(RideEvent assigned, string note)
+        => [assigned with { Type = SelfRegistered }, new RideEvent(Taken, assigned.Ride, null, note)];
+
     /// <summary>
     /// What is left to say to one person about one ride, after its events have waited for a while (F12.6). Several of them
     /// become one, and what has been undone meanwhile is no news any more.
@@ -91,11 +98,16 @@ public static class RideEvents
     /// <param name="hasActiveDriver">Whether the driver who is entered now can drive it.</param>
     public static IEnumerable<RideEvent> Settle(IReadOnlyList<RideEvent> waiting, RideFacts? current, bool hasActiveDriver, DateTime now)
     {
-        // Somebody can both drive and plan.
+        // Somebody can both drive and plan. What the disposition is told has no driver, see RideEvent.
         if (waiting.LastOrDefault(item => item.Type == Reopened) is { } open && current?.NeedsADriver(now) == true && !hasActiveDriver)
             yield return open with { Ride = current, Text = current.DriverId is not null ? DriverBlocked : open.Text == DriverBlocked ? DriverTakenOut : open.Text };
 
-        var own = waiting.Where(item => item.Type != Reopened).ToList();
+        // Only while they are still in it. Since the ride was open once more, others have entered whoever is in it now.
+        var lastOpen = waiting.ToList().FindLastIndex(item => item is { Type: Reopened, Ride.DriverId: null });
+        if (hasActiveDriver && waiting.Skip(lastOpen + 1).LastOrDefault(item => item.Type == Taken) is { } taken && current?.DriverWhoKnows == taken.Ride.DriverId)
+            yield return taken with { Ride = current! };
+
+        var own = waiting.Where(item => item.DriverId is not null).ToList();
         if (own.Count == 0)
             yield break;
 
@@ -185,7 +197,9 @@ public static class RideEvents
         => events
             .GroupBy(item => (item.Type, item.DriverId, item.Ride.InitiativeId, item.Text,
                 Time: item.Type is DriverAssigned or SelfRegistered or Updated or ChangedAtShortNotice ? item.Ride.Start.ToString("HH:mm") : "",
-                Destination: item.Type is DriverAssigned or SelfRegistered or Updated ? item.Ride.Destination : ""))
+                Destination: item.Type is DriverAssigned or SelfRegistered or Updated ? item.Ride.Destination : "",
+                // The mail names who has taken them.
+                TakenBy: item.Type == Taken ? item.Ride.DriverId : null))
             .Select(group => group.OrderBy(item => item.Ride.Start).ToList());
 
     public static bool IsAtShortNotice(RideFacts ride, DateTime now)

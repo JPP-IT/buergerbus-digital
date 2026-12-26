@@ -118,7 +118,7 @@ public sealed class MailSelectionApiTests(SeededApiFixture api) : IClassFixture<
             await ApiAssert.StatusAsync(HttpStatusCode.OK, roles);
 
         client = await api.LoginAsync(email, SeededApiFixture.Password);
-        Assert.Equal(["FahrerGesucht", "Mietanfragen"], (await ReadAsync(client)).Select(kind => kind.Art));
+        Assert.Equal(["FahrerGesucht", "Uebernahmen", "Mietanfragen"], (await ReadAsync(client)).Select(kind => kind.Art));
         Assert.Equal(Mailarten.Absagen, await StoredAsync(id));
     }
 

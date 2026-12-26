@@ -46,15 +46,23 @@ const selfAssignmentDayFormatter = new Intl.DateTimeFormat("de-DE", {
   month: "2-digit",
 });
 
+function momentOf(ride: Pick<CalendarRide, "date" | "time">) {
+  const time = /^\d{2}:\d{2}/.test(ride.time) ? ` um ${ride.time.slice(0, 5)} Uhr` : "";
+  return `am ${selfAssignmentDayFormatter.format(ride.date)}${time}`;
+}
+
 // What a driver is told after "Anmelden" or "Abmelden". In the filter "Offene Fahrten" the ride leaves the
 // list at once and the next one takes its place, so without a message nothing seems to have happened (F15).
 export function describeSelfAssignment(
   ride: Pick<CalendarRide, "date" | "time" | "title">,
   assigned: boolean,
 ) {
-  const day = selfAssignmentDayFormatter.format(ride.date);
-  const time = /^\d{2}:\d{2}/.test(ride.time) ? ` um ${ride.time.slice(0, 5)} Uhr` : "";
   return assigned
-    ? `Du fährst am ${day}${time}: ${ride.title}.`
-    : `Du bist am ${day}${time} abgemeldet: ${ride.title}.`;
+    ? `Du fährst ${momentOf(ride)}: ${ride.title}.`
+    : `Du bist ${momentOf(ride)} abgemeldet: ${ride.title}.`;
+}
+
+// Above the question whether to take a ride in spite of an overlap (F18). Most rides have the same title.
+export function describeOpenSelfAssignment(ride: Pick<CalendarRide, "date" | "time" | "title">) {
+  return `Du bist ${momentOf(ride)} noch nicht angemeldet: ${ride.title}.`;
 }

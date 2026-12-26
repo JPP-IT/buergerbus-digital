@@ -20,16 +20,18 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { canToggleDriverAssignmentForRide, describeOpenSelfAssignment, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
+import { RideOverlapError, type WriteOptions } from "../../../services/fahrtApi";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { AbsencesOfDay } from "./CalendarAbsences";
 import { AbsencesNotLoaded, DriverAbsenceNotice } from "./DriverAbsenceNotice";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
 import { RideLastChange } from "./RideLastChange";
+import { RideOverlapNotice } from "./ride-dialog/RideOverlapNotice";
 import { describeCheckedPassengers } from "../utils/rideHistory";
 import { countOf } from "../../../utils/count";
 import type { DeleteScope } from "../hooks/useDashboardRideActions";
@@ -207,8 +209,10 @@ type DayDialogProps = {
 
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
-  toggleDriverSelfAssignment: (ride: CalendarRide) => void | Promise<void>;
+  toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
+  // The initiative does not let its drivers take rides or give them back (F18).
+  isAssignedByDisposition: boolean;
   canManagePassengerChecks: (ride: CalendarRide) => boolean;
   togglePassengerCompleted: (
     ride: CalendarRide,
@@ -248,11 +252,15 @@ export function DayDialog({
   toggleDriverRideCollapsed,
   toggleDriverSelfAssignment,
   canToggleDriverAssignment,
+  isAssignedByDisposition,
   canManagePassengerChecks,
   togglePassengerCompleted,
 }: DayDialogProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  // The driver is planned elsewhere or absent when this ride takes place, and is asked before taking it (F18). The
+  // ride is kept as it was then: once it has changed, the server refuses the answer.
+  const [overlapQuestion, setOverlapQuestion] = useState<{ ride: CalendarRide; error: RideOverlapError } | null>(null);
   // "Anmelden" waits for the server: a second tap would otherwise take the next open ride, which moves into the
   // place of the first one. The ref stops the tap before the button is rendered as disabled. Buttons that wait
   // are only marked with aria-disabled, so that the focus stays on them and Escape still reaches the dialog.
@@ -290,12 +298,13 @@ export function DayDialog({
       (target.isConnected ? target : dialogRef.current)?.focus();
     }
   }, [ridePendingDelete, dialogRef]);
-  // The same when a refused action has taken its ride, and with it the pressed button, out of the day.
+  // The same when a refused action has taken its ride, and with it the pressed button, out of the day, and when
+  // the question about an overlap is answered.
   useEffect(() => {
-    if (actionError && document.activeElement === document.body) {
+    if ((actionError || !overlapQuestion) && document.activeElement === document.body) {
       dialogRef.current?.focus();
     }
-  }, [actionError, dialogRef]);
+  }, [actionError, overlapQuestion, dialogRef]);
 
   // Only when the day opens. Later the person decides what to look at.
   const initialRideRef = useRef<HTMLElement>(null);
@@ -313,7 +322,8 @@ export function DayDialog({
     }
   }
 
-  async function runRideAction(action: () => void | Promise<void>, notice?: string) {
+  // The question about an overlap stays until the action is through, so that its buttons keep the focus meanwhile.
+  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string) {
     if (rideActionRuns.current) {
       return;
     }
@@ -324,9 +334,12 @@ export function DayDialog({
     setActionNotice(null);
     try {
       await action();
-      if (notice) setActionNotice(notice);
+      setOverlapQuestion(null);
+      setActionNotice(notice);
     } catch (error) {
-      setActionError(normalizeErrorMessage(error));
+      const isOverlap = error instanceof RideOverlapError;
+      setOverlapQuestion(isOverlap ? { ride, error } : null);
+      setActionError(isOverlap ? null : normalizeErrorMessage(error));
     } finally {
       rideActionRuns.current = false;
       setIsRideActionRunning(false);
@@ -334,8 +347,15 @@ export function DayDialog({
   }
 
   const saveCalendarFile = (ride: CalendarRide) => void runRideAction(
+    ride,
     () => exportRide(ride),
     "Die Kalenderdatei ist heruntergeladen. Öffne sie, um den Termin in deinen Kalender zu übernehmen.",
+  );
+
+  const changeSelfAssignment = (ride: CalendarRide, options?: WriteOptions) => void runRideAction(
+    ride,
+    () => toggleDriverSelfAssignment(ride, options),
+    describeSelfAssignment(ride, !isRideAssignedToDriver(ride, currentDriverDisplayName)),
   );
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
@@ -355,6 +375,7 @@ export function DayDialog({
 
   async function loadRide(ride: CalendarRide, action: "edit" | "delete", open: (ride: CalendarRide) => void | Promise<void>) {
     const load = ++rideLoads.current;
+    setOverlapQuestion(null);
     setLoadingRide({ id: ride.id, action });
     try {
       await runAction(() => open(ride));
@@ -513,6 +534,21 @@ export function DayDialog({
           </div>
         ) : null}
 
+        {overlapQuestion ? (
+          <div className="shrink-0 px-4 pt-3 sm:px-8">
+            <RideOverlapNotice
+              warning={overlapQuestion.error}
+              isSaving={isRideActionRunning}
+              hint={describeOpenSelfAssignment(overlapQuestion.ride)}
+              confirmLabel="Trotzdem anmelden"
+              onConfirm={() => changeSelfAssignment(overlapQuestion.ride, { confirmOverlaps: true })}
+              onCancel={() => {
+                if (!rideActionRuns.current) setOverlapQuestion(null);
+              }}
+            />
+          </div>
+        ) : null}
+
         {actionNotice ? (
           <div
             role="status"
@@ -547,6 +583,12 @@ export function DayDialog({
                 <AbsencesNotLoaded>Fahrten mit abwesendem Fahrer sind deshalb nicht gekennzeichnet.</AbsencesNotLoaded>
               ) : null}
               <AbsencesOfDay absences={absencesOfDay} />
+              {dayRole === "fahrer" && isAssignedByDisposition
+                && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, currentDriverDisplayName)) ? (
+                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                  Die Fahrten teilt in deiner Initiative die Disposition ein. Bitte wende dich an sie, wenn du eine Fahrt übernehmen oder abgeben möchtest.
+                </p>
+              ) : null}
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}
@@ -601,15 +643,7 @@ export function DayDialog({
                             <button
                               type="button"
                               aria-disabled={isRideActionRunning || undefined}
-                              onClick={() =>
-                                void runRideAction(
-                                  () => toggleDriverSelfAssignment(ride),
-                                  describeSelfAssignment(
-                                    ride,
-                                    !isRideAssignedToDriver(ride, currentDriverDisplayName),
-                                  ),
-                                )
-                              }
+                              onClick={() => changeSelfAssignment(ride)}
                               className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition aria-disabled:opacity-60 ${
                                 isRideAssignedToDriver(ride, currentDriverDisplayName)
                                   ? "bg-rose-50 text-rose-700 hover:bg-rose-100"

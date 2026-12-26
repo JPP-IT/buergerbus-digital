@@ -165,6 +165,36 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
     })
 
+    // Asked before taking a second ride at the same time.
+    test('overlap question for a driver', { tag: '@F18' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+      await page.goto('/dashboard')
+
+      const day = await openToday(page)
+      await day.getByRole('article').filter({ hasText: 'Fahrt zur Tagespflege' }).getByRole('button', { name: 'Anmelden' }).click()
+      await expect(day.getByRole('alert')).toContainText('schon für eine andere Fahrt eingeplant')
+      await expectReadable(page)
+    })
+
+    test('rides that only the disposition assigns', { tag: '@F18' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.driversMayTakeRides = false
+      await page.goto('/dashboard')
+
+      await expect((await openToday(page)).getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')).toBeVisible()
+      await expectReadable(page)
+    })
+
+    test('setting whether drivers take rides themselves', { tag: '@F18' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/fahrerinfos')
+      const setting = page.getByRole('checkbox', { name: 'Fahrer dürfen offene Fahrten selbst übernehmen und wieder abgeben' })
+      await setting.uncheck()
+      await expect(page.getByText('Gespeichert. Fahrten teilt jetzt nur noch die Disposition ein.')).toBeVisible()
+      await expectReadable(page)
+    })
+
     test('rental requests of a guest', { tag: '@F16' }, async ({ page }) => {
       const taken = dayFromToday(3)
       api = await mockApi(page, { signedIn: true, role: 'gast' })

@@ -35,6 +35,15 @@ public sealed class RideEventsTests
     }
 
     [Fact]
+    [Trait("Anforderung", "F18")]
+    public void WhoTakesARideIsConfirmedAndTheDispositionHearsOfIt()
+    {
+        var assigned = Assert.Single(Between(Later with { DriverId = null }, Later, acting: Driver));
+
+        Assert.Equal([new RideEvent("TripSelfRegistered", Later, Driver), new RideEvent("RideTaken", Later, null, "Hinweis")], RideEvents.OfSelfRegistration(assigned, "Hinweis"));
+    }
+
+    [Fact]
     public void WithoutADriverNobodyIsTold()
     {
         var open = Later with { DriverId = null };

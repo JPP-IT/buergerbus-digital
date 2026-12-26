@@ -160,6 +160,60 @@ public static class InitiativeEndpoints
         app.MapPut("/api/v1/admin/initiatives/{id:int}", UpdateInitiative).RequireAuthorization("AdminOnly");
         app.MapDelete("/api/v1/admin/initiatives/{id:int}", DeleteInitiative).RequireAuthorization("AdminOnly");
 
+        // What an initiative decides for itself. The central filter hides every other initiative from all but admins.
+        app.MapGet("/api/v1/initiatives/{id:int}/settings", async (int id, HttpContext httpContext, AppDbContext db) =>
+        {
+            // Drivers read it as well: the calendar offers them only what they may do.
+            if (!AuthUtils.CanManageRides(httpContext.User) && !AuthUtils.IsFahrer(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
+            var settings = await db.Initiativen
+                .AsNoTracking()
+                .Where(i => i.Id == id)
+                .Select(i => new InitiativeEinstellungenDto(i.FahrerDuerfenUebernehmen))
+                .FirstOrDefaultAsync();
+            return settings is null ? Results.NotFound("Initiative wurde nicht gefunden.") : Results.Ok(settings);
+        })
+        .RequireAuthorization();
+
+        app.MapPut("/api/v1/initiatives/{id:int}/settings", async (
+            int id, InitiativeEinstellungenDto request, HttpContext httpContext, AppDbContext db, AuditService audit) =>
+        {
+            if (!AuthUtils.CanManageRides(httpContext.User))
+            {
+                return Results.Forbid();
+            }
+
+            if (request.FahrerDuerfenUebernehmen is not bool driversMayTakeRides)
+            {
+                return Results.BadRequest("Bitte gib an, ob Fahrer offene Fahrten selbst übernehmen dürfen.");
+            }
+
+            // In the same order as when an admin saves the initiative, see UpdateInitiative.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {AuthUtils.GetUserId(httpContext.User)} LOCK IN SHARE MODE");
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {id} FOR UPDATE");
+            var initiative = await db.Initiativen.FirstOrDefaultAsync(i => i.Id == id);
+            if (initiative is null)
+            {
+                return Results.NotFound("Initiative wurde nicht gefunden.");
+            }
+
+            initiative.FahrerDuerfenUebernehmen = driversMayTakeRides;
+            if (audit.ChangedFields(initiative) is { Length: > 0 } changes)
+            {
+                initiative.GeaendertAm = DateTime.UtcNow;
+                audit.Add("Updated", "Initiative", "Success", AuthUtils.GetUserId(httpContext.User), initiative.Id.ToString(), initiative.Id, new { name = initiative.Name, changes, driversMayTakeRides });
+                await db.SaveChangesAsync();
+            }
+
+            await transaction.CommitAsync();
+            return Results.Ok(new InitiativeEinstellungenDto(initiative.FahrerDuerfenUebernehmen));
+        })
+        .RequireAuthorization();
+
         app.MapGet("/api/v1/users/{id:int}/initiative", async (int id, HttpContext httpContext, AppDbContext db) =>
         {
             var principal = httpContext.User;

@@ -12,6 +12,7 @@ const texts: Record<Mail, { label: string; hint: string }> = {
   KurzfristigeAenderungen: { label: 'Kurzfristige Änderungen', hint: 'Jemand ändert deine Fahrt oder deren Fahrgäste, weniger als 48 Stunden vor der Abfahrt.' },
   Absagen: { label: 'Absagen', hint: 'Deine Fahrt fällt aus, oder du bist nicht mehr eingetragen, auch kurzfristig.' },
   FahrerGesucht: { label: 'Fahrer gesucht', hint: 'Eine geplante Fahrt hat keinen Fahrer mehr.' },
+  Uebernahmen: { label: 'Fahrt übernommen', hint: 'Ein Fahrer hat sich selbst in eine offene Fahrt eingetragen.' },
   Mietanfragen: { label: 'Neue Mietanfragen', hint: 'Jemand möchte ein Fahrzeug mieten.' },
   Tagesuebersicht: {
     label: 'Tagesübersicht',

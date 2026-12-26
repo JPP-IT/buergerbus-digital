@@ -14,5 +14,6 @@ public enum Mailarten
     KurzfristigeAenderungen = 8,
     Absagen = 16,
     FahrerGesucht = 32,
-    Mietanfragen = 64
+    Mietanfragen = 64,
+    Uebernahmen = 128
 }
