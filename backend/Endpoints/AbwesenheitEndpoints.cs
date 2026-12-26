@@ -190,7 +190,7 @@ public static class AbwesenheitEndpoints
             .OrderBy(item => item.Von)
             .Select(item => new { item.Von, item.Bis })
             .FirstOrDefaultAsync();
-        return overlap is null ? null : Results.Conflict(AbsenceRules.OverlapError(overlap.Von, overlap.Bis));
+        return overlap is null ? null : Results.Conflict(AbsenceRules.OverlapError(overlap.Von, overlap.Bis, RideTimes.LocalNow()));
     }
 
     private static void Apply(SaveAbwesenheitRequest request, Abwesenheit absence)

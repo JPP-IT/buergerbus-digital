@@ -34,6 +34,10 @@ public static class AbsenceRules
             : null;
     }
 
-    public static string OverlapError(DateTime from, DateTime to)
-        => $"In dieser Zeit ist schon eine Abwesenheit eingetragen, und zwar {RideConflictService.Period(from, to)}. Bitte ändere sie oder wähle einen anderen Zeitraum.";
+    // The list leaves out what is over, so nobody can change it.
+    public static string OverlapError(DateTime from, DateTime to, DateTime localNow)
+        => $"In dieser Zeit ist schon eine Abwesenheit eingetragen, und zwar {RideConflictService.Period(from, to)}. "
+            + (to > localNow
+                ? "Bitte ändere sie oder wähle einen anderen Zeitraum."
+                : "Sie ist schon vorbei und steht deshalb nicht mehr in der Liste. Bitte wähle einen späteren Beginn.");
 }
