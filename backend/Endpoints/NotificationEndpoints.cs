@@ -18,11 +18,19 @@ public static class NotificationEndpoints
   {
    if (!int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Results.Forbid();
    var user = await db.Benutzer.AsNoTracking().Include(x => x.BenutzerRollen).ThenInclude(x => x.Rolle).FirstOrDefaultAsync(x => x.Id == userId, ct);
-   if (user is null) return Results.Forbid(); var audience = user.BenutzerRollen.Any(x => x.Rolle?.Rollenname == "Admin") ? AdminNotificationAudience.Admin : user.BenutzerRollen.Any(x => x.Rolle?.Rollenname == "Disponent") ? AdminNotificationAudience.Dispatcher : user.BenutzerRollen.Any(x => x.Rolle?.Rollenname == "Fahrer") ? AdminNotificationAudience.Driver : AdminNotificationAudience.Guest;
+   if (user is null) return Results.Forbid();
+   // An account with two roles gets the notices for both, like the broadcast mails.
+   var audiences = user.BenutzerRollen.Select(x => x.Rolle?.Rollenname switch
+   {
+    AuthUtils.AdminRole => AdminNotificationAudience.Admin,
+    AuthUtils.DisponentRole => AdminNotificationAudience.Dispatcher,
+    AuthUtils.FahrerRole => AdminNotificationAudience.Driver,
+    _ => AdminNotificationAudience.Guest
+   }).DefaultIfEmpty(AdminNotificationAudience.Guest).Append(AdminNotificationAudience.All).ToArray();
    var settings = await context.RequestServices.GetRequiredService<SystemSettingsService>().GetAsync(ct);
    if (!settings.ShowDashboardNotifications) return Results.Ok(Array.Empty<AdminNotificationDto>());
    var now = DateTime.UtcNow;
-   var results = await db.AdminNotifications.AsNoTracking().Where(x => x.IsActive && x.ValidFromUtc <= now && (x.ValidUntilUtc == null || x.ValidUntilUtc > now) && (x.InitiativeId == null || x.InitiativeId == user.InitiativeId) && (x.Audience == AdminNotificationAudience.All || x.Audience == audience)).OrderByDescending(x => x.Priority).ThenByDescending(x => x.ValidFromUtc).Select(x => new AdminNotificationDto(x.Id,x.Title,x.Message,x.Audience,x.InitiativeId,null,x.Priority,x.ValidFromUtc,x.ValidUntilUtc,x.IsActive,x.CreatedAtUtc,x.UpdatedAtUtc)).ToListAsync(ct);
+   var results = await db.AdminNotifications.AsNoTracking().Where(x => x.IsActive && x.ValidFromUtc <= now && (x.ValidUntilUtc == null || x.ValidUntilUtc > now) && (x.InitiativeId == null || x.InitiativeId == user.InitiativeId) && audiences.Contains(x.Audience)).OrderByDescending(x => x.Priority).ThenByDescending(x => x.ValidFromUtc).Select(x => new AdminNotificationDto(x.Id,x.Title,x.Message,x.Audience,x.InitiativeId,null,x.Priority,x.ValidFromUtc,x.ValidUntilUtc,x.IsActive,x.CreatedAtUtc,x.UpdatedAtUtc)).ToListAsync(ct);
    return Results.Ok(results);
   }).RequireAuthorization(); return app;
  }
