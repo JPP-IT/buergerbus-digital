@@ -267,18 +267,24 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         if (others.Count == 0)
             return [];
 
+        var othersSeats = others
+            .SelectMany(other => other.Passengers
+                .SelectMany(p => RideOccupancyService.SeatIntervals(p.Legs, p.HatBegleitperson, other.Startzeit, other.End))
+                .Select(seat => (other.Id, Seat: seat)))
+            .ToList();
         var from = Min(ride.Startzeit, others.Min(other => other.Startzeit));
         var to = Max(end, others.Max(other => other.End));
         var seats = passengers
-            .SelectMany(p => RideOccupancyService.SeatIntervals(p.Teilstrecken.Select(RideLegTimes.Of), p.HatBegleitperson, ride.Startzeit, end))
-            .Concat(others.SelectMany(other => other.Passengers.SelectMany(p =>
-                RideOccupancyService.SeatIntervals(p.Legs, p.HatBegleitperson, other.Startzeit, other.End))));
+            .SelectMany(p => RideOccupancyService.SeatIntervals(RideLegTimes.Of(p), p.HatBegleitperson, ride.Startzeit, end))
+            .Concat(othersSeats.Select(taken => taken.Seat));
 
-        // Only while this ride runs: what the other rides had before is no news of this change. Sections that
-        // follow each other are one hint.
+        // Only while this ride runs: what the other rides had before is no news of this change. And only with somebody
+        // from another ride: a ride that is overbooked on its own has nothing to do with the tour. Sections that follow
+        // each other are one hint.
         var runs = new List<List<FahrtAbschnittDto>>();
         foreach (var section in RideOccupancyService.Calculate(from, to, capacity, seats).Abschnitte
-            .Where(section => section.Belegt > capacity && section.Startzeit < end && section.Endzeit > ride.Startzeit))
+            .Where(section => section.Belegt > capacity && section.Startzeit < end && section.Endzeit > ride.Startzeit
+                && othersSeats.Any(taken => IsTakenBetween(taken.Seat, section.Startzeit, section.Endzeit))))
         {
             if (runs.Count > 0 && runs[^1][^1].Endzeit == section.Startzeit)
                 runs[^1].Add(section);
@@ -289,12 +295,13 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         return [.. runs.Select(run =>
         {
             var (start, stop) = (run[0].Startzeit, run[^1].Endzeit);
-            var concerned = others.First(other => other.Startzeit < stop && other.End > start);
+            var concerned = othersSeats.First(taken => IsTakenBetween(taken.Seat, start, stop));
             return new RideOverlapDto(Seats,
                 $"In derselben Tour sind {Period(start, stop)} {run.Max(section => section.Belegt)} Plätze belegt, das Fahrzeug hat {capacity}.",
                 concerned.Id, start, stop);
         })];
 
+        static bool IsTakenBetween(RideOccupancyInterval seat, DateTime start, DateTime end) => seat.Startzeit < end && seat.Endzeit > start;
         static DateTime Min(DateTime first, DateTime second) => first < second ? first : second;
         static DateTime Max(DateTime first, DateTime second) => first > second ? first : second;
     }

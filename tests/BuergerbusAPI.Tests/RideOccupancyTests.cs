@@ -94,6 +94,30 @@ public sealed class RideOccupancyTests
         Assert.Equal(1, section.Frei);
     }
 
+    // A draft can have a way back without any time yet. It takes a seat once it has one.
+    [Theory]
+    [InlineData(null, null, 1)]
+    [InlineData(45, null, 2)]
+    [InlineData(null, 50, 2)]
+    public void AWayBackWithoutAnyTimeTakesNoSeatYet(int? pickupMinutes, int? arrivalMinutes, int expected)
+    {
+        var change = Start.AddMinutes(30);
+        Teilstrecke Leg(DateTime? pickup, DateTime? dropOff, TeilstreckenArt art = TeilstreckenArt.Hinfahrt)
+            => new() { Abholadresse = "Abholort", Zieladresse = "Zielort", Startzeit = pickup, Endzeit = dropOff, Art = art };
+        DateTime? At(int? minutes) => minutes.HasValue ? Start.AddMinutes(minutes.Value) : null;
+        var ride = new Fahrten
+        {
+            Datum = Start.Date, Startzeit = Start, Endzeit = End, Fahrttyp = "standard", Status = "Gespeichert",
+            Teilnehmer =
+            [
+                new() { Teilstrecken = [Leg(Start, change), Leg(At(pickupMinutes), At(arrivalMinutes), TeilstreckenArt.Rueckfahrt)] },
+                new() { Teilstrecken = [Leg(change, null)] }
+            ]
+        };
+
+        Assert.Equal(expected, RideOccupancyService.ForRide(ride, 1, 60)!.MaximaleBelegung);
+    }
+
     [Fact]
     public void PeakCanExceedCapacityWhenIntervalsOverlap()
     {

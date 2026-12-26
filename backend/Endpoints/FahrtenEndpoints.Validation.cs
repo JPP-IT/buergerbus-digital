@@ -229,6 +229,14 @@ public static partial class FahrtenEndpoints
         if (!isSameVehicle && !vehicle.Aktiv)
             return Results.BadRequest("Fahrzeug ist inaktiv.");
 
+        // Before the seats: a row that is still empty is not one passenger too many.
+        foreach (var participant in teilnehmer)
+        {
+            var refusal = await ValidatePassengerAsync(db, participant, existing, isDraft: false, targetInitiativeId.Value);
+            if (refusal is not null)
+                return refusal;
+        }
+
         if (!isRental && ExceedsCapacity(planned, isSameVehicle ? published : null, vehicle.Kapazitaet, defaultDurationMinutes))
             return Results.BadRequest(CapacityError(vehicle.Kapazitaet));
 
@@ -263,13 +271,6 @@ public static partial class FahrtenEndpoints
         // The rides of a tour share the seats of the vehicle. They change with the plan and with the passengers.
         if (!isRental && !(isSamePlan && HasSameSeats(published!, planned)))
             overlaps.AddRange(await conflictService.FindTourSeatsAsync(meta, targetInitiativeId.Value, existing?.Id, planned.Teilnehmer, vehicle.Kapazitaet));
-
-        foreach (var participant in teilnehmer)
-        {
-            var refusal = await ValidatePassengerAsync(db, participant, existing, isDraft: false, targetInitiativeId.Value);
-            if (refusal is not null)
-                return refusal;
-        }
 
         return null;
     }

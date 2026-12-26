@@ -185,7 +185,7 @@ public static partial class FahrtenEndpoints
         return Seats(stored).SequenceEqual(Seats(planned));
     }
 
-    private static IEnumerable<RideLegTimes> Times(FahrtTeilnehmer passenger) => passenger.Teilstrecken.Select(RideLegTimes.Of)
+    private static IEnumerable<RideLegTimes> Times(FahrtTeilnehmer passenger) => RideLegTimes.Of(passenger)
         .OrderBy(times => times.Abholung).ThenBy(times => times.Termin).ThenBy(times => times.Ausstieg);
 
     private static DateTime PlannedEndOf(Fahrten ride, int defaultDurationMinutes)
