@@ -89,10 +89,9 @@ test.describe('F15 Login', () => {
     api = await mockApi(page, { signedIn: true })
     await page.route(isCalendar, route => route.abort())
     const count = countPages(page)
-    const givenUp = page.waitForEvent('pageerror')
     await page.goto('/dashboard')
 
-    await givenUp
+    await expect(page.getByRole('alert')).toContainText('Die Seite konnte nicht geladen werden')
     expect(count.pages).toBe(2)
   })
 

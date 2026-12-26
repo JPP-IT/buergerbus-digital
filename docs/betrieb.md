@@ -37,7 +37,7 @@ Für die Person, die Bürgerbus Digital auf dem Server aktualisiert. Installatio
    ./start.sh --start
    ```
 
-6. **[Kurzprüfung](#kurzprüfung) machen.** Wer die Anwendung noch offen hat, lädt die Seite neu.
+6. **[Kurzprüfung](#kurzprüfung) machen.** Wer die Anwendung noch offen hat, lädt die Seite neu. Fehlt beim Wechsel auf eine andere Seite eine Datei der alten Version, lädt sich die Anwendung einmal selbst neu.
 
 Startet die neue Version nicht oder fällt die Kurzprüfung durch, geh zurück.
 
