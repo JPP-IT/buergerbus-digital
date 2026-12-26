@@ -1077,7 +1077,8 @@ export function DayDialog({
         </div>
 
         {ridePendingDelete ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/45 p-2 backdrop-blur-[2px] sm:p-4">
+          // Fixed, because the day may be scrolled.
+          <div className="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/45 p-2 backdrop-blur-[2px] sm:p-4">
             <section className="max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+12px)] shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:pb-5">
               <h3 className="text-xl font-semibold text-slate-800">
                 Fahrt wirklich löschen?

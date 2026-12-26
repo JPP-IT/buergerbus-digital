@@ -1028,6 +1028,31 @@ test.describe('F15 availability', () => {
     })
   }
 
+  // The day may be scrolled down to the ride: the question still covers what is on the screen.
+  test('the question whether to delete a ride stands on the screen with large letters', { tag: '@F20' }, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await page.goto('/dashboard')
+    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+
+    const dialog = await openToday(page)
+    const remove = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Löschen' })
+    await remove.scrollIntoViewIfNeeded()
+    await dialog.evaluate(day => day.scrollTo({ top: day.scrollHeight, behavior: 'instant' }))
+    await remove.click()
+
+    await expect(dialog.getByRole('heading', { name: 'Fahrt wirklich löschen?' })).toBeInViewport({ ratio: 1 })
+    const covered = await dialog.getByRole('button', { name: 'Dialog schließen' }).or(remove).evaluateAll(buttons => buttons.every(button => {
+      const { x, y, width, height } = button.getBoundingClientRect()
+      const [middleX, middleY] = [x + width / 2, y + height / 2]
+      if (middleY < 0 || middleY > innerHeight) return true
+      return !button.contains(document.elementFromPoint(middleX, middleY))
+    }))
+    expect(covered, 'nothing of the day can be pressed behind the question').toBe(true)
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(remove).toBeInViewport()
+  })
+
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.goto('/profil')
