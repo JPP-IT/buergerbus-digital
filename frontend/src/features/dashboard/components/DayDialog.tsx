@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { CalendarPlus, ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
@@ -309,8 +309,8 @@ export function DayDialog({
     }
   }, [ridePendingDelete, dialogRef]);
   // The same when a refused action has taken its ride, and with it the pressed button, out of the day, and when
-  // the question about an overlap is answered.
-  useEffect(() => {
+  // the question about an overlap is answered. At once, or an Escape right after it would go nowhere.
+  useLayoutEffect(() => {
     if ((actionError || !overlapQuestion) && document.activeElement === document.body) {
       dialogRef.current?.focus();
     }
