@@ -318,6 +318,27 @@ test('after a role is confirmed the keyboard is back at its button', { tag: '@F2
   expect(sent).toHaveLength(1)
 })
 
+test('a driver whose role comes back is no longer shown as inactive', { tag: '@F20' }, async ({ page }) => {
+  const user = { ...driver, id: 9, roles: ['Disponent'], activeRole: 'Disponent', fahrerId: 7, isActive: false, accountStatus: 'active' }
+  await open(page, '/rollenverteilung', route => route.fulfill({ json: { roles: (route.request().postDataJSON() as { roles: string[] }).roles, activeRole: 'Disponent' } }))
+  await page.route(url => url.pathname === '/api/v1/users', route =>
+    route.fulfill({ json: { items: [user], page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } }))
+  await page.reload()
+  const hint = page.getByText('Fahrer inaktiv').filter({ visible: true })
+  const role = page.getByRole('button', { name: /^Fahrer/ }).filter({ visible: true })
+  await expect(hint).toHaveCount(1)
+
+  await role.click()
+  await expect(role).toBeEnabled()
+  await expect(role).toHaveAttribute('aria-pressed', 'true')
+  await expect(hint).toHaveCount(0)
+
+  await role.click()
+  await expect(role).toBeEnabled()
+  await expect(role).toHaveAttribute('aria-pressed', 'false')
+  await expect(hint).toHaveCount(1)
+})
+
 test('Enter saves an initiative, and a refusal keeps what was entered', { tag: '@F20' }, async ({ page }) => {
   let isRefused = true
   const sent = await open(page, '/initiativen', route => isRefused ? route.fulfill({ status: 409, json: 'Diesen Namen gibt es schon.' }) : undefined)
