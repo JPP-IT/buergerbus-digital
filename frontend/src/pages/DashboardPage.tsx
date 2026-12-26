@@ -42,6 +42,7 @@ import ProtectedSideMenu from "../components/ProtectedSideMenu";
 import { DashboardNotificationBanner } from "../features/dashboard/components/DashboardNotificationBanner";
 
 import type { CalendarRide } from "../types/DashboardRide";
+import type { WriteOptions } from "../services/fahrtApi";
 type DayRole = "dispo" | "fahrer";
 
 const calendarViews: CalendarView[] = ["Monat", "Woche", "Tag"];
@@ -103,7 +104,12 @@ function DashboardPage() {
   // Lokale ID nur als Fallback für neue UI-Objekte, echte IDs kommen vom Backend
   const [nextRideId, setNextRideId] = useState(1);
   // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
-  const [shownNotice, setShownNotice] = useState<{ text: string; isAboutSavedRide: boolean } | null>(null);
+  // refusedRideId: the notice says that the driver has not taken this ride (F18).
+  const [shownNotice, setShownNotice] = useState<{
+    text: string;
+    isAboutSavedRide: boolean;
+    refusedRideId?: number;
+  } | null>(null);
   const rideNotice = shownNotice?.text ?? null;
   const setRideNotice = useCallback(
     (text: string | null) => setShownNotice(text === null ? null : { text, isAboutSavedRide: false }),
@@ -457,6 +463,12 @@ function DashboardPage() {
     setRidePendingDelete(null);
   }
 
+  // Once it has worked, the calendar no longer says that this ride was refused before.
+  async function changeSelfAssignment(ride: CalendarRide, options?: WriteOptions) {
+    await toggleDriverSelfAssignment(ride, options);
+    setShownNotice((shown) => (shown?.refusedRideId === ride.id ? null : shown));
+  }
+
   // Eine Fahrt als Kalenderdatei (F11). Lehnt der Server ab, hat sich die Fahrt inzwischen geändert.
   async function exportRide(ride: CalendarRide) {
     try {
@@ -771,8 +783,9 @@ function DashboardPage() {
           exportRide={exportRide}
           toggleRideExpanded={toggleRideExpanded}
           toggleDriverRideCollapsed={toggleDriverRideCollapsed}
-          toggleDriverSelfAssignment={toggleDriverSelfAssignment}
-          onRefusedAfterClosing={setRideNotice}
+          toggleDriverSelfAssignment={changeSelfAssignment}
+          onRefusedAfterClosing={(text, rideId) =>
+            setShownNotice({ text, isAboutSavedRide: false, refusedRideId: rideId })}
           canToggleDriverAssignment={canToggleDriverAssignment}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}

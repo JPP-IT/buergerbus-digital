@@ -942,6 +942,92 @@ test.describe('F15 availability', () => {
     await expect(notice).toContainText(`${OPEN_RIDE}: Diese Fahrt wurde inzwischen geändert.`)
   })
 
+  // Taken in the second attempt: "Du bist noch nicht angemeldet" would now be wrong. Other messages stay.
+  test('the refusal leaves the calendar once the ride is taken', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    let isHeld = true
+    await page.route('**/self-registration*', async route => {
+      if (isHeld) await new Promise<void>(resolve => { answer = resolve })
+      await route.fallback()
+    })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    const asked = page.waitForRequest('**/self-registration*')
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await asked
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    answer()
+    const notice = page.getByRole('status').filter({ hasText: 'Du bist noch nicht angemeldet' })
+    await expect(notice).toContainText(OPEN_RIDE)
+
+    // Asked again, the driver leaves it at that: still not taken, so the message stays.
+    isHeld = false
+    await openToday(page)
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await dialog.getByRole('alert').getByRole('button', { name: 'Abbrechen' }).click()
+    await page.keyboard.press('Escape')
+    await expect(notice).toContainText(OPEN_RIDE)
+
+    await openToday(page)
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  // Large letters on small phones and sideways: the header alone may fill the screen. The rides and, after the
+  // answer, the way back to the top must be within reach of a finger.
+  for (const { width, height, percent } of [
+    { width: 360, height: 740, percent: 200 },
+    { width: 320, height: 568, percent: 150 },
+    { width: 320, height: 568, percent: 200 },
+    { width: 667, height: 331, percent: 200 },
+  ]) {
+    test(`the day stays within reach at ${width}x${height} with letters at ${percent} %`, { tag: ['@F18', '@F20'] }, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      api = await mockApi(page, { signedIn: true })
+      api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const dialog = await openToday(page)
+      const close = dialog.getByRole('button', { name: 'Dialog schließen' })
+      const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
+      const question = dialog.getByRole('alert')
+      // A box that hides what does not fit can be scrolled by the browser, but not by a finger.
+      const expectWithinReach = async (button: Locator) => {
+        const isStuck = () => dialog.evaluate(day => day.scrollTop > 0 && getComputedStyle(day).overflowY === 'hidden')
+        expect(await isStuck(), 'the day is scrolled and cannot be scrolled back').toBe(false)
+        await button.scrollIntoViewIfNeeded()
+        expect(await isStuck(), 'a finger cannot scroll there').toBe(false)
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+      }
+
+      await expectWithinReach(takeRide)
+      await takeRide.click()
+      await expectWithinReach(question.getByRole('button', { name: 'Abbrechen' }))
+      await question.getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(question).toHaveCount(0)
+      await expectWithinReach(close)
+
+      await expectWithinReach(takeRide)
+      await takeRide.click()
+      await expectWithinReach(question.getByRole('button', { name: 'Trotzdem anmelden' }))
+      await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+      await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+      await expectWithinReach(close)
+      await close.click()
+      await expect(dialog).toHaveCount(0)
+    })
+  }
+
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.goto('/profil')
