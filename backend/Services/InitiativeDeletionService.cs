@@ -10,6 +10,8 @@ namespace BuergerbusAPI.Services;
 public class InitiativeDeletionService
 {
     private const string DefaultInitiativeName = "Default";
+    private const string DefaultMissingError =
+        $"Es gibt keine Initiative mit dem Namen „{DefaultInitiativeName}“. Bitte lege sie zuerst an, denn die Admin-Konten wechseln dorthin.";
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(10);
 
     private readonly AppDbContext db;
@@ -65,7 +67,9 @@ public class InitiativeDeletionService
 
         var reason = isDefault
             ? "Die Standard-Initiative kann nicht gelöscht werden."
-            : await FindRemainingAccountsAsync(id, cancellationToken);
+            : await db.Initiativen.AnyAsync(item => item.Name == DefaultInitiativeName, cancellationToken)
+                ? await FindRemainingAccountsAsync(id, cancellationToken)
+                : DefaultMissingError;
 
         return new InitiativeDeletePreviewDto(
             initiative.Id,
@@ -98,7 +102,7 @@ public class InitiativeDeletionService
 
         if (defaultInitiative is null)
         {
-            return (false, "Die Default-Initiative wurde nicht gefunden.");
+            return (false, DefaultMissingError);
         }
 
         var initiativeId = initiative.Id;

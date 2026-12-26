@@ -4,7 +4,7 @@ Der Server prüft die Rechte bei jedem Aufruf. Die Oberfläche blendet nur aus, 
 
 ## Zwei Rollen je Konto
 
-Ein Konto kann zwei Rollen haben. Es zählt immer die höhere: Admin, Disponent, Fahrer, Gast. Die zweite Rolle fügt Rechte hinzu und nimmt keine weg. Ein Disponent mit der Rolle Fahrer plant also weiter alle Fahrten und kann zusätzlich selbst Fahrten übernehmen.
+Ein Konto kann zwei Rollen haben. Es zählt immer die höhere: Admin, Disponent, Fahrer, Gast. Die zweite Rolle fügt Rechte hinzu und nimmt keine weg. Ein Disponent mit der Rolle Fahrer plant also weiter alle Fahrten und kann zusätzlich selbst Fahrten übernehmen. Mitteilungen und Rundmails bekommt er für beide Rollen.
 
 Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRides` usw.), dann `AuthUtils.IsFahrer`. Alle übrigen Konten bekommen nur, was ein Gast sehen darf. Eine Prüfung auf „ist Gast“ gibt es bewusst nicht.
 

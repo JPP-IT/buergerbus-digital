@@ -41,6 +41,12 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
     public void KindIsRequired(AbwesenheitsArt? kind)
         => Assert.Equal("Bitte wähle eine Art aus.", AbsenceRules.Validate(new(Now, Now.AddDays(1), kind), Now));
 
+    [Theory]
+    [InlineData("2027-03-01T12:00", "Sie ist schon vorbei und steht deshalb nicht mehr in der Liste. Bitte wähle einen späteren Beginn.")]
+    [InlineData("2027-03-01T12:30", "Bitte ändere sie oder wähle einen anderen Zeitraum.")]
+    public void OnlyAnAbsenceThatIsNotOverIsToBeChanged(string to, string advice)
+        => Assert.EndsWith($" Uhr. {advice}", AbsenceRules.OverlapError(Now.AddDays(-3), DateTime.Parse(to), Now));
+
     [MariaDbTheory]
     [InlineData(AuthUtils.FahrerRole)]
     [InlineData(AuthUtils.DisponentRole)]
@@ -98,13 +104,30 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
 
         using var added = await driver.Client.PostAsJsonAsync($"/api/v1/drivers/{driver.Id}/absences", Period(14, 15));
         await ApiAssert.StatusAsync(HttpStatusCode.Conflict, added);
-        Assert.Equal(AbsenceRules.OverlapError(first.Von, first.Bis), await added.Content.ReadFromJsonAsync<string>());
+        Assert.Equal(AbsenceRules.OverlapError(first.Von, first.Bis, RideTimes.LocalNow()), await added.Content.ReadFromJsonAsync<string>());
         using var moved = await driver.Client.PutAsJsonAsync($"/api/v1/absences/{second.Id}", Period(14, 20));
         await ApiAssert.StatusAsync(HttpStatusCode.Conflict, moved);
 
         // The absence itself is not in its own way.
         using var extended = await driver.Client.PutAsJsonAsync($"/api/v1/absences/{second.Id}", Period(15, 25));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, extended);
+    }
+
+    // The list leaves it out, so nobody can change it.
+    [MariaDbFact]
+    public async Task AnAbsenceThatIsOverPointsToALaterStart()
+    {
+        var driver = await CreateDriverAsync();
+        await AddPastAsync(driver.Id, -4, -1);
+        Assert.Empty(await ReadAsync(driver.Client));
+
+        using var added = await driver.Client.PostAsJsonAsync($"/api/v1/drivers/{driver.Id}/absences", Period(-4, 3, AbwesenheitsArt.Krank));
+
+        await ApiAssert.StatusAsync(HttpStatusCode.Conflict, added);
+        Assert.Equal($"In dieser Zeit ist schon eine Abwesenheit eingetragen, und zwar vom {Tomorrow.AddDays(-4):dd.MM.yyyy} bis {Tomorrow.AddDays(-2):dd.MM.yyyy}. "
+            + "Sie ist schon vorbei und steht deshalb nicht mehr in der Liste. Bitte wähle einen späteren Beginn.",
+            await added.Content.ReadFromJsonAsync<string>());
+        await AddAsync(driver.Client, driver.Id, -1, 3, AbwesenheitsArt.Krank);
     }
 
     [MariaDbFact]
@@ -146,15 +169,7 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
         var driver = await CreateDriverAsync();
         var coming = await AddAsync(driver.Client, driver.Id, 5, 6);
         var current = await AddAsync(driver.Client, driver.Id, -10, 1);
-        await api.WithDbAsync(async db =>
-        {
-            db.Abwesenheiten.Add(new Abwesenheit
-            {
-                FahrerId = driver.Id, InitiativeId = api.Data.InitiativeA, Art = AbwesenheitsArt.Urlaub,
-                Von = Tomorrow.AddDays(-30), Bis = Tomorrow.AddDays(-20)
-            });
-            return await db.SaveChangesAsync();
-        });
+        await AddPastAsync(driver.Id, -30, -20);
 
         Assert.Equal([current, coming], await ReadAsync(driver.Client));
     }
@@ -235,6 +250,17 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal((driverId, Tomorrow.AddDays(firstDay), Tomorrow.AddDays(lastDay), kind), (absence.FahrerId, absence.Von, absence.Bis, absence.Art));
         return absence;
     }
+
+    // The application refuses to enter one that is over already.
+    private Task<int> AddPastAsync(int driverId, int firstDay, int lastDay) => api.WithDbAsync(db =>
+    {
+        db.Abwesenheiten.Add(new Abwesenheit
+        {
+            FahrerId = driverId, InitiativeId = api.Data.InitiativeA, Art = AbwesenheitsArt.Urlaub,
+            Von = Tomorrow.AddDays(firstDay), Bis = Tomorrow.AddDays(lastDay)
+        });
+        return db.SaveChangesAsync();
+    });
 
     private static async Task<AbwesenheitDto[]> ReadAsync(HttpClient client, int? driverId = null)
         => (await client.GetFromJsonAsync<AbwesenheitDto[]>("/api/v1/absences" + (driverId is null ? "" : $"?driverId={driverId}")))!;

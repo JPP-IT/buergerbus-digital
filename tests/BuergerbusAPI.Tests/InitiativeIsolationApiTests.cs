@@ -463,6 +463,29 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     }
 
     [MariaDbFact]
+    public async Task WithoutTheDefaultInitiativeThePreviewRefusesLikeTheDeletion()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var initiativeId = await api.AddDeletableInitiativeAsync();
+        var defaultId = await api.WithDbAsync(db => db.Initiativen.Where(item => item.Name == "Default").Select(item => item.Id).SingleAsync());
+        await RenameInitiativeAsync(admin, defaultId, "Testverein");
+        try
+        {
+            var preview = await admin.GetFromJsonAsync<InitiativeDeletePreviewDto>($"/api/v1/admin/initiatives/{initiativeId}/delete-preview");
+            using var refused = await admin.DeleteAsync($"/api/v1/admin/initiatives/{initiativeId}");
+
+            await ApiAssert.StatusAsync(HttpStatusCode.Conflict, refused);
+            Assert.False(preview!.CanDelete);
+            Assert.Equal("Es gibt keine Initiative mit dem Namen „Default“. Bitte lege sie zuerst an, denn die Admin-Konten wechseln dorthin.", preview.Reason);
+            Assert.Equal(preview.Reason, await refused.Content.ReadFromJsonAsync<string>());
+        }
+        finally
+        {
+            await RenameInitiativeAsync(admin, defaultId, "Default");
+        }
+    }
+
+    [MariaDbFact]
     public async Task AccountAssignedWhileItsInitiativeIsDeletedIsNotMovedAlong()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
@@ -523,6 +546,12 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     private Task<int> MoveAccountAsync(int id, int initiativeId) => api.WithDbAsync(db => db.Benutzer
         .Where(user => user.Id == id)
         .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.InitiativeId, initiativeId)));
+
+    private static async Task RenameInitiativeAsync(HttpClient admin, int id, string name)
+    {
+        using var renamed = await admin.PutAsJsonAsync($"/api/v1/admin/initiatives/{id}", new UpdateInitiativeDetailsRequest(name, null));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, renamed);
+    }
 
     private Task<int> RenameAccountAsync(int id, string name) => api.WithDbAsync(db => db.Benutzer
         .Where(user => user.Id == id)
