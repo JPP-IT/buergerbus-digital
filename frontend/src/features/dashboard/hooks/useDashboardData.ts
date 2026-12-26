@@ -45,6 +45,7 @@ type UseDashboardDataResult = {
   vehiclesState: VehiclesState;
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
+  hasGuestsError: boolean;
   // The rides of the days on the screen are still on their way. Until then the calendar shows those it already has.
   isLoadingRides: boolean;
   // When the server answered with the rides on the screen.
@@ -78,6 +79,7 @@ export function useDashboardData({
   const [loaded, setLoaded] = useState<LoadedRides>({ view: null, rides: NO_RIDES, at: null });
   const [failure, setFailure] = useState<{ view: RidesView; message: string } | null>(null);
   const [knownGuests, setKnownGuests] = useState<Fahrgast[]>([]);
+  const [hasGuestsError, setHasGuestsError] = useState(false);
   const [fahrerListe, setFahrerListe] = useState<FahrerListItem[]>([]);
   const [hasFahrerError, setHasFahrerError] = useState(false);
   const [fahrzeugListe, setFahrzeugListe] = useState<Fahrzeug[]>([]);
@@ -221,6 +223,7 @@ export function useDashboardData({
     let isCancelled = false;
 
     async function loadKnownGuests() {
+      setHasGuestsError(false);
       if (!canManagePassengers) {
         setKnownGuests([]);
         return;
@@ -240,6 +243,7 @@ export function useDashboardData({
       } catch {
         if (!isCancelled) {
           setKnownGuests([]);
+          setHasGuestsError(true);
         }
       }
     }
@@ -308,6 +312,7 @@ export function useDashboardData({
     vehiclesState,
     initiativeListe,
     knownGuests,
+    hasGuestsError,
     isLoadingRides: view !== null && !isLoaded && ridesError === null,
     ridesLoadedAt: isLoaded ? loaded.at : null,
     ridesError,

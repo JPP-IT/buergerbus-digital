@@ -46,6 +46,7 @@ type RideDialogProps = {
   absences: Absence[];
   hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
+  hasGuestsError: boolean;
   targetAddresses: Zieladresse[];
 
   rentalName: string;
@@ -126,6 +127,7 @@ function OpenRideDialog({
   absences,
   hasAbsenceError,
   knownGuests,
+  hasGuestsError,
   targetAddresses,
   rentalName,
   setRentalName,
@@ -309,6 +311,7 @@ function OpenRideDialog({
               absences={absences}
               hasAbsenceError={hasAbsenceError}
               knownGuests={knownGuests}
+              hasGuestsError={hasGuestsError}
               targetAddresses={targetAddresses}
               selectedRideVehicle={selectedRideVehicle}
               defaultRideDurationMinutes={defaultRideDurationMinutes}

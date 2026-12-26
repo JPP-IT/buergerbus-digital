@@ -1307,8 +1307,7 @@ test.describe('F13 several people at work', () => {
 
     await save.click()
     await expect(form).toHaveCount(0)
-    // The form saves every ride of this kind under this title.
-    const saved = articleOf(await openToday(page), 'Standardfahrt')
+    const saved = articleOf(await openToday(page), OWN_RIDE)
     await expect(saved).toContainText('Abfahrt 08:30 Uhr')
     await expect(saved).toContainText('Bitte zweimal klingeln.')
   })
