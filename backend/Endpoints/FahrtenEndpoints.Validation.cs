@@ -379,6 +379,9 @@ public static partial class FahrtenEndpoints
                 var legs = otherLegs.Concat(planned.Teilstrecken.Select(RideLegTimes.Of)).ToList();
                 if (meta.Endzeit is null && RideTimes.PlannedEnd(meta.Startzeit, null, legs, defaultDuration) > PlannedEndOf(ride, defaultDuration))
                 {
+                    if (ride.FahrerId is int driverId)
+                        await RideOccupancyService.LockDriverAsync(db, driverId);
+
                     overlaps.AddRange(await conflictService.FindAsync(meta, ride.InitiativeId, ride.Id, isRental: false, legs));
                 }
 

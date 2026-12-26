@@ -225,6 +225,12 @@ public static partial class FahrtenEndpoints
                 await RideOccupancyService.LockVehicleAsync(db, vehicleId);
             }
 
+            // The drivers likewise, see RideOccupancyService.LockDriverAsync.
+            foreach (var driverId in targets.Select(ride => ride.FahrerId).Append(form.FahrerId).OfType<int>().Distinct().Order())
+            {
+                await RideOccupancyService.LockDriverAsync(db, driverId);
+            }
+
             var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
             var overlaps = new List<RideOverlapDto>();
             var planned = new List<(Fahrten Ride, FahrtMetaDto Fahrt, List<CreateFahrtTeilnehmerDto> Teilnehmer, List<int?> Places)>();

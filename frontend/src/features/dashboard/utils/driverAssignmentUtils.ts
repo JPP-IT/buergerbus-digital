@@ -66,3 +66,10 @@ export function describeSelfAssignment(
 export function describeOpenSelfAssignment(ride: Pick<CalendarRide, "date" | "time" | "title">) {
   return `Du bist ${momentOf(ride)} noch nicht angemeldet: ${ride.title}.`;
 }
+
+// Above the calendar, if the day was closed before the answer came. An overlap is a question that nobody saw.
+export function describeMissedAnswer(ride: Pick<CalendarRide, "date" | "time" | "title">, message: string, isOverlap: boolean) {
+  return isOverlap
+    ? `${describeOpenSelfAssignment(ride)} ${message} Öffne den Tag noch einmal, wenn du die Fahrt trotzdem übernehmen möchtest.`
+    : `${ride.title} ${momentOf(ride)}: ${message}`;
+}

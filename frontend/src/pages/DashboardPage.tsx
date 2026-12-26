@@ -37,6 +37,7 @@ import {
 import { getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
 import { buildDayPlan, getRidesOfDay } from "../features/dashboard/utils/dayPlan";
 import { CalendarLoadingNotice } from "../features/dashboard/components/CalendarLoadingNotice";
+import { CalendarNotice } from "../features/dashboard/components/CalendarNotice";
 import { StatusLegend } from "../features/dashboard/components/StatusLegend";
 import { VehicleLegend } from "../features/dashboard/components/VehicleLegend";
 import ProtectedSideMenu from "../components/ProtectedSideMenu";
@@ -116,6 +117,27 @@ function DashboardPage() {
       rideNoticeRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [rideNotice]);
+  // What the server answered to "Anmelden" or "Abmelden" after the driver had closed the day, one answer for each
+  // ride (F18). They wait until no dialog covers the calendar.
+  const [missedAnswers, setMissedAnswers] = useState<{ rideId: number; message: string }[]>([]);
+  const missedAnswersRef = useRef<HTMLDivElement>(null);
+  const hasUnseenAnswer = useRef(false);
+  const newestAssignments = useRef(new Map<number, symbol>());
+  function dropMissedAnswer(rideId: number) {
+    setMissedAnswers((answers) => answers.filter((answer) => answer.rideId !== rideId));
+  }
+  // The day can be opened again before the first answer is there. A new try makes that answer out of date.
+  function startSelfAssignment(rideId: number) {
+    const assignment = Symbol();
+    newestAssignments.current.set(rideId, assignment);
+    dropMissedAnswer(rideId);
+    return (message: string) => {
+      if (newestAssignments.current.get(rideId) === assignment) {
+        hasUnseenAnswer.current = true;
+        setMissedAnswers((answers) => [...answers, { rideId, message }]);
+      }
+    };
+  }
 
   // Aktive Initiative für Admins / initiativeübergreifende Ansicht
   const { activeInitiativeId: selectedInitiativeId, setActiveInitiativeId: setSelectedInitiativeId } = useInitiative();
@@ -214,11 +236,19 @@ function DashboardPage() {
     fahrzeugListe,
   });
 
+  const isRideOrDayOpen = isDayDialogOpen || isRideDialogOpen;
+  useEffect(() => {
+    if (hasUnseenAnswer.current && missedAnswersRef.current) {
+      hasUnseenAnswer.current = false;
+      missedAnswersRef.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [missedAnswers, isRideOrDayOpen]);
+
   // Abwesende Fahrer werden im Kalender, im Tagesdialog und in der Fahrerauswahl gekennzeichnet
   const { absences, hasAbsenceError } = useDriverAbsences(
     canViewDrivers && (!canManageInitiatives || selectedInitiativeId != null),
     selectedInitiativeId,
-    isDayDialogOpen || isRideDialogOpen,
+    isRideOrDayOpen,
   );
   const namedAbsences = useMemo(
     () => nameAbsences(absences, fahrerListe),
@@ -633,20 +663,13 @@ function DashboardPage() {
             isExportingOwnRides={isExportingOwnRides}
           />
           {rideNotice ? (
-            <div
-              ref={rideNoticeRef}
-              role="status"
-              className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950"
-            >
-              <p className="min-w-0">{rideNotice}</p>
-              <button
-                type="button"
-                onClick={() => setRideNotice(null)}
-                className="-my-2 -mr-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl font-semibold text-amber-900 transition hover:bg-amber-100"
-                aria-label="Hinweis schließen"
-              >
-                OK
-              </button>
+            <CalendarNotice ref={rideNoticeRef} message={rideNotice} onClose={() => setRideNotice(null)} />
+          ) : null}
+          {missedAnswers.length > 0 && !isRideOrDayOpen ? (
+            <div ref={missedAnswersRef}>
+              {missedAnswers.map(({ rideId, message }) => (
+                <CalendarNotice key={rideId} message={message} onClose={() => dropMissedAnswer(rideId)} />
+              ))}
             </div>
           ) : null}
           {ridesError ? (
@@ -748,6 +771,7 @@ function DashboardPage() {
           blockedPeriods={blockedPeriods}
           dayBlocks={getDayBlocks(selectedDate)}
           closeDayDialog={closeDayDialog}
+          startSelfAssignment={startSelfAssignment}
           openRideDialogForSelection={openRideDialogForSelection}
           openEditRideDialog={openEditRideDialog}
           requestDeleteRide={requestDeleteRide}

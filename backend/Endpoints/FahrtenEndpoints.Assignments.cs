@@ -34,6 +34,7 @@ public static partial class FahrtenEndpoints
                 return Results.BadRequest("In einem Entwurf wird der Fahrer beim Bearbeiten der Fahrt eingetragen.");
             }
 
+            await LockTourAsync(db, fahrt);
             await RideOccupancyService.LockDriverAsync(db, fahrerId);
             var fahrer = await db.Fahrer
                 .Include(f => f.Benutzer)
@@ -120,9 +121,10 @@ public static partial class FahrtenEndpoints
                 return Results.Forbid();
             }
 
+            await LockTourAsync(db, fahrt);
             if (await ResolveFahrerIdAsync(db, userId) is int ownDriverId)
             {
-                await RideOccupancyService.LockDriverAsync(db, ownDriverId);
+                await RideOccupancyService.LockDriverAsync(db, ownDriverId, isTaking: true);
             }
 
             if (!await MayDriversTakeRidesAsync(db, fahrt))
@@ -381,6 +383,14 @@ public static partial class FahrtenEndpoints
         }
 
         return await db.Database.SqlQuery<bool>($"SELECT FahrerDuerfenUebernehmen FROM Initiativen WHERE Id = {ride.InitiativeId} LOCK IN SHARE MODE").ToListAsync() is [true];
+    }
+
+    // The rides of a tour share the vehicle. Two drivers who get rides of one tour at the same moment wait for each other
+    // here, so that the second one is asked. Before the driver, as when a ride is saved.
+    private static async Task LockTourAsync(AppDbContext db, Fahrten ride)
+    {
+        if (RideConflictService.NormalizeTour(ride.Tour) is not null && ride.FahrzeugId is int vehicleId)
+            await RideOccupancyService.LockVehicleAsync(db, vehicleId);
     }
 
     private static IResult DispositionAssigns(string message) => Results.Json(message, statusCode: StatusCodes.Status403Forbidden);

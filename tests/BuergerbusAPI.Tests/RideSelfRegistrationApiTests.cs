@@ -280,12 +280,15 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         Assert.All(entries, entry => Assert.Equal("Fahrer übernehmen offene Fahrten", JsonDocument.Parse(entry!).RootElement.GetProperty("changes")[0].GetString()));
     }
 
-    [MariaDbFact]
-    public async Task TheDispositionHearsThatARideIsTakenAndGivenBack()
+    [MariaDbTheory]
+    [InlineData("standard")]
+    [InlineData("theme")]
+    public async Task TheDispositionHearsThatARideIsTakenAndGivenBack(string type)
     {
         var driver = await CreateDriverAsync();
         var name = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == driver.UserId).Select(user => user.Nutzername).SingleAsync());
         var ride = await CreateRideAsync(Passenger("Anna"));
+        ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Fahrttyp = type } }, ride.Id);
 
         await AssertDoneAsync(await TakeAsync(driver, ride.Id));
         // Tapped twice.

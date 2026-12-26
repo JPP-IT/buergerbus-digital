@@ -829,6 +829,108 @@ test.describe('F15 availability', () => {
     await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
   })
 
+  // The driver goes on before the server has answered. Nobody would see the question, and the ride would stay open.
+  test('a driver who closes the day early still hears about an overlap', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/rides/3/self-registration', async route => { await isAnswered; await route.fallback() })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
+    await takeRide.click()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    answer()
+
+    const notice = page.getByRole('status').filter({ hasText: 'noch nicht angemeldet' })
+    await expect(notice).toContainText(OPEN_RIDE)
+    await expect(notice).toContainText('Du bist in diesem Zeitraum bereits eingeplant. Öffne den Tag noch einmal, wenn du die Fahrt trotzdem übernehmen möchtest.')
+    await expect(notice).toBeInViewport()
+    await expectMobileLayout(page)
+
+    // Whoever follows the notice does not find it again.
+    await openToday(page)
+    await takeRide.click()
+    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  // Neither answer may hide the other one, or stay behind a day that is open by then.
+  test('a driver who goes on quickly hears about every overlap', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const longWord = 'Weihnachtsmarktbesichtigungsfahrtgemeinschaft'
+    api.changeRide(2, { titel: longWord }, [])
+    api.absences.push({ id: 1, fahrerId: 7, von: `${today()}T13:00:00`, bis: `${today()}T20:00:00`, art: 'Fortbildung' })
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname.endsWith('/self-registration'), async route => { await isAnswered; await route.fallback() })
+    await page.goto('/dashboard')
+
+    const titles = [longWord, OPEN_RIDE]
+    const dialog = page.getByRole('dialog')
+    for (const title of titles) {
+      await openToday(page)
+      await dialog.getByRole('article').filter({ hasText: title }).getByRole('button', { name: 'Anmelden' }).click()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    }
+    await openToday(page)
+    // A refusal is told after the rides have been loaded again. Both come while the day is open.
+    let reloads = 0
+    page.on('requestfinished', request => { if (new URL(request.url()).pathname === '/api/v1/rides') reloads += 1 })
+    answer()
+    await expect.poll(() => reloads).toBe(2)
+    const notices = page.locator('[role=status]').filter({ hasText: 'noch nicht angemeldet' })
+    await expect(notices).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await expect(notices).toHaveCount(2)
+    for (const title of titles) await expect(notices.filter({ hasText: title })).toBeInViewport()
+    expect(await notices.locator('p').evaluateAll(texts => texts.map(text => text.scrollWidth - text.clientWidth))).toEqual([0, 0])
+    await expectMobileLayout(page)
+    // Without the kind of the absence. Each notice goes on its own.
+    await expect(notices.filter({ hasText: 'Fortbildung' })).toHaveCount(0)
+    await notices.filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Hinweis schließen' }).click()
+    await expect(notices).toHaveCount(1)
+  })
+
+  test('a late answer does not contradict a newer one', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    let tries = 0
+    await page.route(url => url.pathname === '/api/v1/rides/3/self-registration', async route => { if (++tries === 1) await isAnswered; await route.fallback() })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await expect.poll(() => tries).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await openToday(page)
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+
+    // A refusal is told after the rides have been loaded again.
+    const refusal = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides/3/self-registration')
+    const reload = refusal.then(() => page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides'))
+    answer()
+    expect((await refusal).status()).toBe(409)
+    await reload
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: OPEN_RIDE })).toHaveCount(0)
+  })
+
   // F18: where the disposition assigns the rides, a driver is offered nothing that the server would refuse.
   test('a driver is told that the disposition assigns the rides', { tag: '@F18' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })

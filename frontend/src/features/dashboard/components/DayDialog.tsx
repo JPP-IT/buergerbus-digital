@@ -20,7 +20,7 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { canToggleDriverAssignmentForRide, describeOpenSelfAssignment, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { canToggleDriverAssignmentForRide, describeMissedAnswer, describeOpenSelfAssignment, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
@@ -200,6 +200,8 @@ type DayDialogProps = {
   dayBlocks: BlockOfDay[];
 
   closeDayDialog: () => void;
+  // Gives back whom to tell about a refusal that comes after the day has been closed.
+  startSelfAssignment: (rideId: number) => (message: string) => void;
   openRideDialogForSelection: () => void;
   openEditRideDialog: (ride: CalendarRide) => void | Promise<void>;
   requestDeleteRide: (ride: CalendarRide) => Promise<void>;
@@ -242,6 +244,7 @@ export function DayDialog({
   blockedPeriods,
   dayBlocks,
   closeDayDialog,
+  startSelfAssignment,
   openRideDialogForSelection,
   openEditRideDialog,
   requestDeleteRide,
@@ -266,6 +269,13 @@ export function DayDialog({
   // are only marked with aria-disabled, so that the focus stays on them and Escape still reaches the dialog.
   const [isRideActionRunning, setIsRideActionRunning] = useState(false);
   const rideActionRuns = useRef(false);
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
   // A tick waits for the server too, but only that one: quick taps on the next passengers go through.
   const [pendingChecks, setPendingChecks] = useState<number[]>([]);
   const pendingCheckIds = useRef(new Set<number>());
@@ -323,7 +333,12 @@ export function DayDialog({
   }
 
   // The question about an overlap stays until the action is through, so that its buttons keep the focus meanwhile.
-  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string) {
+  async function runRideAction(
+    ride: CalendarRide,
+    action: () => void | Promise<void>,
+    notice: string,
+    start?: DayDialogProps["startSelfAssignment"],
+  ) {
     if (rideActionRuns.current) {
       return;
     }
@@ -332,12 +347,18 @@ export function DayDialog({
     setIsRideActionRunning(true);
     setActionError(null);
     setActionNotice(null);
+    const tellAfterClosing = start?.(ride.id);
     try {
       await action();
       setOverlapQuestion(null);
       setActionNotice(notice);
     } catch (error) {
       const isOverlap = error instanceof RideOverlapError;
+      if (!isOpen.current) {
+        tellAfterClosing?.(describeMissedAnswer(ride, normalizeErrorMessage(error), isOverlap));
+        return;
+      }
+
       setOverlapQuestion(isOverlap ? { ride, error } : null);
       setActionError(isOverlap ? null : normalizeErrorMessage(error));
     } finally {
@@ -356,6 +377,7 @@ export function DayDialog({
     ride,
     () => toggleDriverSelfAssignment(ride, options),
     describeSelfAssignment(ride, !isRideAssignedToDriver(ride, currentDriverDisplayName)),
+    startSelfAssignment,
   );
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
