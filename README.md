@@ -533,7 +533,7 @@ npm run test:calendar
 
 ## Abnahmeszenarien
 
-Fünf Abläufe klickt Playwright so durch, wie es später Menschen tun: in der gebauten Oberfläche, mit dem echten Backend, einer leeren MariaDB und Mailpit als Postfach. Jeder Ablauf läuft am Bildschirm (1280 px) und in Smartphone-Breite (360 px). Dazu kommen ohne Nummer: der Tag eines Fahrers vom Anmelden bis zur abgeschlossenen Fahrt (F06, F15), die Mietanfrage vom Gast bis zur Antwort per E-Mail (F16), gleichzeitiges Bearbeiten der Stammdaten (F13) und die Testdaten (P3).
+Fünf Abläufe klickt Playwright so durch, wie es später Menschen tun: in der gebauten Oberfläche, mit dem echten Backend, einer leeren MariaDB und Mailpit als Postfach. Jeder Ablauf läuft am Bildschirm (1280 px) und in Smartphone-Breite (360 px). Dazu kommen ohne Nummer: der Tag eines Fahrers vom Anmelden bis zur abgeschlossenen Fahrt (F06, F15), die Mietanfrage vom Gast bis zur Antwort per E-Mail (F16), gleichzeitiges Bearbeiten von Stammdaten und einer Fahrt (F13), eine Serie (F09), ein gesperrter Bus mit abwesendem Fahrer (F04, F18, F19) und die Testdaten (P3).
 
 | Nr. | Ablauf | Anforderung |
 | --- | ------ | ----------- |
