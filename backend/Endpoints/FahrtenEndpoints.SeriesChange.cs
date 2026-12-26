@@ -265,9 +265,11 @@ public static partial class FahrtenEndpoints
                 return !string.Equals(FullName(Text(earlier.Vorname), Text(earlier.Nachname)), FullName(Text(now.Vorname), Text(now.Nachname)),
                     StringComparison.OrdinalIgnoreCase);
 
-            bool IsSame(string? first, string? second) => string.Equals(Text(first), Text(second), StringComparison.OrdinalIgnoreCase);
-            return !IsSame(earlier.Vorname, now.Vorname) && !IsSame(earlier.Nachname, now.Nachname)
-                && !(IsSame(earlier.Vorname, now.Nachname) && IsSame(earlier.Nachname, now.Vorname));
+            var was = FirstAndLastName(earlier.Vorname, earlier.Nachname);
+            var isNow = FirstAndLastName(now.Vorname, now.Nachname);
+            bool IsSame(string first, string second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+            return !IsSame(was.First, isNow.First) && !IsSame(was.Last, isNow.Last)
+                && !(IsSame(was.First, isNow.Last) && IsSame(was.Last, isNow.First));
         }
 
         private static bool HasNoName(CreateFahrtTeilnehmerDto passenger)

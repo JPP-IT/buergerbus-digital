@@ -693,16 +693,19 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
     }
 
     // Small letters or first and last name the wrong way round are corrections, too. Another person whose first name
-    // is the last name of the earlier one is not.
+    // is the last name of the earlier one is not. In a draft there can be only one name, the first or the last.
     [MariaDbTheory]
     [InlineData("ada", "testgast", "Ada", "Testgast", true)]
     [InlineData("Testgast", "Ada", "Ada", "Testgast", true)]
     [InlineData("Thomas", "Martin", "Martin", "Schulz", false)]
+    [InlineData("Testgast", "", "Ada", "Testgast", true)]
+    [InlineData("Ada", "", "Ada", "Testgast", true)]
+    [InlineData("Ada", "", "Bert", "", false)]
     public async Task ACorrectedSpellingOfTheNameKeepsWhatTheDateHas(string firstName, string lastName, string newFirstName, string newLastName, bool isSamePerson)
     {
         var vehicle = await AddVehicleAsync(8);
         var departure = NextMonday().AddHours(9);
-        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, vehicle),
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, vehicle) with { Status = "Gespeichert" },
             [Guest("Ada", departure) with { Vorname = firstName, Nachname = lastName }],
             new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 2)));
         var second = Edit(series.Fahrten[1]);

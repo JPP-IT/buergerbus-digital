@@ -284,7 +284,16 @@ public static partial class FahrtenEndpoints
         if (request.FahrgastId.HasValue && regular is not null)
             return !string.Equals(FullName(passenger.Vorname, passenger.Nachname), FullName(regular.Vorname, regular.Nachname), StringComparison.OrdinalIgnoreCase);
 
-        return !IsSameText(passenger.Vorname, request.Vorname) && !IsSameText(passenger.Nachname, request.Nachname);
+        var was = FirstAndLastName(passenger.Vorname, passenger.Nachname);
+        var now = FirstAndLastName(request.Vorname, request.Nachname);
+        return !IsSameText(was.First, now.First) && !IsSameText(was.Last, now.Last);
+    }
+
+    // The only name of somebody in a draft can be either of the two.
+    private static (string First, string Last) FirstAndLastName(string? firstName, string? lastName)
+    {
+        var (first, last) = ((firstName ?? string.Empty).Trim(), (lastName ?? string.Empty).Trim());
+        return (first.Length > 0 ? first : last, last.Length > 0 ? last : first);
     }
 
     private static string FullName(string firstName, string lastName)
