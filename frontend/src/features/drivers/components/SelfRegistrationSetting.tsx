@@ -59,7 +59,7 @@ export function SelfRegistrationSetting({ initiativeId }: { initiativeId: number
         Fahrer dürfen offene Fahrten selbst übernehmen und wieder abgeben
       </label>
       <p id={hintId} className="text-sm text-slate-600">
-        Gilt für alle Fahrer dieser Initiative. Die Disposition bekommt jedes Mal eine E-Mail.
+        Gilt für alle Fahrer dieser Initiative. Die Disposition erfährt es per E-Mail. Das lässt sich im Profil abwählen.
       </p>
       <p
         role={message?.isError ? 'alert' : 'status'}

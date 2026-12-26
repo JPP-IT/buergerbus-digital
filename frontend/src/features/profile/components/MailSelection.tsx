@@ -13,6 +13,7 @@ const texts: Record<Mail, { label: string; hint: string }> = {
   KurzfristigeAenderungen: { label: 'Kurzfristige Änderungen', hint: 'Jemand ändert deine Fahrt oder deren Fahrgäste, weniger als 48 Stunden vor der Abfahrt.' },
   Absagen: { label: 'Absagen', hint: 'Deine Fahrt fällt aus, oder du bist nicht mehr eingetragen, auch kurzfristig.' },
   FahrerGesucht: { label: 'Fahrer gesucht', hint: 'Eine geplante Fahrt hat keinen Fahrer mehr.' },
+  UebernommeneFahrten: { label: 'Übernommene Fahrten', hint: 'Ein Fahrer hat sich selbst für eine offene Fahrt eingetragen.' },
   Mietanfragen: { label: 'Neue Mietanfragen', hint: 'Jemand möchte ein Fahrzeug mieten.' },
   Tagesuebersicht: {
     label: 'Tagesübersicht',
@@ -21,7 +22,7 @@ const texts: Record<Mail, { label: string; hint: string }> = {
 }
 
 // The administration only stands in for a missing disposition.
-const forAdmins: Mail[] = ['FahrerGesucht', 'Mietanfragen']
+const forAdmins: Mail[] = ['FahrerGesucht', 'UebernommeneFahrten', 'Mietanfragen']
 
 const firstTime = '07:00'
 

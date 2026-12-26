@@ -17,16 +17,18 @@ public static partial class FahrtenEndpoints
     internal sealed record StoredChange(int RideId, RideState? Before, RideState? After);
 
     private static Task TellAboutAsync(
-        HttpContext httpContext, Fahrten ride, RideState? before, string reason = RideEvents.DriverTakenOut, bool alsoIfOver = false, bool isSelfRegistration = false)
-        => TellAboutAsync(httpContext, [new StoredChange(ride.Id, before, StateOf(ride))], reason, alsoIfOver, isSelfRegistration);
+        HttpContext httpContext, Fahrten ride, RideState? before, string reason = RideEvents.DriverTakenOut, bool alsoIfOver = false,
+        IReadOnlyCollection<RideOverlapDto>? takenDespite = null)
+        => TellAboutAsync(httpContext, [new StoredChange(ride.Id, before, StateOf(ride))], reason, alsoIfOver, takenDespite);
 
     /// <param name="alsoIfOver">
     /// Entering or changing a past ride in the form has always sent its mail. Everything else is only told about rides that
     /// were or are still ahead: a vehicle that is deleted can have years of rides.
     /// </param>
-    /// <param name="isSelfRegistration">The new driver has entered themselves. They get a confirmation.</param>
+    /// <param name="takenDespite">Only if the new driver has entered themselves (F18): what they had to confirm for it, or an empty list.</param>
     internal static async Task TellAboutAsync(
-        HttpContext httpContext, IReadOnlyCollection<StoredChange> changes, string reason = RideEvents.DriverTakenOut, bool alsoIfOver = false, bool isSelfRegistration = false)
+        HttpContext httpContext, IReadOnlyCollection<StoredChange> changes, string reason = RideEvents.DriverTakenOut, bool alsoIfOver = false,
+        IReadOnlyCollection<RideOverlapDto>? takenDespite = null)
     {
         // Without a driver before and after there is nobody to tell.
         var concerned = changes.Where(change => change.Before?.Fahrt.FahrerId is not null || change.After?.Fahrt.FahrerId is not null).ToList();
@@ -45,7 +47,8 @@ public static partial class FahrtenEndpoints
                 return alsoIfOver || before?.IsAhead(now) == true || after?.IsAhead(now) == true
                     ? RideEvents.Between(before, after, FurtherChangesOf(change), now, actingDriverId, reason)
                     : [];
-            }).Select(item => isSelfRegistration && item.Type == RideEvents.DriverAssigned ? item with { Type = RideEvents.SelfRegistered } : item)];
+            }).SelectMany(item => takenDespite is not null && item.Type == RideEvents.DriverAssigned
+                ? RideEvents.BySelfRegistration(item, RideConflictService.NoteForDisposition(takenDespite), now) : [item])];
         }, isAboutAnAccount: reason == DriverDeleted);
     }
 

@@ -16,7 +16,7 @@ public sealed class MailTextTests
         var required = new Dictionary<string, string>
         {
             ["TripDriverAssigned"] = "", ["TripUpdated"] = "ChangedFieldsSummary", ["TripChangedShortNotice"] = "ChangedFieldsSummary",
-            ["TripCancelled"] = "RideList", ["TripDriverRemoved"] = "RideList", ["TripReopened"] = "RideList", ["TripSelfRegistered"] = "",
+            ["TripCancelled"] = "RideList", ["TripDriverRemoved"] = "RideList", ["TripReopened"] = "RideList", ["RideTaken"] = "RideList OverlapNote", ["TripSelfRegistered"] = "",
             ["RentalRequestReceived"] = "", ["RentalRequestAccepted"] = "DecisionMessage", ["RentalRequestRejected"] = "DecisionMessage", ["RentalRequestCancelled"] = "RentalPeriod",
             [EmailTemplateService.NewsBundle] = "Messages", [EmailTemplateService.DailyOverview] = "Overview",
             ["UserCreated"] = "ResetLink ExpirationDays", ["PasswordReset"] = "ResetLink ExpirationMinutes"

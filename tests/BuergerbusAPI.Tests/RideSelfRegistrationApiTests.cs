@@ -51,7 +51,7 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
     private async Task<List<Mail>> MailsToDispositionAsync(FahrtenDto ride)
     {
         var mails = await api.WithDbAsync(db => db.EmailOutbox.AsNoTracking()
-            .Where(mail => mail.EmailType == "RideTaken" || mail.EmailType == "RideGivenBack")
+            .Where(mail => mail.EmailType == "RideTaken" || mail.EmailType == "TripReopened")
             .OrderBy(mail => mail.CreatedAtUtc).ThenBy(mail => mail.Recipient)
             .Select(mail => new { mail.Recipient, mail.EmailType, mail.TemplateDataJson }).ToListAsync());
         return [.. mails
@@ -160,17 +160,19 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         Assert.Contains(TestAccounts.DisponentA.Email, taken.Select(mail => mail.Recipient));
         Assert.DoesNotContain(taken, mail => new[] { driver.Email, TestAccounts.DisponentB.Email, TestAccounts.AdminA.Email, TestAccounts.InaktivA.Email }.Contains(mail.Recipient));
         var text = taken.Single(mail => mail.Recipient == TestAccounts.DisponentA.Email).Text;
-        Assert.Contains($"{name} hat eine offene Fahrt übernommen.", text);
-        Assert.Contains("Uhrzeit: 09:00", text);
-        Assert.Contains("Ziel: Testziel", text);
-        Assert.Contains("Eine Überschneidung wurde nicht gefunden.", text);
-        Assert.DoesNotMatch("Anna|Testgast|Testbemerkung", text);
+        Assert.Contains($"hat {name} selbst übernommen:", text);
+        Assert.Contains($"{ride.Datum:dd.MM.yyyy}, 09:00 Uhr", text);
+        Assert.Contains("Dabei wurde keine Überschneidung gefunden.", text);
+        // The destination can be the address of a passenger.
+        Assert.DoesNotMatch("Testziel|Anna|Testgast|Testbemerkung", text);
 
         await AssertDoneAsync(await GiveBackAsync(driver, ride.Id));
 
-        var givenBack = (await MailsToDispositionAsync(ride)).Where(mail => mail.Type == "RideGivenBack").ToList();
+        // One mail each, not one for F12 and another one for F18.
+        var givenBack = (await MailsToDispositionAsync(ride))[taken.Count..];
         Assert.Equal(taken.Select(mail => mail.Recipient).Order(), givenBack.Select(mail => mail.Recipient).Order());
-        Assert.All(givenBack, mail => Assert.Contains($"{name} hat eine Fahrt abgegeben. Sie ist wieder offen und braucht einen Fahrer.", mail.Text));
+        Assert.All(givenBack, mail => Assert.Equal("TripReopened", mail.Type));
+        Assert.All(givenBack, mail => Assert.Contains("Der bisherige Fahrer hat sich abgemeldet.", mail.Text));
     }
 
     // An absence can tell about the health of the driver, so the mail does not name its kind.
@@ -191,7 +193,7 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         await AssertDoneAsync(await TakeAsync(driver, ride.Id, confirm: true));
         Assert.All(await MailsToDispositionAsync(ride), mail =>
         {
-            Assert.Contains("Achtung, in dieser Zeit ist schon eingetragen: eine Abwesenheit dieses Fahrers.", mail.Text);
+            Assert.Contains("Achtung, in dieser Zeit war schon eingetragen: eine Abwesenheit dieses Fahrers.", mail.Text);
             Assert.DoesNotContain("Krank", mail.Text);
         });
         Assert.NotEmpty(await MailsToDispositionAsync(ride));
@@ -227,11 +229,14 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
     public async Task ARideIsTakenEvenIfTheDispositionCannotBeTold()
     {
         var driver = await CreateDriverAsync();
+        // Not the dispatcher of the other tests: after a failure the server waits a minute before it writes to them again.
+        var dispatcher = await api.CreateExtraAccountAsync();
         var ride = await CreateRideAsync(Passenger("Anna"));
 
-        await AssertDoneAsync(await api.WithoutMailToAsync(TestAccounts.DisponentA.Email, () => TakeAsync(driver, ride.Id)));
+        await AssertDoneAsync(await api.WithoutMailToAsync(dispatcher.Email, () => TakeAsync(driver, ride.Id)));
 
         Assert.Equal(driver.DriverId, (await ReadRideAsync(ride.Id)).FahrerId);
+        Assert.DoesNotContain(dispatcher.Email, (await MailsToDispositionAsync(ride)).Select(mail => mail.Recipient));
         Assert.Equal(1, await api.WithDbAsync(db => db.EmailOutbox.CountAsync(mail => mail.Recipient == driver.Email && mail.EmailType == "TripSelfRegistered")));
     }
 }

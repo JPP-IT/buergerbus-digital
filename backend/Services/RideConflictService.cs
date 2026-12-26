@@ -124,8 +124,8 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         (string Art, string Text)[] kinds = [(Driver, "eine andere Fahrt dieses Fahrers"), (Absence, "eine Abwesenheit dieses Fahrers"), (Vehicle, "ein anderer Fahrer in derselben Tour")];
         string[] found = [.. kinds.Where(kind => overlaps.Any(overlap => overlap.Art == kind.Art)).Select(kind => kind.Text)];
         return found is []
-            ? "Eine Überschneidung wurde nicht gefunden."
-            : $"Achtung, in dieser Zeit ist schon eingetragen: {string.Join(", ", found)}. Die Übernahme wurde trotzdem bestätigt. Bitte prüfe die Planung.";
+            ? "Dabei wurde keine Überschneidung gefunden."
+            : $"Achtung, in dieser Zeit war schon eingetragen: {string.Join(", ", found)}. Die Übernahme wurde trotzdem bestätigt. Bitte prüfe die Planung.";
     }
 
     /// <summary>

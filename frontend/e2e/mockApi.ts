@@ -333,7 +333,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
   // F12: the mails this role can choose. Guests have no profile.
   const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
-    : ['FahrerGesucht', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
+    : ['FahrerGesucht', 'UebernommeneFahrten', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
   let dailyOverview = { um: null as string | null }
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({

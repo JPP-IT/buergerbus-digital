@@ -63,6 +63,18 @@ public sealed class RideEventsTests
         Assert.Equal(["TripDriverAssigned 8", "TripDriverRemoved 7"], Types(Later, Later with { DriverId = OtherDriver }));
     }
 
+    // The disposition does not need to look for anybody any more (F18). A ride that is over was only entered afterwards.
+    [Fact]
+    [Trait("Anforderung", "F18")]
+    public void ATakenRideIsToldToItsDriverAndTheDisposition()
+    {
+        var assigned = Assert.Single(Between(Later with { DriverId = null }, Later));
+        Assert.Equal([new RideEvent("TripSelfRegistered", Later, Driver), new RideEvent("RideTaken", Later, null, "Hinweis")], RideEvents.BySelfRegistration(assigned, "Hinweis", Now));
+
+        var over = assigned with { Ride = Ride(Now.AddHours(-2)) };
+        Assert.Equal(["TripSelfRegistered"], RideEvents.BySelfRegistration(over, "Hinweis", Now).Select(item => item.Type));
+    }
+
     // The guest drives a rental, so nobody looks for a driver there.
     [Fact]
     public void ARentalNeedsNoDriver()

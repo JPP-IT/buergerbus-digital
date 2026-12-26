@@ -51,7 +51,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
 
         Assert.Equal(
             [("TripSelfRegistered", isSoon), (isSoon ? "TripChangedShortNotice" : "TripUpdated", isSoon), ("TripDriverRemoved", isSoon), ("TripDriverAssigned", isSoon), ("TripCancelled", isSoon)], mails);
-        Assert.Equal([("TripReopened", isSoon)], await MailsAsync(dispatcher.Email));
+        Assert.Equal([("RideTaken", isSoon), ("TripReopened", isSoon)], await MailsAsync(dispatcher.Email));
     }
 
     // One mail for all dates. The first of them cannot wait, so none of them does.

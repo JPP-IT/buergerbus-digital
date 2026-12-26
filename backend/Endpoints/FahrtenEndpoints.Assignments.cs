@@ -206,7 +206,7 @@ public static partial class FahrtenEndpoints
             await RecordChangesAsync(db, audit, "DriverSelfRegistered", userId, [(fahrt, before)], _ => new { driverId = fahrer.Id });
             await db.Database.CommitTransactionAsync();
 
-            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true, isSelfRegistration: true);
+            await TellAboutAsync(httpContext, fahrt, before, alsoIfOver: true, takenDespite: overlaps);
 
             return Results.Ok(new
             {

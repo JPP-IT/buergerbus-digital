@@ -22,7 +22,7 @@ public sealed record RideFacts(
 }
 
 /// <param name="DriverId">The driver who is told. Without one it is the disposition of the initiative.</param>
-/// <param name="Text">What has changed, or why the ride needs a driver again.</param>
+/// <param name="Text">What has changed, why the ride needs a driver again, or what the driver had to confirm to take it.</param>
 /// <param name="Before">The ride as its driver knew it, unless it is new for them.</param>
 /// <param name="Further">The part of the text that <see cref="RideFacts"/> does not know, such as another passenger.</param>
 public sealed record RideEvent(string Type, RideFacts Ride, int? DriverId, string Text = "", RideFacts? Before = null, string Further = "");
@@ -37,6 +37,7 @@ public static class RideEvents
     public const string Cancelled = "TripCancelled";
     public const string DriverRemoved = "TripDriverRemoved";
     public const string Reopened = "TripReopened";
+    public const string Taken = "RideTaken";
 
     // Why a ride needs a driver again.
     public const string DriverTakenOut = "Der bisherige Fahrer wurde ausgetragen.";
@@ -83,6 +84,18 @@ public static class RideEvents
     }
 
     /// <summary>
+    /// A driver has entered themselves (F18): they get a confirmation instead, and the disposition need not look for anybody
+    /// any more. Who it was is in the ride.
+    /// </summary>
+    /// <param name="note">Whether the driver is planned elsewhere or absent at that time.</param>
+    public static IEnumerable<RideEvent> BySelfRegistration(RideEvent assigned, string note, DateTime now)
+    {
+        yield return assigned with { Type = SelfRegistered };
+        if (assigned.Ride.IsAhead(now))
+            yield return new RideEvent(Taken, assigned.Ride, null, note);
+    }
+
+    /// <summary>
     /// What is left to say to one person about one ride, after its events have waited for a while (F12.6). Several of them
     /// become one, and what has been undone meanwhile is no news any more.
     /// </summary>
@@ -95,7 +108,11 @@ public static class RideEvents
         if (waiting.LastOrDefault(item => item.Type == Reopened) is { } open && current?.NeedsADriver(now) == true && !hasActiveDriver)
             yield return open with { Ride = current, Text = current.DriverId is not null ? DriverBlocked : open.Text == DriverBlocked ? DriverTakenOut : open.Text };
 
-        var own = waiting.Where(item => item.Type != Reopened).ToList();
+        // Only while it is still true that this driver takes care of it.
+        if (waiting.LastOrDefault(item => item.Type == Taken) is { } taken && hasActiveDriver && current?.IsAhead(now) == true && current.DriverId == taken.Ride.DriverId)
+            yield return taken with { Ride = current };
+
+        var own = waiting.Where(item => item.DriverId is not null).ToList();
         if (own.Count == 0)
             yield break;
 
@@ -180,12 +197,13 @@ public static class RideEvents
         }
     }
 
-    /// <summary>The events that fit into one mail: some mails state one time or one destination, so their rides have to agree in it.</summary>
+    /// <summary>The events that fit into one mail: some mails state one time, one destination or one driver, so their rides have to agree in it.</summary>
     public static IEnumerable<IReadOnlyList<RideEvent>> GroupsOf(IEnumerable<RideEvent> events)
         => events
             .GroupBy(item => (item.Type, item.DriverId, item.Ride.InitiativeId, item.Text,
                 Time: item.Type is DriverAssigned or SelfRegistered or Updated or ChangedAtShortNotice ? item.Ride.Start.ToString("HH:mm") : "",
-                Destination: item.Type is DriverAssigned or SelfRegistered or Updated ? item.Ride.Destination : ""))
+                Destination: item.Type is DriverAssigned or SelfRegistered or Updated ? item.Ride.Destination : "",
+                TakenBy: item.Type is Taken ? item.Ride.DriverId : null))
             .Select(group => group.OrderBy(item => item.Ride.Start).ToList());
 
     public static bool IsAtShortNotice(RideFacts ride, DateTime now)
