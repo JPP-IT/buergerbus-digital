@@ -59,10 +59,11 @@ export function getRideTimelineRange(
       };
     }
 
+    // Without an end the vehicle is away for the rest of the day, as on the server.
     const endMinutes =
       parsedEndMinutes !== null && parsedEndMinutes > startMinutes
         ? parsedEndMinutes
-        : Math.min(startMinutes + 60, 24 * 60);
+        : 24 * 60;
 
     return { startMinutes, endMinutes };
   }

@@ -522,6 +522,22 @@ test.describe('F10 plan of the day', () => {
     await expect(card(page, 'Vermietung bis Mitternacht')).toContainText(/^18:00 – 24:00 Uhr/)
   })
 
+  test('a rental without an end takes the rest of its day', { tag: '@F10' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const rental = (id: number, time: string, titel: string) => ride(id, today(), time, {
+      titel, fahrttyp: 'Vermietung', status: 'Vermietung', datumBis: `${today()}T00:00:00`, endzeit: null, geplantesEnde: `${dayFromToday(1)}T00:00:00`,
+    })
+    await page.route(isRides, route => route.fulfill({ json: [rental(30, '08:00', 'Vermietung ab morgens'), rental(31, '00:00', 'Vermietung ohne Uhrzeit')] }))
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    const timeline = page.getByRole('region', { name: 'Zeitleiste' })
+    for (const [title, start, hours] of [['Vermietung ab morgens', '08:00', 16], ['Vermietung ohne Uhrzeit', '00:00', 24]] as const) {
+      const bar = timeline.getByRole('button', { name: new RegExp(title) })
+      await expect(bar).toContainText(`${start} – 24:00 Uhr`)
+      expect((await bar.boundingBox())!.height).toBeCloseTo(hours * 48, 0)
+    }
+  })
+
   for (const theme of ['light', 'dark'] as const) {
     test(`plan and print dialog are readable in the ${theme} theme`, { tag: '@F10' }, async ({ page }) => {
       test.slow()
