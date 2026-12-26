@@ -10,6 +10,7 @@ import { AbsenceSection } from '../features/absences/components/AbsenceSection'
 import { AbsenceSummary } from '../features/absences/components/AbsenceSummary'
 import { DriverEditDialog } from '../features/drivers/components/DriverEditDialog'
 import { DriverFilters } from '../features/drivers/components/DriverFilters'
+import { SelfRegistrationSetting } from '../features/drivers/components/SelfRegistrationSetting'
 import { DutyTimeSection } from '../features/dutyTimes/components/DutyTimeSection'
 import { summarizeDutyTimes } from '../features/dutyTimes/utils'
 import {
@@ -253,6 +254,7 @@ function FahrerinfosPage() {
                 onFilterChange={(changes) => setChosenFilter({ ...chosenFilter, ...changes })}
                 onOrderChange={setOrder}
               />
+              {activeInitiativeId == null ? null : <SelfRegistrationSetting key={activeInitiativeId} initiativeId={activeInitiativeId} />}
             </div>
           </div>
 

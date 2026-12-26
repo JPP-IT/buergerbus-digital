@@ -116,6 +116,19 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     }
 
     /// <summary>
+    /// The same for the mail to the disposition, once the driver has taken the ride. An absence is named without its kind,
+    /// which can tell about the health of the driver.
+    /// </summary>
+    public static string NoteForDisposition(IReadOnlyCollection<RideOverlapDto> overlaps)
+    {
+        (string Art, string Text)[] kinds = [(Driver, "eine andere Fahrt dieses Fahrers"), (Absence, "eine Abwesenheit dieses Fahrers"), (Vehicle, "ein anderer Fahrer in derselben Tour")];
+        string[] found = [.. kinds.Where(kind => overlaps.Any(overlap => overlap.Art == kind.Art)).Select(kind => kind.Text)];
+        return found is []
+            ? "Eine Überschneidung wurde nicht gefunden."
+            : $"Achtung, in dieser Zeit ist schon eingetragen: {string.Join(", ", found)}. Die Übernahme wurde trotzdem bestätigt. Bitte prüfe die Planung.";
+    }
+
+    /// <summary>
     /// What is planned with the vehicle while it is to be blocked (F19) and is not over yet, one hint for each ride.
     /// </summary>
     public async Task<List<RideOverlapDto>> FindRidesInBlockAsync(Sperrzeit block)

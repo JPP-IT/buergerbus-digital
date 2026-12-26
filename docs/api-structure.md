@@ -8,7 +8,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | --- | --- | --- | --- |
 | Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
 | Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
-| Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent |
+| Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options`, `/api/v1/initiatives/{id}/settings` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent; Einstellungen lesen auch Fahrer, ändern nur Admin/Disponent, siehe [Offene Fahrten selbst übernehmen](#offene-fahrten-selbst-übernehmen) |
 | Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
@@ -264,6 +264,25 @@ Welche Angaben ein Gast machen muss, ist noch abzustimmen. Zurückziehen kann er
 - Eine neue Bemerkung steht danach auch im Profil des Kontos, weil der Fahrer dort dasselbe Feld sieht.
 - Im Änderungsprotokoll steht unter `DriverUpdated`, welche Felder geändert wurden, aber nicht ihr Inhalt.
 - Wann ein Fahrer nicht kann, steht in den Abwesenheiten, wann er üblicherweise fährt, in den Dienstzeiten.
+
+## Offene Fahrten selbst übernehmen
+
+Fahrer übernehmen offene Fahrten selbst und geben sie wieder ab (F18), wenn ihre Initiative das vorsieht.
+
+| Methode und Pfad | Zweck |
+| --- | --- |
+| `GET /api/v1/initiatives/{id}/settings` | `fahrerDuerfenUebernehmen` lesen, auch als Fahrer |
+| `PUT /api/v1/initiatives/{id}/settings` | ändern, nur Admin und Disposition |
+| `POST /api/v1/rides/{id}/self-registration` | Fahrt übernehmen |
+| `DELETE /api/v1/rides/{id}/self-registration` | Fahrt abgeben |
+
+- Die Einstellung steht an der Initiative (`Initiativen.FahrerDuerfenUebernehmen`). Vorgabe ist Ja, auch für alle Initiativen, die es vor der Einstellung schon gab. In der Oberfläche steht sie unter „Fahrerinfos“. Eine fremde Initiative beantwortet der Server mit `404`, außer für Admins.
+- Ist sie aus, antworten Übernehmen und Abgeben mit `403` und dem Hinweis, dass die Disposition die Fahrten einteilt. Eingetragene Fahrer bleiben eingetragen. Die Disposition weist weiter zu.
+- Die Oberfläche blendet „Anmelden“ und „Abmelden“ dann aus und nennt den Grund. Konnte sie die Einstellung nicht laden, zeigt sie die Knöpfe; es entscheidet der Server.
+- Vor dem Übernehmen fragt der Server bei Überschneidungen nach, siehe [Serien und Überschneidungen](#serien-und-überschneidungen-f09).
+- **E-Mails:** Der Fahrer bekommt wie bisher eine Bestätigung (`TripSelfRegistered`), wenn sie in den Systemeinstellungen eingeschaltet ist. Dazu bekommen alle aktiven Disponenten der Initiative eine Mail, wenn eine Fahrt übernommen (`RideTaken`) oder abgegeben (`RideGivenBack`) wird, außer wer sie selbst übernommen hat. Gibt es keine aktive Disposition, geht sie an die Admins. Sie nennt Fahrer, Datum, Uhrzeit und Ziel, aber keine Fahrgäste. Hat der Fahrer eine Überschneidung bestätigt, steht auch das darin, bei einer Abwesenheit ohne ihre Art.
+- Andere Fahrer bekommen über eine wieder offene Fahrt noch keine Nachricht. Das gehört zu den Benachrichtigungen (F12).
+- Im Änderungsprotokoll steht unter `Initiative`, wer die Einstellung wann geändert hat.
 
 ## Abwesenheiten
 

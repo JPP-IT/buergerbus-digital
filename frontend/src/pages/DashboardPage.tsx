@@ -24,6 +24,7 @@ import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogSta
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { useTargetAddresses } from "../features/targetAddresses/useTargetAddresses";
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
+import { useDriversMayTakeRides } from "../features/dashboard/hooks/useDriversMayTakeRides";
 import { normalizeErrorMessage, useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
 import { downloadOwnRidesCalendar, downloadRideCalendar } from "../services/rideCalendarApi";
 import {
@@ -247,6 +248,8 @@ function DashboardPage() {
     currentDriverIdentity,
     currentCreatorDisplayName,
   } = useCurrentDriverIdentity(currentUser);
+  // The own initiative decides, also for admins who are looking at another one.
+  const driversMayTakeRides = useDriversMayTakeRides(hasFahrerRole ? currentUser?.initiative?.id ?? null : null);
 
   const {
     saveRide,
@@ -306,7 +309,7 @@ function DashboardPage() {
     reloadFahrten,
 
     canManageAsStaff: isAdmin || isDisponent,
-    canSelfRegisterAsDriver: hasFahrerRole,
+    canSelfRegisterAsDriver: hasFahrerRole && driversMayTakeRides,
     setRideNotice,
   });
 
@@ -743,6 +746,7 @@ function DashboardPage() {
           toggleDriverSelfAssignment={toggleDriverSelfAssignment}
           onRefusedAfterClosing={setRideNotice}
           canToggleDriverAssignment={canToggleDriverAssignment}
+          isAssignedByDisposition={!driversMayTakeRides}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}
         />

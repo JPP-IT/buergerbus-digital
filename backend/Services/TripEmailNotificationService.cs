@@ -1,4 +1,5 @@
 using BuergerbusAPI.Data;
+using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -44,22 +45,52 @@ public sealed class TripEmailNotificationService(AppDbContext db, IHttpContextAc
         await QueueRenderedAsync("TripUpdated", await templates.RenderAsync("TripUpdated", context), user, ride.InitiativeId);
     }
 
-    /// <summary>To everybody who plans for the initiative. Who asks and for what stands in the application only.</summary>
-    public async Task SendRentalRequestReceivedEmailsAsync(Mietanfrage request, string vehicleName)
+    /// <summary>
+    /// A driver has taken an open ride (F18). To everybody who plans for the initiative, but not to the driver, who may plan
+    /// as well. Who rides along stands in the application only.
+    /// </summary>
+    public async Task SendRideTakenEmailsAsync(Fahrten ride, int driverId, IReadOnlyCollection<RideOverlapDto> overlaps)
+    {
+        var note = RideConflictService.NoteForDisposition(overlaps);
+        await SendToDispositionAsync(ride, driverId, "RideTaken", (recipient, driver, initiative) => new RideTakenTemplateContext(
+            recipient, driver, ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", initiative, note));
+    }
+
+    /// <summary>A driver has given a ride back, so it needs another one (F18). Otherwise as <see cref="SendRideTakenEmailsAsync"/>.</summary>
+    public Task SendRideGivenBackEmailsAsync(Fahrten ride, int driverId)
+        => SendToDispositionAsync(ride, driverId, "RideGivenBack", (recipient, driver, initiative) => new RideGivenBackTemplateContext(
+            recipient, driver, ride.Datum.ToString("dd.MM.yyyy"), ride.Startzeit.ToString("HH:mm"), ride.Zielort ?? "nicht angegeben", initiative));
+
+    private async Task SendToDispositionAsync(Fahrten ride, int driverId, string type, Func<string, string, string, object> contextFor)
+    {
+        var driver = await db.Benutzer.AsNoTracking().FirstOrDefaultAsync(user => user.Fahrer!.Id == driverId); if (driver is null) return;
+        var initiativeName = await InitiativeNameAsync(ride.InitiativeId);
+        foreach (var user in (await DispositionAsync(ride.InitiativeId)).Where(user => user.Id != driver.Id))
+        {
+            var rendered = await templates.RenderAsync(type, contextFor(user.Nutzername, driver.Nutzername, initiativeName));
+            await QueueRenderedAsync(type, rendered, user, ride.InitiativeId);
+        }
+    }
+
+    private async Task<List<Benutzer>> DispositionAsync(int initiativeId)
     {
         var active = db.Benutzer.AsNoTracking().Where(user => user.Aktiv && user.AktiviertAm != null);
         var recipients = await active
-            .Where(user => user.InitiativeId == request.InitiativeId && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.DisponentRole))
+            .Where(user => user.InitiativeId == initiativeId && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.DisponentRole))
             .OrderBy(user => user.Id).ToListAsync();
-        if (recipients.Count == 0)
-        {
-            // Admins work for all initiatives, so the request does not get lost.
-            logger.LogWarning("Für Initiative {InitiativeId} gibt es keine aktive Disposition. Die Mietanfrage geht an die Administration.", request.InitiativeId);
-            recipients = await active.AcrossInitiatives()
-                .Where(user => user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.AdminRole))
-                .OrderBy(user => user.Id).ToListAsync();
-        }
+        if (recipients.Count > 0) return recipients;
 
+        // Admins work for all initiatives, so nothing gets lost.
+        logger.LogWarning("Für Initiative {InitiativeId} gibt es keine aktive Disposition. Die Mail geht an die Administration.", initiativeId);
+        return await active.AcrossInitiatives()
+            .Where(user => user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.AdminRole))
+            .OrderBy(user => user.Id).ToListAsync();
+    }
+
+    /// <summary>To everybody who plans for the initiative. Who asks and for what stands in the application only.</summary>
+    public async Task SendRentalRequestReceivedEmailsAsync(Mietanfrage request, string vehicleName)
+    {
+        var recipients = await DispositionAsync(request.InitiativeId);
         var initiativeName = await InitiativeNameAsync(request.InitiativeId);
         foreach (var user in recipients)
         {

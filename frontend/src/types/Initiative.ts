@@ -6,6 +6,12 @@ export type Initiative = {
   geaendertAm: string | null
 }
 
+// What an initiative decides for itself.
+export type InitiativeSettings = {
+  // Drivers take open rides themselves and give them back (F18). Otherwise the disposition assigns them.
+  fahrerDuerfenUebernehmen: boolean
+}
+
 export type CreateInitiativeRequest = {
   name: string
   beschreibung: string

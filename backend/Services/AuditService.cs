@@ -25,6 +25,7 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         ["Email"] = "E-Mail",
         ["Enstanden_Am"] = "Entstanden am",
         ["ExternalUrl"] = "Externe URL",
+        ["FahrerDuerfenUebernehmen"] = "Fahrer übernehmen offene Fahrten",
         ["FooterSortOrder"] = "Reihenfolge",
         ["Fuehrerscheinklasse"] = "Führerscheinklasse",
         ["InitiativeId"] = "Initiative",

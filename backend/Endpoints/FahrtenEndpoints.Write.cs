@@ -283,10 +283,10 @@ public static partial class FahrtenEndpoints
     }
 
     // The ride is stored, so a mail that fails does not fail the request. Only the id of the ride, no names or addresses.
-    private static void LogFailedMail(HttpContext httpContext, Exception exception, int rideId)
+    private static void LogFailedMail(HttpContext httpContext, Exception exception, int rideId, string recipient = "den Fahrer")
         => httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
             .CreateLogger(nameof(FahrtenEndpoints))
-            .LogError(exception, "Fahrt {RideId}: Die Mail an den Fahrer konnte nicht vorbereitet werden.", rideId);
+            .LogError(exception, "Fahrt {RideId}: Die Mail an {Recipient} konnte nicht vorbereitet werden.", rideId, recipient);
 
     private static void ApplyRideMetadata(Fahrten ride, FahrtMetaDto meta)
     {

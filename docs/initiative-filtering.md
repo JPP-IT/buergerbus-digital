@@ -13,6 +13,7 @@
 - Ride writes in `ValidateRideWriteAsync` already verify that the assigned driver and referenced regular passengers belong to the ride initiative. A driver from another initiative is rejected even if an API request is manipulated.
 - `PUT /api/v1/drivers/{driverId}` finds the driver through the central filter. A driver of another initiative answers `404`, except for admins.
 - `GET /api/v1/absences?initiativeId={id}` returns the absences of the drivers of one initiative. A new absence takes the initiative of the driver's account.
+- `GET` and `PUT /api/v1/initiatives/{id}/settings` find the initiative through the central filter: another one answers `404`, except for admins.
 - `GET` and `POST /api/v1/drivers/{driverId}/duty-times` find the driver through the central filter as well. The duty times carry the initiative of the driver's account and move with it.
 
 ## Authorization
