@@ -5,16 +5,18 @@ import type { Account } from './api'
 // What a person does in the browser, in the words of the interface. If the interface changes, this file
 // changes and the scenarios stay.
 
-// The 10th of the next month: always ahead, and never the day the clock changes.
-export const rideDay = (() => {
+// The 10th of the next month and the days after it: always ahead, and never the day the clock changes.
+export function rideDate(daysLater: number) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
   const [year, month] = today.split('-').map(Number)
-  const date = new Date(Date.UTC(year, month, 10))
+  const date = new Date(Date.UTC(year, month, 10 + daysLater))
   return {
     iso: date.toISOString().slice(0, 10),
     label: new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date),
   }
-})()
+}
+
+export const rideDay = rideDate(0)
 
 export type Passenger = {
   name: string
@@ -50,10 +52,11 @@ export async function openMenu(page: Page) {
 }
 
 // The day in the calendar with all its rides.
-export async function openRideDay(page: Page) {
-  const day = page.getByRole('button', { name: new RegExp(`(^|\\D)${rideDay.label}`) })
+export async function openRideDay(page: Page, daysLater = 0) {
+  const { label } = rideDate(daysLater)
+  const day = page.getByRole('button', { name: new RegExp(`(^|\\D)${label}`) })
   // The calendar opens on the current month, after saving a ride on the month of the ride.
-  const dayDialog = page.getByRole('dialog', { name: new RegExp(rideDay.label) })
+  const dayDialog = page.getByRole('dialog', { name: new RegExp(label) })
   await expect(page.getByRole('button', { name: 'Nächster Zeitraum' })).toBeVisible()
   if (await day.count() === 0) await page.getByRole('button', { name: 'Nächster Zeitraum' }).click()
   await day.click()
@@ -68,10 +71,10 @@ export async function startNewRide(page: Page) {
   return form
 }
 
-export async function chooseDriver(form: Locator, driver: Account) {
+export async function chooseDriver(form: Locator, driver: Account, state: 'Fahrer zugewiesen' | 'Fahrer abwesend' = 'Fahrer zugewiesen') {
   await form.getByPlaceholder('Name des Fahrers').fill(driver.name)
   await form.getByRole('option', { name: driver.name }).click()
-  await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
+  await expect(form.getByText(state, { exact: true })).toBeVisible()
 }
 
 // "09:30" in the two lists for hour and minute.
@@ -186,8 +189,8 @@ export async function expectPassengers(form: Locator, passengers: Passenger[]) {
 
 // Opens the ride of the day with "Bearbeiten". The form loads it again from the server; that answer is what is
 // stored, including what the form does not show.
-export async function editRide(page: Page) {
-  const day = await openRideDay(page)
+export async function editRide(page: Page, daysLater = 0) {
+  const day = await openRideDay(page, daysLater)
   const answer = page.waitForResponse(response =>
     response.request().method() === 'GET' && /\/api\/v1\/rides\/\d+$/.test(new URL(response.url()).pathname))
   await day.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
@@ -211,7 +214,10 @@ export function seatSections(container: Locator) {
   return container.locator('section', { hasText: 'Plätze je Fahrtabschnitt' }).last().getByRole('listitem')
 }
 
-export async function save(form: Locator, button: 'Fahrt erstellen' | 'Änderungen übernehmen') {
+export async function save(
+  form: Locator,
+  button: 'Fahrt erstellen' | 'Serie erstellen' | 'Änderungen übernehmen' | 'Ab diesem Termin übernehmen',
+) {
   await form.getByRole('button', { name: button }).click()
   await expect(form).toBeHidden()
 }
