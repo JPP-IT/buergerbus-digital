@@ -63,25 +63,17 @@ public static partial class FahrtenEndpoints
             if (ClockOf(form.Endzeit, form.Datum) != ClockOf(before.Endzeit, before.Datum))
                 meta = meta with { Endzeit = after.Endzeit, DatumBis = after.DatumBis };
 
-            // Somebody new in a theme ride goes where this ride goes, which may differ from the ride of the form.
-            var (result, places) = PassengersFor(ride, moved, IsThemeRide(meta.Fahrttyp) ? meta.Zielort : null);
-            // In a theme ride the destination belongs to the ride: a new one is the destination of everybody.
-            if (IsThemeRide(meta.Fahrttyp) && form.Zielort != before.Zielort)
-                result = [.. result.Select(passenger => passenger with { Zieladresse = after.Zielort })];
-
+            // In a theme ride the destination belongs to the ride: a new one is the destination of everybody, and
+            // somebody new goes where this ride goes, which may differ from the ride of the form.
+            var (result, places) = PassengersFor(ride, moved, IsThemeRide(meta.Fahrttyp) ? meta.Zielort : null, form.Zielort != before.Zielort);
             return (meta, result, places);
         }
 
         private (List<CreateFahrtTeilnehmerDto> Passengers, List<int?> Places) PassengersFor(
-            Fahrten ride, List<CreateFahrtTeilnehmerDto> moved, string? destinationOfNewPassengers)
+            Fahrten ride, List<CreateFahrtTeilnehmerDto> moved, string? themeDestination, bool isNewDestination)
         {
-            // A way back from the destination of the form starts where this ride goes.
-            if (destinationOfNewPassengers is not null)
-            {
-                moved = [.. moved.Select(passenger => passenger.Rueckfahrt is { } back && Text(back.Abholadresse) == Text(form.Zielort)
-                    ? passenger with { Rueckfahrt = back with { Abholadresse = destinationOfNewPassengers } }
-                    : passenger)];
-            }
+            CreateFahrtTeilnehmerDto ToDestination(CreateFahrtTeilnehmerDto passenger)
+                => themeDestination is null ? passenger : passenger with { Zieladresse = themeDestination };
 
             var present = ride.Teilnehmer.OrderBy(passenger => passenger.Id).Select(RequestOf).ToList();
             var places = present.Select(_ => (int?)null).ToList();
@@ -98,6 +90,8 @@ public static partial class FahrtenEndpoints
                 gone[index] = true;
 
             var added = new List<(CreateFahrtTeilnehmerDto Passenger, int Place)>();
+            var before = present.ToList();
+            if (isNewDestination) present = [.. present.Select(ToDestination)];
             for (var place = 0; place < passengers.Count; place++)
             {
                 var earlier = passengers[place].Id is int id ? stored.Find(passenger => passenger.Id == id) : null;
@@ -108,7 +102,9 @@ public static partial class FahrtenEndpoints
                     // already there stays as that ride has them.
                     if (earlier is not null)
                     {
-                        present[index] = Merge(present[index], earlier, passengers[place], moved[place]);
+                        present[index] = Merge(before[index], earlier, passengers[place], moved[place]);
+                        if (isNewDestination) present[index] = ToDestination(present[index]);
+                        present[index] = present[index] with { Rueckfahrt = WayBackFor(present[index], before[index], (earlier, passengers[place], moved[place])) };
                         places[index] = place;
                     }
                 }
@@ -116,10 +112,15 @@ public static partial class FahrtenEndpoints
                 {
                     // New in the form, so new in the other ride too. Somebody who was there before and is missing
                     // in the other ride has been removed there or was never there: nothing to do.
-                    var passenger = moved[place] with { Id = null, Reihenfolge = null };
-                    if (destinationOfNewPassengers is not null) passenger = passenger with { Zieladresse = destinationOfNewPassengers };
-                    added.Add((passenger, place));
+                    var passenger = ToDestination(moved[place] with { Id = null, Reihenfolge = null });
+                    added.Add((passenger with { Rueckfahrt = WayBackFor(passenger, null, (null, passengers[place], moved[place])) }, place));
                 }
+            }
+
+            // Whom the form does not have goes to the new destination, too.
+            for (var index = 0; index < present.Count; index++)
+            {
+                if (places[index] is null) present[index] = present[index] with { Rueckfahrt = WayBackFor(present[index], before[index], null) };
             }
 
             var result = present.Where((_, index) => !gone[index]).Concat(added.Select(item => item.Passenger)).ToList();
@@ -202,25 +203,14 @@ public static partial class FahrtenEndpoints
             if (ChangesTime(earlier.Endzeit, now.Endzeit)) result = result with { Endzeit = moved.Endzeit };
 
             // What the earlier person had of their own in the other ride, such as a phone number or a way back, is
-            // not passed on to somebody else: they take it as the form has it. A way back that the form has too keeps
-            // the times of the other ride, as the way there does, and its start if that is where the way there ends;
-            // what the form changes of it follows below. Without a name, another phone number may be another person.
-            if (IsSomebodyElse(earlier, now) || (HasNoName(earlier) && Text(earlier.Telefonnummer) != Text(other.Telefonnummer)))
+            // not passed on to somebody else: they take it as the form has it. For the way back see WayBackFor.
+            if (TakesThePlace(other, earlier, now))
             {
                 result = result with
                 {
                     Telefonnummer = now.Telefonnummer, Abholadresse = now.Abholadresse, Hilfsmittel = now.Hilfsmittel,
                     Festnetznummer = now.Festnetznummer, Handynummer = now.Handynummer, Hinweise = now.Hinweise,
-                    HatBegleitperson = now.HatBegleitperson,
-                    Rueckfahrt = earlier.Rueckfahrt is null || moved.Rueckfahrt is null || result.Rueckfahrt is null
-                        ? moved.Rueckfahrt
-                        : result.Rueckfahrt with
-                        {
-                            Abholadresse = Text(result.Rueckfahrt.Abholadresse) == Text(result.Zieladresse)
-                                ? result.Rueckfahrt.Abholadresse
-                                : moved.Rueckfahrt.Abholadresse,
-                            Zieladresse = moved.Rueckfahrt.Zieladresse
-                        }
+                    HatBegleitperson = now.HatBegleitperson
                 };
             }
 
@@ -232,22 +222,82 @@ public static partial class FahrtenEndpoints
             if (Changes(earlier.Hinweise, now.Hinweise)) result = result with { Hinweise = now.Hinweise };
             if (earlier.HatBegleitperson != now.HatBegleitperson) result = result with { HatBegleitperson = now.HatBegleitperson };
 
-            // A way back that is added or removed, or the parts of it that change, as far as the other ride has one.
-            if (earlier.Rueckfahrt is null || now.Rueckfahrt is null || moved.Rueckfahrt is null)
+            return result;
+        }
+
+        // Without a name, another phone number may be another person.
+        private static bool TakesThePlace(CreateFahrtTeilnehmerDto other, CreateFahrtTeilnehmerDto earlier, CreateFahrtTeilnehmerDto now)
+            => IsSomebodyElse(earlier, now) || (HasNoName(earlier) && Text(earlier.Telefonnummer) != Text(other.Telefonnummer));
+
+        /// <summary>
+        /// The way back in the other ride, where "now" already has its way there. An address that is the one of the way
+        /// there goes along with it (F08), as in the form. One that the other ride has of its own stays, unless the form
+        /// chooses another one. "other" is missing for somebody new, "changed" for somebody the form does not have.
+        /// </summary>
+        private CreateRueckfahrtDto? WayBackFor(
+            CreateFahrtTeilnehmerDto now, CreateFahrtTeilnehmerDto? other,
+            (CreateFahrtTeilnehmerDto? Earlier, CreateFahrtTeilnehmerDto Now, CreateFahrtTeilnehmerDto Moved)? changed)
+        {
+            var kept = other?.Rueckfahrt;
+            var (start, destination) = (StartOf(other), DestinationOf(other));
+            var earlier = changed?.Earlier;
+            // Somebody else keeps the times of the other ride, as on the way there, and its start if that is where the
+            // way there still ends.
+            if (other is not null && earlier is not null && TakesThePlace(other, earlier, changed!.Value.Now))
             {
-                if ((earlier.Rueckfahrt is null) != (now.Rueckfahrt is null))
-                    result = result with { Rueckfahrt = moved.Rueckfahrt };
+                if (earlier.Rueckfahrt is null) kept = null;
+                if (kept is null || start is not { GoesAlong: true } along || Text(along.Address) != Text(now.Zieladresse)) start = null;
+                destination = null;
             }
-            else if (result.Rueckfahrt is { } back)
+            // The other ride has none, and the form does not add one.
+            else if (kept is null && other is not null && earlier?.Rueckfahrt is not null)
             {
-                if (Changes(earlier.Rueckfahrt.Abholadresse, now.Rueckfahrt.Abholadresse)) back = back with { Abholadresse = moved.Rueckfahrt.Abholadresse };
-                if (Changes(earlier.Rueckfahrt.Zieladresse, now.Rueckfahrt.Zieladresse)) back = back with { Zieladresse = now.Rueckfahrt.Zieladresse };
-                if (ChangesTime(earlier.Rueckfahrt.Startzeit, now.Rueckfahrt.Startzeit)) back = back with { Startzeit = moved.Rueckfahrt.Startzeit };
-                if (ChangesTime(earlier.Rueckfahrt.Endzeit, now.Rueckfahrt.Endzeit)) back = back with { Endzeit = moved.Rueckfahrt.Endzeit };
-                result = result with { Rueckfahrt = back };
+                return null;
             }
 
-            return result;
+            if (changed?.Now.Rueckfahrt is not { } chosen || changed.Value.Moved.Rueckfahrt is not { } moved)
+            {
+                return kept is null || earlier?.Rueckfahrt is not null ? null : kept with
+                {
+                    Abholadresse = PlaceFor(now.Zieladresse, start, null, null), Zieladresse = PlaceFor(now.Abholadresse, destination, null, null)
+                };
+            }
+
+            // The times of a way back that the form adds belong together, so an arrival that is left empty there is empty.
+            DateTime? TimeOf(Func<CreateRueckfahrtDto, DateTime?> time)
+                => kept is null || earlier?.Rueckfahrt is not { } wayBack || ClockOf(time(wayBack), anchor.Datum) != ClockOf(time(chosen), anchor.Datum)
+                    ? time(moved)
+                    : time(kept);
+
+            return new CreateRueckfahrtDto(
+                PlaceFor(now.Zieladresse, start, StartOf(earlier), StartOf(changed.Value.Now)),
+                PlaceFor(now.Abholadresse, destination, DestinationOf(earlier), DestinationOf(changed.Value.Now)),
+                TimeOf(wayBack => wayBack.Startzeit), TimeOf(wayBack => wayBack.Endzeit));
+        }
+
+        // An address of the way back with the one of the way there that it goes along with.
+        private readonly record struct ReturnPlace(string WayThere, string Address)
+        {
+            public bool GoesAlong => Text(WayThere) == Text(Address);
+        }
+
+        private static ReturnPlace? StartOf(CreateFahrtTeilnehmerDto? passenger)
+            => passenger?.Rueckfahrt is { } back ? new(passenger.Zieladresse, back.Abholadresse) : null;
+
+        private static ReturnPlace? DestinationOf(CreateFahrtTeilnehmerDto? passenger)
+            => passenger?.Rueckfahrt is { } back ? new(passenger.Abholadresse, back.Zieladresse) : null;
+
+        // "other" is the one of the other ride, "earlier" and "now" are those of the form before and after its change.
+        private static string PlaceFor(string wayThere, ReturnPlace? other, ReturnPlace? earlier, ReturnPlace? now)
+        {
+            var isChanged = now is not null && Text(earlier?.Address) != Text(now.Value.Address);
+            // The form may also leave an address behind that went along before.
+            var isLeftBehind = earlier is { GoesAlong: true } && now is { GoesAlong: false };
+            if (now is { GoesAlong: false } chosen && (isChanged || other is null))
+                return chosen.Address;
+
+            var isPutBack = isChanged && earlier is { GoesAlong: false };
+            return other is { } own && !isPutBack && (!own.GoesAlong || isLeftBehind) ? own.Address : wayThere;
         }
 
         // As IsSomebodyElse for a stored passenger: a corrected first or last name is the same person, somebody chosen

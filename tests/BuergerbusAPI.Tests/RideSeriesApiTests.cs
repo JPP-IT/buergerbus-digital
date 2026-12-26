@@ -692,6 +692,117 @@ public sealed class RideSeriesApiTests(SeededApiFixture fixture) : RideApiTests(
         Assert.Equal("Rollator", ada.Hilfsmittel);
     }
 
+    // The form changes the way back along with the way there (F08). Where a date has another place for it, that one stays.
+    [MariaDbFact]
+    public async Task APlaceOfTheWayBackThatIsOnlyOnSomeDatesStaysWhenTheWayThereChanges()
+    {
+        var departure = NextMonday().AddHours(9);
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, await AddVehicleAsync(8)),
+            [Guest("Ada", departure) with { Abholadresse = "Altweg 1", Zieladresse = "Praxis", Rueckfahrt = new("Praxis", "Altweg 1", departure.AddHours(2), null) }],
+            new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 3)));
+
+        async Task ChangeFromAsync(int date, Func<CreateFahrtTeilnehmerDto, CreateFahrtTeilnehmerDto> change)
+        {
+            var form = SeriesEdit(await ReadRideAsync(series.Fahrten[date].Id));
+            await ChangedSeriesAsync(series.Fahrten[date].Id, form with { Teilnehmer = [change(form.Teilnehmer[0])] });
+        }
+
+        // From the second date on the way back leads to another place, and from the third on it starts at another one, too.
+        await ChangeFromAsync(1, ada => ada with { Rueckfahrt = ada.Rueckfahrt! with { Zieladresse = "Bei der Tochter" } });
+        await ChangeFromAsync(2, ada => ada with { Rueckfahrt = ada.Rueckfahrt! with { Abholadresse = "Apotheke" } });
+        await ChangeFromAsync(0, ada => ada with { Abholadresse = "Neuweg 1", Zieladresse = "Klinik", Rueckfahrt = ada.Rueckfahrt! with { Abholadresse = "Klinik", Zieladresse = "Neuweg 1" } });
+
+        Assert.Equal(["Neuweg 1, Klinik, Klinik, Neuweg 1", "Neuweg 1, Klinik, Klinik, Bei der Tochter", "Neuweg 1, Klinik, Apotheke, Bei der Tochter"],
+            (await RidesOfSeriesAsync(series.Id)).Select(ride => string.Join(", ", ride.Teilnehmer[0].Teilstrecken.SelectMany(way => new[] { way.Abholadresse, way.Zieladresse }))));
+
+        // Chosen here, a place counts for all of them.
+        await ChangeFromAsync(0, ada => ada with { Rueckfahrt = ada.Rueckfahrt! with { Zieladresse = "Rathaus" } });
+        Assert.Equal(["Rathaus", "Rathaus", "Rathaus"], (await RidesOfSeriesAsync(series.Id)).Select(ride => ride.Teilnehmer[0].Teilstrecken[1].Zieladresse));
+    }
+
+    // The other way round: the way back is somewhere else only in the form, or somebody is only on a later date.
+    [MariaDbFact]
+    public async Task TheWayBackOfADateGoesAlongWithItsOwnWayThere()
+    {
+        var departure = NextMonday().AddHours(9);
+        CreateFahrtTeilnehmerDto Rider(string name, string destination, int week = 0) => Guest(name, departure.AddDays(7 * week)) with
+        {
+            Abholadresse = $"{name}-Weg", Zieladresse = destination, Terminzeit = null, Rueckfahrt = new(destination, $"{name}-Weg", departure.AddDays(7 * week).AddHours(2), null)
+        };
+
+        var toDoctor = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, await AddVehicleAsync(8)), [Rider("Ada", "Praxis")], new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 2)));
+        var first = Edit(toDoctor.Fahrten[0]);
+        await SaveAsync(first with { Teilnehmer = [first.Teilnehmer[0] with { Rueckfahrt = first.Teilnehmer[0].Rueckfahrt! with { Zieladresse = "Bei der Tochter" } }] }, toDoctor.Fahrten[0].Id);
+        await ChangeAllAsync(toDoctor, form => form with { Teilnehmer = [form.Teilnehmer[0] with { Abholadresse = "Neuweg" }] });
+        Assert.Equal(["Ada: Neuweg, Praxis, Praxis, Bei der Tochter", "Ada: Neuweg, Praxis, Praxis, Neuweg"], await WaysAsync(toDoctor));
+
+        var trip = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, await AddVehicleAsync(8)) with { Fahrttyp = "theme", Titel = "Ausflug", Zielort = "Museum" },
+            [Rider("Ada", "Museum")], new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 2)));
+        var second = Edit(trip.Fahrten[1]);
+        await SaveAsync(second with { Teilnehmer = [.. second.Teilnehmer, Rider("Emil", "Museum", week: 1)] }, trip.Fahrten[1].Id);
+        await ChangeAllAsync(trip, form => form with
+        {
+            Fahrt = form.Fahrt with { Zielort = "Zoo" },
+            Teilnehmer = [form.Teilnehmer[0] with { Zieladresse = "Zoo", Rueckfahrt = form.Teilnehmer[0].Rueckfahrt! with { Abholadresse = "Zoo" } }]
+        });
+        Assert.Equal(["Ada: Ada-Weg, Zoo, Zoo, Ada-Weg", "Ada: Ada-Weg, Zoo, Zoo, Ada-Weg | Emil: Emil-Weg, Zoo, Zoo, Emil-Weg"], await WaysAsync(trip));
+    }
+
+    // A way back added in the form leads back from where the date goes to where it picks the passenger up. If the date
+    // has one already, its own places stay.
+    [MariaDbFact]
+    public async Task AnAddedWayBackFitsTheWayThereOfEveryDate()
+    {
+        var departure = NextMonday().AddHours(9);
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, await AddVehicleAsync(8)),
+            [Guest("Ada", departure) with { Abholadresse = "Altweg", Zieladresse = "Praxis" }], new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 4)));
+        async Task ChangeDateAsync(int date, Func<CreateFahrtTeilnehmerDto, CreateFahrtTeilnehmerDto> change)
+        {
+            var form = Edit(series.Fahrten[date]);
+            await SaveAsync(form with { Teilnehmer = [change(form.Teilnehmer[0])] }, series.Fahrten[date].Id);
+        }
+
+        await ChangeDateAsync(1, ada => ada with { Abholadresse = "Neuweg", Zieladresse = "Klinik" });
+        await ChangeDateAsync(2, ada => ada with { Rueckfahrt = new("Praxis", "Bei der Tochter", series.Fahrten[2].Startzeit.AddHours(3), series.Fahrten[2].Startzeit.AddHours(4)) });
+        await ChangeAllAsync(series, form => form with { Teilnehmer = [form.Teilnehmer[0] with { Rueckfahrt = new("Praxis", "Altweg", departure.AddHours(2), null) }] });
+
+        Assert.Equal(["Ada: Altweg, Praxis, Praxis, Altweg", "Ada: Neuweg, Klinik, Klinik, Neuweg", "Ada: Altweg, Praxis, Praxis, Bei der Tochter", "Ada: Altweg, Praxis, Praxis, Altweg"],
+            await WaysAsync(series));
+        // The times are those of the form, also the arrival that is left empty there.
+        Assert.All(await RidesOfSeriesAsync(series.Id), ride => Assert.Equal((ride.Datum.AddHours(11), null), (ride.Teilnehmer[0].Teilstrecken[1].Startzeit, ride.Teilnehmer[0].Teilstrecken[1].Endzeit)));
+
+        // Another place counts for all of them.
+        await ChangeAllAsync(series, form => form with { Teilnehmer = [form.Teilnehmer[0] with { Rueckfahrt = form.Teilnehmer[0].Rueckfahrt! with { Zieladresse = "Rathaus" } }] });
+        Assert.All(await RidesOfSeriesAsync(series.Id), ride => Assert.Equal("Rathaus", ride.Teilnehmer[0].Teilstrecken[1].Zieladresse));
+        // So does the one of the way there, wherever that is on the date.
+        await ChangeAllAsync(series, form => form with { Teilnehmer = [form.Teilnehmer[0] with { Rueckfahrt = form.Teilnehmer[0].Rueckfahrt! with { Zieladresse = "Altweg" } }] });
+        Assert.Equal(["Altweg", "Neuweg", "Altweg", "Altweg"], (await RidesOfSeriesAsync(series.Id)).Select(ride => ride.Teilnehmer[0].Teilstrecken[1].Zieladresse));
+    }
+
+    // Bert takes the place of Ada with another destination, but his way back starts at the earlier one. On a date where Ada
+    // goes somewhere else, that place has nothing to do with him.
+    [MariaDbFact]
+    public async Task SomebodyElseDoesNotStartTheWayBackWhereTheEarlierPersonWas()
+    {
+        var departure = NextMonday().AddHours(9);
+        var series = await SeriesAsync(new CreateFahrtSerieRequest(Ride(departure, await AddVehicleAsync(8)),
+            [Guest("Ada", departure) with { Abholadresse = "Altweg", Zieladresse = "Praxis", Rueckfahrt = new("Praxis", "Altweg", departure.AddHours(2), null) }],
+            new SerienRegelDto(SerienRegel.Woechentlich, Anzahl: 2)));
+        var second = Edit(series.Fahrten[1]);
+        await SaveAsync(second with { Teilnehmer = [second.Teilnehmer[0] with { Zieladresse = "Zahnarzt", Rueckfahrt = second.Teilnehmer[0].Rueckfahrt! with { Abholadresse = "Zahnarzt" } }] }, series.Fahrten[1].Id);
+
+        await ChangeAllAsync(series, form => form with { Teilnehmer = [form.Teilnehmer[0] with { Vorname = "Bert", Nachname = "Beispiel", Zieladresse = "Klinik" }] });
+
+        Assert.Equal(["Bert: Altweg, Klinik, Praxis, Altweg", "Bert: Altweg, Klinik, Praxis, Altweg"], await WaysAsync(series));
+    }
+
+    private async Task ChangeAllAsync(FahrtSerieDto series, Func<UpdateFahrtSerieRequest, UpdateFahrtSerieRequest> change)
+        => await ChangedSeriesAsync(series.Fahrten[0].Id, change(SeriesEdit(await ReadRideAsync(series.Fahrten[0].Id), includeChanged: true)));
+
+    private async Task<IEnumerable<string>> WaysAsync(FahrtSerieDto series)
+        => (await RidesOfSeriesAsync(series.Id)).Select(ride => string.Join(" | ", ride.Teilnehmer.OrderBy(passenger => passenger.Vorname)
+            .Select(passenger => $"{passenger.Vorname}: {string.Join(", ", passenger.Teilstrecken.SelectMany(way => new[] { way.Abholadresse, way.Zieladresse }))}")));
+
     // Small letters or first and last name the wrong way round are corrections, too. Another person whose first name
     // is the last name of the earlier one is not. In a draft there can be only one name, the first or the last.
     [MariaDbTheory]
