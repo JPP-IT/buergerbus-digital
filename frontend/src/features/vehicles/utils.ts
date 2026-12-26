@@ -1,6 +1,7 @@
 import type { Fahrzeug, FahrzeugFormData } from '../../types/Fahrzeug'
 import type { Schaden, SchadenFormData } from '../../types/Schaden'
 import type { Wartung, WartungFormData } from '../../types/Wartung'
+import { field, initiativeField, type Field } from '../../utils/mergeFields.ts'
 import { WHOLE_NUMBER } from '../../utils/wholeNumber.ts'
 
 export function createEmptyVehicleForm(): FahrzeugFormData {
@@ -27,6 +28,22 @@ export function toVehicleFormData(vehicle: Fahrzeug): FahrzeugFormData {
     bemerkung: vehicle.bemerkung ?? '',
     status: vehicle.status,
   }
+}
+
+// What is compared when somebody else has saved the vehicle meanwhile.
+export function vehicleFields(initiatives: Array<{ id: number; name: string }>): Field<FahrzeugFormData>[] {
+  return [
+    field('Kennzeichen', ['kennzeichen']),
+    field('Bezeichnung', ['bezeichnung']),
+    initiativeField(initiatives),
+    field('Kapazität', ['kapazitaet']),
+    // "123.000" is the same as "123000".
+    field('Kilometerstand', ['kilometerstand'], ({ kilometerstand }) => parseKilometerstand(kilometerstand) ?? kilometerstand.trim(),
+      ({ kilometerstand }) => formatKilometerstand(parseKilometerstand(kilometerstand))),
+    field('Betriebsaufnahme', ['betriebsaufnahme'], undefined, ({ betriebsaufnahme }) => formatDisplayDate(betriebsaufnahme)),
+    field('Status', ['status']),
+    field('Bemerkung', ['bemerkung']),
+  ]
 }
 
 export function formatDisplayDate(value: string) {
@@ -62,28 +79,19 @@ export function toDateInputValue(value?: string | Date | null): string {
       const [, day, month, year] = germanDate
       return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
     }
+  }
 
-    const parsedDate = new Date(value)
-    if (!Number.isNaN(parsedDate.getTime())) {
-      const year = parsedDate.getFullYear()
-      const month = String(parsedDate.getMonth() + 1).padStart(2, '0')
-      const day = String(parsedDate.getDate()).padStart(2, '0')
-
-      return `${year}-${month}-${day}`
-    }
-
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
     return ''
   }
 
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const year = value.getFullYear()
-    const month = String(value.getMonth() + 1).padStart(2, '0')
-    const day = String(value.getDate()).padStart(2, '0')
+  // An input shows only years of four digits.
+  const year = String(date.getFullYear()).padStart(4, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
 
-    return `${year}-${month}-${day}`
-  }
-
-  return ''
+  return `${year}-${month}-${day}`
 }
 
 export function formatKilometerstand(value: number | null | undefined) {
@@ -132,60 +140,16 @@ export function formatCurrency(value: number) {
   }).format(value)
 }
 
-export function getWartungBadgeClass(value?: string | Date | null): string {
-  if (!value) {
-    return ''
-  }
+/** Whether a maintenance planned for this day is due. */
+export function dueLabel(value: string | null | undefined, today = new Date()): 'fällig' | 'bald fällig' | null {
+  const day = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null
+  if (!day) return null
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  let wartungDate: Date
-
-  if (value instanceof Date) {
-    wartungDate = new Date(value.getFullYear(), value.getMonth(), value.getDate())
-  } else {
-    const text = value.trim()
-
-    if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
-      const [year, month, day] = text.substring(0, 10).split('-').map(Number)
-      wartungDate = new Date(year, month - 1, day)
-    } else {
-      const match = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/)
-      if (!match) {
-        return ''
-      }
-
-      const day = Number(match[1])
-      const month = Number(match[2])
-      let year = Number(match[3])
-
-      if (year < 100) {
-        year += 2000
-      }
-
-      wartungDate = new Date(year, month - 1, day)
-    }
-  }
-
-  if (Number.isNaN(wartungDate.getTime())) {
-    return ''
-  }
-
-  wartungDate.setHours(0, 0, 0, 0)
-
-  const diffMs = wartungDate.getTime() - today.getTime()
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24))
-
-  if (diffDays <= 0) {
-    return 'badge bg-danger'
-  }
-
-  if (diffDays <= 30) {
-    return 'badge bg-warning text-dark'
-  }
-
-  return ''
+  // In UTC every day has 24 hours.
+  const planned = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
+  const days = (planned - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / (24 * 60 * 60 * 1000)
+  if (days <= 0) return 'fällig'
+  return days <= 30 ? 'bald fällig' : null
 }
 
 export function getStatusBadgeClasses(status: string) {

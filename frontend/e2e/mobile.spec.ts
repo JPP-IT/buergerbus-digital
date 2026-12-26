@@ -542,6 +542,8 @@ test.describe('F19 blocked vehicles', () => {
     await expect(question).toBeHidden()
     await expect(dialog).toBeVisible()
     await list.getByRole('button', { name: 'Löschen' }).click()
+    // The browser may draw the next frame before the question is gone.
+    await page.evaluate(() => { window.requestAnimationFrame = callback => { callback(performance.now()); return 0 } })
     await question.getByRole('button', { name: 'Sperrzeit löschen' }).click()
     await expect(list).toContainText('Keine Sperrzeiten eingetragen.')
     await expect(list).toBeFocused()
@@ -1667,7 +1669,7 @@ test.describe('F15 slow network and details', () => {
     const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
     await dialog.getByRole('textbox').nth(0).fill('Anna')
     await dialog.getByRole('textbox').nth(1).fill('Musterfrau')
-    await dialog.getByRole('button', { name: 'Gast anlegen' }).dblclick()
+    await dialog.getByRole('button', { name: 'Fahrgast anlegen' }).dblclick()
     await dialog.getByRole('textbox').nth(1).press('Enter')
 
     await expect(dialog).toBeHidden()
@@ -2037,7 +2039,7 @@ test.describe('F04 absences', () => {
     await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
     // Nothing else, so that the disposition cannot change the account by mistake.
     expect((await sent).postDataJSON()).toEqual({
-      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags',
+      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags', version: '',
     })
     await expect(dialog).toHaveCount(0)
     await expect(open).toBeFocused()
@@ -2317,7 +2319,7 @@ test.describe('F04 absences', () => {
 
     // Without a departure the whole day counts. The driver can be chosen all the same.
     await form.getByLabel('Fahrer (max. 1)').fill('Erika')
-    const choice = form.getByRole('button', { name: /^Erika Beispiel/ })
+    const choice = form.getByRole('option', { name: /^Erika Beispiel/ })
     await expect(choice).toContainText(`Abwesend: Fortbildung, ${shown(today())}, 10:00 bis 12:00 Uhr`)
     expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
     expect(await findHorizontalOverflow(page)).toEqual([])
@@ -2708,7 +2710,7 @@ test.describe('F03 target addresses', () => {
 
     // Right below the passengers.
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-    const menu = page.getByRole('complementary', { name: 'Seitliche Navigation' })
+    const menu = page.getByRole('dialog', { name: 'Navigation' })
     const items = await menu.getByRole('button').allTextContents()
     expect(items[items.indexOf('Fahrgastinfos') + 1]).toBe('Zieladressen')
     await menu.getByRole('button', { name: 'Zieladressen' }).click()
@@ -3092,6 +3094,6 @@ test.describe('F03 no addresses or persons from the device', () => {
     await page.route(url => url.pathname in lists, route => route.fulfill({ json: lists[new URL(route.request().url()).pathname] }))
     await page.goto('/rollenverteilung')
     await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
-    expect(await deviceFields(page.getByRole('region', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
+    expect(await deviceFields(page.getByRole('dialog', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
   })
 })

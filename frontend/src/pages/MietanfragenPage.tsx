@@ -62,7 +62,7 @@ function MietanfragenPage() {
       <PassengerHeader
         isSideMenuOpen={isSideMenuOpen}
         onCloseSideMenu={() => setIsSideMenuOpen(false)}
-        onOpenProfile={() => navigate(isGast ? '/dashboard' : '/profil')}
+        onOpenProfile={isGast ? undefined : () => navigate('/profil')}
         onOpenSideMenu={() => setIsSideMenuOpen(true)}
       />
 

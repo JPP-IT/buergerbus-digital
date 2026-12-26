@@ -12,11 +12,14 @@ import type { FahrzeugTab } from '../types'
 import BlockedPeriodSection from './BlockedPeriodSection'
 import DamageSection from './DamageSection'
 import MaintenanceSection from './MaintenanceSection'
+import { ChangedMeanwhileNotice } from '../../../components/dialogs/ChangedMeanwhileNotice'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
+import type { EntryChange } from '../../../components/dialogs/useOpenedEntry'
 import { ui } from '../../../design/ui'
 
 interface VehicleFormDialogProps {
   activeTab: FahrzeugTab
+  change: EntryChange | null
   detailsError: string
   detailsLoading: boolean
   editingSchadenId: number | null
@@ -60,6 +63,7 @@ interface VehicleFormDialogProps {
 
 function VehicleFormDialog({
   activeTab,
+  change,
   detailsError,
   detailsLoading,
   editingSchadenId,
@@ -165,6 +169,7 @@ function VehicleFormDialog({
         ) : null}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+          <ChangedMeanwhileNotice change={change} className="mb-4" />
           <div className="flex flex-wrap gap-2 border-b pb-3">
             {renderTabButton('stammdaten', 'Stammdaten')}
             {renderTabButton('wartungen', 'Wartungen')}

@@ -10,6 +10,7 @@ import {
   createEmptyForm,
   createFormFromGuest,
   filterGuests,
+  passengerFields,
   sortGuestsByLastName,
   toFahrgastUpsertRequest,
   type PassengerNameSortOrder,
@@ -19,6 +20,7 @@ import {
   createFahrgast,
   deletePassenger,
   getFahrgaeste,
+  getFahrgast,
   updateFahrgast,
 } from '../services/fahrgastApi'
 import { NotFoundError } from '../services/fahrtApi'
@@ -28,6 +30,7 @@ import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import type { Fahrgast, FahrgastFormData } from '../types/Fahrgast'
 import type { Initiative } from '../types/Initiative'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
+import { useOpenedEntry } from '../components/dialogs/useOpenedEntry'
 import { ui } from '../design/ui'
 
 function FahrgastinfosPage() {
@@ -55,6 +58,7 @@ function FahrgastinfosPage() {
   const [initiativeFilterId, setInitiativeFilterId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const openedGuest = useOpenedEntry(passengerFields(initiatives))
 
   const selectedGuest = guests.find((entry) => entry.id === selectedGuestId) ?? null
   const filteredGuests = sortGuestsByLastName(
@@ -144,7 +148,9 @@ function FahrgastinfosPage() {
       return
     }
 
-    setEditForm(createFormFromGuest(selectedGuest))
+    const form = createFormFromGuest(selectedGuest)
+    setEditForm(form)
+    openedGuest.open({ form, version: selectedGuest.version })
     setEditError('')
     setDeleteError('')
     setIsEditModalOpen(true)
@@ -171,6 +177,12 @@ function FahrgastinfosPage() {
     }))
   }
 
+  async function loadCurrentGuest(id: number) {
+    const current = await getFahrgast(id)
+    setGuests((prev) => prev.map((entry) => (entry.id === id ? current : entry)))
+    return { form: createFormFromGuest(current), version: current.version }
+  }
+
   async function handleSaveGuestChanges() {
     if (isCrudRestricted) {
       return
@@ -194,7 +206,9 @@ function FahrgastinfosPage() {
       }
 
       setIsSaving(true)
-      const savedGuest = await updateFahrgast(selectedGuest.id, payload)
+      const savedGuest = await updateFahrgast(selectedGuest.id, { ...payload, version: openedGuest.version() })
+        .catch(async (reason: unknown) => setEditForm(await openedGuest.goOnFromCurrent(reason, editForm, () => loadCurrentGuest(selectedGuest.id))))
+      if (!savedGuest) return
       setGuests((prev) => prev.map((entry) => (entry.id === selectedGuest.id ? savedGuest : entry)))
       setIsEditModalOpen(false)
     } catch (err) {
@@ -362,7 +376,7 @@ function FahrgastinfosPage() {
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
-                className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 sm:py-2.5"
+                className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 sm:py-2.5"
               >
                 Fahrgast hinzufügen
               </button>
@@ -383,10 +397,10 @@ function FahrgastinfosPage() {
                 onClick={requestDeleteGuest}
                 disabled={!selectedGuestId}
                 className={`rounded-xl px-5 py-3 text-sm font-semibold text-white transition sm:py-2.5 ${
-                  selectedGuestId ? 'bg-rose-500 hover:bg-rose-600' : 'cursor-not-allowed bg-rose-200'
+                  selectedGuestId ? 'bg-rose-600 hover:bg-rose-700' : 'cursor-not-allowed bg-rose-200'
                 }`}
               >
-                Gast löschen
+                Fahrgast löschen
               </button>
             </div>
           ) : null}
@@ -395,6 +409,7 @@ function FahrgastinfosPage() {
 
       {isEditModalOpen ? (
         <PassengerFormDialog
+          change={openedGuest.change}
           closeLabel="Bearbeiten schließen"
           error={editError}
           form={editForm}
@@ -424,7 +439,7 @@ function FahrgastinfosPage() {
           isSaving={isSaving}
           nonAdminInitiativeName={currentUser?.initiative?.name ?? '-'}
           submitClassName="px-5 sm:py-2.5"
-          submitLabel="Gast anlegen"
+          submitLabel="Fahrgast anlegen"
           title="Fahrgast hinzufügen"
           onClose={closeForm}
           onFieldChange={handleCreateFormChange}

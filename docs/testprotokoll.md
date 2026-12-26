@@ -21,7 +21,7 @@
 | Frontend Build            | `npm run build`                               | ⬜       |           |
 | Frontend mobil            | `npm run test:mobile`                         | ⬜       | F15, Smartphone 360 px und Tablet 768 px |
 | Frontend Lesbarkeit       | `npm run test:readability`                    | ⬜       | F20, hell und dunkel, 360 px und 1280 px |
-| Abnahmeszenarien          | `npm run test:acceptance`                     | ✅       | Szenarien 1, 4, 5, 6 und 9 (F01, F05 bis F08), 1280 px und 360 px, lokal am 22.12.2026 |
+| Abnahmeszenarien          | `npm run test:acceptance`                     | ✅       | Szenarien 1, 4, 5, 6 und 9 (F01, F05 bis F08), 1280 px und 360 px, lokal am 22.12.2026; dazu Stammdaten mit zwei Personen (F13), 360 px, lokal am 25.12.2026 |
 | Backend Build             | `dotnet build`                                | ⬜       |           |
 | Docker Compose Config     | `docker compose config`                       | ⬜       |           |
 | Production Compose Config | `docker compose` mit gewählter Proxy-Datei und passenden Profilen, `config --quiet` | ⬜ | |
@@ -113,6 +113,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Überschneidung als Hinweis | Fahrzeug oder Fahrer doppelt verplant: Der Dialog zeigt den Hinweis mit der anderen Fahrt, „Trotzdem speichern“ speichert; bei Serien je Termin | ⬜ | F09.4, automatisiert getestet |
 | Fahrzeugtour | Zwei Fahrten derselben Tour mit demselben Fahrzeug am selben Tag überschneiden sich ohne Hinweis, außer mit verschiedenen Fahrern oder wenn zusammen mehr Plätze belegt sind, als das Fahrzeug hat | ⬜ | F09.5, automatisiert getestet |
 | Zwei Personen bearbeiten dieselbe Fahrt | Die zweite Speicherung überschreibt nichts: Der Dialog sagt, dass die Fahrt inzwischen geändert wurde, und zeigt, wer was geändert hat; „Aktuellen Stand laden“ behält die eigenen Eingaben und nennt doppelt geänderte Angaben | ⬜ | F13.1, F13.2, automatisiert getestet |
+| Zwei Personen bearbeiten denselben Fahrgast, dieselbe Zieladresse, dasselbe Fahrzeug oder unter „Fahrerinfos“ denselben Fahrer | Die zweite Speicherung überschreibt nichts: Das Formular lädt den aktuellen Stand, behält die eigenen Eingaben und nennt, was sich geändert hat. Erst der nächste Klick speichert | ⬜ | F13, automatisiert getestet |
 | Zwei Fahrer übernehmen dieselbe Fahrt | Der erste bekommt sie, der zweite liest, dass sie schon jemand anderes übernommen hat | ⬜ | F13, automatisiert getestet |
 | Fahrer übernimmt zwei Fahrten zur selben Zeit | Ist der Fahrer in dieser Zeit schon eingeplant oder abwesend, fragt der Tagesdialog nach und nennt den Zeitraum; „Trotzdem anmelden“ übernimmt die Fahrt, „Abbrechen“ ändert nichts | ⬜ | F18, automatisiert getestet |
 | Verlauf einer Fahrt | Admin und Disponent sehen im Tagesdialog die letzte Änderung mit Person und Zeitpunkt und über „Verlauf anzeigen“ alle Änderungen; Fahrer und Gäste sehen beides nicht | ⬜ | F13, automatisiert getestet |
@@ -246,6 +247,7 @@ cd frontend; npx playwright install chromium; npm run test:mobile
 | Kalender | Monat, Woche und Tag: Status der Fahrten, Uhrzeiten, Tage anderer Monate und „+N“ mit mindestens 4,5 : 1; im Tag Stunden und Titel ab einer Stunde Dauer in 16 px | ⬜ | F20.3, automatisiert getestet |
 | Tagesdialog und Fahrt anlegen | Tagesdialog und Formular „Neue Fahrt erstellen“ mit mindestens 4,5 : 1, Hinweise wie „Mit Rückfahrt“ auch im dunklen Design lesbar | ⬜ | F20.3, automatisiert getestet |
 | Eigene Fahrt und Profil | Die Fahrgäste der eigenen Fahrt und die Profilseite mit mindestens 4,5 : 1 und Grundschrift 16 px | ⬜ | F20.3, automatisiert getestet |
+| Stammdaten und Verwaltung | Alle Seiten im Seitenmenü und ihre Fenster mit mindestens 4,5 : 1 und Grundschrift 16 px | ⬜ | F20.3, automatisiert getestet |
 | Dunkles Design | Alle Fälle oben auch im dunklen Design | ⬜ | F20.3, automatisiert getestet |
 | Fehlermeldungen | Ohne Verbindung steht „Keine Verbindung zum Server …“ statt eines Fehlertexts des Browsers; bei einem Fehler des Servers steht dabei „Bitte versuche es in ein paar Minuten noch einmal.“; HTML einer Fehlerseite erscheint nicht als Meldung | ⬜ | F20.3, Unit-Tests in `src/services/errorMessage.test.ts` |
 | Bildschirm und Augen | Die Ansichten oben mit einem echten Gerät bei Tageslicht und mit einer Bildschirmlupe angesehen | ⬜ | F20.4, manuell |
@@ -339,6 +341,10 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Benachrichtigung senden         | Empfänger werden korrekt ermittelt | ⬜       |           |
 | Mitteilung öffnen und unverändert speichern | „Gültig ab“ und „Gültig bis“ bleiben gleich, im Sommer wie im Winter | ⬜ | F08, automatisiert getestet |
 | Jahr bei „Gültig ab“ oder „Gültig bis“ eintippen | Es bleibt das eingetippte Jahr. Ein Beginn vor dem Jahr 2000 wird nicht gespeichert | ⬜ | F08, automatisiert getestet |
+| Fenster für Initiative, Benutzer, Mitteilung, Rundmail und E-Mail-Vorlage nur mit der Tastatur bedienen | Der Fokus bleibt im Fenster und kehrt nach dem Schließen und nach dem Speichern zu dem Knopf zurück, der es geöffnet hat. Die Escape-Taste verwirft keine Eingaben | ⬜ | F20, automatisiert getestet |
+| Dieselben Fenster am PC im Browser auf 300 % vergrößern | Alle Felder und Knöpfe lassen sich durch Scrollen erreichen | ⬜ | F20, automatisiert getestet |
+| Seitenmenü mit der Tastatur öffnen, mit Tab durchgehen und mit Escape schließen | Der Fokus bleibt im Menü und kehrt danach zum Knopf „Navigation öffnen“ zurück | ⬜ | F20, automatisiert getestet |
+| Bei „Jetzt senden“ (Rundmail) oder „Mitteilung erstellen“ doppelt klicken | Es wird nur einmal verschickt oder angelegt. Lehnt der Server ab, steht der Grund im Fenster | ⬜ | F13, automatisiert getestet |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |

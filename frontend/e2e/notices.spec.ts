@@ -49,7 +49,7 @@ test('a notice keeps its period when it is saved unchanged', { tag: '@F08' }, as
   await page.getByRole('button', { name: 'Bearbeiten' }).click()
   await from.fill('')
   await page.getByRole('button', { name: 'Speichern' }).click()
-  await expect(page.getByText('Bitte prüfen Sie Titel, Nachricht und Gültigkeitszeitraum.')).toBeVisible()
+  await expect(page.getByText('Bitte prüfe Titel, Nachricht und Gültigkeitszeitraum.')).toBeVisible()
   expect(saved).toHaveLength(2)
 })
 
@@ -133,7 +133,21 @@ test('an end that is no moment is not left out', { tag: '@F08' }, async ({ page 
   // Also in a browser that does not check the limit.
   await page.locator('form').evaluate(form => { (form as HTMLFormElement).noValidate = true })
   await save()
-  await expect(page.getByText('Bitte prüfen Sie Titel, Nachricht und Gültigkeitszeitraum.')).toBeVisible()
+  await expect(page.getByText('Bitte prüfe Titel, Nachricht und Gültigkeitszeitraum.')).toBeVisible()
+  expect(saved).toEqual([])
+})
+
+// A field that is only half filled has no value, the same as an empty one.
+test('an end without a time is not left out', { tag: '@F08' }, async ({ page }) => {
+  const { saved, save } = await editNotice(page)
+  const until = page.getByLabel('Gültig bis')
+  await until.fill('')
+  await until.focus()
+  // The same in every language of the browser: the first of January.
+  await page.keyboard.type('01012030')
+  await expect(until).toHaveJSProperty('validity.badInput', true)
+  await save()
+  await expect(page.getByText('Bitte prüfe Titel, Nachricht und Gültigkeitszeitraum.')).toBeVisible()
   expect(saved).toEqual([])
 })
 

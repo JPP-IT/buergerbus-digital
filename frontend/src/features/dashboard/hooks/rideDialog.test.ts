@@ -58,7 +58,7 @@ const guests = [{
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
 // Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
 const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
-  id: index + 1, bezeichnung, adresse: `${bezeichnung} Neubau`, hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative',
+  id: index + 1, bezeichnung, adresse: `${bezeichnung} Neubau`, hinweise: null, initiativeId: 1, initiativeName: 'Testinitiative', version: '',
 }))
 const nothing = () => undefined
 
@@ -106,7 +106,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
+      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, hasDriverError: false, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -358,6 +358,22 @@ const rideAfterRental = await save(null, [
   (dialog) => dialog.updatePassengerField(1, 'time', '10:00'),
 ])
 assertEqual([rideAfterRental.sent?.fahrt.fahrttyp, rideAfterRental.sent?.fahrt.datum], ['standard', '2026-12-05'], 'a new ride after a rental is an ordinary one')
+// Only the time until which the vehicle is needed: it is away from the start of the first day.
+const untilNoon = await save(null, [
+  (dialog) => dialog.openRideDialog('2026-12-08', 3),
+  (dialog) => dialog.setRideType('rental'),
+  (dialog) => dialog.setRentalDateFrom('2026-12-08'),
+  (dialog) => dialog.setRentalTimeTo('12:00'),
+])
+assertEqual([untilNoon.sent?.fahrt.startzeit, untilNoon.sent?.fahrt.endzeit], ['2026-12-08T00:00:00', '2026-12-08T12:00:00'], 'neue Vermietung nur mit „Uhrzeit bis“')
+// Until midnight of the same day is the whole day.
+const untilMidnight = await save(null, [
+  (dialog) => dialog.openRideDialog('2026-12-08', 3),
+  (dialog) => dialog.setRideType('rental'),
+  (dialog) => dialog.setRentalTimeTo('00:00'),
+])
+assertEqual([untilMidnight.sent?.fahrt.startzeit, untilMidnight.sent?.fahrt.endzeit], ['2026-12-08T00:00:00', null], 'neue Vermietung bis Mitternacht')
+await check('Vermietung ohne „Uhrzeit von“', rental, [(dialog) => dialog.setRentalTimeFrom('')], { fahrt: { startzeit: `${day}00:00:00` } })
 // The field is also empty while its date does not exist, like 31 November.
 for (const clear of [(dialog: Dialog) => dialog.setRentalDateFrom(''), (dialog: Dialog) => dialog.setRentalDateTo('')]) {
   const incompleteRental = await save(rental, [clear])

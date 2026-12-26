@@ -65,22 +65,20 @@ export function InitiativeTable({
                 {initiative.beschreibung || 'Keine Beschreibung hinterlegt.'}
               </p>
 
-              <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                <div className="rounded-xl bg-slate-50 px-3 py-2">
+              <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div className="sm:col-span-2 rounded-xl bg-slate-50 px-3 py-2">
                   <dt className="text-xs font-semibold uppercase text-slate-500">Mitglieder</dt>
                   <dd className="mt-1 break-words font-semibold text-slate-800">
                     {getMemberCountLabel(initiative)}
                   </dd>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-slate-50 px-3 py-2">
-                    <dt className="text-xs font-semibold uppercase text-slate-500">Angelegt am</dt>
-                    <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.angelegtAm)}</dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 px-3 py-2">
-                    <dt className="text-xs font-semibold uppercase text-slate-500">Geändert am</dt>
-                    <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.geaendertAm)}</dd>
-                  </div>
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <dt className="text-xs font-semibold uppercase text-slate-500">Angelegt am</dt>
+                  <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.angelegtAm)}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <dt className="text-xs font-semibold uppercase text-slate-500">Geändert am</dt>
+                  <dd className="mt-1 break-words text-slate-700">{formatDateDisplay(initiative.geaendertAm)}</dd>
                 </div>
               </dl>
 

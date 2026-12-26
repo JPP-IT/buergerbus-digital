@@ -342,7 +342,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expectReadable(page)
 
       await form.getByLabel('Fahrer (max. 1)').fill('Erika')
-      const choice = form.getByRole('button', { name: /^Erika Beispiel/ })
+      const choice = form.getByRole('option', { name: /^Erika Beispiel/ })
       await expect(choice).toContainText('Abwesend: Krank')
       // The rest of the form is as before.
       await expectReadable(page, choice)

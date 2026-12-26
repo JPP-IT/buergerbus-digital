@@ -1,5 +1,6 @@
 ﻿using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
+using BuergerbusAPI.Services;
 
 namespace BuergerbusAPI.Mappers;
 
@@ -23,7 +24,8 @@ public static class FahrgastMapper
             f.LetzteNutzung,
             f.Aktiv,
             f.InitiativeId,
-            f.Initiative?.Name
+            f.Initiative?.Name,
+            DataVersion.Of(f)
         );
     }
 }

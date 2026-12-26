@@ -34,10 +34,24 @@ function waitForTransitions(page: Page) {
   })
 }
 
+// Text of several lines in a dialog lies over different parts of the page behind it, and axe takes that for text that
+// is covered. So while a dialog is open, everything behind the top one is hidden: it is checked before that one opens.
+const ONLY_THE_DIALOG = `
+  body:has([data-top-dialog]) * { visibility: hidden !important; transition: none !important }
+  body [data-top-dialog], body [data-top-dialog] * { visibility: visible !important }`
+
+function markTopDialog(page: Page, on: boolean) {
+  return page.evaluate(marked => [...document.querySelectorAll('[aria-modal="true"]')].at(-1)?.toggleAttribute('data-top-dialog', marked), on)
+}
+
 // Every violation as one line with the element and what axe found, so that the test output says what to fix.
 export async function findAccessibilityProblems(page: Page) {
   await waitForTransitions(page)
+  await markTopDialog(page, true)
+  const style = await page.addStyleTag({ content: ONLY_THE_DIALOG })
   const results = await new AxeBuilder({ page, axeSource }).withTags(WCAG_21_AA).analyze()
+  await style.evaluate(element => (element as HTMLElement).remove())
+  await markTopDialog(page, false)
   const problems: string[] = []
   for (const violation of results.violations) {
     for (const node of violation.nodes) {

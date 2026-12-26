@@ -13,6 +13,8 @@ export interface Fahrzeug {
   letzteWartung: string | null
   naechsteWartung: string | null
   offeneSchaeden: number
+  // What a change is based on (F13), see useOpenedEntry. Null for drivers, who change nothing.
+  version: string | null
 }
 
 export type FahrzeugFormMode = 'create' | 'edit'

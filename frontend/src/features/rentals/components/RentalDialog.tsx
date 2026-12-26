@@ -38,7 +38,7 @@ export function RentalDialog({ title, notice, submitLabel, sendingLabel = 'Wird 
           {/* The answer belongs to what was sent, so nothing changes until it is there. */}
           <fieldset disabled={isSending} className="min-w-0">{children}</fieldset>
         </div>
-        <div className="max-h-[60dvh] shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
+        <div className="max-h-[60dvh] [@media(max-height:20rem)]:max-h-none shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
           {notice}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>

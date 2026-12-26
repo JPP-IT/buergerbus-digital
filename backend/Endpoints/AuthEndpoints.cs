@@ -230,6 +230,7 @@ public static class AuthEndpoints
             AppDbContext db,
             IPasswordHasher<Benutzer> passwordHasher,
             RefreshSessionService refreshSessions,
+            JwtService jwtService,
             AuthAttemptLimiter attempts,
             AuditService audit) =>
         {
@@ -302,13 +303,22 @@ public static class AuthEndpoints
             user.GeaendertAm = DateTime.UtcNow;
             user.AuthVersion++;
             await CloseOpenTokensAsync(db, user.Id);
-            await refreshSessions.RevokeAllAsync(user.Id, "password_changed");
+            // Every other login ends. This one goes on, but no longer than before.
+            var login = Guid.TryParse(principal.FindFirst(JwtService.SessionClaim)?.Value, out var id) ? id : Guid.Empty;
+            var renewed = await refreshSessions.ContinueLockedAsync(user, login, "password_changed");
 
             await db.SaveChangesAsync();
             await audit.WriteAsync("password_changed", "Benutzer", "success", user.Id, user.Id.ToString(), user.InitiativeId);
+            // This also reads the roles, without which the token would allow nothing.
+            var newToken = renewed is { } own ? await jwtService.CreateTokenAsync(own.Session) : null;
             await transaction.CommitAsync();
 
-            return Results.Ok(new ChangePasswordResponse("Passwort wurde erfolgreich geändert."));
+            if (renewed is { } goesOn)
+            {
+                refreshSessions.WriteCookie(httpContext.Response, goesOn.Token, goesOn.Session.ExpiresAtUtc);
+            }
+
+            return Results.Ok(new ChangePasswordResponse("Passwort wurde erfolgreich geändert.", newToken));
 
             async Task<IResult> RejectPasswordAsync()
             {

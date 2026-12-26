@@ -9,6 +9,8 @@ export type ChangePasswordRequest = {
 }
 
 export type ChangePasswordResponse = {
+  // Every token from before has ended. Without a new one this login has ended as well.
+  newToken: string | null
   message: string
 }
 

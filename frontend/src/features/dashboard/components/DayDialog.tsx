@@ -33,6 +33,7 @@ import { RidePlanBadges } from "./RidePlanBadges";
 import { RideLastChange } from "./RideLastChange";
 import { RideOverlapNotice } from "./ride-dialog/RideOverlapNotice";
 import { describeCheckedPassengers } from "../utils/rideHistory";
+import { countOf } from "../../../utils/count";
 import type { DeleteScope } from "../hooks/useDashboardRideActions";
 type DayRole = "dispo" | "fahrer";
 
@@ -456,7 +457,7 @@ export function DayDialog({
                   {dialogHeading}
                 </h2>
                 <p className="mt-1 text-sm text-white/80 sm:text-base" aria-live="polite">
-                  {ridesNotice ?? `${selectedDayRides.length} Fahrten`}
+                  {ridesNotice ?? countOf(selectedDayRides.length, "Fahrt", "Fahrten")}
                 </p>
               </div>
 
@@ -599,7 +600,7 @@ export function DayDialog({
                             </span>
                             <span className="text-slate-300">•</span>
                             <span className="break-words">
-                              {ride.passengerCount} Fahrgäste
+                              {countOf(ride.passengerCount ?? ride.passengers.length, "Fahrgast", "Fahrgäste")}
                             </span>
                             <VehicleName vehicle={fahrzeugListe.find((vehicle) => vehicle.id === ride.fahrzeugId)} />
                             {ride.hasDriver ? (
