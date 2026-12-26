@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMobileLayout } from './layout'
-import { buildRides, dayFromToday, mockApi, ride, today, type MockApi } from './mockApi'
+import { buildRides, dayFromToday, driver, mockApi, ride, today, type MockApi } from './mockApi'
 import { expectReadable } from './readability'
 
 // F10: month, week and day of the calendar, the plan of a day and its printout, on a phone and on a desktop screen
@@ -1048,6 +1048,40 @@ test.describe('F10 printing the plan of a day', () => {
     await page.emulateMedia({ media: 'print' })
     await expect(card(page, OWN_RIDE)).toBeVisible()
     await expect(sheet(page)).toHaveCount(0)
+  })
+})
+
+test.describe('the own rides', () => {
+  const ownRides = (page: Page) => page.getByRole('button', { name: 'Meine Fahrten', exact: true })
+
+  // A second role adds rights and takes none away.
+  for (const { roles, isOffered } of [{ roles: ['disponent', 'fahrer'], isOffered: true }, { roles: ['disponent'], isOffered: false }]) {
+    test(`${isOffered ? 'can be picked out' : 'are not offered'} with the roles ${roles.join(' and ')}`, { tag: ['@F02', '@F10'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: { ...driver, roles, activeRole: 'disponent' } }))
+      await page.goto('/dashboard')
+      await show(page, 'Tag')
+      await expect(card(page, OWN_RIDE)).toBeVisible()
+      await expect(plan(page).getByRole('article')).not.toHaveCount(1)
+
+      await expect(ownRides(page)).toHaveCount(isOffered ? 1 : 0)
+      if (!isOffered) return
+      await ownRides(page).click()
+      await expect(ownRides(page)).toHaveAttribute('aria-pressed', 'true')
+      await expect(plan(page).getByRole('article')).toHaveCount(1)
+      await expect(card(page, OWN_RIDE)).toBeVisible()
+    })
+  }
+
+  // The name of the driver comes from this list: without it no ride is the own one.
+  test('say so if the entry of the driver could not be loaded', { tag: ['@F10', '@F20'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.route(url => url.pathname === '/api/v1/drivers', route => route.fulfill({ status: 500, json: {} }))
+    await page.goto('/dashboard')
+
+    await expect(page.getByRole('alert')).toHaveText(
+      'Deine Angaben als Fahrer konnten nicht geladen werden. Deshalb fehlen deine Fahrten unter „Meine Fahrten“, und du kannst dich nicht abmelden. Bitte die Seite neu laden.')
+    await expectMobileLayout(page)
   })
 })
 

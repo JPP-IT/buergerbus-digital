@@ -69,9 +69,10 @@ function DashboardPage() {
 
   // Rollenabhängige UI-Regeln
   const isRideCrudRestricted = !canManageDataCrud;
+  const hasOwnRides = !isDisponent || hasFahrerRole;
   const visibleTopFilters = !canViewRides
     ? []
-    : isDisponent
+    : !hasOwnRides
       ? topFilters.filter((filter) => filter !== "Meine Fahrten")
       : topFilters;
 
@@ -601,10 +602,10 @@ function DashboardPage() {
       return;
     }
 
-    if (isDisponent && selectedFilter === "Meine Fahrten") {
+    if (!hasOwnRides && selectedFilter === "Meine Fahrten") {
       setSelectedFilter("Alle Fahrten");
     }
-  }, [canViewRides, isDisponent, selectedFilter]);
+  }, [canViewRides, hasOwnRides, selectedFilter]);
 
   // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren. Beim Laden ist ein Tag kurz leer,
   // die gewählte Ansicht bleibt.
@@ -682,6 +683,16 @@ function DashboardPage() {
               className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
             >
               {ridesError}
+            </p>
+          ) : null}
+          {hasFahrerError && hasFahrerRole ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
+            >
+              Deine Angaben als Fahrer konnten nicht geladen werden. Deshalb
+              fehlen deine Fahrten unter „Meine Fahrten“, und du kannst dich
+              nicht abmelden. Bitte die Seite neu laden.
             </p>
           ) : null}
           {blockedPeriodsError ? (
