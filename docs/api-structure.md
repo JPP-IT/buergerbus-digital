@@ -280,7 +280,7 @@ Fahrer und Disposition tragen ein, wann ein Fahrer nicht fahren kann (F04).
 
 - Pflicht sind `von`, `bis` und `art` (`Urlaub`, `Krank`, `Fortbildung`, `Sonstiges`).
 - **Zeitraum:** Ortszeit ohne Offset, halboffen. Ein ganzer Tag endet um 00:00 Uhr des nächsten. In der Oberfläche sind die Uhrzeiten freiwillig, ohne sie gilt der ganze Tag. Der Beginn darf vorbei sein, etwa bei einer Krankheit, das Ende nicht. Ist eine Abwesenheit früher zu Ende, wird sie gelöscht. Mehr als zwei Jahre zurück oder voraus geht nicht.
-- **Überschneidung:** Zwei Abwesenheiten eines Fahrers überschneiden sich nicht. Sonst antwortet der Server mit `409` und nennt den eingetragenen Zeitraum. So steht derselbe Urlaub nicht doppelt da, wenn Fahrer und Disposition ihn eintragen.
+- **Überschneidung:** Zwei Abwesenheiten eines Fahrers überschneiden sich nicht. Sonst antwortet der Server mit `409` und nennt den eingetragenen Zeitraum. So steht derselbe Urlaub nicht doppelt da, wenn Fahrer und Disposition ihn eintragen. Auch eine vergangene zählt; dann rät die Meldung zu einem späteren Beginn.
 - Vergangene Abwesenheiten liefert die Liste nicht. Sie bleiben in der Datenbank, siehe [data-retention.md](data-retention.md).
 - Im Änderungsprotokoll stehen unter `DriverAbsence` die Nummer des Fahrers und der Zeitraum, aber nicht die Art. Eine Krankheit gehört dort nicht hin. Beim Ändern steht dabei, welche Felder geändert wurden.
 

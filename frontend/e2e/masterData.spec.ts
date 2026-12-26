@@ -1,7 +1,7 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Response, type Route } from '@playwright/test'
 
 import { findSqueezedText } from './layout'
-import { dayFromToday, mockApi, type MockApi } from './mockApi'
+import { dayFromToday, driver, initiatives, mockApi, type MockApi } from './mockApi'
 
 // The pages of the vehicles, the passengers and the initiatives: whatever is saved, deleted or loaded
 // belongs to the entry it was meant for, also when the answer takes long.
@@ -597,8 +597,8 @@ test('a vehicle that is deleted late does not take the choice of another one awa
 })
 
 // The same for the passengers, whose page is built alike.
-async function openPassengers(page: Page, answer: (route: Route, method: string) => Promise<void>) {
-  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+async function openPassengers(page: Page, answer: (route: Route, method: string) => Promise<void>, role: 'disponent' | 'admin' = 'disponent') {
+  api = await mockApi(page, { signedIn: true, role })
   await page.route(url => /^\/api\/v1\/passengers(\/\d+)?$/.test(url.pathname), route => {
     const method = route.request().method()
     return method === 'GET' ? route.fulfill({ json: people }) : answer(route, method)
@@ -660,6 +660,53 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
 
   await expect(dialog.getByRole('alert')).toHaveText('Diesen Fahrgast gibt es nicht mehr.')
   expect(sent).toEqual(['DELETE'])
+})
+
+test('a new passenger belongs to the initiative the list shows, and is in sight afterwards', { tag: '@F02' }, async ({ page }) => {
+  const all = [people[0], { ...people[1], initiativeId: 2, initiativeName: initiatives[1].name }]
+  await openPassengers(page, async route => {
+    const sent = route.request().postDataJSON() as { initiativeId: number }
+    all.push({ ...people[0], ...sent, id: all.length + 1, initiativeName: initiatives.find(({ id }) => id === sent.initiativeId)!.name })
+    return route.fulfill({ status: 201, json: all.at(-1) })
+  }, 'admin')
+  const filter = page.getByLabel('Initiative filtern')
+  const search = page.getByLabel('Fahrgäste suchen')
+  // A card on a phone, a row on a wide screen.
+  const entry = (text: string) => page.getByRole('article').or(page.getByRole('row')).filter({ hasText: text, visible: true })
+  const add = async (vorname: string) => {
+    await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
+    await dialog.getByLabel('Vorname').fill(vorname)
+    await dialog.getByLabel('Nachname').fill('Neumann')
+    return { dialog, initiative: dialog.getByLabel('Initiative'), submit: dialog.getByRole('button', { name: 'Fahrgast anlegen' }) }
+  }
+  await expect(entry('Musterfrau')).toBeVisible()
+
+  // Nobody can tell which one is meant.
+  const first = await add('Clara')
+  await expect(first.initiative).toHaveValue('')
+  await first.submit.click()
+  await expect(first.dialog.getByRole('alert')).toHaveText('Bitte eine Initiative auswählen.')
+  expect(all).toHaveLength(2)
+  await close(page)
+
+  await filter.selectOption('2')
+  const second = await add('Dora')
+  await expect(second.initiative).toHaveValue('2')
+  await second.submit.click()
+  await expect(entry('Dora')).toBeVisible()
+  await expect(filter).toHaveValue('2')
+
+  await search.fill('Beispiel')
+  await page.getByLabel('Status').selectOption('active')
+  const third = await add('Emil')
+  await third.initiative.selectOption('1')
+  await third.submit.click()
+  await expect(entry('Emil')).toBeVisible()
+  await expect(filter).toHaveValue('')
+  await expect(search).toHaveValue('')
+  await expect(page.getByLabel('Status')).toHaveValue('all')
+  expect(all.slice(2).map(({ vorname, initiativeId }) => [vorname, initiativeId])).toEqual([['Dora', 2], ['Emil', 1]])
 })
 
 // Of the vehicles and the passengers: why it cannot be deleted, and somebody else was faster.
@@ -724,6 +771,118 @@ test('what is deleted with an initiative is never shown for another one', { tag:
   await expect(dialog.getByText('5 Fahrten')).toBeVisible()
 })
 
+// Without loading the page again, as somebody goes on working.
+async function goTo(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Navigation öffnen' }).click()
+  await page.getByRole('navigation', { name: 'Seiten' }).getByRole('button', { name, exact: true }).click()
+}
+
+for (const deleted of ['here', 'here, although the list does not load after that', 'by somebody else', 'by somebody else, which only the calendar notices']) {
+  test(`the calendar leaves an initiative that was deleted ${deleted}`, { tag: '@F14' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    let existing = initiatives.map(({ id, name }) => ({ id, name, beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }))
+    const remove = () => { existing = existing.filter(({ id }) => id !== 2) }
+    let isListBroken = false
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives', route =>
+      isListBroken ? route.fulfill({ status: 500, json: 'Die Initiativen konnten gerade nicht geladen werden.' }) : route.fulfill({ json: existing }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives/2/delete-preview', route => route.fulfill({ json: {
+      initiativeId: 2, initiativeName: initiatives[1].name, canDelete: true, isDefault: false, reason: null,
+      affected: { users: 0, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0, rentalRequests: 0, blockedPeriods: 0, targetAddresses: 0 },
+    } }))
+    await page.route(url => url.pathname === '/api/v1/admin/initiatives/2', route => {
+      remove()
+      isListBroken = deleted.includes('does not load')
+      return route.fulfill({ status: 204 })
+    })
+    const asked: (string | null)[] = []
+    await page.route(url => url.pathname === '/api/v1/rides', route => {
+      asked.push(new URL(route.request().url()).searchParams.get('initiativeId'))
+      return asked.at(-1) === '1' ? route.fallback() : route.fulfill({ json: [] })
+    })
+    await page.goto('/dashboard')
+    const initiative = page.getByRole('combobox', { name: /^Initiative/ })
+    await initiative.selectOption('2')
+    await expect.poll(() => asked.at(-1)).toBe('2')
+
+    const isOwn = deleted.startsWith('here')
+    const isUnseen = deleted.includes('only the calendar')
+    if (!isOwn && !isUnseen) remove()
+    await goTo(page, 'Initiativen')
+    if (isOwn) {
+      await page.getByRole('button', { name: 'Löschen', exact: true }).filter({ visible: true }).nth(1).click()
+      const dialog = page.getByRole('dialog', { name: 'Initiative löschen' })
+      await dialog.getByRole('button', { name: 'Löschen', exact: true }).click()
+      await expect(dialog).toBeHidden()
+    }
+    await expect(page.getByRole('button', { name: 'Bearbeiten', exact: true }).filter({ visible: true })).toHaveCount(isListBroken ? 0 : existing.length)
+    isListBroken = false
+    if (isUnseen) remove()
+    await goTo(page, 'Dashboard')
+
+    await expect(initiative).toHaveValue('1')
+    await expect.poll(() => asked.at(-1)).toBe('1')
+  })
+}
+
+test('after an initiative is deleted the other pages go on with the own one, too', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const me = { ...driver, activeRole: 'admin', roles: ['admin'], initiative: initiatives[1] }
+  let existing = [...initiatives, { id: 3, name: 'Testinitiative Süd' }].map(({ id, name }) => ({ id, name, beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }))
+  await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: me }))
+  await page.route(url => url.pathname === '/api/v1/admin/initiatives', route => route.fulfill({ json: existing }))
+  await page.route(url => url.pathname === '/api/v1/admin/initiatives/3/delete-preview', route => route.fulfill({ json: {
+    initiativeId: 3, initiativeName: 'Testinitiative Süd', canDelete: true, isDefault: false, reason: null,
+    affected: { users: 0, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0, rentalRequests: 0, blockedPeriods: 0, targetAddresses: 0 },
+  } }))
+  await page.route(url => url.pathname === '/api/v1/admin/initiatives/3', route => {
+    existing = existing.filter(({ id }) => id !== 3)
+    return route.fulfill({ status: 204 })
+  })
+  const asked: (string | null)[] = []
+  await page.route(url => url.pathname === '/api/v1/drivers', route => {
+    asked.push(new URL(route.request().url()).searchParams.get('initiativeId'))
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/dashboard')
+  await page.getByRole('combobox', { name: /^Initiative/ }).selectOption('3')
+  await expect.poll(() => asked.at(-1)).toBe('3')
+
+  await goTo(page, 'Initiativen')
+  await page.getByRole('button', { name: 'Löschen', exact: true }).filter({ visible: true }).nth(2).click()
+  const dialog = page.getByRole('dialog', { name: 'Initiative löschen' })
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  asked.length = 0
+  await goTo(page, 'Fahrerinfos')
+  await expect.poll(() => [...new Set(asked)]).toEqual(['2'])
+  await goTo(page, 'Dashboard')
+  await expect(page.getByRole('combobox', { name: /^Initiative/ })).toHaveValue('2')
+})
+
+test('admins who move themselves go on with their new initiative', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const me = { ...driver, activeRole: 'admin', roles: ['admin'] }
+  await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: me }))
+  await page.route(url => url.pathname === '/api/v1/initiatives/options', route => route.fulfill({ json: initiatives }))
+  await page.route(url => url.pathname === '/api/v1/roles', route => route.fulfill({ json: [{ id: 1, name: 'Admin' }] }))
+  await page.route(url => url.pathname === '/api/v1/users', route =>
+    route.fulfill({ json: { items: [me], page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } }))
+  await page.route(url => url.pathname === `/api/v1/users/${driver.id}/initiative`, route => {
+    me.initiative = initiatives[1]
+    return route.fulfill({ json: me.initiative })
+  })
+  await page.goto('/rollenverteilung')
+  const saved = page.waitForResponse(response => response.url().endsWith('/initiative'))
+  await page.getByLabel(`Initiative von ${driver.username}`).filter({ visible: true }).selectOption('2')
+  await saved
+
+  await goTo(page, 'Dashboard')
+  await expect(page.getByRole('combobox', { name: /^Initiative(?! von)/ })).toHaveValue('2')
+  await goTo(page, 'Fahrzeuginfos')
+  await page.getByRole('button', { name: 'Fahrzeug hinzufügen' }).first().click()
+  await expect(page.getByRole('dialog', { name: 'Fahrzeug hinzufügen' }).getByLabel('Initiative')).toHaveValue('2')
+})
+
 test('the change log can be narrowed to each kind of master data', { tag: '@F14' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true, role: 'admin' })
   const asked: (string | null)[] = []
@@ -743,6 +902,85 @@ test('the change log can be narrowed to each kind of master data', { tag: '@F14'
   }
   // The search finds only this.
   await expect(page.getByLabel('Audit-Logs durchsuchen')).toHaveAttribute('placeholder', 'Person, Initiative oder Nummer suchen ...')
+})
+
+// Answers with one entry to a search and with two without one. before is asked first and may wait.
+async function openChangeLog(page: Page, before: (search: string) => Promise<void> = async () => {}) {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const asked: string[] = []
+  const entry = (id: number) => ({ id, timestampUtc: '2026-12-01T10:00:00Z', action: 'Updated', entityType: 'Passenger', entityId: `${id}`, result: 'Success' })
+  await page.route(url => url.pathname === '/api/v1/admin/audit-logs', async route => {
+    const search = new URL(route.request().url()).searchParams.get('search') ?? ''
+    asked.push(search)
+    await before(search)
+    const items = search ? [entry(1)] : [entry(1), entry(2)]
+    return route.fulfill({ json: { items, page: 1, pageSize: 25, totalCount: items.length } })
+  })
+  await page.goto('/admin/audit-logs')
+  await expect(page.getByText('2 Einträge', { exact: true })).toBeVisible()
+  return { asked, search: page.getByLabel('Audit-Logs durchsuchen'), loading: page.getByText('Lade Audit-Logs ...') }
+}
+
+const isSearchFor = (text: string) => (response: Response) => new URL(response.url()).searchParams.get('search') === text
+
+test('an old search of the change log does not replace the list after it', { tag: '@F14' }, async ({ page }) => {
+  const { goOn, allowed } = hold()
+  const { asked, search } = await openChangeLog(page, async text => { if (text) await allowed })
+  await search.fill('Müller')
+  await expect.poll(() => asked.at(-1)).toBe('Müller')
+  await search.fill('')
+  await expect(page.getByText('2 Einträge', { exact: true })).toBeVisible()
+
+  const answered = page.waitForResponse(isSearchFor('Müller'))
+  goOn()
+  await (await answered).finished()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(page.getByText('2 Einträge', { exact: true })).toBeVisible()
+})
+
+test('the change log says that it is loading until the answer to the last search is there', { tag: '@F14' }, async ({ page }) => {
+  const first = hold()
+  const last = hold()
+  const { asked, search, loading } = await openChangeLog(page, async text => { if (text) await (text === 'M' ? first : last).allowed })
+  await search.fill('M')
+  await expect.poll(() => asked.at(-1)).toBe('M')
+  await search.fill('Müller')
+  const answered = page.waitForResponse(isSearchFor('M'))
+  first.goOn()
+  await (await answered).finished()
+  await expect.poll(() => asked.at(-1)).toBe('Müller')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(loading).toBeVisible()
+  await expect(page.getByRole('row')).toHaveCount(0)
+
+  last.goOn()
+  await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+  await expect(loading).toHaveCount(0)
+})
+
+// The server reads the whole log for every search.
+test('the change log is not searched for every single letter', { tag: '@F14' }, async ({ page }) => {
+  await page.clock.install()
+  const { asked, search } = await openChangeLog(page)
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const before = asked.length
+
+  await search.pressSequentially('Müller')
+  await page.clock.runFor(300)
+  await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+  expect(asked.slice(before)).toEqual(['Müller'])
+
+  // Enter does not wait, and the search does not run a second time after it.
+  await search.pressSequentially(' A')
+  await search.press('Enter')
+  await expect.poll(() => asked.slice(before)).toEqual(['Müller', 'Müller A'])
+  await page.clock.runFor(1000)
+  await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+  expect(asked.slice(before)).toEqual(['Müller', 'Müller A'])
+
+  // A filter counts at once.
+  await page.getByLabel('Bereich').selectOption({ label: 'Fahrzeuge' })
+  await expect.poll(() => asked.slice(before)).toEqual(['Müller', 'Müller A', 'Müller A'])
 })
 
 test('an entry without an account does not claim that the application made the change', { tag: '@F14' }, async ({ page }) => {
