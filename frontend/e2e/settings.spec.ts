@@ -126,10 +126,10 @@ test.describe('the history of the mails', { tag: '@F12' }, () => {
     await expect(page.getByText('TypTestmail: Fahrt geändert')).toBeVisible()
   })
 
-  test('counts the mails of today from midnight in Berlin', async ({ page }) => {
-    // Shortly after midnight in Berlin, and still the evening before in New York.
-    await page.clock.setFixedTime(new Date('2027-01-15T23:30:00Z'))
-    await openMails(page, [mail, { ...mail, id: 'm2', sentAtUtc: '2027-01-15T22:50:00Z' }])
-    await expect(page.getByRole('article').filter({ hasText: 'Fahrerzuweisung' }).getByText('1 Mail', { exact: true })).toBeVisible()
+  // An assignment can also be part of a bundle, so a number from this page of the history would be too small.
+  test('only says of the automatic mails whether they are on', async ({ page }) => {
+    await openMails(page, [mail])
+    const card = page.getByRole('article').filter({ hasText: 'Fahrerzuweisung' })
+    await expect(card).toHaveText('Fahrerzuweisung● Aktiv')
   })
 })

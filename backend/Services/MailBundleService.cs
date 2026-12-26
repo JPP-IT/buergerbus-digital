@@ -147,13 +147,12 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
         var taken = rows.Select(row => row.Id).ToList();
         foreach (var row in left)
         {
-            var told = row.ToldTo!.Split(',').Select(int.Parse).Where(id => id != row.UserId).ToList();
-            var others = await db.Benutzer.AsNoTracking().Include(user => user.BenutzerRollen).ThenInclude(role => role.Rolle)
-                .Where(user => told.Contains(user.Id)).ToListAsync(ct);
-            if (others.Any(user => MailRecipients.PlansFor(user, row.InitiativeId)) || await IsWaitingForOthersAsync(row))
+            // Those who are responsible now. An administrator is not one of them as long as there is a disposition.
+            var told = row.ToldTo!.Split(',').Select(int.Parse).Where(id => id != row.UserId).ToHashSet();
+            var planners = await recipients.PlannersAsync(row.InitiativeId);
+            if (planners.Any(planner => told.Contains(planner.Id)) || await IsWaitingForOthersAsync(row))
                 continue;
 
-            var planners = await recipients.PlannersAsync(row.InitiativeId);
             db.WaitingNews.AddRange(planners.Select(planner => new WaitingNews
             {
                 UserId = planner.Id, InitiativeId = row.InitiativeId, RideId = row.RideId, RentalRequestId = row.RentalRequestId, EventJson = row.EventJson,
