@@ -141,7 +141,8 @@ jobs:
     # so the job needs neither backend nor database. Split in two, because one job ran into its time limit.
     name: e2e ${{ matrix.part }}/2
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Usually about 10 minutes. Installing the browser has taken 8 minutes more when the package server was slow.
+    timeout-minutes: 25
     strategy:
       # Both halves report all their failures.
       fail-fast: false
