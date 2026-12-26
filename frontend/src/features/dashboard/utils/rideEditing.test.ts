@@ -102,11 +102,16 @@ assertEqual(name(write(stored(7, '', { name: ' Anne  Marie Test ' }))), [7, 'Ann
 assertEqual(name(write(stored(7, '', { name: 'Anna Mariana Neu' }))), [7, 'Anna', 'Mariana Neu'], 'anderer Name')
 assertEqual(name(write(stored(7, '', { name: 'Berta Test' }))), [7, 'Berta', 'Test'], 'anderer Vorname')
 assertEqual(name(write(stored(7, '', { name: 'Berta von der Test' }))), [7, 'Berta', 'von der Test'], 'Nachname ist nur das Ende des neuen')
-assertEqual(name(write(stored(7, '', { name: 'Test' }))), [7, 'Test', 'Test'], 'nur noch ein Name')
+// The missing name stays empty: the server asks for it, and a draft keeps what was typed.
+assertEqual(name(write(stored(7, '', { name: 'Test' }))), [7, 'Test', ''], 'nur noch ein Name')
+assertEqual(name(write(added('', { name: 'Max' }))), [null, 'Max', ''], 'neuer Fahrgast mit nur einem Namen')
+// Saved with one name for both, before the form left the other one empty.
+const twice = (typed: string) => name(write(stored(7, '', { name: typed, stored: { id: 7, fahrgastId: null, vorname: 'Max', nachname: 'Max', name: 'Max Max' } })))
+assertEqual(['Max Max', 'Max', 'Max Muster'].map(twice), [[7, 'Max', 'Max'], [7, 'Max', ''], [7, 'Max', 'Muster']], 'doppelter Name unverändert und berichtigt')
 assertEqual(name(write(added(''))), [null, 'Anna', 'Maria Test'], 'neuer Fahrgast')
 const guest = write(added('', { name: ' Cora ', sourceGuestId: 5, phone: ' 123 ', saveAsGuest: true }))
 assertEqual([guest.vorname, guest.nachname, guest.fahrgastId, guest.telefonnummer, guest.alsStammgastSpeichern, guest.adresse],
-  ['Cora', 'Cora', 5, '123', true, 'Testweg 1'], 'Angaben für den Stammgast')
+  ['Cora', '', 5, '123', true, 'Testweg 1'], 'Angaben für den Stammgast')
 
 const regular = stored(7, '', { sourceGuestId: 5 })
 regular.stored!.fahrgastId = 5

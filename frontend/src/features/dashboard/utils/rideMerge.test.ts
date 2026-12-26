@@ -1,7 +1,7 @@
 import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
 import type { RentalFormState, RideFormState, RideFormType } from '../types/rideFormTypes'
 import { renamePassenger } from './rideEditing.ts'
-import { chooseFollowingDay, createEmptyPassenger, createInitialRideForms, getDepartureTime, getPassengerTimestamps, isRideEndOnFollowingDay } from './rideFormUtils.ts'
+import { applyThemeDestinationToPassengers, changePassengerAddress, chooseFollowingDay, createEmptyPassenger, createInitialRideForms, getDepartureTime, getPassengerTimestamps, isRideEndOnFollowingDay } from './rideFormUtils.ts'
 import { mergeRentalForms, mergeRideForms } from './rideMerge.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
@@ -65,12 +65,25 @@ assertEqual(merge(form({ remarks: 'Meine' }), form({ remarks: ' ' })).changedByB
 assertEqual(merge(form({ remarks: '' }), form()).form.remarks, '', 'geleertes Feld bleibt leer')
 assertEqual(outcome(merge(form(), form({ remarks: 'Andere Bemerkung' }))), [false, [], []], 'nichts Eigenes')
 
-// The answer to the own save was lost: everything is there already, apart from spaces and the name of a single word.
+// The answer to the own save was lost: everything is there already, apart from spaces.
 const lost = merge(
-  form({ remarks: ' Neu ', passengers: [...change(21, { phone: ' 123 ' }), added(23, 'Cora')] }),
-  form({ remarks: 'Neu', passengers: [...change(21, { phone: '123' }), { ...stored(40, 'Cora Cora'), pickupAddress: 'Neuweg 1', time: '09:30', phone: '' }] }),
+  form({ remarks: ' Neu ', passengers: [...change(21, { phone: ' 123 ' }), added(23, ' Cora  Test ')] }),
+  form({ remarks: 'Neu', passengers: [...change(21, { phone: '123' }), { ...stored(40, 'Cora Test'), pickupAddress: 'Neuweg 1', time: '09:30', phone: '' }] }),
 )
-assertEqual([outcome(lost), names(lost)], [[false, [], []], ['Anna Test', 'Bert Test', 'Cora Cora']], 'verlorene Antwort: nichts übrig, niemand doppelt')
+assertEqual([outcome(lost), names(lost)], [[false, [], []], ['Anna Test', 'Bert Test', 'Cora Test']], 'verlorene Antwort: nichts übrig, niemand doppelt')
+// A draft can have passengers with only one name.
+const lostDraft = merge(form({ passengers: [added(23, 'Cora')] }), form({ passengers: [{ ...stored(40, 'Cora'), pickupAddress: 'Neuweg 1', time: '09:30', phone: '' }] }), form({ passengers: [] }))
+assertEqual([outcome(lostDraft), names(lostDraft)], [[false, [], []], ['Cora']], 'verlorene Antwort: nur ein Name')
+// Older rides have the only name twice.
+const doubled = form({ passengers: [stored(21, 'Cora Cora')] })
+const onceOnly = merge(form({ passengers: change(21, { name: 'Cora' }, doubled) }), form({ passengers: change(21, { phone: '456' }, doubled) }), doubled)
+assertEqual([outcome(onceOnly), names(onceOnly), onceOnly.form.passengers[0].phone], [[true, [], []], ['Cora'], '456'], 'doppelten Namen berichtigt')
+const single = form({ passengers: [stored(21, 'Max')] })
+const surname = merge(form({ passengers: change(21, { name: 'Max Muster' }, single) }), form({ passengers: change(21, { phone: '456' }, single) }), single)
+assertEqual([outcome(surname), names(surname), surname.form.passengers[0].phone], [[true, [], []], ['Max Muster'], '456'], 'Nachname ergänzt')
+assertEqual(merge(form({ passengers: change(21, { name: 'Erika Max' }, single) }), form({ passengers: change(21, { phone: '456' }, single) }), single).form.passengers[0].phone, '456', 'Vorname ergänzt')
+const other = merge(form({ passengers: change(21, { name: 'Moritz' }, single) }), form({ passengers: change(21, { phone: '456' }, single) }), single)
+assertEqual([outcome(other), names(other), other.form.passengers[0].phone], [[true, ['Fahrgast Max: inzwischen geändert'], []], ['Moritz'], '+49 000 21'], 'jemand anderes mit nur einem Namen bekommt keine fremde Telefonnummer')
 
 // F07: the order of the passengers. Whoever moves somebody puts all of them in order.
 const [first, second] = base.passengers
@@ -255,6 +268,39 @@ assertEqual([offHere.form.passengers[0].hasReturnTrip, offHere.changedByBoth], [
 const tried = merge(form({ passengers: change(21, { ...back, hasReturnTrip: false }) }), form({ passengers: change(21, { ...back, returnPickupAddress: 'Klinik' }) }))
 assertEqual([returnOf(tried), outcome(tried)], [[true, 'Klinik', '12:00'], [false, [], []]], 'Rückfahrt nur ausprobiert')
 
+// An address of the way back that only goes along with the way there is not changed here. It goes along with what comes out.
+const along = { hasReturnTrip: true, returnPickupAddress: 'Rathaus', returnDestinationAddress: 'Testweg 21', returnTime: '12:00', returnEndTime: '' }
+const withAlong = form({ passengers: change(21, along) })
+const move = (from: RideFormState, address: string, key: 'pickupAddress' | 'destinationAddress' = 'pickupAddress') =>
+  form({ passengers: from.passengers.map(item => item.id === 21 ? changePassengerAddress(item, key, address) : item) })
+const ways = (own: RideFormState, current: RideFormState, from = withAlong) => {
+  const { form: { passengers: [item] }, changedByBoth } = merge(own, current, from)
+  return [item.pickupAddress, item.destinationAddress, item.hasReturnTrip ? `${item.returnPickupAddress} bis ${item.returnDestinationAddress}` : 'ohne', changedByBoth]
+}
+const atNeuweg = move(withAlong, 'Neuweg 9')
+assertEqual(ways(atNeuweg, withAlong), ['Neuweg 9', 'Rathaus', 'Rathaus bis Neuweg 9', []], 'Rückfahrt zieht mit')
+assertEqual(ways(atNeuweg, form({ passengers: change(21, { hasReturnTrip: false }, withAlong) })), ['Neuweg 9', 'Rathaus', 'ohne', []], 'von anderen entfernte Rückfahrt bleibt entfernt')
+assertEqual(ways(atNeuweg, form({ passengers: change(21, { returnDestinationAddress: 'Apotheke' }, withAlong) })), ['Neuweg 9', 'Rathaus', 'Rathaus bis Apotheke', []], 'von anderen gewähltes Ziel der Rückfahrt bleibt')
+assertEqual(ways(atNeuweg, move(withAlong, 'Klinik', 'destinationAddress')), ['Neuweg 9', 'Klinik', 'Klinik bis Neuweg 9', []], 'Rückfahrt zieht mit beiden mit')
+assertEqual(ways(atNeuweg, move(withAlong, 'Bahnhof')), ['Neuweg 9', 'Rathaus', 'Rathaus bis Neuweg 9', ['Abholort (Anna Test): Bahnhof']], 'beide ändern den Abholort')
+assertEqual(ways(form({ passengers: change(21, { returnDestinationAddress: 'Apotheke' }, withAlong) }), move(withAlong, 'Bahnhof')), ['Bahnhof', 'Rathaus', 'Rathaus bis Apotheke', []], 'hier gewähltes Ziel der Rückfahrt bleibt')
+// The other person has moved the pickup to where the way back leads anyway.
+const toHome = form({ passengers: change(21, { ...along, returnDestinationAddress: 'Zuhause' }) })
+assertEqual(ways(move(toHome, 'Bahnhof'), form({ passengers: change(21, { pickupAddress: 'Zuhause' }, toHome) }), toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Zuhause', ['Abholort (Anna Test): Zuhause']], 'eigenes Ziel der Rückfahrt bleibt, auch wenn es kurz der Abholort war')
+// Put back to the pickup by one person while another one moves the pickup: it stays where it was put.
+const backHome = form({ passengers: change(21, { returnDestinationAddress: 'Testweg 21' }, toHome) })
+assertEqual(ways(backHome, move(toHome, 'Bahnhof'), toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Testweg 21', []], 'hier zurückgestelltes Ziel der Rückfahrt')
+assertEqual(ways(move(toHome, 'Bahnhof'), backHome, toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Testweg 21', []], 'von anderen zurückgestelltes Ziel der Rückfahrt')
+// Changed twice by others before it is saved here: what was only taken over the first time is not a change of one's own.
+const fromPharmacy = form({ passengers: change(21, { ...along, returnPickupAddress: 'Apotheke' }) })
+const firstTime = merge({ ...fromPharmacy, remarks: 'Neu' }, move(fromPharmacy, 'Apotheke', 'destinationAddress'), fromPharmacy)
+const reopened = form({ passengers: change(21, { destinationAddress: 'Apotheke' }, fromPharmacy) })
+assertEqual(ways(firstTime.form, move(reopened, 'Klinik', 'destinationAddress'), firstTime.base), ['Testweg 21', 'Klinik', 'Klinik bis Testweg 21', []], 'zweimal von anderen geändert')
+assertEqual(outcome(merge({ ...firstTime.form, remarks: reopened.remarks }, reopened, firstTime.base)), [false, [], []], 'zweimal geladen, nichts Eigenes')
+const withSpace = form({ passengers: change(21, { returnDestinationAddress: 'Testweg 21 ' }, withAlong) })
+assertEqual([ways(withSpace, move(withAlong, 'Bahnhof')), merge(withSpace, withAlong, withAlong).hasOwnChanges], [['Bahnhof', 'Rathaus', 'Rathaus bis Bahnhof', []], false], 'ein Leerzeichen am Ende ist keine eigene Adresse')
+assertEqual(ways(withAlong, move(base, 'Bahnhof'), base), ['Bahnhof', 'Rathaus', 'Rathaus bis Bahnhof', []], 'neue Rückfahrt zum neuen Abholort')
+
 // The form of a ride without passengers shows an empty row, which is nobody.
 const empty = form({ passengers: [createEmptyPassenger(1)] })
 assertEqual(names(merge(empty, base, empty)), ['Anna Test', 'Bert Test'], 'leere Zeile verschwindet neben Fahrgästen')
@@ -268,6 +314,20 @@ const withNew = { ...theme, passengers: [...theme.passengers, added(22, 'Dora Ne
 const destinations = ({ form: { themeDestination, passengers } }: ReturnType<typeof merge>) => [themeDestination, ...passengers.map(item => item.destinationAddress)]
 const withOther = { ...theme, passengers: [...theme.passengers, stored(22, 'Emil Anders', { destinationAddress: 'Marktplatz' })] }
 assertEqual(destinations(merge(toCastle(theme), withOther, theme, 'theme')), ['Schloss', 'Schloss', 'Schloss'], 'eigenes Themenziel gilt für alle')
+// So does the place where the way back starts, unless it was chosen here.
+const fromMarket = { hasReturnTrip: true, returnPickupAddress: 'Marktplatz', returnDestinationAddress: 'Testweg 21' }
+const themeBack = { ...theme, passengers: change(21, fromMarket, theme) }
+const alsoBack = { ...themeBack, passengers: [...themeBack.passengers, stored(22, 'Emil Anders', { ...fromMarket, destinationAddress: 'Marktplatz' })] }
+const starts = (own: RideFormState) => merge(own, alsoBack, themeBack, 'theme').form.passengers.map(item => item.returnPickupAddress)
+assertEqual(starts({ ...toCastle(themeBack), passengers: change(21, { returnPickupAddress: 'Schloss' }, toCastle(themeBack)) }), ['Schloss', 'Schloss'], 'Rückfahrten ab dem eigenen Themenziel')
+assertEqual(starts(toCastle(themeBack)), ['Marktplatz', 'Schloss'], 'hier gewählter Abholort der Rückfahrt bleibt')
+const drivenToCastle = { ...themeBack, themeDestination: 'Schloss', passengers: applyThemeDestinationToPassengers(themeBack.passengers, 'Schloss') }
+const startsNow = (passengers: PassengerForm[]) => merge(drivenToCastle, { ...themeBack, passengers }, themeBack, 'theme')
+assertEqual(startsNow([]).removedPassengers, [], 'mitgezogene Rückfahrt: der entfernte Fahrgast war hier nicht geändert')
+assertEqual(startsNow(change(21, { returnPickupAddress: 'Bahnhof' }, themeBack)).form.passengers[0].returnPickupAddress, 'Bahnhof', 'von anderen gewählter Abholort der Rückfahrt bleibt beim neuen Themenziel')
+assertEqual(startsNow([stored(21, 'Emil Anders', { ...fromMarket, destinationAddress: 'Marktplatz' })]).form.passengers[0].returnPickupAddress, 'Schloss', 'auch wer den Platz bekommen hat, fährt ab dem neuen Themenziel zurück')
+const newWithBack = { ...theme, passengers: [...theme.passengers, added(22, 'Dora Neu', { ...fromMarket, destinationAddress: 'Marktplatz' })] }
+assertEqual(merge(newWithBack, toCastle(theme), theme, 'theme').form.passengers[1].returnPickupAddress, 'Schloss', 'eigener neuer Fahrgast fährt ab dem neuen Themenziel zurück')
 const newDestination = merge(withNew, toCastle(theme), theme, 'theme')
 assertEqual([destinations(newDestination), newDestination.changedByBoth], [['Schloss', 'Schloss', 'Schloss'], []], 'neues Themenziel gilt auch für eigene neue Fahrgäste')
 assertEqual(merge(toCastle(theme), { ...theme, passengers: [] }, theme, 'theme').removedPassengers, [], 'ein anderes Themenziel ändert den Fahrgast nicht')

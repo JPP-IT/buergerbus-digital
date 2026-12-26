@@ -55,6 +55,8 @@ const vehicles = [{ id: 3, kapazitaet: 8 }, { id: 4, kapazitaet: 2 }] as Fahrzeu
 const guests = [{
   id: 5, vorname: 'Eva Marie', nachname: 'Stamm', adresse: 'Stammweg 5', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt',
 }] as Fahrgast[]
+// Older entries can have the only name twice.
+guests.push({ ...guests[0], id: 6, vorname: 'Cora', nachname: 'Cora' })
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
 // Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
 const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
@@ -305,6 +307,17 @@ await check('Hinweise und Handynummer nur für diese Fahrt', nightRide, [
   (dialog) => dialog.updatePassengerField(23, 'handynummer', ''),
 ], { teilnehmer: { 23: { hinweise: 'nur heute: Rollator und Stock', handynummer: null } } })
 await check('als Stammgast speichern', nightRide, [(dialog) => dialog.updatePassengerSaveAsGuest(23, true)], { teilnehmer: { 23: { alsStammgastSpeichern: true, adresse: 'Testweg 23' } } })
+// Nothing is made up for a missing name. A draft may go without it, but nobody becomes a regular passenger then.
+await check('Entwurf mit nur einem Namen', draft, [change(1, 'name', 'Max')], { added: { vorname: 'Max', nachname: '' } }, 'saved')
+const cora = ride({ teilnehmer: [passenger(24, 'Cora', 'Cora', `${day}09:00:00`)] })
+await check('doppelter Name bleibt', cora, [change(24, 'phone', '+49 000 999')], { teilnehmer: { 24: { telefonnummer: '+49 000 999' } } })
+await check('doppelter Name als Stammgast', cora, [(dialog) => dialog.updatePassengerSaveAsGuest(24, true)], { teilnehmer: { 24: { alsStammgastSpeichern: true, adresse: 'Testweg 24' } } })
+await check('Stammgast mit doppeltem Namen', nightRide, [(dialog) => dialog.autofillPassengerFromKnownGuest(22, 6)],
+  { teilnehmer: { 22: { fahrgastId: 6, vorname: 'Cora', nachname: 'Cora', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' } } })
+for (const [name, status] of [['Max', undefined], ['Max', 'saved'], [' ', 'saved']] as const) {
+  const nameless = await save(cora, [change(24, 'name', name), (dialog) => dialog.updatePassengerSaveAsGuest(24, true)], status)
+  assertEqual([nameless.sent, nameless.message, nameless.isOpen], [null, 'Wer als Stammgast gespeichert wird, braucht Vorname und Nachname. Bitte ergänze den Namen.', true], `Stammgast ohne ganzen Namen: ${name}, ${status}`)
+}
 await check('erster Fahrgast entfernt', nightRide, [remove(21)], { teilnehmer: { 21: null } })
 await check('einer entfernt, einer dazu', nightRide, [remove(22), ...add({ name: 'Dora Neu', pickupAddress: 'Neuweg 1', destinationAddress: 'Rathaus', time: '23:50' })],
   { teilnehmer: { 22: null }, added: { vorname: 'Dora', nachname: 'Neu', abholadresse: 'Neuweg 1', zieladresse: 'Rathaus', startzeit: `${day}23:50:00` } })
@@ -313,6 +326,37 @@ await check('neuer Fahrgast einer Themenfahrt', themeRide, add({ name: 'Dora Neu
 await check('Termin', doctorRide, [change(81, 'appointmentTime', '10:00')], { teilnehmer: { 81: { terminzeit: `${day}10:00:00` } } })
 await check('Rückfahrt später', doctorRide, [change(81, 'returnTime', '11:00')],
   { teilnehmer: { 81: { rueckfahrt: { abholadresse: 'Praxis', zieladresse: 'Testweg 81', startzeit: `${day}11:00:00`, endzeit: `${day}10:50:00` } } } })
+// F08: the way back goes along with the way there, but an address of its own is never replaced.
+const typing = (id: number, field: Parameters<typeof change>[1], ...values: string[]) => values.map((value) => change(id, field, value))
+const setWayBack = (id: number, hasReturnTrip: boolean): Step => (dialog) => dialog.updatePassengerField(id, 'hasReturnTrip', hasReturnTrip)
+const chooseGuest = (id: number): Step => (dialog) => dialog.autofillPassengerFromKnownGuest(id, 5)
+const wayBack = (abholadresse: string, zieladresse: string) => ({ abholadresse, zieladresse, startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00` })
+const guestFive = { fahrgastId: 5, vorname: 'Eva', nachname: 'Marie Stamm', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' }
+await check('Rückfahrt zum anderen Stammgast', doctorRide, [chooseGuest(81)], { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Stammweg 5') } } })
+await check('eigenes Ziel der Rückfahrt bei einem anderen Stammgast', doctorRide, [change(81, 'returnDestinationAddress', 'Apotheke'), chooseGuest(81)],
+  { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Apotheke') } } })
+await check('Rückfahrt nach dem Wechsel neu angekreuzt', doctorRide, [setWayBack(81, false), chooseGuest(81), setWayBack(81, true)], { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Stammweg 5') } } })
+await check('eigenes Ziel der Rückfahrt nach dem Abwählen', doctorRide, [change(81, 'returnDestinationAddress', 'Apotheke'), setWayBack(81, false), setWayBack(81, true)],
+  { teilnehmer: { 81: { rueckfahrt: wayBack('Praxis', 'Apotheke') } } })
+await check('Rückfahrt mit neuen Adressen der Hinfahrt', doctorRide, [...typing(81, 'pickupAddress', 'Testweg 8', 'Testweg 82'), ...typing(81, 'destinationAddress', '', 'Klinik')],
+  { fahrt: { zielort: 'Klinik' }, teilnehmer: { 81: { abholadresse: 'Testweg 82', zieladresse: 'Klinik', rueckfahrt: wayBack('Klinik', 'Testweg 82') } } })
+// While somebody types, the address of the way there is the same as the own one of the way back for a moment.
+await check('eigenes Ziel der Rückfahrt beim Tippen', doctorRide, [change(81, 'returnDestinationAddress', 'Testweg 8'), ...typing(81, 'pickupAddress', 'Testweg 8', 'Testweg 89')],
+  { teilnehmer: { 81: { abholadresse: 'Testweg 89', rueckfahrt: wayBack('Praxis', 'Testweg 8') } } })
+await check('Ziel der Rückfahrt von Hand wieder gleich', doctorRide,
+  [change(81, 'returnDestinationAddress', 'Apotheke'), change(81, 'pickupAddress', 'Testweg 8'), change(81, 'returnDestinationAddress', 'Testweg 8'), change(81, 'pickupAddress', 'Testweg 89')],
+  { teilnehmer: { 81: { abholadresse: 'Testweg 89', rueckfahrt: wayBack('Praxis', 'Testweg 89') } } })
+await check('ohne Rückfahrt', nightRide, [change(21, 'pickupAddress', 'Neuweg 1'), setWayBack(21, true), setWayBack(21, false)], { teilnehmer: { 21: { abholadresse: 'Neuweg 1' } } })
+const newWayBack = await save(null, [setWayBack(1, true), ...typing(1, 'pickupAddress', 'T', 'Testweg 1'), change(1, 'destinationAddress', 'Praxis'), change(1, 'time', '09:00')])
+assertEqual(newWayBack.sent?.teilnehmer[0].rueckfahrt, { abholadresse: 'Praxis', zieladresse: 'Testweg 1', startzeit: null, endzeit: null }, 'Rückfahrt vor den Adressen angekreuzt')
+const themeWithReturn = (from: string) => ride({
+  titel: 'Markt', fahrttyp: 'theme', zielort: 'Marktplatz',
+  teilnehmer: [passenger(31, 'Anna', 'Test', `${day}09:00:00`, { zieladresse: 'Marktplatz' }, { id: 311, abholadresse: from, zieladresse: 'Testweg 31', startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00`, art: 'Rueckfahrt' })],
+})
+const castle = ['Markt', 'S', 'Schloss'].map((value): Step => (dialog) => dialog.updateRideField('themeDestination', value))
+for (const [from, to] of [['Marktplatz', 'Schloss'], ['Markt', 'Markt'], ['Apotheke', 'Apotheke']]) {
+  await check(`Rückfahrt einer Themenfahrt ab ${from}`, themeWithReturn(from), castle, { fahrt: { zielort: 'Schloss' }, teilnehmer: { 31: { zieladresse: 'Schloss', rueckfahrt: wayBack(to, 'Testweg 31') } } })
+}
 // F03: any address can be typed, also one that is close to a saved target address.
 for (const typed of ['Eigener Weg 7, 00000 Testort', 'Rathaus (Hintereingang)', 'rathaus neubau']) {
   await check(`freie Zieladresse: ${typed}`, nightRide, [change(22, 'destinationAddress', typed)], { teilnehmer: { 22: { zieladresse: typed } } })
@@ -384,8 +428,20 @@ for (const clear of [(dialog: Dialog) => dialog.setRentalDateFrom(''), (dialog: 
   const incompleteRental = await save(rental, [clear])
   assertEqual([incompleteRental.sent, incompleteRental.message, incompleteRental.isOpen], [null, 'Bitte ein gültiges Datum von und bis auswählen.', true], 'Vermietung ohne Datum')
 }
+// The days are not swapped: which of the two is wrong, only the planner knows.
+for (const [from, steps] of [
+  [null, [(dialog) => dialog.openRideDialog('2027-01-10', 3), (dialog) => dialog.setRideType('rental'), (dialog) => dialog.setRentalDateTo('2027-01-08')]],
+  [rental, [(dialog) => dialog.setRentalDateTo('2026-12-15')]],
+] as Array<[BackendFahrtDto | null, Step[]]>) {
+  const endsTooEarly = await save(from, steps)
+  assertEqual([endsTooEarly.sent, endsTooEarly.message, endsTooEarly.isOpen], [null, '„Datum bis“ darf nicht vor „Datum von“ liegen.', true], `${from ? 'geänderte' : 'neue'} Vermietung mit Ende vor dem Beginn`)
+}
 await check('Bemerkung', nightRide, [(dialog) => dialog.updateRideField('remarks', 'Neu')], { fahrt: { bemerkung: 'Neu' } })
 await check('zu kleines Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(4)], { fahrt: { fahrzeugId: 4 } })
+// "Fahrzeug auswählen" is a choice as well: a draft may go without a vehicle.
+await check('Fahrzeug abgewählt', nightRide, [(dialog) => dialog.autofillFahrzeug(0)], { fahrt: { fahrzeugId: null, status: 'Gespeichert' } }, 'saved')
+await check('Fahrzeug einer Vermietung abgewählt', rental, [(dialog) => dialog.autofillFahrzeug(0)], { fahrt: { fahrzeugId: null, status: 'Gespeichert' } }, 'saved')
+await check('unbekanntes Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(99)])
 await check('Fahrer entfernt', nightRide, [(dialog) => dialog.updateRideField('driverName', '')], { fahrt: { fahrerId: null, status: 'Offen' } })
 await check('anderer Fahrer', nightRide, [(dialog) => dialog.autofillFahrer(11)], { fahrt: { fahrerId: 11 } })
 await check('Ziel einer Themenfahrt', themeRide, [(dialog) => dialog.updateRideField('themeDestination', 'Schloss')], { fahrt: { zielort: 'Schloss' }, teilnehmer: { 31: { zieladresse: 'Schloss' } } })

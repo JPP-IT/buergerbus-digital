@@ -211,7 +211,7 @@ type DayDialogProps = {
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
   // An action was refused after the day had been closed, so it can no longer say so itself.
-  onRefusedAfterClosing: (message: string) => void;
+  onRefusedAfterClosing: (message: string, rideId: number) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   canManagePassengerChecks: (ride: CalendarRide) => boolean;
   togglePassengerCompleted: (
@@ -353,7 +353,10 @@ export function DayDialog({
       const isOverlap = error instanceof RideOverlapError;
       if (!isOpen.current) {
         const message = normalizeErrorMessage(error);
-        onRefusedAfterClosing(isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`);
+        onRefusedAfterClosing(
+          isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`,
+          ride.id,
+        );
         return;
       }
 
@@ -467,9 +470,9 @@ export function DayDialog({
         aria-labelledby={headingId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        // The rides give way to the question about an overlap. With large letters that is not enough: then the
-        // whole day scrolls, header and all, because otherwise the buttons of the question are out of reach.
-        className={`relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)] ${overlapQuestion ? "overflow-y-auto overflow-x-hidden" : "overflow-hidden"}`}
+        // With large letters or on a small screen the header leaves too little room for the rides: then the whole
+        // day scrolls, header and all. Otherwise only the rides do.
+        className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-y-auto overflow-x-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
         {/* A phone held sideways leaves under 400 px: a smaller header leaves room for the rides. */}
@@ -588,9 +591,9 @@ export function DayDialog({
         ) : null}
 
         <div
-          className={`relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8 ${overlapQuestion
-            ? "sm:flex-[0_9999_460px]"
-            : "py-4 sm:flex-[0_1_460px] sm:py-5 [@media(max-height:480px)]:py-3"}`}
+          className={`relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8 ${overlapQuestion
+            ? "min-h-0 sm:flex-[0_9999_460px]"
+            : "min-h-40 py-4 sm:flex-[0_1_460px] sm:py-5 [@media(max-height:480px)]:py-3"}`}
         >
           <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3" />
           {selectedDayRides.length === 0 ? (
@@ -1074,7 +1077,8 @@ export function DayDialog({
         </div>
 
         {ridePendingDelete ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/45 p-2 backdrop-blur-[2px] sm:p-4">
+          // Fixed, because the day may be scrolled.
+          <div className="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/45 p-2 backdrop-blur-[2px] sm:p-4">
             <section className="max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+12px)] shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:pb-5">
               <h3 className="text-xl font-semibold text-slate-800">
                 Fahrt wirklich löschen?

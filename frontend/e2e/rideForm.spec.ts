@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { MIN_TARGET_PX } from './layout'
-import { mockApi, today, type MockApi } from './mockApi'
+import { mockApi, ride, today, type MockApi } from './mockApi'
 
 // Choosing a driver and a regular guest in the form of a ride (F09).
 
@@ -63,6 +63,68 @@ test('a regular guest is chosen with the keyboard, and Enter alone keeps what wa
   await page.keyboard.press('Enter')
   await expect(name).toHaveValue('Annette Stammgast')
   await expect(name).toBeFocused()
+})
+
+test('a chosen vehicle can be taken out again', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page)
+  const vehicle = form.getByLabel('Fahrzeug', { exact: true })
+  for (const type of ['Standardfahrt', 'Vermietung']) {
+    await form.getByRole('button', { name: type }).click()
+    // The only one is chosen from the start.
+    await expect(vehicle).toHaveValue('1')
+    await vehicle.selectOption({ label: 'Fahrzeug auswählen' })
+    await expect(vehicle).toHaveValue('')
+  }
+})
+
+test('the way back leads to the guest who is in the row, unless it was changed by hand', { tag: '@F08' }, async ({ page }) => {
+  const form = await openForm(page)
+  const choose = async (vorname: string) => {
+    await form.getByPlaceholder(/^Name des Fahrgasts/).fill(vorname)
+    await form.getByRole('listbox', { name: 'Stammgäste' }).getByRole('option', { name: new RegExp(`^${vorname} Stammgast`) }).click()
+  }
+  const wayBackTo = form.getByLabel('Ziel Rückfahrt')
+  await choose('Anna')
+  await form.getByRole('checkbox', { name: 'Rückfahrt in dieser Fahrt' }).check()
+  await expect(wayBackTo).toHaveValue('Musterweg 1, Musterstadt')
+  await choose('Annette')
+  await expect(wayBackTo).toHaveValue('Musterweg 2, Musterstadt')
+
+  const pickup = form.getByPlaceholder('Abholadresse')
+  await pickup.fill('Musterweg 3, Musterstadt')
+  await expect(wayBackTo).toHaveValue('Musterweg 3, Musterstadt')
+  await wayBackTo.fill('Musterweg')
+  await pickup.fill('')
+  await pickup.pressSequentially('Musterweg 4')
+  await expect(wayBackTo).toHaveValue('Musterweg')
+})
+
+test('a name of one word is not doubled, and only a draft may keep it', { tag: '@F07' }, async ({ page }) => {
+  const form = await openForm(page)
+  const sent: Array<{ vorname: string; nachname: string }> = []
+  await page.route(url => url.pathname === '/api/v1/rides', async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const { fahrt, teilnehmer } = route.request().postDataJSON() as { fahrt: { status: string }; teilnehmer: typeof sent }
+    sent.push(...teilnehmer.map(({ vorname, nachname }) => ({ vorname, nachname })))
+    return fahrt.status === 'Gespeichert' ? route.fulfill({ status: 201, json: ride(90, today(), '09:00', { status: 'Gespeichert' }) }) : route.fulfill({ status: 400, json: 'Teilnehmer benötigen Vorname und Nachname.' })
+  })
+  const name = form.getByPlaceholder(/^Name des Fahrgasts/)
+  await name.fill('Max')
+  await form.getByLabel('Abfahrt: Stunde', { exact: true }).selectOption('09')
+  await form.getByLabel('Abfahrt: Minute', { exact: true }).selectOption('00')
+  await form.getByRole('button', { name: 'Fahrt erstellen' }).click()
+  await expect(form.getByText('Teilnehmer benötigen Vorname und Nachname.')).toBeVisible()
+  await expect(name).toHaveValue('Max')
+
+  // A regular passenger needs both names in a draft as well.
+  const asRegular = form.getByRole('checkbox', { name: 'Als Stammgast speichern' })
+  await asRegular.check()
+  await form.getByRole('button', { name: 'Entwurf speichern' }).click()
+  await expect(form.getByText('Wer als Stammgast gespeichert wird, braucht Vorname und Nachname.')).toBeVisible()
+  await asRegular.uncheck()
+  await form.getByRole('button', { name: 'Entwurf speichern' }).click()
+  await expect(form).toHaveCount(0)
+  expect(sent).toEqual([{ vorname: 'Max', nachname: '' }, { vorname: 'Max', nachname: '' }])
 })
 
 test('a driver is chosen with the arrow keys, Escape only closes the list', { tag: ['@F09', '@F20'] }, async ({ page }) => {

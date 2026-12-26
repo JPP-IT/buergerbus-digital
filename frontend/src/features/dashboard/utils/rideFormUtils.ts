@@ -52,13 +52,43 @@ export function hasPassengerDraftContent(passenger: PassengerForm, type?: RideTy
   )
 }
 
+// Which address of the way back is the one of the way there.
+export const returnAddressOf = { pickupAddress: 'returnDestinationAddress', destinationAddress: 'returnPickupAddress' } as const
+type WayThereAddress = keyof typeof returnAddressOf
+
+export const hasOwnReturnAddress = (passenger: PassengerForm, field: WayThereAddress) =>
+  Boolean(passenger.ownReturnAddresses?.[returnAddressOf[field]]) || (passenger[returnAddressOf[field]] ?? '').trim() !== passenger[field].trim()
+
+/**
+ * Changes an address of the way there. The way back goes along with it, but never an address of its own. That one is
+ * remembered, because it can be the same as the other one for a moment while somebody types.
+ */
+export function changePassengerAddress(passenger: PassengerForm, field: WayThereAddress, address: string): PassengerForm {
+  const changed = { ...passenger, [field]: address }
+  if (!passenger.hasReturnTrip) return changed
+
+  const returnAddress = returnAddressOf[field]
+  return hasOwnReturnAddress(passenger, field)
+    ? { ...changed, ownReturnAddresses: { ...passenger.ownReturnAddresses, [returnAddress]: true } }
+    : { ...changed, [returnAddress]: address }
+}
+
 /** Turns the way back on or off. It starts where the way there ended and leads back to the pickup. */
 export function setPassengerReturnTrip(passenger: PassengerForm, hasReturnTrip: boolean): PassengerForm {
-  if (!hasReturnTrip) return { ...passenger, hasReturnTrip: false }
+  if (!hasReturnTrip) {
+    return {
+      ...passenger,
+      hasReturnTrip: false,
+      // Turned on again, it takes the way there as it is by then.
+      returnPickupAddress: hasOwnReturnAddress(passenger, 'destinationAddress') ? passenger.returnPickupAddress : '',
+      returnDestinationAddress: hasOwnReturnAddress(passenger, 'pickupAddress') ? passenger.returnDestinationAddress : '',
+    }
+  }
 
   return {
     ...passenger,
     hasReturnTrip: true,
+    ownReturnAddresses: undefined,
     returnPickupAddress: passenger.returnPickupAddress?.trim() ? passenger.returnPickupAddress : passenger.destinationAddress,
     returnDestinationAddress: passenger.returnDestinationAddress?.trim() ? passenger.returnDestinationAddress : passenger.pickupAddress,
   }
@@ -174,10 +204,7 @@ export function getPeriodOfForm(ride: RideFormState, defaultDurationMinutes: num
 }
 
 export function applyThemeDestinationToPassengers(passengers: PassengerForm[], destination: string) {
-  return passengers.map((passenger) => ({
-    ...passenger,
-    destinationAddress: destination,
-  }))
+  return passengers.map((passenger) => changePassengerAddress(passenger, 'destinationAddress', destination))
 }
 
 function createRideFormState(): RideFormState {

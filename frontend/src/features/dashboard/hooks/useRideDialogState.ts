@@ -11,6 +11,7 @@ import { snapTimeToFiveMinuteStep } from "../utils/timeUtils";
 import { normalizePassengerText } from "../utils/rideDisplayUtils";
 import {
   applyThemeDestinationToPassengers,
+  changePassengerAddress,
   chooseFollowingDay,
   createEmptyPassenger,
   createInitialRideForms,
@@ -163,6 +164,8 @@ export function useRideDialogState({
   const [isRideDialogOpen, setIsRideDialogOpen] = useState(false);
   const [rideInEditId, setRideInEditId] = useState<number | null>(null);
   const [rideInEdit, setRideInEdit] = useState<CalendarRide | null>(null);
+  // How the form of that ride opened, or what the own changes were applied to since then.
+  const [savedRideForm, setSavedRideForm] = useState<RideFormState | null>(null);
   const formOpenings = useRef(0);
   const [defaultRideDurationMinutes, setDefaultRideDurationMinutes] = useState(60);
   const rentalPeriod = useRef({ from: "", to: "" });
@@ -342,7 +345,9 @@ export function useRideDialogState({
       }
 
       resetRentalForm(toDateInputValue(ride.date));
-      setRideFormsByType({ ...createInitialRideForms(), [ride.type]: toRideForm(ride) });
+      const savedForm = toRideForm(ride);
+      setSavedRideForm(savedForm);
+      setRideFormsByType({ ...createInitialRideForms(), [ride.type]: savedForm });
     },
     [clearRideMessages, fillRentalForm, resetRentalForm, resetRideForms],
   );
@@ -359,9 +364,10 @@ export function useRideDialogState({
       return { ...result, formKey: rentalKey(form) };
     }
 
-    const { form, ...result } = mergeRideForms(
-      toRideForm(rideInEdit), rideFormsByType[rideType], toRideForm(current), rideType, visibleFahrzeuge,
+    const { form, base, ...result } = mergeRideForms(
+      savedRideForm ?? toRideForm(rideInEdit), rideFormsByType[rideType], toRideForm(current), rideType, visibleFahrzeuge,
     );
+    setSavedRideForm(base);
     setRideFormsByType((forms) => ({ ...forms, [rideType]: form }));
     return { ...result, formKey: form };
   };
@@ -517,9 +523,17 @@ export function useRideDialogState({
             return setPassengerReturnTrip(passenger, Boolean(value));
           }
 
+          if (field === "pickupAddress" || field === "destinationAddress") {
+            return changePassengerAddress(passenger, field, String(value));
+          }
+
           return {
             ...(field === "name" && typeof value === "string" ? renamePassenger(passenger, value) : passenger),
             [field]: passengerValue,
+            // Entered by hand, so it is compared with the way there again.
+            ...(field === "returnPickupAddress" || field === "returnDestinationAddress"
+              ? { ownReturnAddresses: { ...passenger.ownReturnAddresses, [field]: false } }
+              : {}),
           };
         });
 
@@ -616,7 +630,7 @@ export function useRideDialogState({
             }
 
             return {
-              ...passenger,
+              ...changePassengerAddress(passenger, "pickupAddress", normalizePassengerText(selectedGuest.adresse)),
               sourceGuestId: selectedGuestId,
               saveAsGuest: false,
               name: `${normalizePassengerText(selectedGuest.vorname)} ${normalizePassengerText(selectedGuest.nachname)}`.trim(),
@@ -624,7 +638,6 @@ export function useRideDialogState({
               festnetznummer: normalizePassengerText(selectedGuest.festnetznummer),
               handynummer: normalizePassengerText(selectedGuest.handynummer),
               hinweise: normalizePassengerText(selectedGuest.hinweise),
-              pickupAddress: normalizePassengerText(selectedGuest.adresse),
             };
           }),
         },
@@ -689,16 +702,15 @@ export function useRideDialogState({
 
   const autofillFahrzeug = useCallback(
     (selectedFahrzeugId: number) => {
-      const selectedFahrzeug = visibleFahrzeuge.find(
-        (vehicle) => vehicle.id === selectedFahrzeugId,
-      );
+      // The first entry of the list, "Fahrzeug auswählen", has no id.
+      const fahrzeugId = selectedFahrzeugId || null;
 
-      if (!selectedFahrzeug) {
+      if (fahrzeugId !== null && !visibleFahrzeuge.some((vehicle) => vehicle.id === fahrzeugId)) {
         return;
       }
 
       if (rideType === "rental") {
-        setRentalVehicleId(selectedFahrzeugId);
+        setRentalVehicleId(fahrzeugId);
         return;
       }
 
@@ -709,7 +721,7 @@ export function useRideDialogState({
         ...currentState,
         [rideFormKey]: {
           ...currentState[rideFormKey],
-          fahrzeugId: selectedFahrzeug.id,
+          fahrzeugId,
         },
       }));
     },
