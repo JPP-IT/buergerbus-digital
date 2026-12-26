@@ -411,7 +411,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
-    if (key === 'GET /api/v1/initiatives/1/settings' && role !== 'gast') return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
+    if (/^GET \/api\/v1\/initiatives\/\d+\/settings$/.test(key) && role !== 'gast') return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
     if (key === 'PUT /api/v1/initiatives/1/settings' && (role === 'disponent' || role === 'admin')) {
       state.driversMayTakeRides = (request.postDataJSON() as { fahrerDuerfenUebernehmen: boolean }).fahrerDuerfenUebernehmen
       return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
