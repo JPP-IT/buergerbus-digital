@@ -1,7 +1,7 @@
 import type { CalendarRide, PassengerForm } from '../../../types/DashboardRide'
 import type { RentalFormState, RideFormState, RideFormType } from '../types/rideFormTypes'
 import { renamePassenger } from './rideEditing.ts'
-import { chooseFollowingDay, createEmptyPassenger, createInitialRideForms, getDepartureTime, getPassengerTimestamps, isRideEndOnFollowingDay } from './rideFormUtils.ts'
+import { applyThemeDestinationToPassengers, changePassengerAddress, chooseFollowingDay, createEmptyPassenger, createInitialRideForms, getDepartureTime, getPassengerTimestamps, isRideEndOnFollowingDay } from './rideFormUtils.ts'
 import { mergeRentalForms, mergeRideForms } from './rideMerge.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
@@ -268,6 +268,29 @@ assertEqual([offHere.form.passengers[0].hasReturnTrip, offHere.changedByBoth], [
 const tried = merge(form({ passengers: change(21, { ...back, hasReturnTrip: false }) }), form({ passengers: change(21, { ...back, returnPickupAddress: 'Klinik' }) }))
 assertEqual([returnOf(tried), outcome(tried)], [[true, 'Klinik', '12:00'], [false, [], []]], 'Rückfahrt nur ausprobiert')
 
+// An address of the way back that only goes along with the way there is not changed here. It goes along with what comes out.
+const along = { hasReturnTrip: true, returnPickupAddress: 'Rathaus', returnDestinationAddress: 'Testweg 21', returnTime: '12:00', returnEndTime: '' }
+const withAlong = form({ passengers: change(21, along) })
+const move = (from: RideFormState, address: string, key: 'pickupAddress' | 'destinationAddress' = 'pickupAddress') =>
+  form({ passengers: from.passengers.map(item => item.id === 21 ? changePassengerAddress(item, key, address) : item) })
+const ways = (own: RideFormState, current: RideFormState, from = withAlong) => {
+  const { form: { passengers: [item] }, changedByBoth } = merge(own, current, from)
+  return [item.pickupAddress, item.destinationAddress, item.hasReturnTrip ? `${item.returnPickupAddress} bis ${item.returnDestinationAddress}` : 'ohne', changedByBoth]
+}
+const atNeuweg = move(withAlong, 'Neuweg 9')
+assertEqual(ways(atNeuweg, withAlong), ['Neuweg 9', 'Rathaus', 'Rathaus bis Neuweg 9', []], 'Rückfahrt zieht mit')
+assertEqual(ways(atNeuweg, form({ passengers: change(21, { hasReturnTrip: false }, withAlong) })), ['Neuweg 9', 'Rathaus', 'ohne', []], 'von anderen entfernte Rückfahrt bleibt entfernt')
+assertEqual(ways(atNeuweg, form({ passengers: change(21, { returnDestinationAddress: 'Apotheke' }, withAlong) })), ['Neuweg 9', 'Rathaus', 'Rathaus bis Apotheke', []], 'von anderen gewähltes Ziel der Rückfahrt bleibt')
+assertEqual(ways(atNeuweg, move(withAlong, 'Klinik', 'destinationAddress')), ['Neuweg 9', 'Klinik', 'Klinik bis Neuweg 9', []], 'Rückfahrt zieht mit beiden mit')
+assertEqual(ways(atNeuweg, move(withAlong, 'Bahnhof')), ['Neuweg 9', 'Rathaus', 'Rathaus bis Neuweg 9', ['Abholort (Anna Test): Bahnhof']], 'beide ändern den Abholort')
+assertEqual(ways(form({ passengers: change(21, { returnDestinationAddress: 'Apotheke' }, withAlong) }), move(withAlong, 'Bahnhof')), ['Bahnhof', 'Rathaus', 'Rathaus bis Apotheke', []], 'hier gewähltes Ziel der Rückfahrt bleibt')
+// The other person has moved the pickup to where the way back leads anyway.
+const toHome = form({ passengers: change(21, { ...along, returnDestinationAddress: 'Zuhause' }) })
+assertEqual(ways(move(toHome, 'Bahnhof'), form({ passengers: change(21, { pickupAddress: 'Zuhause' }, toHome) }), toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Zuhause', ['Abholort (Anna Test): Zuhause']], 'eigenes Ziel der Rückfahrt bleibt, auch wenn es kurz der Abholort war')
+const withSpace = form({ passengers: change(21, { returnDestinationAddress: 'Testweg 21 ' }, withAlong) })
+assertEqual([ways(withSpace, move(withAlong, 'Bahnhof')), merge(withSpace, withAlong, withAlong).hasOwnChanges], [['Bahnhof', 'Rathaus', 'Rathaus bis Bahnhof', []], false], 'ein Leerzeichen am Ende ist keine eigene Adresse')
+assertEqual(ways(withAlong, move(base, 'Bahnhof'), base), ['Bahnhof', 'Rathaus', 'Rathaus bis Bahnhof', []], 'neue Rückfahrt zum neuen Abholort')
+
 // The form of a ride without passengers shows an empty row, which is nobody.
 const empty = form({ passengers: [createEmptyPassenger(1)] })
 assertEqual(names(merge(empty, base, empty)), ['Anna Test', 'Bert Test'], 'leere Zeile verschwindet neben Fahrgästen')
@@ -288,6 +311,13 @@ const alsoBack = { ...themeBack, passengers: [...themeBack.passengers, stored(22
 const starts = (own: RideFormState) => merge(own, alsoBack, themeBack, 'theme').form.passengers.map(item => item.returnPickupAddress)
 assertEqual(starts({ ...toCastle(themeBack), passengers: change(21, { returnPickupAddress: 'Schloss' }, toCastle(themeBack)) }), ['Schloss', 'Schloss'], 'Rückfahrten ab dem eigenen Themenziel')
 assertEqual(starts(toCastle(themeBack)), ['Marktplatz', 'Schloss'], 'hier gewählter Abholort der Rückfahrt bleibt')
+const drivenToCastle = { ...themeBack, themeDestination: 'Schloss', passengers: applyThemeDestinationToPassengers(themeBack.passengers, 'Schloss') }
+const startsNow = (passengers: PassengerForm[]) => merge(drivenToCastle, { ...themeBack, passengers }, themeBack, 'theme')
+assertEqual(startsNow([]).removedPassengers, [], 'mitgezogene Rückfahrt: der entfernte Fahrgast war hier nicht geändert')
+assertEqual(startsNow(change(21, { returnPickupAddress: 'Bahnhof' }, themeBack)).form.passengers[0].returnPickupAddress, 'Bahnhof', 'von anderen gewählter Abholort der Rückfahrt bleibt beim neuen Themenziel')
+assertEqual(startsNow([stored(21, 'Emil Anders', { ...fromMarket, destinationAddress: 'Marktplatz' })]).form.passengers[0].returnPickupAddress, 'Schloss', 'auch wer den Platz bekommen hat, fährt ab dem neuen Themenziel zurück')
+const newWithBack = { ...theme, passengers: [...theme.passengers, added(22, 'Dora Neu', { ...fromMarket, destinationAddress: 'Marktplatz' })] }
+assertEqual(merge(newWithBack, toCastle(theme), theme, 'theme').form.passengers[1].returnPickupAddress, 'Schloss', 'eigener neuer Fahrgast fährt ab dem neuen Themenziel zurück')
 const newDestination = merge(withNew, toCastle(theme), theme, 'theme')
 assertEqual([destinations(newDestination), newDestination.changedByBoth], [['Schloss', 'Schloss', 'Schloss'], []], 'neues Themenziel gilt auch für eigene neue Fahrgäste')
 assertEqual(merge(toCastle(theme), { ...theme, passengers: [] }, theme, 'theme').removedPassengers, [], 'ein anderes Themenziel ändert den Fahrgast nicht')

@@ -53,11 +53,11 @@ export function hasPassengerDraftContent(passenger: PassengerForm, type?: RideTy
 }
 
 // Which address of the way back is the one of the way there.
-const returnAddressOf = { pickupAddress: 'returnDestinationAddress', destinationAddress: 'returnPickupAddress' } as const
+export const returnAddressOf = { pickupAddress: 'returnDestinationAddress', destinationAddress: 'returnPickupAddress' } as const
 type WayThereAddress = keyof typeof returnAddressOf
 
-const hasOwnReturnAddress = (passenger: PassengerForm, field: WayThereAddress) =>
-  Boolean(passenger.ownReturnAddresses?.[returnAddressOf[field]]) || (passenger[returnAddressOf[field]] ?? '') !== passenger[field]
+export const hasOwnReturnAddress = (passenger: PassengerForm, field: WayThereAddress) =>
+  Boolean(passenger.ownReturnAddresses?.[returnAddressOf[field]]) || (passenger[returnAddressOf[field]] ?? '').trim() !== passenger[field].trim()
 
 /**
  * Changes an address of the way there. The way back goes along with it, but never an address of its own. That one is
