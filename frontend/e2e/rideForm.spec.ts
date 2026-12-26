@@ -65,6 +65,18 @@ test('a regular guest is chosen with the keyboard, and Enter alone keeps what wa
   await expect(name).toBeFocused()
 })
 
+test('a chosen vehicle can be taken out again', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page)
+  const vehicle = form.getByLabel('Fahrzeug', { exact: true })
+  for (const type of ['Standardfahrt', 'Vermietung']) {
+    await form.getByRole('button', { name: type }).click()
+    // The only one is chosen from the start.
+    await expect(vehicle).toHaveValue('1')
+    await vehicle.selectOption({ label: 'Fahrzeug auswählen' })
+    await expect(vehicle).toHaveValue('')
+  }
+})
+
 test('the way back leads to the guest who is in the row, unless it was changed by hand', { tag: '@F08' }, async ({ page }) => {
   const form = await openForm(page)
   const choose = async (vorname: string) => {

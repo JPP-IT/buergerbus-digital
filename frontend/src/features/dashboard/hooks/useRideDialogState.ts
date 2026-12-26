@@ -697,16 +697,15 @@ export function useRideDialogState({
 
   const autofillFahrzeug = useCallback(
     (selectedFahrzeugId: number) => {
-      const selectedFahrzeug = visibleFahrzeuge.find(
-        (vehicle) => vehicle.id === selectedFahrzeugId,
-      );
+      // The first entry of the list, "Fahrzeug auswählen", has no id.
+      const fahrzeugId = selectedFahrzeugId || null;
 
-      if (!selectedFahrzeug) {
+      if (fahrzeugId !== null && !visibleFahrzeuge.some((vehicle) => vehicle.id === fahrzeugId)) {
         return;
       }
 
       if (rideType === "rental") {
-        setRentalVehicleId(selectedFahrzeugId);
+        setRentalVehicleId(fahrzeugId);
         return;
       }
 
@@ -717,7 +716,7 @@ export function useRideDialogState({
         ...currentState,
         [rideFormKey]: {
           ...currentState[rideFormKey],
-          fahrzeugId: selectedFahrzeug.id,
+          fahrzeugId,
         },
       }));
     },

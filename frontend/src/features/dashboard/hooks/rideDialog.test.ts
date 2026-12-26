@@ -438,6 +438,10 @@ for (const [from, steps] of [
 }
 await check('Bemerkung', nightRide, [(dialog) => dialog.updateRideField('remarks', 'Neu')], { fahrt: { bemerkung: 'Neu' } })
 await check('zu kleines Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(4)], { fahrt: { fahrzeugId: 4 } })
+// "Fahrzeug auswählen" is a choice as well: a draft may go without a vehicle.
+await check('Fahrzeug abgewählt', nightRide, [(dialog) => dialog.autofillFahrzeug(0)], { fahrt: { fahrzeugId: null, status: 'Gespeichert' } }, 'saved')
+await check('Fahrzeug einer Vermietung abgewählt', rental, [(dialog) => dialog.autofillFahrzeug(0)], { fahrt: { fahrzeugId: null, status: 'Gespeichert' } }, 'saved')
+await check('unbekanntes Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(99)])
 await check('Fahrer entfernt', nightRide, [(dialog) => dialog.updateRideField('driverName', '')], { fahrt: { fahrerId: null, status: 'Offen' } })
 await check('anderer Fahrer', nightRide, [(dialog) => dialog.autofillFahrer(11)], { fahrt: { fahrerId: 11 } })
 await check('Ziel einer Themenfahrt', themeRide, [(dialog) => dialog.updateRideField('themeDestination', 'Schloss')], { fahrt: { zielort: 'Schloss' }, teilnehmer: { 31: { zieladresse: 'Schloss' } } })
