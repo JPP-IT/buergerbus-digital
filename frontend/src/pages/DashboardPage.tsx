@@ -338,13 +338,13 @@ function DashboardPage() {
     onRideDeleted: forgetSavedRide,
   });
 
-  // Admins bekommen automatisch eine Initiative vorausgewählt, falls noch keine gesetzt ist
+  // Admins bekommen automatisch eine Initiative vorausgewählt, falls noch keine gesetzt ist oder es sie nicht mehr gibt
   useEffect(() => {
     if (!canManageInitiatives) {
       return;
     }
 
-    if (selectedInitiativeId == null && initiativeListe.length > 0) {
+    if (initiativeListe.length > 0 && !initiativeListe.some(({ id }) => id === selectedInitiativeId)) {
       setSelectedInitiativeId(initiativeListe[0].id);
     }
   }, [canManageInitiatives, initiativeListe, selectedInitiativeId, setSelectedInitiativeId]);

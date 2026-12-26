@@ -777,7 +777,7 @@ async function goTo(page: Page, name: string) {
   await page.getByRole('navigation', { name: 'Seiten' }).getByRole('button', { name, exact: true }).click()
 }
 
-for (const deleted of ['here', 'here, although the list does not load after that', 'by somebody else']) {
+for (const deleted of ['here', 'here, although the list does not load after that', 'by somebody else', 'by somebody else, which only the calendar notices']) {
   test(`the calendar leaves an initiative that was deleted ${deleted}`, { tag: '@F14' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'admin' })
     let existing = initiatives.map(({ id, name }) => ({ id, name, beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }))
@@ -805,7 +805,8 @@ for (const deleted of ['here', 'here, although the list does not load after that
     await expect.poll(() => asked.at(-1)).toBe('2')
 
     const isOwn = deleted.startsWith('here')
-    if (!isOwn) remove()
+    const isUnseen = deleted.includes('only the calendar')
+    if (!isOwn && !isUnseen) remove()
     await goTo(page, 'Initiativen')
     if (isOwn) {
       await page.getByRole('button', { name: 'Löschen', exact: true }).filter({ visible: true }).nth(1).click()
@@ -813,14 +814,50 @@ for (const deleted of ['here', 'here, although the list does not load after that
       await dialog.getByRole('button', { name: 'Löschen', exact: true }).click()
       await expect(dialog).toBeHidden()
     }
-    await expect(page.getByRole('button', { name: 'Bearbeiten', exact: true }).filter({ visible: true })).toHaveCount(isListBroken ? 0 : 1)
+    await expect(page.getByRole('button', { name: 'Bearbeiten', exact: true }).filter({ visible: true })).toHaveCount(isListBroken ? 0 : existing.length)
     isListBroken = false
+    if (isUnseen) remove()
     await goTo(page, 'Dashboard')
 
     await expect(initiative).toHaveValue('1')
     await expect.poll(() => asked.at(-1)).toBe('1')
   })
 }
+
+test('after an initiative is deleted the other pages go on with the own one, too', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const me = { ...driver, activeRole: 'admin', roles: ['admin'], initiative: initiatives[1] }
+  let existing = [...initiatives, { id: 3, name: 'Testinitiative Süd' }].map(({ id, name }) => ({ id, name, beschreibung: null, angelegtAm: '2026-11-05T00:00:00Z', geaendertAm: null }))
+  await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: me }))
+  await page.route(url => url.pathname === '/api/v1/admin/initiatives', route => route.fulfill({ json: existing }))
+  await page.route(url => url.pathname === '/api/v1/admin/initiatives/3/delete-preview', route => route.fulfill({ json: {
+    initiativeId: 3, initiativeName: 'Testinitiative Süd', canDelete: true, isDefault: false, reason: null,
+    affected: { users: 0, vehicles: 0, maintenanceRecords: 0, damageReports: 0, rides: 0, passengers: 0, rideSegments: 0, notices: 0, rentalRequests: 0, blockedPeriods: 0, targetAddresses: 0 },
+  } }))
+  await page.route(url => url.pathname === '/api/v1/admin/initiatives/3', route => {
+    existing = existing.filter(({ id }) => id !== 3)
+    return route.fulfill({ status: 204 })
+  })
+  const asked: (string | null)[] = []
+  await page.route(url => url.pathname === '/api/v1/drivers', route => {
+    asked.push(new URL(route.request().url()).searchParams.get('initiativeId'))
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/dashboard')
+  await page.getByRole('combobox', { name: /^Initiative/ }).selectOption('3')
+  await expect.poll(() => asked.at(-1)).toBe('3')
+
+  await goTo(page, 'Initiativen')
+  await page.getByRole('button', { name: 'Löschen', exact: true }).filter({ visible: true }).nth(2).click()
+  const dialog = page.getByRole('dialog', { name: 'Initiative löschen' })
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  asked.length = 0
+  await goTo(page, 'Fahrerinfos')
+  await expect.poll(() => [...new Set(asked)]).toEqual(['2'])
+  await goTo(page, 'Dashboard')
+  await expect(page.getByRole('combobox', { name: /^Initiative/ })).toHaveValue('2')
+})
 
 test('admins who move themselves go on with their new initiative', { tag: '@F14' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true, role: 'admin' })
