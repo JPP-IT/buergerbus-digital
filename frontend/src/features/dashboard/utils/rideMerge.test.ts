@@ -287,6 +287,16 @@ assertEqual(ways(form({ passengers: change(21, { returnDestinationAddress: 'Apot
 // The other person has moved the pickup to where the way back leads anyway.
 const toHome = form({ passengers: change(21, { ...along, returnDestinationAddress: 'Zuhause' }) })
 assertEqual(ways(move(toHome, 'Bahnhof'), form({ passengers: change(21, { pickupAddress: 'Zuhause' }, toHome) }), toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Zuhause', ['Abholort (Anna Test): Zuhause']], 'eigenes Ziel der Rückfahrt bleibt, auch wenn es kurz der Abholort war')
+// Put back to the pickup by one person while another one moves the pickup: it stays where it was put.
+const backHome = form({ passengers: change(21, { returnDestinationAddress: 'Testweg 21' }, toHome) })
+assertEqual(ways(backHome, move(toHome, 'Bahnhof'), toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Testweg 21', []], 'hier zurückgestelltes Ziel der Rückfahrt')
+assertEqual(ways(move(toHome, 'Bahnhof'), backHome, toHome), ['Bahnhof', 'Rathaus', 'Rathaus bis Testweg 21', []], 'von anderen zurückgestelltes Ziel der Rückfahrt')
+// Changed twice by others before it is saved here: what was only taken over the first time is not a change of one's own.
+const fromPharmacy = form({ passengers: change(21, { ...along, returnPickupAddress: 'Apotheke' }) })
+const firstTime = merge({ ...fromPharmacy, remarks: 'Neu' }, move(fromPharmacy, 'Apotheke', 'destinationAddress'), fromPharmacy)
+const reopened = form({ passengers: change(21, { destinationAddress: 'Apotheke' }, fromPharmacy) })
+assertEqual(ways(firstTime.form, move(reopened, 'Klinik', 'destinationAddress'), firstTime.base), ['Testweg 21', 'Klinik', 'Klinik bis Testweg 21', []], 'zweimal von anderen geändert')
+assertEqual(outcome(merge({ ...firstTime.form, remarks: reopened.remarks }, reopened, firstTime.base)), [false, [], []], 'zweimal geladen, nichts Eigenes')
 const withSpace = form({ passengers: change(21, { returnDestinationAddress: 'Testweg 21 ' }, withAlong) })
 assertEqual([ways(withSpace, move(withAlong, 'Bahnhof')), merge(withSpace, withAlong, withAlong).hasOwnChanges], [['Bahnhof', 'Rathaus', 'Rathaus bis Bahnhof', []], false], 'ein Leerzeichen am Ende ist keine eigene Adresse')
 assertEqual(ways(withAlong, move(base, 'Bahnhof'), base), ['Bahnhof', 'Rathaus', 'Rathaus bis Bahnhof', []], 'neue Rückfahrt zum neuen Abholort')

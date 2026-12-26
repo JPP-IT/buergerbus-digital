@@ -164,6 +164,8 @@ export function useRideDialogState({
   const [isRideDialogOpen, setIsRideDialogOpen] = useState(false);
   const [rideInEditId, setRideInEditId] = useState<number | null>(null);
   const [rideInEdit, setRideInEdit] = useState<CalendarRide | null>(null);
+  // How the form of that ride opened, or what the own changes were applied to since then.
+  const [savedRideForm, setSavedRideForm] = useState<RideFormState | null>(null);
   const formOpenings = useRef(0);
   const [defaultRideDurationMinutes, setDefaultRideDurationMinutes] = useState(60);
   const rentalPeriod = useRef({ from: "", to: "" });
@@ -343,7 +345,9 @@ export function useRideDialogState({
       }
 
       resetRentalForm(toDateInputValue(ride.date));
-      setRideFormsByType({ ...createInitialRideForms(), [ride.type]: toRideForm(ride) });
+      const savedForm = toRideForm(ride);
+      setSavedRideForm(savedForm);
+      setRideFormsByType({ ...createInitialRideForms(), [ride.type]: savedForm });
     },
     [clearRideMessages, fillRentalForm, resetRentalForm, resetRideForms],
   );
@@ -360,9 +364,10 @@ export function useRideDialogState({
       return { ...result, formKey: rentalKey(form) };
     }
 
-    const { form, ...result } = mergeRideForms(
-      toRideForm(rideInEdit), rideFormsByType[rideType], toRideForm(current), rideType, visibleFahrzeuge,
+    const { form, base, ...result } = mergeRideForms(
+      savedRideForm ?? toRideForm(rideInEdit), rideFormsByType[rideType], toRideForm(current), rideType, visibleFahrzeuge,
     );
+    setSavedRideForm(base);
     setRideFormsByType((forms) => ({ ...forms, [rideType]: form }));
     return { ...result, formKey: form };
   };

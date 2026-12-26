@@ -148,10 +148,12 @@ const withoutUnusedReturnTrip = (passenger: PassengerForm): PassengerForm => pas
   : { ...passenger, hasReturnTrip: false, returnPickupAddress: '', returnDestinationAddress: '', returnTime: '', returnEndTime: '' }
 
 // Where the way there leads to the same place by now, the address is still one of its own, see changePassengerAddress.
-const ownReturnAddressesSince = (base: PassengerForm, saved: PassengerForm): PassengerForm['ownReturnAddresses'] => {
-  const isStillOwn = (wayThere: keyof typeof returnAddressOf) => Boolean(base.hasReturnTrip) && hasOwnReturnAddress(base, wayThere)
+const withOwnReturnAddressesOf = (base: PassengerForm | undefined, saved: PassengerForm): PassengerForm => {
+  if (!base?.hasReturnTrip || !saved.hasReturnTrip || isSomebodyElse(base, saved)) return saved
+
+  const isStillOwn = (wayThere: keyof typeof returnAddressOf) => hasOwnReturnAddress(base, wayThere)
     && plain(base[returnAddressOf[wayThere]]) === plain(saved[returnAddressOf[wayThere]])
-  return { returnPickupAddress: isStillOwn('destinationAddress'), returnDestinationAddress: isStillOwn('pickupAddress') }
+  return { ...saved, ownReturnAddresses: { returnPickupAddress: isStillOwn('destinationAddress'), returnDestinationAddress: isStillOwn('pickupAddress') } }
 }
 
 const hasOtherReturnTrip = (left: PassengerForm, right: PassengerForm) =>
@@ -179,8 +181,7 @@ function mergePassenger(
   // Of a theme ride, where it belongs to the ride.
   themeDestination?: string,
 ) {
-  const [base, typed, saved] = states.map(withoutUnusedReturnTrip)
-  const current = { ...saved, ownReturnAddresses: ownReturnAddressesSince(base, saved) }
+  const [base, typed, current] = states.map(withoutUnusedReturnTrip)
   // Saved as a regular passenger meanwhile: the same person must not be saved as another one.
   const own = typed.sourceGuestId == null && fullName(typed) === fullName(current)
     ? { ...typed, sourceGuestId: current.sourceGuestId }
@@ -199,7 +200,12 @@ function mergePassenger(
   if (form.hasReturnTrip) {
     for (const wayThereKey of ['pickupAddress', 'destinationAddress'] as const) {
       const key = returnAddressOf[wayThereKey]
-      const isOwnAddress = hasOwnReturnAddress(keys.includes(key) ? own : current, wayThereKey)
+      const from = keys.includes(key) ? own : current
+      // Put back to the way there by one person, while another one has moved that: it stays where it was put. The
+      // destination of a theme ride is that of the ride, wherever it goes.
+      const isPutBack = base.hasReturnTrip && hasOwnReturnAddress(base, wayThereKey) && plain(from[wayThereKey]) !== plain(form[wayThereKey])
+        && !(themeDestination !== undefined && wayThereKey === 'destinationAddress')
+      const isOwnAddress = hasOwnReturnAddress(from, wayThereKey) || isPutBack
       if (!isOwnAddress) form[key] = form[wayThereKey]
       form.ownReturnAddresses = { ...form.ownReturnAddresses, [key]: isOwnAddress }
     }
@@ -217,14 +223,22 @@ function mergePassenger(
 
 const nameOf = (passenger: PassengerForm) => passenger.name.trim() || 'Fahrgast ohne Namen'
 
-/** Applies the own changes in the form of a standard or theme ride to the current state of the ride. */
+/**
+ * Applies the own changes in the form of a standard or theme ride to the current state of the ride. That state is the
+ * base for the next time, if somebody else saves the ride once more.
+ */
 export function mergeRideForms(
   base: RideFormState,
   own: RideFormState,
-  current: RideFormState,
+  saved: RideFormState,
   type: RideFormType,
   vehicles: NamedVehicle[] = [],
-): RideMerge<RideFormState> {
+): RideMerge<RideFormState> & { base: RideFormState } {
+  const current: RideFormState = {
+    ...saved,
+    passengers: saved.passengers.map(row =>
+      withOwnReturnAddressesOf(base.passengers.find(({ stored }) => stored && stored.id === row.stored?.id), row)),
+  }
   const ride = mergeFields(rideFields(base, vehicles), base, own, current)
   const themeDestination = type === 'theme' ? ride.form.themeDestination : undefined
   const toDestination = (passenger: PassengerForm) =>
@@ -389,6 +403,7 @@ export function mergeRideForms(
       seriesScope: own.seriesScope,
       includeChangedDates: own.includeChangedDates,
     }),
+    base: current,
     hasOwnChanges,
     changedByBoth: changedByBoth.map(describe),
     removedPassengers,
