@@ -43,7 +43,7 @@ export function ConfirmationDialog({
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
       >
         <h2 id={titleId} className="text-xl font-bold text-slate-900">{title}</h2>
         <p id={descriptionId} className="mt-3 text-sm leading-6 text-slate-600">{description}</p>
