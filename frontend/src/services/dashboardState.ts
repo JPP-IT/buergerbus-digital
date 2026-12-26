@@ -43,13 +43,6 @@ export type BackendFahrtDto = {
   serie?: SeriesRuleDto | null
 }
 
-type BackendFahrgastDto = {
-  id: number
-  vorname: string
-  nachname: string
-  telefonnummer?: string | null
-}
-
 type BackendTeilstreckeDto = {
   id: number
   fahrtTeilnehmerId: number
@@ -64,7 +57,6 @@ type BackendTeilstreckeDto = {
   art?: string | null
   status?: string | null
   fahrgastId?: number | null
-  fahrgast?: BackendFahrgastDto | null
 }
 
 type BackendFahrtTeilnehmerDto = {

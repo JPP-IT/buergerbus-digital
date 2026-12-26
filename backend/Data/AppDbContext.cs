@@ -290,6 +290,10 @@ namespace BuergerbusAPI.Data
             modelBuilder.Entity<AuditLog>()
                 .HasIndex(log => new { log.TimestampUtc, log.Action });
 
+            // The newest entries first, as the administration sees them. The action in the index above is in the way there.
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(log => log.TimestampUtc);
+
             // The history of one ride.
             modelBuilder.Entity<AuditLog>()
                 .HasIndex(log => new { log.EntityType, log.EntityId });

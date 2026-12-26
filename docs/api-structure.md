@@ -68,7 +68,7 @@ Fahrten lassen sich als iCalendar-Datei (RFC 5545, `text/calendar`) in den Kalen
 
 ## Fahrgäste einer Fahrt
 
-Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort ist immer die ganze Fahrt.
+Ein einzelner Fahrgast lässt sich ohne die übrige Fahrt speichern. Die Antwort ist immer die ganze Fahrt. Von einem Stammgast nennt sie in jeder Teilstrecke nur die `fahrgastId`, seine Stammdaten stehen unter `/api/v1/passengers`.
 
 | Aufruf | Wirkung |
 | --- | --- |

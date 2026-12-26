@@ -45,6 +45,57 @@ test.describe('F15 Login', () => {
     await expect(page).toHaveURL(/\/dashboard$/)
   })
 
+  const isCalendar = (url: URL) => url.pathname.endsWith('/DashboardPage.tsx')
+
+  test('the calendar is loaded before somebody signs in', { tag: '@P6' }, async ({ page }) => {
+    api = await mockApi(page)
+    const calendar = page.waitForResponse(response => isCalendar(new URL(response.url())))
+    await page.goto('/')
+
+    await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible()
+    expect((await calendar).ok()).toBe(true)
+    await expect(page).not.toHaveURL(/\/dashboard$/)
+  })
+
+  // How often the page itself was loaded.
+  function countPages(page: Page) {
+    const count = { pages: 0 }
+    page.on('request', request => { if (request.isNavigationRequest()) count.pages += 1 })
+    return count
+  }
+
+  // Like a browser that remembers a file it could not load until the page is loaded again. Not all of them do.
+  for (const start of ['/', '/dashboard']) {
+    test(`the calendar appears although it could not be loaded ahead: ${start}`, { tag: '@P6' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: start === '/dashboard' })
+      const count = countPages(page)
+      await page.route(isCalendar, route => count.pages < 2 ? route.abort() : route.fallback())
+      const failed = page.waitForEvent('requestfailed', request => isCalendar(new URL(request.url())))
+      await page.goto(start)
+      await failed
+
+      if (start === '/') {
+        await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+        await page.getByLabel('Passwort', { exact: true }).fill(password)
+        await page.getByRole('button', { name: 'Login', exact: true }).click()
+      }
+
+      await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+      await expect(page).toHaveURL(/\/dashboard$/)
+    })
+  }
+
+  test('a calendar that never loads does not reload the page over and over', { tag: '@P6' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.route(isCalendar, route => route.abort())
+    const count = countPages(page)
+    const givenUp = page.waitForEvent('pageerror')
+    await page.goto('/dashboard')
+
+    await givenUp
+    expect(count.pages).toBe(2)
+  })
+
   test('shows a wrong password readably', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)
     await page.goto('/')

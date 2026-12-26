@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import LoginForm from '../components/LoginForm'
@@ -6,12 +6,16 @@ import type { LoginCredentials } from '../types/Login'
 import { useAuth } from '../context/AuthContext'
 import AuthLayout from '../layouts/AuthLayout'
 import LoginFooter from '../features/footer/components/LoginFooter'
+import { preloadDashboardPage } from './loadDashboardPage'
 
 function LoginPage() {
   const navigate = useNavigate()
   const { login, error } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+
+  // Once the form is there, so it does not have to wait. Typing the password takes longer.
+  useEffect(preloadDashboardPage, [])
 
   async function handleLogin(credentials: LoginCredentials) {
     setIsSubmitting(true)

@@ -43,6 +43,7 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - Umstieg auf .NET 10 und MariaDB 11.4.14.
 - `./start.sh` richtet die Anwendung ein, aktualisiert sie, sichert die Datenbank und spielt mit `--restore` eine Sicherung wieder ein.
 - Die Einstellungen zeigen Admins die laufende Version.
+- Die Anwendung lädt schneller, vor allem bei langsamer Verbindung und bei Initiativen mit vielen Fahrten: Seiten und Antworten gehen komprimiert hinaus, der Kalender lädt schon während der Anmeldung. Ein eigener Proxy davor braucht dafür nichts zu tun und soll Antworten unter `/api` nicht selbst komprimieren.
 - `/health/live` und `/health/ready` für einen Überwachungsdienst.
 - Mails gehen nur verschlüsselt hinaus. Nach einem Ausfall von Datenbank oder Mailserver holt die Anwendung sie nach.
 - Die Pipeline prüft jeden Pull Request mit Servertests, Browsertests, Abnahmeszenarien, dem Bau und Start der Container und dem Einspielen einer Sicherung. Die Ergebnisse liegen beim jeweiligen Lauf.

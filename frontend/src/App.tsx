@@ -6,8 +6,12 @@ import { AppLoadingScreen } from './components/AppLoadingScreen'
 
 import { useAuth } from './context/AuthContext'
 import { getStoredToken } from './services/httpClient'
+import { loadDashboardPage, preloadDashboardPage } from './pages/loadDashboardPage'
 
-const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+// Whoever opens the calendar directly gets its files while the login is still being renewed.
+if (window.location.pathname === '/dashboard') preloadDashboardPage()
+
+const DashboardPage = lazy(loadDashboardPage)
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
