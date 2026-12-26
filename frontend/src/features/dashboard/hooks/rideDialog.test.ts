@@ -106,7 +106,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, hasDriverError: false, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
+      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, hasDriverError: false, absences: [], hasAbsenceError: false, knownGuests: guests, hasGuestsError: false, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -271,12 +271,17 @@ await check('anderer Stammgast in der Zeile', nightRide, [(dialog) => dialog.aut
   { teilnehmer: { 22: { fahrgastId: 5, vorname: 'Eva', nachname: 'Marie Stamm', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' } } })
 // The departure is a field of its own now.
 await check('spätere Abholzeit', nightRide, [change(21, 'time', '23:35')], { teilnehmer: { 21: { startzeit: `${day}23:35:00` } } })
+// The form shows no title for a regular ride. One that was given earlier stays.
+await check('eigener Titel einer Standardfahrt', { ...nightRide, titel: 'Fahrt zum Markt' }, [(dialog) => dialog.updateRideField('remarks', 'Klingel links')], { fahrt: { bemerkung: 'Klingel links' } })
 await check('Abfahrt', nightRide, [(dialog) => dialog.updateRideField('departureTime', '23:00')], { fahrt: { startzeit: `${day}23:00:00` } })
 await check('spätere Abholzeit nach Mitternacht', nightRide, [change(22, 'time', '00:20')], { teilnehmer: { 22: { startzeit: `${next}00:20:00` } } })
 await check('späterer Ausstieg', nightRide, [change(22, 'endTime', '00:45')], { teilnehmer: { 22: { endzeit: `${next}00:45:00` } } })
 // The form shows the segment that it saves.
 await check('Ausstieg bei zwei Teilstrecken', nightRide, [change(21, 'endTime', '23:45')], { teilnehmer: { 21: { endzeit: `${day}23:45:00` } } })
 assertEqual(mapBackendRideToCalendarRide(nightRide).passengers[0].endTime, '23:40', 'Ausstieg der ersten Teilstrecke')
+// Deleting a driver used to leave the status of the ride behind. Without a driver it is open, so that somebody can take it.
+assertEqual([null, 11].map(fahrerId => mapBackendRideToCalendarRide({ ...nightRide, status: 'Zugewiesen', fahrerId, fahrerEingetragen: fahrerId !== null }).status), ['open', 'assigned'], 'zugewiesen nur mit Fahrer')
+assertEqual(mapBackendRideToCalendarRide({ ...rental, status: 'Zugewiesen' }).status, 'rental', 'Vermietung bleibt Vermietung')
 await check('ohne Ausstieg', nightRide, [change(22, 'endTime', '')], { teilnehmer: { 22: { endzeit: null } } })
 await check('Begleitperson', nightRide, [(dialog) => dialog.updatePassengerField(22, 'hatBegleitperson', true)], { teilnehmer: { 22: { hatBegleitperson: true } } })
 await check('Hilfsmittel', nightRide, [change(23, 'hilfsmittel', ' ')], { teilnehmer: { 23: { hilfsmittel: null } } })

@@ -23,6 +23,7 @@ type PassengerListProps = {
   rideType: RideType;
   activeRideForm: RideFormState | null;
   knownGuests: Fahrgast[];
+  hasGuestsError: boolean;
   targetAddresses: Zieladresse[];
 
   selectedRideVehicle: Fahrzeug | null;
@@ -57,6 +58,7 @@ export function PassengerList({
   rideType,
   activeRideForm,
   knownGuests,
+  hasGuestsError,
   targetAddresses,
   selectedRideVehicle,
   updatePassengerField,
@@ -134,6 +136,11 @@ export function PassengerList({
         Ohne Ausstieg oder Termin bleibt der Sitz bis zur Rückfahrt bzw. bis
         zum Fahrtende belegt. Uhrzeiten vor der Abfahrt gelten als Folgetag.
       </p>
+      {hasGuestsError ? (
+        <p role="alert" className="mb-3 text-sm font-semibold text-rose-700">
+          Die Stammgäste konnten nicht geladen werden. Bitte die Seite neu laden.
+        </p>
+      ) : null}
       {isSortable && activeRideForm ? (
         <p className="mb-3 text-sm text-slate-600">{ORDER_NOTES[activeRideForm.passengerOrder]}</p>
       ) : null}

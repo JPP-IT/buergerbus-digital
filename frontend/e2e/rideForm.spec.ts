@@ -20,9 +20,9 @@ const drivers = [['Erika Beispiel', 7], ['Erik Muster', 8], ['Erna Test', 9]].ma
   fahrerId, benutzerId: fahrerId, name, telefonnummer: '06000 333', email: '', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
 }))
 
-async function openForm(page: Page, answer: { status?: number } = {}) {
+async function openForm(page: Page, answer: { status?: number; guests?: number } = {}) {
   api = await mockApi(page, { signedIn: true, role: 'disponent' })
-  await page.route(url => url.pathname === '/api/v1/passengers', route => route.fulfill({ json: guests }))
+  await page.route(url => url.pathname === '/api/v1/passengers', route => answer.guests ? route.fulfill({ status: answer.guests }) : route.fulfill({ json: guests }))
   await page.route(url => url.pathname === '/api/v1/drivers', route => answer.status ? route.fulfill({ status: answer.status }) : route.fulfill({ json: drivers }))
   await page.goto('/dashboard')
   await page.getByRole('button', { name: 'Fahrt', exact: true }).click()
@@ -114,4 +114,10 @@ test('a double click into the field of the driver does not assign anybody', { ta
 test('drivers that could not be loaded are not missing without a word', { tag: '@F09' }, async ({ page }) => {
   const form = await openForm(page, { status: 500 })
   await expect(form.getByText('Die Fahrer konnten nicht geladen werden. Bitte die Seite neu laden.')).toBeVisible()
+})
+
+test('regular guests that could not be loaded are not missing without a word', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page, { guests: 500 })
+  await expect(form.getByText('Die Stammgäste konnten nicht geladen werden. Bitte die Seite neu laden.')).toBeVisible()
+  await expect(form.getByText('Die Fahrer konnten nicht geladen werden.')).toHaveCount(0)
 })
