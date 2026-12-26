@@ -317,6 +317,27 @@ test('the list shows the open damages and the next maintenance of the entries', 
   await expect(card(page, 'Bürgerbus 2')).toContainText(/Offene Schäden\s*1/)
 })
 
+test('the list says when the next maintenance is due, the entries only what was planned', { tag: '@F20' }, async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T10:00:00+01:00'))
+  await openVehicles(page)
+  for (const [vehicle, date] of [[1, '2027-01-24'], [2, '2026-12-24']] as const) {
+    const dialog = await editVehicle(page, vehicle, 'Wartungen')
+    const form = await fillEntry(page, kinds[0], 'Werkstatt Süd')
+    await form.locator('input[type=date]').nth(1).fill(date)
+    await dialog.getByRole('button', { name: 'Wartung anlegen' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Wartung wurde erfolgreich angelegt.')
+    await expect(dialog.getByRole('article').or(dialog.getByRole('row')).filter({ hasText: 'fällig' })).toHaveCount(0)
+    await close(page)
+  }
+
+  await expect(card(page, 'Bürgerbus 1')).toContainText('24.1.2027 bald fällig')
+  await expect(card(page, 'Bürgerbus 2')).toContainText('24.12.2026 fällig')
+  // The colour is there as well.
+  const colour = (vehicle: string) => card(page, vehicle).getByText(/fällig$/).evaluate(element => getComputedStyle(element).backgroundColor)
+  expect(await colour('Bürgerbus 1')).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await colour('Bürgerbus 2')).not.toBe(await colour('Bürgerbus 1'))
+})
+
 test('a vehicle is added once, also when the list cannot be loaded afterwards', { tag: '@F13' }, async ({ page }) => {
   let isAdded = false
   const { sent } = await openVehicles(page, async (route, key) => {
@@ -602,7 +623,7 @@ for (const isNew of [true, false]) {
     })
     if (isNew) await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
     const dialog = isNew ? page.getByRole('dialog', { name: 'Fahrgast hinzufügen' }) : await editPassenger(page, 'Beispiel')
-    const submit = dialog.getByRole('button', { name: isNew ? 'Gast anlegen' : 'Änderungen speichern' })
+    const submit = dialog.getByRole('button', { name: isNew ? 'Fahrgast anlegen' : 'Änderungen speichern' })
     await dialog.getByRole('textbox').nth(0).fill('Clara')
     await dialog.getByRole('textbox').nth(1).fill('Neumann')
     await submit.click()
@@ -629,7 +650,7 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
     return route.fulfill({ status: 204 })
   })
   await card(page, 'Musterfrau').getByRole('button', { name: 'Details' }).click()
-  await page.getByRole('button', { name: 'Gast löschen' }).click()
+  await page.getByRole('button', { name: 'Fahrgast löschen' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Fahrgast löschen' }).click()
   await page.getByRole('button', { name: 'Bearbeiten' }).click()
   const dialog = page.getByRole('dialog', { name: 'Fahrgast bearbeiten' })
@@ -644,7 +665,7 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
 // Of the vehicles and the passengers: why it cannot be deleted, and somebody else was faster.
 for (const [page_, path, button, open] of [
   ['vehicles', '/fahrzeuginfos', 'Fahrzeug löschen', openVehicles],
-  ['passengers', '/fahrgastinfos', 'Gast löschen', null],
+  ['passengers', '/fahrgastinfos', 'Fahrgast löschen', null],
 ] as const) {
   for (const status of [409, 404]) {
     const reason = status === 409 ? 'Das geht gerade nicht. Bitte versuche es später noch einmal.' : 'Diesen Eintrag gibt es nicht mehr.'
@@ -715,11 +736,13 @@ test('the change log can be narrowed to each kind of master data', { tag: '@F14'
   for (const [label, entityType] of [
     ['Stammgäste', 'Passenger'], ['Zieladressen', 'TargetAddress'], ['Fahrzeuge', 'Vehicle'], ['Wartungen', 'Maintenance'], ['Schäden', 'Damage'],
     ['Seiten', 'SitePage'], ['Footer-Links', 'FooterLink'], ['Serien', 'RideSeries'], ['Einstellungen', 'SystemSettings'], ['Löschläufe', 'Retention'],
-    ['Abwesenheiten', 'DriverAbsence'], ['Dienstzeiten', 'DriverDutyTime'],
+    ['Abwesenheiten', 'DriverAbsence'], ['Dienstzeiten', 'DriverDutyTime'], ['Mitteilungen', 'AdminNotification'], ['Mailvorlagen', 'EmailTemplate'],
   ]) {
     await page.getByLabel('Bereich').selectOption({ label })
     await expect.poll(() => asked.at(-1)).toBe(entityType)
   }
+  // The search finds only this.
+  await expect(page.getByLabel('Audit-Logs durchsuchen')).toHaveAttribute('placeholder', 'Person, Initiative oder Nummer suchen ...')
 })
 
 test('an entry without an account does not claim that the application made the change', { tag: '@F14' }, async ({ page }) => {

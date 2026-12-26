@@ -2,7 +2,7 @@ import { useRef, type FormEvent, type MouseEvent } from 'react'
 import { Pencil } from 'lucide-react'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import { NO_AUTOFILL } from '../../../utils/autofill'
-import { formatCurrency, formatDisplayDate, getWartungBadgeClass } from '../utils'
+import { formatCurrency, formatDisplayDate } from '../utils'
 
 // The margin keeps a field clear of the bar with the buttons, also with a message in it.
 const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
@@ -51,13 +51,6 @@ function MaintenanceSection({
     onStartEdit(wartung)
     // Only with the keyboard: a click must not move anything, the second one of a double click would hit something else.
     if (event.detail === 0) goToForm()
-  }
-
-  const renderNaechsterTermin = (value?: string | null) => {
-    const formattedDate = formatDisplayDate(value ?? '')
-    const badgeClass = getWartungBadgeClass(value)
-
-    return badgeClass ? <span className={badgeClass}>{formattedDate}</span> : formattedDate
   }
 
   return (
@@ -110,30 +103,28 @@ function MaintenanceSection({
                     </button>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                    <div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <div className="col-span-2">
                       <dt className="text-xs font-semibold uppercase text-slate-500">
                         Nächster Termin
                       </dt>
                       <dd className="mt-1 tabular-nums text-slate-800">
-                        {renderNaechsterTermin(wartung.naechsterTermin)}
+                        {formatDisplayDate(wartung.naechsterTermin ?? '')}
                       </dd>
                     </div>
-                    <div>
+                    <div className="col-span-2">
                       <dt className="text-xs font-semibold uppercase text-slate-500">Grund</dt>
                       <dd className="mt-1 break-words text-slate-800">{wartung.grund ?? '-'}</dd>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">Ort</dt>
-                        <dd className="mt-1 break-words text-slate-800">{wartung.ort}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-semibold uppercase text-slate-500">Kosten</dt>
-                        <dd className="mt-1 text-slate-800">
-                          {wartung.kosten === null ? '-' : formatCurrency(wartung.kosten)}
-                        </dd>
-                      </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">Ort</dt>
+                      <dd className="mt-1 break-words text-slate-800">{wartung.ort}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase text-slate-500">Kosten</dt>
+                      <dd className="mt-1 text-slate-800">
+                        {wartung.kosten === null ? '-' : formatCurrency(wartung.kosten)}
+                      </dd>
                     </div>
                   </dl>
                 </article>
@@ -177,7 +168,7 @@ function MaintenanceSection({
                       {formatDisplayDate(wartung.letzterTermin)}
                     </td>
                     <td className="px-2 py-2 text-slate-700">
-                      {renderNaechsterTermin(wartung.naechsterTermin)}
+                      {formatDisplayDate(wartung.naechsterTermin ?? '')}
                     </td>
                     <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{wartung.grund ?? '-'}</td>
                     <td className="min-w-24 px-2 py-2 text-slate-700 hyphens-auto [overflow-wrap:anywhere]">{wartung.ort}</td>
@@ -237,10 +228,12 @@ function MaintenanceSection({
           <input
             id="wartung-grund"
             type="text"
+            aria-describedby="wartung-grund-hinweis"
             value={formData.grund}
             onChange={(event) => onFieldChange('grund', event.target.value)}
             className={fieldClass}
           />
+          <p id="wartung-grund-hinweis" className="mt-1 text-xs text-slate-600">Schreib denselben Grund wie beim letzten Mal, dann gilt der alte Termin als erledigt.</p>
         </div>
         {/* The label encloses the field, see NO_AUTOFILL. */}
         <label className="block text-sm font-medium text-slate-700">
@@ -291,7 +284,7 @@ function MaintenanceSection({
             className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
               isCrudRestricted || isSaving
                 ? 'cursor-not-allowed bg-blue-400'
-                : 'bg-blue-500 hover:bg-blue-600'
+                : 'bg-[#0053a0] hover:bg-[#004783]'
             }`}
           >
             {isSaving ? 'Speichern...' : editingWartungId ? 'Änderungen speichern' : 'Wartung anlegen'}

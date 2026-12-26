@@ -40,6 +40,7 @@ function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps)
   // Counts what was saved or deleted here. A list the page asked for before that does not have it yet.
   const changeCount = useRef(0)
   const listRef = useRef<HTMLElement>(null)
+  const isAnswered = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const answerRef = useRef<HTMLDivElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
@@ -143,6 +144,13 @@ function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps)
     })
   }
 
+  // The pressed button is gone with its entry. Not before the question is closed, which holds the focus until then.
+  useEffect(() => {
+    if (!isAnswered.current || deleting) return
+    isAnswered.current = false
+    listRef.current?.focus()
+  }, [deleting])
+
   function confirmDelete() {
     void run(async () => {
       if (!deleting) return
@@ -156,9 +164,8 @@ function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps)
         setNotice({ text: messageOf(reason, 'Die Sperrzeit konnte nicht gelöscht werden.'), isError: true })
         reloadIfGone(reason)
       }
+      isAnswered.current = true
       setDeleting(null)
-      // The pressed button is gone with its entry.
-      requestAnimationFrame(() => listRef.current?.focus())
     })
   }
 

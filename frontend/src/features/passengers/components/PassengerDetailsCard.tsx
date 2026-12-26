@@ -7,7 +7,7 @@ type PassengerDetailsCardProps = {
 
 export function PassengerDetailsCard({ selectedGuest }: PassengerDetailsCardProps) {
   return (
-    <div className="px-4 pb-5 text-xs text-slate-500 sm:px-6 sm:pb-6">
+    <div className="px-4 pb-5 text-xs text-slate-600 sm:px-6 sm:pb-6">
       <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div>
           <dt className="font-semibold text-slate-600">Festnetznummer</dt>

@@ -33,6 +33,7 @@ import { RidePlanBadges } from "./RidePlanBadges";
 import { RideLastChange } from "./RideLastChange";
 import { RideOverlapNotice } from "./ride-dialog/RideOverlapNotice";
 import { describeCheckedPassengers } from "../utils/rideHistory";
+import { countOf } from "../../../utils/count";
 import type { DeleteScope } from "../hooks/useDashboardRideActions";
 type DayRole = "dispo" | "fahrer";
 
@@ -209,6 +210,8 @@ type DayDialogProps = {
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
+  // An action was refused after the day had been closed, so it can no longer say so itself.
+  onRefusedAfterClosing: (message: string) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   // The initiative does not let its drivers take rides or give them back (F18).
   isAssignedByDisposition: boolean;
@@ -250,11 +253,19 @@ export function DayDialog({
   toggleRideExpanded,
   toggleDriverRideCollapsed,
   toggleDriverSelfAssignment,
+  onRefusedAfterClosing,
   canToggleDriverAssignment,
   isAssignedByDisposition,
   canManagePassengerChecks,
   togglePassengerCompleted,
 }: DayDialogProps) {
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   // The driver is planned elsewhere or absent when this ride takes place, and is asked before taking it (F18). The
@@ -304,6 +315,12 @@ export function DayDialog({
       dialogRef.current?.focus();
     }
   }, [actionError, overlapQuestion, dialogRef]);
+  const overlapQuestionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (overlapQuestion) {
+      overlapQuestionRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, [overlapQuestion]);
 
   // Only when the day opens. Later the person decides what to look at.
   const initialRideRef = useRef<HTMLElement>(null);
@@ -337,6 +354,12 @@ export function DayDialog({
       setActionNotice(notice);
     } catch (error) {
       const isOverlap = error instanceof RideOverlapError;
+      if (!isOpen.current) {
+        const message = normalizeErrorMessage(error);
+        onRefusedAfterClosing(isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`);
+        return;
+      }
+
       setOverlapQuestion(isOverlap ? { ride, error } : null);
       setActionError(isOverlap ? null : normalizeErrorMessage(error));
     } finally {
@@ -447,7 +470,9 @@ export function DayDialog({
         aria-labelledby={headingId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        // The rides give way to the question about an overlap. With large letters that is not enough: then the
+        // whole day scrolls, header and all, because otherwise the buttons of the question are out of reach.
+        className={`relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)] ${overlapQuestion ? "overflow-y-auto overflow-x-hidden" : "overflow-hidden"}`}
         onClick={(event) => event.stopPropagation()}
       >
         {/* A phone held sideways leaves under 400 px: a smaller header leaves room for the rides. */}
@@ -459,7 +484,7 @@ export function DayDialog({
                   {dialogHeading}
                 </h2>
                 <p className="mt-1 text-sm text-white/80 sm:text-base" aria-live="polite">
-                  {ridesNotice ?? `${selectedDayRides.length} Fahrten`}
+                  {ridesNotice ?? countOf(selectedDayRides.length, "Fahrt", "Fahrten")}
                 </p>
               </div>
 
@@ -534,7 +559,7 @@ export function DayDialog({
         ) : null}
 
         {overlapQuestion ? (
-          <div className="shrink-0 px-4 pt-3 sm:px-8">
+          <div ref={overlapQuestionRef} className="shrink-0 px-4 pt-3 sm:px-8">
             <RideOverlapNotice
               warning={overlapQuestion.error}
               isSaving={isRideActionRunning}
@@ -565,7 +590,11 @@ export function DayDialog({
           </div>
         ) : null}
 
-        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
+        <div
+          className={`relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8 ${overlapQuestion
+            ? "sm:flex-[0_9999_460px]"
+            : "py-4 sm:flex-[0_1_460px] sm:py-5 [@media(max-height:480px)]:py-3"}`}
+        >
           <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3" />
           {selectedDayRides.length === 0 ? (
             <div className={`flex flex-col ${dayBlocks.length > 0 ? "" : "h-full"}`}>
@@ -608,7 +637,7 @@ export function DayDialog({
                             </span>
                             <span className="text-slate-300">•</span>
                             <span className="break-words">
-                              {ride.passengerCount} Fahrgäste
+                              {countOf(ride.passengerCount ?? ride.passengers.length, "Fahrgast", "Fahrgäste")}
                             </span>
                             <VehicleName vehicle={fahrzeugListe.find((vehicle) => vehicle.id === ride.fahrzeugId)} />
                             {ride.hasDriver ? (

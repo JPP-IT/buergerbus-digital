@@ -13,7 +13,7 @@ export type DriverInput = {
   bemerkung: string
 }
 
-export function updateDriver(driverId: number, input: DriverInput): Promise<FahrerListItem> {
+export function updateDriver(driverId: number, input: DriverInput & { version?: string }): Promise<FahrerListItem> {
   return sendJson(`${API_BASE_URL}/api/v1/drivers/${driverId}`, 'PUT', input, 'Die Angaben konnten nicht gespeichert werden.')
 }
 

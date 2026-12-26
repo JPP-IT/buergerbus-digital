@@ -39,7 +39,8 @@ public static class UserMapper
             fahrer = new FahrerProfileDto(
                 user.Fahrer.Id,
                 user.Fahrer.Bemerkung,
-                user.Fahrer.Aktiv
+                user.Fahrer.Aktiv,
+                DataVersion.Of(user.Fahrer, user)
             );
         }
 

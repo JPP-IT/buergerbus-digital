@@ -85,42 +85,42 @@ export function PassengerTable({
 
                 <dl className="mt-4 grid grid-cols-1 gap-3 text-sm">
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Telefon</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Telefon</dt>
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.telefonnummer)}</dd>
                   </div>
 
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Festnetznummer</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Festnetznummer</dt>
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.festnetznummer)}</dd>
                   </div>
 
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Handynummer</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Handynummer</dt>
                     <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(guest.handynummer)}</dd>
                   </div>
 
                   {guest.email ? (
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">E-Mail</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</dt>
                       <dd className="mt-1 text-slate-800">{renderEmailLink(guest.email)}</dd>
                     </div>
                   ) : null}
 
                   <div>
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Initiative</dt>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Initiative</dt>
                     <dd className="mt-1 break-words text-slate-800">{initiativeName}</dd>
                   </div>
 
                   {guest.bemerkung ? (
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bemerkungen</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Bemerkungen</dt>
                       <dd className="mt-1 break-words text-slate-800">{guest.bemerkung}</dd>
                     </div>
                   ) : null}
 
                   {guest.hinweise ? (
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hinweise</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Hinweise</dt>
                       <dd className="mt-1 break-words text-slate-800">{guest.hinweise}</dd>
                     </div>
                   ) : null}

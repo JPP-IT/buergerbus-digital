@@ -61,6 +61,9 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
 
     public static EmailTemplateDto Default(string type) => GetDefinition(type).DefaultTemplate;
 
+    /// <summary>What a template that is not saved yet looks like, with sample data.</summary>
+    public static RenderedEmail RenderDraft(string type, EmailTemplateDto draft) => Render(draft with { Closing = draft.Closing ?? "" }, Values(SampleContext(type)));
+
     public static object SampleContext(string type) => type switch
     {
         "TripDriverAssigned" => new DriverAssignmentTemplateContext("Max Mustermann", "17.07.2026", "13:30", "Musterstadt", "Bürgerbus Musterstadt"),

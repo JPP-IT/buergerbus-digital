@@ -34,8 +34,9 @@ function ZieladressenPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const visible = sortTargetAddresses(filterTargetAddresses(addresses ?? [], { search, initiativeId }), sortOrder)
-  // An entry that is filtered out is not changed or deleted unseen.
-  const selected = visible.find((item) => item.id === selectedId) ?? null
+  // An entry that is filtered out is not changed or deleted unseen. An open form stays, also when somebody else has
+  // changed the entry so that it does not fit any more.
+  const selected = (openDialog === 'edit' ? addresses ?? [] : visible).find((item) => item.id === selectedId) ?? null
 
   useEffect(() => {
     let isActive = true
@@ -98,7 +99,7 @@ function ZieladressenPage() {
           <div className="border-b border-slate-200 p-4 sm:p-6">
             <h1 className="text-3xl font-bold tracking-tight text-slate-800 sm:text-4xl">Zieladressen</h1>
 
-            <PassengerSearchBar searchQuery={search} onSearchQueryChange={setSearch} placeholder="Suche nach Bezeichnung, Adresse, Hinweisen ..." />
+            <PassengerSearchBar searchQuery={search} onSearchQueryChange={setSearch} label="Zieladressen suchen" placeholder="Suche nach Bezeichnung, Adresse, Hinweisen ..." />
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:max-w-4xl">
               <label className="text-sm font-semibold text-slate-700">
                 Bezeichnung sortieren
@@ -148,6 +149,7 @@ function ZieladressenPage() {
           isAdmin={isAdmin}
           onClose={() => setOpenDialog(null)}
           onSaved={handleSaved}
+          onReloaded={setAddresses}
         />
       ) : null}
 

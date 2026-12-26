@@ -1,6 +1,6 @@
 # Umstieg auf .NET 10
 
-Die API verwendet .NET 10 LTS und EF Core 10.0.16. Der Provider `Microting.EntityFrameworkCore.MySql` 10.0.14 bindet MariaDB an. Das Compose-Setup verwendet `mariadb:11.4.14`. Bei konfigurierter Datenbankverbindung prüft EF beim Backendstart die Migrationshistorie und führt ausstehende Migrationen aus. [ASP.NET-Core-Migrationsanleitung](https://learn.microsoft.com/en-us/aspnet/core/migration/90-to-100?view=aspnetcore-10.0) · [NuGet-Paket des Providers](https://www.nuget.org/packages/Microting.EntityFrameworkCore.MySql/10.0.14)
+Die API verwendet .NET 10 LTS und EF Core 10.0.16. Der Provider `Microting.EntityFrameworkCore.MySql` 10.0.16 bindet MariaDB an. Das Compose-Setup verwendet `mariadb:11.4.14`. Bei konfigurierter Datenbankverbindung prüft EF beim Backendstart die Migrationshistorie und führt ausstehende Migrationen aus. [ASP.NET-Core-Migrationsanleitung](https://learn.microsoft.com/en-us/aspnet/core/migration/90-to-100?view=aspnetcore-10.0) · [NuGet-Paket des Providers](https://www.nuget.org/packages/Microting.EntityFrameworkCore.MySql/10.0.16)
 
 ## Build und automatisierte Tests
 
@@ -57,7 +57,7 @@ SELECT MigrationId, ProductVersion FROM __EFMigrationsHistory ORDER BY Migration
 
 ## Manueller Smoke-Test
 
-Auf dem Linux-Docker-Testhost mit separaten Test-Volumes eine `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../README.md#development-starten) vorbereiten. Für den vollständigen Lauf zwei Testinitiativen und Konten für Admin, Disposition, Fahrer und Gast anlegen. Die Compose-Datei verwendet feste Containernamen. Den Teststack auf einem Host ohne laufende Instanz mit denselben Namen starten.
+Auf dem Linux-Docker-Testhost mit separaten Test-Volumes eine `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../README.md#development) vorbereiten. Für den vollständigen Lauf zwei Testinitiativen und Konten für Admin, Disposition, Fahrer und Gast anlegen. In der `.env` einen eigenen `COMPOSE_PROJECT_NAME` eintragen, damit der Teststack eigene Container und Volumes bekommt.
 
 ```bash
 docker compose --profile dev config --quiet

@@ -542,6 +542,8 @@ test.describe('F19 blocked vehicles', () => {
     await expect(question).toBeHidden()
     await expect(dialog).toBeVisible()
     await list.getByRole('button', { name: 'Löschen' }).click()
+    // The browser may draw the next frame before the question is gone.
+    await page.evaluate(() => { window.requestAnimationFrame = callback => { callback(performance.now()); return 0 } })
     await question.getByRole('button', { name: 'Sperrzeit löschen' }).click()
     await expect(list).toContainText('Keine Sperrzeiten eingetragen.')
     await expect(list).toBeFocused()
@@ -874,6 +876,69 @@ test.describe('F15 availability', () => {
     await setting.click()
     await expect(page.getByRole('alert')).toContainText('Die Einstellung konnte nicht gespeichert werden.')
     await expect(setting).not.toBeChecked()
+  })
+
+  // Large letters, as set in the phone. The day may scroll, but the buttons must not lie below the screen for good.
+  for (const percent of [150, 200, 300]) {
+    test(`the question about an overlap can be answered with letters at ${percent} %`, { tag: ['@F18', '@F20'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const dialog = await openToday(page)
+      await dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' }).click()
+      const question = dialog.getByRole('alert')
+      await expect(question.getByText('Mögliche Überschneidung')).toBeInViewport()
+      for (const name of ['Abbrechen', 'Trotzdem anmelden']) {
+        const button = question.getByRole('button', { name })
+        await button.scrollIntoViewIfNeeded()
+        // The browser also scrolls a box that hides what does not fit. A finger does not.
+        expect(await button.evaluate(element => {
+          for (let box = element.parentElement; box; box = box.parentElement) {
+            if (box.scrollTop > 0 && getComputedStyle(box).overflowY === 'hidden') return 'scrolled where a finger cannot'
+          }
+          return 'reached'
+        })).toBe('reached')
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+      }
+      await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+      await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+    })
+  }
+
+  // The answer comes after the day was closed: the calendar says that the ride was not taken.
+  test('a refusal that arrives after the day was closed stands in the calendar', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    await page.route('**/self-registration*', async route => {
+      await new Promise<void>(resolve => { answer = resolve })
+      await route.fallback()
+    })
+    await page.goto('/dashboard')
+
+    const takeAndClose = async (meanwhile = () => {}) => {
+      const dialog = await openToday(page)
+      const asked = page.waitForRequest('**/self-registration*')
+      await dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' }).click()
+      await asked
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      meanwhile()
+      answer()
+    }
+
+    await takeAndClose()
+    const notice = page.getByRole('status').filter({ hasText: OPEN_RIDE })
+    await expect(notice).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}. Du bist in diesem Zeitraum bereits eingeplant.`)
+    await expect(notice).toBeInViewport()
+    await expectMobileLayout(page)
+    await page.getByRole('button', { name: 'Hinweis schließen' }).click()
+
+    // Any other refusal as well.
+    await takeAndClose(() => api.changeRide(3, { titel: 'Neuer Titel' }, [{ feld: 'Titel', alt: null, neu: 'Neuer Titel', fahrgast: null }]))
+    await expect(notice).toContainText(`${OPEN_RIDE}: Diese Fahrt wurde inzwischen geändert.`)
   })
 
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
@@ -1717,7 +1782,7 @@ test.describe('F15 slow network and details', () => {
     const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
     await dialog.getByRole('textbox').nth(0).fill('Anna')
     await dialog.getByRole('textbox').nth(1).fill('Musterfrau')
-    await dialog.getByRole('button', { name: 'Gast anlegen' }).dblclick()
+    await dialog.getByRole('button', { name: 'Fahrgast anlegen' }).dblclick()
     await dialog.getByRole('textbox').nth(1).press('Enter')
 
     await expect(dialog).toBeHidden()
@@ -2087,7 +2152,7 @@ test.describe('F04 absences', () => {
     await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
     // Nothing else, so that the disposition cannot change the account by mistake.
     expect((await sent).postDataJSON()).toEqual({
-      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags',
+      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags', version: '',
     })
     await expect(dialog).toHaveCount(0)
     await expect(open).toBeFocused()
@@ -2367,7 +2432,7 @@ test.describe('F04 absences', () => {
 
     // Without a departure the whole day counts. The driver can be chosen all the same.
     await form.getByLabel('Fahrer (max. 1)').fill('Erika')
-    const choice = form.getByRole('button', { name: /^Erika Beispiel/ })
+    const choice = form.getByRole('option', { name: /^Erika Beispiel/ })
     await expect(choice).toContainText(`Abwesend: Fortbildung, ${shown(today())}, 10:00 bis 12:00 Uhr`)
     expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TARGET_PX)
     expect(await findHorizontalOverflow(page)).toEqual([])
@@ -2758,7 +2823,7 @@ test.describe('F03 target addresses', () => {
 
     // Right below the passengers.
     await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-    const menu = page.getByRole('complementary', { name: 'Seitliche Navigation' })
+    const menu = page.getByRole('dialog', { name: 'Navigation' })
     const items = await menu.getByRole('button').allTextContents()
     expect(items[items.indexOf('Fahrgastinfos') + 1]).toBe('Zieladressen')
     await menu.getByRole('button', { name: 'Zieladressen' }).click()
@@ -3142,6 +3207,6 @@ test.describe('F03 no addresses or persons from the device', () => {
     await page.route(url => url.pathname in lists, route => route.fulfill({ json: lists[new URL(route.request().url()).pathname] }))
     await page.goto('/rollenverteilung')
     await page.getByRole('button', { name: 'Benutzer anlegen' }).click()
-    expect(await deviceFields(page.getByRole('region', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
+    expect(await deviceFields(page.getByRole('dialog', { name: 'Benutzer anlegen' }))).toEqual(protectedFields('Name', 'E-Mail'))
   })
 })

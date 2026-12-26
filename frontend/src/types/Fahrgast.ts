@@ -33,6 +33,7 @@ export interface FahrgastBackendDto {
   InitiativeId?: number
   initiativeName?: string | null
   InitiativeName?: string | null
+  version?: string
 }
 
 export interface Fahrgast {
@@ -52,6 +53,8 @@ export interface Fahrgast {
   aktiv: boolean
   initiativeId: number
   initiativeName?: string | null
+  // What a change is based on (F13), see useOpenedEntry.
+  version: string
 }
 
 export interface FahrgastFormData {
@@ -157,6 +160,7 @@ export function mapDtoToFahrgast(dto: FahrgastBackendDto): Fahrgast {
     aktiv,
     initiativeId,
     initiativeName: initiativeName ?? null,
+    version: dto.version ?? '',
   }
 }
 

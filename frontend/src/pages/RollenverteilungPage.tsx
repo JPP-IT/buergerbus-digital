@@ -243,7 +243,12 @@ function RollenverteilungPage() {
 
       setPage(1)
       setSearchQuery(payload.email)
-      await reloadUsers({ page: 1, searchQuery: payload.email })
+      // The account is there also when the list does not load. With a new search the page loads it once more by itself
+      // and tells when that fails.
+      const isNewSearch = page !== 1 || searchQuery !== payload.email
+      await reloadUsers({ page: 1, searchQuery: payload.email }).catch((err) => {
+        if (!isNewSearch) setLoadError(err instanceof Error ? err.message : 'Nutzer konnten nicht geladen werden.')
+      })
 
       showSuccess('Benutzer wurde angelegt. Die Einladung wird per E-Mail verschickt.')
       closeCreateModal()
@@ -307,7 +312,7 @@ function RollenverteilungPage() {
   }
 
   function toggleRole(userId: number, role: string) {
-    if (!canManageRoleAssignments) {
+    if (!canManageRoleAssignments || savingUserId === userId) {
       return
     }
 
@@ -449,6 +454,8 @@ function RollenverteilungPage() {
       nextErrors.email = 'E-Mail ist erforderlich.'
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       nextErrors.email = 'E-Mail ist ungültig.'
+    } else if (!/^[\x21-\x7e]+@/.test(trimmedEmail)) {
+      nextErrors.email = 'E-Mail ist ungültig: Vor dem @ sind keine Umlaute und kein ß erlaubt.'
     }
 
     setCreateFieldErrors(nextErrors)
