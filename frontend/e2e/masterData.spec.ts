@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Response, type Route } from '@playwright/test'
 
 import { findSqueezedText } from './layout'
 import { dayFromToday, driver, initiatives, mockApi, type MockApi } from './mockApi'
@@ -902,6 +902,85 @@ test('the change log can be narrowed to each kind of master data', { tag: '@F14'
   }
   // The search finds only this.
   await expect(page.getByLabel('Audit-Logs durchsuchen')).toHaveAttribute('placeholder', 'Person, Initiative oder Nummer suchen ...')
+})
+
+// Answers with one entry to a search and with two without one. before is asked first and may wait.
+async function openChangeLog(page: Page, before: (search: string) => Promise<void> = async () => {}) {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const asked: string[] = []
+  const entry = (id: number) => ({ id, timestampUtc: '2026-12-01T10:00:00Z', action: 'Updated', entityType: 'Passenger', entityId: `${id}`, result: 'Success' })
+  await page.route(url => url.pathname === '/api/v1/admin/audit-logs', async route => {
+    const search = new URL(route.request().url()).searchParams.get('search') ?? ''
+    asked.push(search)
+    await before(search)
+    const items = search ? [entry(1)] : [entry(1), entry(2)]
+    return route.fulfill({ json: { items, page: 1, pageSize: 25, totalCount: items.length } })
+  })
+  await page.goto('/admin/audit-logs')
+  await expect(page.getByText('2 Einträge', { exact: true })).toBeVisible()
+  return { asked, search: page.getByLabel('Audit-Logs durchsuchen'), loading: page.getByText('Lade Audit-Logs ...') }
+}
+
+const isSearchFor = (text: string) => (response: Response) => new URL(response.url()).searchParams.get('search') === text
+
+test('an old search of the change log does not replace the list after it', { tag: '@F14' }, async ({ page }) => {
+  const { goOn, allowed } = hold()
+  const { asked, search } = await openChangeLog(page, async text => { if (text) await allowed })
+  await search.fill('Müller')
+  await expect.poll(() => asked.at(-1)).toBe('Müller')
+  await search.fill('')
+  await expect(page.getByText('2 Einträge', { exact: true })).toBeVisible()
+
+  const answered = page.waitForResponse(isSearchFor('Müller'))
+  goOn()
+  await (await answered).finished()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(page.getByText('2 Einträge', { exact: true })).toBeVisible()
+})
+
+test('the change log says that it is loading until the answer to the last search is there', { tag: '@F14' }, async ({ page }) => {
+  const first = hold()
+  const last = hold()
+  const { asked, search, loading } = await openChangeLog(page, async text => { if (text) await (text === 'M' ? first : last).allowed })
+  await search.fill('M')
+  await expect.poll(() => asked.at(-1)).toBe('M')
+  await search.fill('Müller')
+  const answered = page.waitForResponse(isSearchFor('M'))
+  first.goOn()
+  await (await answered).finished()
+  await expect.poll(() => asked.at(-1)).toBe('Müller')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(loading).toBeVisible()
+  await expect(page.getByRole('row')).toHaveCount(0)
+
+  last.goOn()
+  await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+  await expect(loading).toHaveCount(0)
+})
+
+// The server reads the whole log for every search.
+test('the change log is not searched for every single letter', { tag: '@F14' }, async ({ page }) => {
+  await page.clock.install()
+  const { asked, search } = await openChangeLog(page)
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const before = asked.length
+
+  await search.pressSequentially('Müller')
+  await page.clock.runFor(300)
+  await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+  expect(asked.slice(before)).toEqual(['Müller'])
+
+  // Enter does not wait, and the search does not run a second time after it.
+  await search.pressSequentially(' A')
+  await search.press('Enter')
+  await expect.poll(() => asked.slice(before)).toEqual(['Müller', 'Müller A'])
+  await page.clock.runFor(1000)
+  await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+  expect(asked.slice(before)).toEqual(['Müller', 'Müller A'])
+
+  // A filter counts at once.
+  await page.getByLabel('Bereich').selectOption({ label: 'Fahrzeuge' })
+  await expect.poll(() => asked.slice(before)).toEqual(['Müller', 'Müller A', 'Müller A'])
 })
 
 test('an entry without an account does not claim that the application made the change', { tag: '@F14' }, async ({ page }) => {
