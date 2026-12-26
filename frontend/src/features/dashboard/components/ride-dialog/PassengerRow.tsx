@@ -236,7 +236,7 @@ export function PassengerRow({
             onChoose={(guest) => autofillPassengerFromKnownGuest(passenger.id, guest.id)}
             opensOnFocus={passenger.sourceGuestId == null}
             suggest={suggestGuests}
-            placeholder="Name des Fahrgasts (z. B. Max)"
+            placeholder="Name des Fahrgasts (Vor- und Nachname)"
             className={textFieldClassName}
             renderItem={(guest) => (
               <>

@@ -22,5 +22,6 @@ public record UpdateFahrerRequest(
     string? Strasse,
     string? Postleitzahl,
     string? Ort,
-    string? Bemerkung
+    string? Bemerkung,
+    string? Version = null
 );

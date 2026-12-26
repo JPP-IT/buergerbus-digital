@@ -256,6 +256,11 @@ public static class FahrgastEndpoints
                 return Results.Conflict("Dieser Fahrgast wurde gelöscht und lässt sich nicht mehr ändern. Bitte lade die Seite neu.");
             }
 
+            if (DataVersion.RefuseOutdated(request.Version, DataVersion.Of(fahrgast), "Dieser Fahrgast wurde inzwischen geändert.") is { } outdated)
+            {
+                return outdated;
+            }
+
             if (RefuseInput(request, fahrgast) is { } invalid)
             {
                 return invalid;

@@ -12,6 +12,8 @@ export interface FahrerProfile {
   id: number
   bemerkung?: string | null
   aktiv: boolean
+  // What a change by the disposition is based on (F13), see useOpenedEntry.
+  version: string
 }
 
 export interface UserProfile {

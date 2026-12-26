@@ -30,6 +30,8 @@ function AdminNotificationsPage() {
   // In this order the list never offers what it was before, and the button that opened the dialog gets the focus back.
   async function handleSaved() { await load(); setNotice('Mitteilung gespeichert.'); setDialog(null) }
   async function toggle(item: AdminNotification) {
+    setError('')
+    setNotice('')
     try {
       await setAdminNotificationActive(item.id, !item.isActive)
       // The row can be used before the list is there again, and editing it would bring back the old state.

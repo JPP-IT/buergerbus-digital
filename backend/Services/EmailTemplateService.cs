@@ -106,6 +106,9 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
 
     public static EmailTemplateDto Default(string type) => GetDefinition(type).DefaultTemplate;
 
+    /// <summary>What a template that is not saved yet looks like, with sample data.</summary>
+    public static RenderedEmail RenderDraft(string type, EmailTemplateDto draft) => Render(draft with { Closing = draft.Closing ?? "" }, Values(SampleContext(type)));
+
     public static object SampleContext(string type) => type switch
     {
         NewsBundle => new NewsBundleTemplateContext("Max Mustermann", "2", "▸ Fahrt abgesagt\nDu warst als Fahrer eingetragen. Abgesagt wurde:\n\n17.07.2026, 13:30 Uhr\n\n▸ Neue Fahrt zugewiesen\nDu bist als Fahrer eingetragen.\n\nDatum: 24.07.2026\nUhrzeit: 13:30\nZiel: Musterstadt"),

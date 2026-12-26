@@ -49,14 +49,13 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         foreach (var other in others)
         {
             // One trip of the vehicle: the rides share it on purpose, as long as nobody else drives it meanwhile.
-            var isSameTour = tour is not null && !other.IsRental && other.VehicleId == vehicleId && other.Day.Date == ride.Datum.Date
-                && string.Equals(NormalizeTour(other.Tour), tour, StringComparison.OrdinalIgnoreCase);
+            var isSameTour = IsInTour(other, vehicleId, ride.Datum, tour);
             var hasOtherDriver = driverId.HasValue && other.DriverId.HasValue && other.DriverId != driverId;
 
             if (other.VehicleId == vehicleId && !(isSameTour && !hasOtherDriver))
             {
                 overlaps.Add(new RideOverlapDto(Vehicle,
-                    isSameTour ? $"In derselben Tour ist {Period(other.Start, other.End)} ein anderer Fahrer eingeplant."
+                    isSameTour ? OtherDriverInTour(other)
                         : other.IsRental ? $"Das Fahrzeug ist {Period(other.Start, other.End)} vermietet."
                         : $"Das Fahrzeug ist {Period(other.Start, other.End)} schon für eine andere Fahrt eingeplant.",
                     other.Id, other.Start, other.End));
@@ -76,6 +75,47 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     }
 
     /// <summary>
+    /// What stands against a driver for a ride that is already planned (F18): other rides of the driver at the same time,
+    /// another driver in the same tour and absences. What else the vehicle does then was asked when the ride was planned
+    /// and does not change with the driver. With <paramref name="isSelf"/> the hints speak to the driver.
+    /// </summary>
+    public async Task<List<RideOverlapDto>> FindForDriverAsync(Fahrten ride, int driverId, bool isSelf = false)
+    {
+        var defaultDurationMinutes = (await settings.GetAsync()).DefaultRideDurationMinutes;
+        var end = RideTimes.PlannedEnd(ride, ride.Teilnehmer.SelectMany(passenger => passenger.Teilstrecken), defaultDurationMinutes);
+        var tour = NormalizeTour(ride.Tour);
+        var overlaps = new List<RideOverlapDto>();
+        foreach (var other in await PlannedRidesAsync(ride.InitiativeId, ride.Id, tour is null ? null : ride.FahrzeugId, driverId, ride.Startzeit, end, defaultDurationMinutes))
+        {
+            var isSameTour = IsInTour(other, ride.FahrzeugId, ride.Datum, tour);
+            if (other.DriverId == driverId && !isSameTour)
+            {
+                overlaps.Add(new RideOverlapDto(Driver,
+                    $"{(isSelf ? "Du bist" : "Der Fahrer ist")} {Period(other.Start, other.End)} schon für eine andere Fahrt eingeplant.",
+                    other.Id, other.Start, other.End));
+            }
+            else if (isSameTour && other.DriverId.HasValue && other.DriverId != driverId)
+            {
+                overlaps.Add(new RideOverlapDto(Vehicle, OtherDriverInTour(other), other.Id, other.Start, other.End));
+            }
+        }
+
+        overlaps.AddRange(await FindAbsencesAsync(driverId, ride.Startzeit, end, isSelf));
+        return overlaps;
+    }
+
+    /// <summary>One sentence for everything <see cref="FindForDriverAsync"/> has found.</summary>
+    public static string SummaryForDriver(IReadOnlyCollection<RideOverlapDto> overlaps, bool isSelf = false)
+    {
+        var reason = overlaps.Any(overlap => overlap.Art == Driver) ? "bereits eingeplant"
+            : overlaps.Any(overlap => overlap.Art == Absence) ? "abwesend"
+            : null;
+        return reason is null
+            ? "In derselben Tour ist schon ein anderer Fahrer eingeplant."
+            : $"{(isSelf ? "Du bist" : "Der ausgewählte Fahrer ist")} in diesem Zeitraum {reason}.";
+    }
+
+    /// <summary>
     /// What is planned with the vehicle while it is to be blocked (F19) and is not over yet, one hint for each ride.
     /// </summary>
     public async Task<List<RideOverlapDto>> FindRidesInBlockAsync(Sperrzeit block)
@@ -92,9 +132,17 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     private sealed record PlannedRide(
         int Id, string Title, DateTime Day, int? VehicleId, int? DriverId, bool IsRental, string? Tour, DateTime Start, DateTime End);
 
+    // Whether the other ride belongs to this tour of the vehicle.
+    private static bool IsInTour(PlannedRide other, int? vehicleId, DateTime day, string? tour)
+        => tour is not null && !other.IsRental && other.VehicleId == vehicleId && other.Day.Date == day.Date
+            && string.Equals(NormalizeTour(other.Tour), tour, StringComparison.OrdinalIgnoreCase);
+
+    private static string OtherDriverInTour(PlannedRide other)
+        => $"In derselben Tour ist {Period(other.Start, other.End)} ein anderer Fahrer eingeplant.";
+
     // The rides that need the vehicle or the driver between the two times, with their planned end.
     private async Task<List<PlannedRide>> PlannedRidesAsync(
-        int initiativeId, int? ignoreRideId, int vehicleId, int? driverId, DateTime start, DateTime exclusiveEnd, int defaultDurationMinutes)
+        int initiativeId, int? ignoreRideId, int? vehicleId, int? driverId, DateTime start, DateTime exclusiveEnd, int defaultDurationMinutes)
     {
         // Every time of a ride lies before the end of the day after its date, so older rides without an end
         // cannot reach this one. The exact planned end needs the passengers and is checked below.
@@ -109,7 +157,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
                 // kept at midnight and must not block the day from 00:00.
                 f.Status != "Gespeichert" && f.Status != "Saved" &&
                 f.Status != "Entwurf" && f.Status != "Draft" &&
-                (f.FahrzeugId == vehicleId || (driverId.HasValue && f.FahrerId == driverId.Value)) &&
+                ((vehicleId.HasValue && f.FahrzeugId == vehicleId.Value) || (driverId.HasValue && f.FahrerId == driverId.Value)) &&
                 f.Startzeit < exclusiveEnd &&
                 ((f.Endzeit != null && f.Endzeit > start) ||
                  (f.Endzeit == null && (f.Fahrttyp.ToLower() == "vermietung" || f.Fahrttyp.ToLower() == "rental") &&
@@ -149,7 +197,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
     }
 
     /// <summary>The absences of a driver in the time of a ride (F04), from its departure to its planned end.</summary>
-    public async Task<List<RideOverlapDto>> FindAbsencesAsync(int driverId, DateTime start, DateTime end)
+    public async Task<List<RideOverlapDto>> FindAbsencesAsync(int driverId, DateTime start, DateTime end, bool isSelf = false)
     {
         var absences = await db.Abwesenheiten.AsNoTracking()
             .Where(absence => absence.FahrerId == driverId && absence.Von < end && absence.Bis > start)
@@ -158,7 +206,7 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
             .ToListAsync();
 
         return [.. absences.Select(absence => new RideOverlapDto(Absence,
-            $"Der Fahrer ist {Period(absence.Von, absence.Bis)} abwesend ({absence.Art}).", null, absence.Von, absence.Bis))];
+            $"{(isSelf ? "Du bist" : "Der Fahrer ist")} {Period(absence.Von, absence.Bis)} abwesend ({absence.Art}).", null, absence.Von, absence.Bis))];
     }
 
     /// <summary>
@@ -219,18 +267,24 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         if (others.Count == 0)
             return [];
 
+        var othersSeats = others
+            .SelectMany(other => other.Passengers
+                .SelectMany(p => RideOccupancyService.SeatIntervals(p.Legs, p.HatBegleitperson, other.Startzeit, other.End))
+                .Select(seat => (other.Id, Seat: seat)))
+            .ToList();
         var from = Min(ride.Startzeit, others.Min(other => other.Startzeit));
         var to = Max(end, others.Max(other => other.End));
         var seats = passengers
-            .SelectMany(p => RideOccupancyService.SeatIntervals(p.Teilstrecken.Select(RideLegTimes.Of), p.HatBegleitperson, ride.Startzeit, end))
-            .Concat(others.SelectMany(other => other.Passengers.SelectMany(p =>
-                RideOccupancyService.SeatIntervals(p.Legs, p.HatBegleitperson, other.Startzeit, other.End))));
+            .SelectMany(p => RideOccupancyService.SeatIntervals(RideLegTimes.Of(p), p.HatBegleitperson, ride.Startzeit, end))
+            .Concat(othersSeats.Select(taken => taken.Seat));
 
-        // Only while this ride runs: what the other rides had before is no news of this change. Sections that
-        // follow each other are one hint.
+        // Only while this ride runs: what the other rides had before is no news of this change. And only with somebody
+        // from another ride: a ride that is overbooked on its own has nothing to do with the tour. Sections that follow
+        // each other are one hint.
         var runs = new List<List<FahrtAbschnittDto>>();
         foreach (var section in RideOccupancyService.Calculate(from, to, capacity, seats).Abschnitte
-            .Where(section => section.Belegt > capacity && section.Startzeit < end && section.Endzeit > ride.Startzeit))
+            .Where(section => section.Belegt > capacity && section.Startzeit < end && section.Endzeit > ride.Startzeit
+                && othersSeats.Any(taken => IsTakenBetween(taken.Seat, section.Startzeit, section.Endzeit))))
         {
             if (runs.Count > 0 && runs[^1][^1].Endzeit == section.Startzeit)
                 runs[^1].Add(section);
@@ -241,12 +295,13 @@ public sealed class RideConflictService(AppDbContext db, SystemSettingsService s
         return [.. runs.Select(run =>
         {
             var (start, stop) = (run[0].Startzeit, run[^1].Endzeit);
-            var concerned = others.First(other => other.Startzeit < stop && other.End > start);
+            var concerned = othersSeats.First(taken => IsTakenBetween(taken.Seat, start, stop));
             return new RideOverlapDto(Seats,
                 $"In derselben Tour sind {Period(start, stop)} {run.Max(section => section.Belegt)} Plätze belegt, das Fahrzeug hat {capacity}.",
                 concerned.Id, start, stop);
         })];
 
+        static bool IsTakenBetween(RideOccupancyInterval seat, DateTime start, DateTime end) => seat.Startzeit < end && seat.Endzeit > start;
         static DateTime Min(DateTime first, DateTime second) => first < second ? first : second;
         static DateTime Max(DateTime first, DateTime second) => first > second ? first : second;
     }

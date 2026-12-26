@@ -19,16 +19,21 @@ public sealed class RefreshSessionService(AppDbContext db)
     public async Task<(RefreshSession Session, string Token)?> ContinueAsync(Benutzer user, Guid familyId, string reason, CancellationToken ct = default)
     {
         await using var transaction = await LockAccountAsync(user.Id, ct);
+        var continued = await ContinueLockedAsync(user, familyId, reason, ct);
+        await transaction.CommitAsync(ct);
+        return continued;
+    }
 
+    /// <summary>The same for a caller that has already locked the account and stores more in its transaction.</summary>
+    public async Task<(RefreshSession Session, string Token)?> ContinueLockedAsync(Benutzer user, Guid familyId, string reason, CancellationToken ct = default)
+    {
         var now = DateTime.UtcNow;
         var isOpen = await db.RefreshSessions.AnyAsync(x => x.UserId == user.Id && x.FamilyId == familyId && x.RevokedAtUtc == null && x.ExpiresAtUtc > now, ct);
         await RevokeAllAsync(user.Id, reason, ct);
 
-        (RefreshSession Session, string Token)? continued = null;
-        if (isOpen && await FindEndOfLoginAsync(user.Id, familyId, ct) is { } endOfLogin && endOfLogin > now)
-            continued = await CreateAsync(user, familyId, endOfLogin, ct);
-        await transaction.CommitAsync(ct);
-        return continued;
+        return isOpen && await FindEndOfLoginAsync(user.Id, familyId, ct) is { } endOfLogin && endOfLogin > now
+            ? await CreateAsync(user, familyId, endOfLogin, ct)
+            : null;
     }
 
     // The first session stays stored long enough, see RetentionCleanupService.

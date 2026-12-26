@@ -8,6 +8,19 @@ namespace BuergerbusAPI.Endpoints;
 
 public static class AdminAuditLogEndpoints
 {
+    // The areas of the application name the same thing differently. Whoever filters means all of them.
+    private static readonly Dictionary<string, string[]> OtherNames = new()
+    {
+        ["Created"] = ["AdminNotificationCreated"],
+        ["Updated"] = ["DriverUpdated", "InitiativeAssigned", "SETTINGS_CHANGED", "EMAIL_SETTINGS_CHANGED", "EMAIL_TEMPLATE_UPDATED", "EMAIL_TEMPLATE_RESET",
+            "AdminNotificationUpdated", "AdminNotificationActivated", "AdminNotificationDeactivated",
+            // Of a ride, whose history calls them changes as well.
+            "PassengerAdded", "PassengerUpdated", "PassengerRemoved", "PassengerDataDeleted", "VehicleAssigned", "VehicleRemoved",
+            "DriverRemoved", "DriverSelfRegistrationCancelled", "CheckMarksChanged", "InitiativeDeleted"],
+        ["User"] = ["Benutzer"],
+    };
+    private static string[] NamesOf(string filter) => [filter, .. OtherNames.GetValueOrDefault(filter, [])];
+
     public static IEndpointRouteBuilder MapAdminAuditLogEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/admin/audit-logs", async ([AsParameters] AuditLogQueryDto query, AppDbContext db, CancellationToken ct) =>
@@ -18,10 +31,15 @@ public static class AdminAuditLogEndpoints
             if (query.ToUtc.HasValue) logs = logs.Where(x => x.TimestampUtc <= query.ToUtc);
             if (query.UserId.HasValue) logs = logs.Where(x => x.UserId == query.UserId);
             if (query.InitiativeId.HasValue) logs = logs.Where(x => x.InitiativeId == query.InitiativeId);
-            if (!string.IsNullOrWhiteSpace(query.Action)) logs = logs.Where(x => x.Action == query.Action);
-            if (!string.IsNullOrWhiteSpace(query.EntityType)) logs = logs.Where(x => x.EntityType == query.EntityType);
+            if (!string.IsNullOrWhiteSpace(query.Action)) { var actions = NamesOf(query.Action); logs = logs.Where(x => actions.Contains(x.Action)); }
+            if (!string.IsNullOrWhiteSpace(query.EntityType)) { var types = NamesOf(query.EntityType); logs = logs.Where(x => types.Contains(x.EntityType)); }
             if (!string.IsNullOrWhiteSpace(query.Result)) logs = logs.Where(x => x.Result == query.Result);
-            if (!string.IsNullOrWhiteSpace(query.Search)) { var search = query.Search.Trim(); logs = logs.Where(x => x.Action.Contains(search) || x.EntityType.Contains(search) || (x.EntityId != null && x.EntityId.Contains(search))); }
+            if (query.Search?.Trim() is { Length: > 0 } search)
+            {
+                logs = logs.Where(x => x.Action.Contains(search) || x.EntityType.Contains(search) || (x.EntityId != null && x.EntityId.Contains(search))
+                    || db.Benutzer.Any(user => user.Id == x.UserId && user.Nutzername.Contains(search))
+                    || db.Initiativen.Any(initiative => initiative.Id == x.InitiativeId && initiative.Name.Contains(search)));
+            }
             var total = await logs.CountAsync(ct);
             var items = await (from log in logs orderby log.TimestampUtc descending, log.Id descending
                 join user in db.Benutzer.AsNoTracking() on log.UserId equals user.Id into users from user in users.DefaultIfEmpty()

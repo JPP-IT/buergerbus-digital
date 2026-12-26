@@ -26,8 +26,9 @@ const LAST_ACTIVITY_KEY = 'bb:last-activity'
 let restoreAccessTokenInFlight: Promise<string | null> | null = null
 
 function restoreAccessTokenOnce() {
-  restoreAccessTokenInFlight ??= (isLogoutPending() ? logoutRequest().then(() => null) : refreshToken().then(response => response.token))
-    .catch(() => null)
+  restoreAccessTokenInFlight ??= (isLogoutPending()
+    ? logoutRequest().then(() => null, () => null)
+    : refreshToken().then(response => response?.token ?? null))
     .finally(() => { restoreAccessTokenInFlight = null })
   return restoreAccessTokenInFlight
 }
@@ -101,12 +102,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const load = ++profileLoads.current
     const token = getStoredToken()
     if (!token) {
-      const refreshedToken = await restoreAccessTokenOnce()
+      let failure: string | null = null
+      const refreshedToken = await restoreAccessTokenOnce().catch((err: unknown) => {
+        failure = err instanceof Error ? err.message : 'Die Anmeldung konnte nicht geprüft werden.'
+        return null
+      })
       // Somebody may have signed out in another tab in the meantime.
       if (!refreshedToken || isLogoutPending()) {
         setCurrentUser(null)
         setIsLoading(false)
         if (isLogoutPending()) setError(LOGOUT_PENDING_MESSAGE)
+        else if (failure) setError(failure)
         return null
       }
       setStoredToken(refreshedToken)

@@ -112,8 +112,12 @@ function FahrerinfosPage() {
     if (!openDialog && document.activeElement === document.body) resultRef.current?.focus({ preventScroll: true })
   }, [openDialog])
 
+  function showDriver(changed: FahrerListItem) {
+    setDrivers((current) => current.map((driver) => driver.fahrerId === changed.fahrerId ? changed : driver))
+  }
+
   function handleSaved(saved: FahrerListItem, isOpen: boolean) {
-    setDrivers((current) => current.map((driver) => driver.fahrerId === saved.fahrerId ? saved : driver))
+    showDriver(saved)
     // A planner who drives as well: the own profile would still show the old data and write them back.
     if (saved.benutzerId === currentUser?.id) void refreshProfile()
     // Closed while it was still being saved. By now the dialog of another driver may be open, which stays as it is.
@@ -418,7 +422,7 @@ function FahrerinfosPage() {
         </DialogFrame>
       ) : null}
 
-      {openDialog === 'profile' && selectedDriver ? <DriverEditDialog driver={selectedDriver} onClose={() => setOpenDialog(null)} onSaved={handleSaved} /> : null}
+      {openDialog === 'profile' && selectedDriver ? <DriverEditDialog driver={selectedDriver} onClose={() => setOpenDialog(null)} onSaved={handleSaved} onReloaded={showDriver} /> : null}
 
       <ProtectedSideMenu isOpen={isSideMenuOpen} onClose={closeSideMenu} />
     </main>

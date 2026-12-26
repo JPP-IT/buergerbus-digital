@@ -216,9 +216,18 @@ function RollenverteilungPage() {
           await refreshProfile()
         }
 
+        // The server switches the driver profile on and off together with the role.
+        const [wasDriver, isDriver] = [previousRoles, saved.roles].map((names) => names.some((name) => name.toLowerCase() === 'fahrer'))
         setUsers((prev) =>
           prev.map((entry) =>
-            entry.id === userId ? { ...entry, roles: saved.roles, activeRole: saved.activeRole ?? nextActiveRole } : entry,
+            entry.id === userId
+              ? {
+                  ...entry,
+                  roles: saved.roles,
+                  activeRole: saved.activeRole ?? nextActiveRole,
+                  isActive: wasDriver === isDriver ? entry.isActive : isDriver,
+                }
+              : entry,
           ),
         )
       })
@@ -243,7 +252,12 @@ function RollenverteilungPage() {
 
       setPage(1)
       setSearchQuery(payload.email)
-      await reloadUsers({ page: 1, searchQuery: payload.email })
+      // The account is there also when the list does not load. With a new search the page loads it once more by itself
+      // and tells when that fails.
+      const isNewSearch = page !== 1 || searchQuery !== payload.email
+      await reloadUsers({ page: 1, searchQuery: payload.email }).catch((err) => {
+        if (!isNewSearch) setLoadError(err instanceof Error ? err.message : 'Nutzer konnten nicht geladen werden.')
+      })
 
       showSuccess('Benutzer wurde angelegt. Die Einladung wird per E-Mail verschickt.')
       closeCreateModal()
@@ -394,6 +408,8 @@ function RollenverteilungPage() {
 
       changes.delete(userId)
       setUsers((prev) => prev.map((entry) => (entry.id === userId ? { ...entry, initiative } : entry)))
+      // The calendar and the forms start with the own initiative.
+      if (userId === currentUser?.id) void refreshProfile()
     })
   }
 

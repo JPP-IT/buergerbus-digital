@@ -43,13 +43,6 @@ export type BackendFahrtDto = {
   serie?: SeriesRuleDto | null
 }
 
-type BackendFahrgastDto = {
-  id: number
-  vorname: string
-  nachname: string
-  telefonnummer?: string | null
-}
-
 type BackendTeilstreckeDto = {
   id: number
   fahrtTeilnehmerId: number
@@ -64,7 +57,6 @@ type BackendTeilstreckeDto = {
   art?: string | null
   status?: string | null
   fahrgastId?: number | null
-  fahrgast?: BackendFahrgastDto | null
 }
 
 type BackendFahrtTeilnehmerDto = {
@@ -162,7 +154,8 @@ function mapBackendStatusToRideStatus(
   if (normalized.includes('gespeichert') || normalized.includes('saved')) return 'saved'
 
   if (type === 'theme') return hasDriver ? 'theme' : 'open'
-  if (normalized.includes('zugewiesen') || normalized.includes('assigned')) return 'assigned'
+  // A ride can still be stored as assigned although its driver has been deleted. Then it is open again.
+  if (hasDriver && (normalized.includes('zugewiesen') || normalized.includes('assigned'))) return 'assigned'
   if (type === 'rental') return 'rental'
 
   return 'open'

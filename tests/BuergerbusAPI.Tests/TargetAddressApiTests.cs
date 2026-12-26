@@ -24,11 +24,11 @@ public sealed class TargetAddressApiTests(SeededApiFixture api) : IClassFixture<
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentA);
 
         var added = await SaveAsync(dispatcher, HttpMethod.Post, Url, new(" Testklinik ", $" {Address} ", " Aufzug links ", null));
-        Assert.Equal(new ZieladresseDto(added.Id, "Testklinik", Address, "Aufzug links", api.Data.InitiativeA, "Testinitiative A"), added);
+        Assert.Equal(new ZieladresseDto(added.Id, "Testklinik", Address, "Aufzug links", api.Data.InitiativeA, "Testinitiative A", added.Version), added);
         Assert.Contains(added, await ListAsync(dispatcher));
 
         var changed = await SaveAsync(dispatcher, HttpMethod.Put, $"{Url}/{added.Id}", new("Testbahnhof", "Testplatz 1", " ", api.Data.InitiativeA));
-        Assert.Equal(added with { Bezeichnung = "Testbahnhof", Adresse = "Testplatz 1", Hinweise = null }, changed);
+        Assert.Equal(added with { Bezeichnung = "Testbahnhof", Adresse = "Testplatz 1", Hinweise = null, Version = changed.Version }, changed);
         Assert.Contains(changed, await ListAsync(dispatcher));
 
         using var deleted = await dispatcher.DeleteAsync($"{Url}/{added.Id}");

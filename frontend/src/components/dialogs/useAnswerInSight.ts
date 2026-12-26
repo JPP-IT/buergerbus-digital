@@ -24,7 +24,9 @@ export function useAnswerInSight(dialogRef: RefObject<HTMLElement | null>) {
       const answer = before && messages().find((message) => !before?.has(message.textContent))
       if (!answer) return
       before = null
-      if (window.matchMedia('(max-height: 20rem)').matches) answer.scrollIntoView({ block: 'nearest' })
+      if (!window.matchMedia('(max-height: 20rem)').matches) return
+      // After Enter, Safari scrolls back to the field when it draws the next frame. The answer comes after that.
+      requestAnimationFrame(() => requestAnimationFrame(() => answer.scrollIntoView({ block: 'nearest' })))
     })
 
     dialog.addEventListener('click', handleClick, true)

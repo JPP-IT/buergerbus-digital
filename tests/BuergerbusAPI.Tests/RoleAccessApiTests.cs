@@ -97,7 +97,9 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
     [InlineData("disponent.a", AdminNotificationAudience.Dispatcher)]
     [InlineData("fahrer.a", AdminNotificationAudience.Driver)]
     [InlineData("gast.a", AdminNotificationAudience.Guest)]
-    public async Task NoticesReachOnlyTheirAudienceAndInitiative(string accountKey, AdminNotificationAudience ownAudience)
+    [InlineData("disponent-fahrer.a", AdminNotificationAudience.Dispatcher, AdminNotificationAudience.Driver)]
+    [InlineData("disponent-gast.a", AdminNotificationAudience.Dispatcher, AdminNotificationAudience.Guest)]
+    public async Task NoticesReachOnlyTheirAudienceAndInitiative(string accountKey, params AdminNotificationAudience[] ownAudiences)
     {
         var client = await api.ClientAsync(TestAccounts.ByKey(accountKey));
         var marker = $"{Guid.NewGuid():N}";
@@ -115,7 +117,7 @@ public sealed class RoleAccessApiTests(SeededApiFixture api) : IClassFixture<See
 
         var notices = await client.GetFromJsonAsync<JsonElement[]>("/api/v1/notifications/active");
 
-        Assert.Equal(new[] { $"{marker} All A", $"{marker} {ownAudience} A" }.Order(), notices!
+        Assert.Equal(ownAudiences.Append(AdminNotificationAudience.All).Select(audience => $"{marker} {audience} A").Order(), notices!
             .Select(notice => notice.GetProperty("title").GetString()!).Where(title => title.StartsWith(marker)).Order());
     }
 

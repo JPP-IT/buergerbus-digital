@@ -34,8 +34,9 @@ function ZieladressenPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const visible = sortTargetAddresses(filterTargetAddresses(addresses ?? [], { search, initiativeId }), sortOrder)
-  // An entry that is filtered out is not changed or deleted unseen.
-  const selected = visible.find((item) => item.id === selectedId) ?? null
+  // An entry that is filtered out is not changed or deleted unseen. An open form stays, also when somebody else has
+  // changed the entry so that it does not fit any more.
+  const selected = (openDialog === 'edit' ? addresses ?? [] : visible).find((item) => item.id === selectedId) ?? null
 
   useEffect(() => {
     let isActive = true
@@ -148,6 +149,7 @@ function ZieladressenPage() {
           isAdmin={isAdmin}
           onClose={() => setOpenDialog(null)}
           onSaved={handleSaved}
+          onReloaded={setAddresses}
         />
       ) : null}
 

@@ -59,6 +59,17 @@ public sealed class RideTimeValidationTests
             [Passenger(pickup: Departure.AddHours(2))]));
     }
 
+    // Version 1.1.0 saved this: it set the end to one hour after the first pickup.
+    [Fact]
+    public void APickupAtTheEndOfTheRideNamesTheEndAndNotADropOffNobodyEntered()
+    {
+        Assert.Equal("Die Abholzeit von Ada Muster ist zugleich das Ende der Fahrt. Bitte die Endzeit anpassen oder leer lassen.",
+            Validate(Ride(end: Departure.AddHours(1)), [Passenger(pickup: Departure.AddHours(1))]));
+        Assert.Null(Validate(Ride(end: null), [Passenger(pickup: Departure.AddHours(1))]));
+        Assert.Contains("nach dem Einstieg", Validate(Ride(end: Departure.AddHours(1)),
+            [Passenger(pickup: Departure.AddMinutes(30), dropOff: Departure.AddMinutes(30))]));
+    }
+
     [Fact]
     public void AWayBackHasItsOwnPickupAfterTheArrival()
     {

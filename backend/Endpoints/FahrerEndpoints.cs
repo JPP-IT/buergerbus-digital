@@ -93,12 +93,17 @@ public static class FahrerEndpoints
                 return Results.NotFound("Fahrer wurde nicht gefunden.");
             }
 
+            var user = driver.Benutzer!;
+            if (DataVersion.RefuseOutdated(request.Version, DataVersion.Of(driver, user), "Diese Angaben wurden inzwischen geändert.") is { } outdated)
+            {
+                return outdated;
+            }
+
             if (DriverProfileRules.Validate(request, driver) is { } error)
             {
                 return Results.BadRequest(error);
             }
 
-            var user = driver.Benutzer!;
             user.Telefonnummer = DriverProfileRules.Clean(request.Telefonnummer);
             user.Strasse = DriverProfileRules.Clean(request.Strasse);
             user.Postleitzahl = DriverProfileRules.Clean(request.Postleitzahl);
