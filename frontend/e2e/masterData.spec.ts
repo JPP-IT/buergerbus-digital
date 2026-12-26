@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 import { findSqueezedText } from './layout'
-import { dayFromToday, mockApi, type MockApi } from './mockApi'
+import { dayFromToday, initiatives, mockApi, type MockApi } from './mockApi'
 
 // The pages of the vehicles, the passengers and the initiatives: whatever is saved, deleted or loaded
 // belongs to the entry it was meant for, also when the answer takes long.
@@ -597,8 +597,8 @@ test('a vehicle that is deleted late does not take the choice of another one awa
 })
 
 // The same for the passengers, whose page is built alike.
-async function openPassengers(page: Page, answer: (route: Route, method: string) => Promise<void>) {
-  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+async function openPassengers(page: Page, answer: (route: Route, method: string) => Promise<void>, role: 'disponent' | 'admin' = 'disponent') {
+  api = await mockApi(page, { signedIn: true, role })
   await page.route(url => /^\/api\/v1\/passengers(\/\d+)?$/.test(url.pathname), route => {
     const method = route.request().method()
     return method === 'GET' ? route.fulfill({ json: people }) : answer(route, method)
@@ -660,6 +660,53 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
 
   await expect(dialog.getByRole('alert')).toHaveText('Diesen Fahrgast gibt es nicht mehr.')
   expect(sent).toEqual(['DELETE'])
+})
+
+test('a new passenger belongs to the initiative the list shows, and is in sight afterwards', { tag: '@F02' }, async ({ page }) => {
+  const all = [people[0], { ...people[1], initiativeId: 2, initiativeName: initiatives[1].name }]
+  await openPassengers(page, async route => {
+    const sent = route.request().postDataJSON() as { initiativeId: number }
+    all.push({ ...people[0], ...sent, id: all.length + 1, initiativeName: initiatives.find(({ id }) => id === sent.initiativeId)!.name })
+    return route.fulfill({ status: 201, json: all.at(-1) })
+  }, 'admin')
+  const filter = page.getByLabel('Initiative filtern')
+  const search = page.getByLabel('Fahrgäste suchen')
+  // A card on a phone, a row on a wide screen.
+  const entry = (text: string) => page.getByRole('article').or(page.getByRole('row')).filter({ hasText: text, visible: true })
+  const add = async (vorname: string) => {
+    await page.getByRole('button', { name: 'Fahrgast hinzufügen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Fahrgast hinzufügen' })
+    await dialog.getByLabel('Vorname').fill(vorname)
+    await dialog.getByLabel('Nachname').fill('Neumann')
+    return { dialog, initiative: dialog.getByLabel('Initiative'), submit: dialog.getByRole('button', { name: 'Fahrgast anlegen' }) }
+  }
+  await expect(entry('Musterfrau')).toBeVisible()
+
+  // Nobody can tell which one is meant.
+  const first = await add('Clara')
+  await expect(first.initiative).toHaveValue('')
+  await first.submit.click()
+  await expect(first.dialog.getByRole('alert')).toHaveText('Bitte eine Initiative auswählen.')
+  expect(all).toHaveLength(2)
+  await close(page)
+
+  await filter.selectOption('2')
+  const second = await add('Dora')
+  await expect(second.initiative).toHaveValue('2')
+  await second.submit.click()
+  await expect(entry('Dora')).toBeVisible()
+  await expect(filter).toHaveValue('2')
+
+  await search.fill('Beispiel')
+  await page.getByLabel('Status').selectOption('active')
+  const third = await add('Emil')
+  await third.initiative.selectOption('1')
+  await third.submit.click()
+  await expect(entry('Emil')).toBeVisible()
+  await expect(filter).toHaveValue('')
+  await expect(search).toHaveValue('')
+  await expect(page.getByLabel('Status')).toHaveValue('all')
+  expect(all.slice(2).map(({ vorname, initiativeId }) => [vorname, initiativeId])).toEqual([['Dora', 2], ['Emil', 1]])
 })
 
 // Of the vehicles and the passengers: why it cannot be deleted, and somebody else was faster.

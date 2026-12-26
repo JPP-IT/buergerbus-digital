@@ -3,7 +3,7 @@
 ## Global admin management
 
 - `GET /api/v1/users` is global for `Admin`, including name/email search and the initiative column. An optional `initiativeId` can be used by future admin filters, but the roles page intentionally does not send it.
-- `GET /api/v1/passengers` is global for `Admin`. The passenger page shows every initiative by default and provides an initiative filter in addition to its existing search.
+- `GET /api/v1/passengers` is global for `Admin`. The passenger page shows every initiative by default and provides an initiative filter in addition to its existing search. A new passenger gets the filtered initiative; without a filter the admin has to choose one.
 - Admins may create, edit, move and deactivate passengers across initiatives through the existing management endpoints.
 
 ## Initiative-bound operation
