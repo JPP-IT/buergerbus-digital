@@ -153,9 +153,10 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
         new("PUT /api/v1/admin/notifications/{id:guid}", Admins) { Path = [of => of.NoticeAsync()], Body = Notice },
         new("PATCH /api/v1/admin/notifications/{id:guid}/{state}", Admins) { Path = [of => of.NoticeAsync(), _ => Task.FromResult("activate")] },
 
-        new("GET /api/v1/admin/broadcast-emails", Admins),
-        new("POST /api/v1/admin/broadcast-emails", Admins) { Body = of => new SendBroadcastNotificationRequest("Test", "Testtext", "Info", [of.InitiativeId]) },
-        new("GET /api/v1/admin/broadcast-emails/{id:guid}", Admins) { Path = [of => of.BroadcastAsync()] },
+        new("GET /api/v1/admin/broadcast-emails", Planners),
+        new("GET /api/v1/admin/broadcast-emails/recipients", Planners),
+        new("POST /api/v1/admin/broadcast-emails", Planners) { Body = of => new SendBroadcastNotificationRequest("Test", "Testtext", "GeneralInfo", [of.InitiativeId], Everybody: true) },
+        new("GET /api/v1/admin/broadcast-emails/{id:guid}", Planners) { Path = [of => of.BroadcastAsync()] },
 
         new("GET /api/v1/admin/email/dashboard", Admins),
         new("GET /api/v1/admin/email/outbox", Admins),
@@ -556,7 +557,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
         public Task<string> BroadcastAsync() => AddAsync(new Notification
         {
-            Id = Guid.NewGuid(), Type = "Info", Subject = "Test", Message = "Testtext", CreatedAt = DateTime.UtcNow, Status = "Sent", RecipientGroup = "Test"
+            Id = Guid.NewGuid(), Type = "GeneralInfo", Subject = "Test", Message = "Testtext", InitiativeId = InitiativeId, CreatedAt = DateTime.UtcNow, Status = "Sent", RecipientGroup = "Test"
         }, broadcast => broadcast.Id);
 
         public Task<string> FailedMailAsync() => AddAsync(new EmailOutbox

@@ -27,7 +27,7 @@ public partial class AppDbContext
         foreach (var type in modelBuilder.Model.GetEntityTypes().Where(type => type.FindProperty(InitiativeColumn) is not null).ToList())
             filterByColumn.MakeGenericMethod(type.ClrType).Invoke(this, [modelBuilder]);
 
-        // Tables without the column belong to the initiative of their user or ride.
+        // Tables without the column belong to the initiative of their user, ride or message.
         Filter<Initiativen>(modelBuilder, item => !IsLimited || item.Id == OwnInitiativeId);
         Filter<BenutzerRolle>(modelBuilder, item => !IsLimited || item.Benutzer!.InitiativeId == OwnInitiativeId);
         Filter<Fahrer>(modelBuilder, item => !IsLimited || item.Benutzer!.InitiativeId == OwnInitiativeId);
@@ -35,14 +35,11 @@ public partial class AppDbContext
         Filter<RefreshSession>(modelBuilder, item => !IsLimited || item.Benutzer!.InitiativeId == OwnInitiativeId);
         Filter<FahrtTeilnehmer>(modelBuilder, item => !IsLimited || item.Fahrt!.InitiativeId == OwnInitiativeId);
         Filter<Teilstrecke>(modelBuilder, item => !IsLimited || item.Fahrt!.InitiativeId == OwnInitiativeId);
+        Filter<NotificationRecipient>(modelBuilder, item => !IsLimited || item.Notification!.InitiativeId == OwnInitiativeId);
 
         // A notice without an initiative is for everybody who is logged in.
         Filter<AdminNotification>(modelBuilder, item => !IsLimited || item.InitiativeId == OwnInitiativeId
             || (item.InitiativeId == null && OwnInitiativeId > 0));
-
-        // The log of sent messages has no initiative yet. Only the administration reads it.
-        Filter<Notification>(modelBuilder, _ => !IsLimited);
-        Filter<NotificationRecipient>(modelBuilder, _ => !IsLimited);
     }
 
     private void FilterByColumn<TEntity>(ModelBuilder modelBuilder) where TEntity : class

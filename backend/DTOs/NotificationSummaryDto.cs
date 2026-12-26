@@ -1,1 +1,1 @@
-namespace BuergerbusAPI.DTOs; public record NotificationSummaryDto(Guid Id,string Type,string Subject,string RecipientGroup,string Status,DateTime CreatedAt,DateTime? SentAt,int SentCount,int FailedCount);
+namespace BuergerbusAPI.DTOs; public record NotificationSummaryDto(Guid Id,string Type,string Subject,string RecipientGroup,string Status,DateTime CreatedAt,DateTime? SentAt,int RecipientCount,int SentCount,int FailedCount);

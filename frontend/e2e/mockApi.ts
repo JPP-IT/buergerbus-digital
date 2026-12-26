@@ -276,6 +276,25 @@ export type Absence = { id: number; fahrerId: number; von: string; bis: string; 
 export const initiatives = [{ id: 1, name: 'Testinitiative' }, { id: 2, name: 'Nachbarinitiative Oberdorf' }]
   .map(entry => ({ ...entry, beschreibung: null, angelegtAm: '2026-01-01T00:00:00Z', geaendertAm: null }))
 
+// F17: whoever a broadcast can reach. The last one belongs to another initiative.
+export const broadcastRecipients = [
+  { id: 3, name: 'Erika Beispiel', initiativeId: 1, roles: ['Fahrer'] },
+  { id: 4, name: 'Max Muster', initiativeId: 1, roles: ['Disponent', 'Fahrer'] },
+  { id: 5, name: 'Sportverein Musterstadt', initiativeId: 1, roles: ['Gast'] },
+  { id: 6, name: 'Nadia Nachbarin', initiativeId: 2, roles: ['Fahrer'] },
+].map(entry => ({ ...entry, initiativeName: initiatives.find(({ id }) => id === entry.initiativeId)!.name }))
+
+export function broadcast(id: number, subject: string, statuses: string[], recipientGroup = 'Alle aktiven Nutzer (Testinitiative)') {
+  return {
+    id: `00000000-0000-0000-0000-${String(id).padStart(12, '0')}`, type: 'GeneralInfo', subject, message: 'Ab Januar gelten neue Zeiten.', recipientGroup, status: 'Pending',
+    createdByUserId: 3, createdByName: 'Disposition Test', createdAt: '2026-12-01T08:00:00Z', sentAt: null,
+    recipients: statuses.map((status, index) => ({
+      id: `r${index}`, userId: index, email: 'e***@example.test', displayName: broadcastRecipients[index].name, status,
+      errorMessage: status === 'Failed' ? 'E-Mail konnte nicht versendet werden.' : null, sentAt: null, createdAt: '2026-12-01T08:00:00Z',
+    })),
+  }
+}
+
 export function targetAddress(id: number, bezeichnung: string, overrides: Record<string, unknown> = {}) {
   return {
     id,
@@ -319,6 +338,8 @@ export type MockApi = {
   absences: Absence[]
   // F03: what the server sends, for the disposition only the addresses of its own initiative.
   targetAddresses: TargetAddress[]
+  // F17: what was sent, newest first.
+  broadcasts: ReturnType<typeof broadcast>[]
 }
 
 export const colleague = 'Vera Vertretung'
@@ -359,6 +380,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     drivers: drivers.map(entry => ({ ...entry, dienstzeiten: [...entry.dienstzeiten] })),
     absences: [],
     targetAddresses: [],
+    broadcasts: [],
   }
 
   const json = (route: Route, body: unknown, status = 200) =>
@@ -559,6 +581,23 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const added = targetAddress(600 + state.targetAddresses.length, sent.bezeichnung, saved)
       state.targetAddresses.push(added)
       return json(route, added)
+    }
+
+    if (pathname.startsWith('/api/v1/admin/broadcast-emails') && (isAdmin || role === 'disponent')) {
+      const reachable = broadcastRecipients.filter(({ initiativeId }) => isAdmin || initiativeId === 1)
+      if (pathname.endsWith('/recipients')) return json(route, reachable)
+      const opened = state.broadcasts.find(({ id }) => pathname.endsWith(`/${id}`))
+      if (opened) return json(route, opened)
+      if (method === 'GET') {
+        const items = state.broadcasts.map(({ recipients, ...item }) => ({
+          ...item, recipientCount: recipients.length, sentCount: recipients.filter(({ status }) => status === 'Sent').length, failedCount: recipients.filter(({ status }) => status === 'Failed').length,
+        }))
+        return json(route, { items, page: 1, pageSize: 25, totalCount: items.length })
+      }
+      const { subject, everybody, roles, userIds } = request.postDataJSON() as { subject: string; everybody?: boolean; roles?: string[]; userIds?: number[] }
+      const reached = reachable.filter(person => everybody || roles?.some(name => person.roles.includes(name)) || userIds?.includes(person.id))
+      state.broadcasts.unshift(broadcast(800 + state.broadcasts.length, subject, reached.map(() => 'Pending')))
+      return json(route, { notificationId: state.broadcasts[0].id, recipientCount: reached.length, status: 'Pending' })
     }
 
     // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.

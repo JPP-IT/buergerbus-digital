@@ -45,17 +45,11 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         Table.Of<AuditLog>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<EmailOutbox>(item => item.Id, id => item => item.InitiativeId == id),
         Table.Of<WaitingNews>(item => item.Id, id => item => item.InitiativeId == id),
+        // Without an initiative it is a message that only the administration sees, for example an invitation.
+        Table.Of<Notification>(item => item.Id, id => item => item.InitiativeId == id),
+        Table.Of<NotificationRecipient>(item => item.Id, id => item => item.Notification!.InitiativeId == id),
         Table.Of<AdminNotification>(item => item.Id, id => item => item.InitiativeId == id || item.InitiativeId == null)
     ];
-
-    // The log of sent messages belongs to no initiative. Only the administration reads it.
-    private static readonly Table[] TablesOfTheAdministration =
-    [
-        Table.Of<Notification>(item => item.Id, _ => _ => false),
-        Table.Of<NotificationRecipient>(item => item.Id, _ => _ => false)
-    ];
-
-    private static IEnumerable<Table> AllTables => [.. TablesOfAnInitiative, .. TablesOfTheAdministration];
 
     [Fact]
     public async Task EveryTableHasAFilterOrIsSharedOnPurpose()
@@ -78,7 +72,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
 
         Assert.Equal(
             db.Model.GetEntityTypes().Select(type => type.ClrType.Name).Except(SharedTables.Select(type => type.Name)).Order(),
-            AllTables.Select(table => table.Name).Order());
+            TablesOfAnInitiative.Select(table => table.Name).Order());
     }
 
     [Fact]
@@ -101,7 +95,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
     [InlineData(AuthUtils.GastRole)]
     public async Task EveryRoleButAdminSeesOnlyItsOwnInitiative(string role)
     {
-        foreach (var table in AllTables)
+        foreach (var table in TablesOfAnInitiative)
         {
             var own = await AsAsync(null, db => table.ReadAsync(db, seed.Api.Data.InitiativeA));
 
@@ -118,14 +112,13 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
         foreach (var table in TablesOfAnInitiative)
         foreach (var initiative in new[] { seed.Api.Data.InitiativeA, seed.Api.Data.InitiativeB })
             Assert.True((await AsAsync(null, db => table.ReadAsync(db, initiative))).Count > 0, table.Name);
-        foreach (var table in TablesOfTheAdministration)
-            Assert.True((await AsAsync(null, db => table.ReadAsync(db))).Count > 0, table.Name);
+        Assert.True(await AsAsync(null, db => db.Notifications.AnyAsync(item => item.InitiativeId == null)));
     }
 
     [MariaDbFact]
     public async Task RequestWithoutLoginSeesNothing()
     {
-        foreach (var table in AllTables)
+        foreach (var table in TablesOfAnInitiative)
         {
             var visible = await AsAsync(new ClaimsPrincipal(new ClaimsIdentity()), db => table.ReadAsync(db));
 
@@ -136,7 +129,7 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
     [MariaDbFact]
     public async Task LoginWithoutInitiativeSeesNothing()
     {
-        foreach (var table in AllTables)
+        foreach (var table in TablesOfAnInitiative)
         {
             var visible = await AsAsync(User(AuthUtils.DisponentRole, null), db => table.ReadAsync(db));
 
@@ -317,6 +310,11 @@ public sealed class InitiativeFilterTests(InitiativeFilterTests.Data seed) : ICl
                         Von = new DateTime(2026, 5, 4, 9, 0, 0), Bis = new DateTime(2026, 5, 4, 17, 0, 0), Zweck = "Testzweck", Personenzahl = 5, Mieter = "Testmieter", Telefon = "0000 000000"
                     });
                     db.Zieladressen.Add(new Zieladresse { Bezeichnung = "Testziel", Adresse = "Testplatz 1, 00000 Testort", InitiativeId = initiative });
+                    db.Notifications.Add(new Notification
+                    {
+                        Id = Guid.NewGuid(), Type = "GeneralInfo", Subject = "Testrundmail", Message = "Testtext", InitiativeId = initiative, CreatedAt = DateTime.UtcNow, Status = "Sent", RecipientGroup = "Test",
+                        Recipients = [new NotificationRecipient { Id = Guid.NewGuid(), UserId = 1, Email = "test@example.invalid", DisplayName = "Test", Status = "Sent", CreatedAt = DateTime.UtcNow }]
+                    });
                     db.WaitingNews.Add(new WaitingNews { InitiativeId = initiative, RideId = 1, EventJson = "{}", CreatedAtUtc = DateTime.UtcNow.AddYears(1) });
                 }
 

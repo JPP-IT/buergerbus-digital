@@ -99,7 +99,7 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
             await DecideAsync(await AskForAVehicleAsync(client), decision);
         var rental = await api.WithDbAsync(db => db.Mietanfragen.Where(request => request.GastId == guest.Id && request.FahrtId != null).Select(request => request.FahrtId).SingleAsync());
         await OkAsync(await (await DispatcherAsync()).DeleteAsync($"/api/v1/rides/{rental}"));
-        using (var broadcast = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Test", message = "Test", type = "GeneralInfo", initiativeIds = new[] { api.Data.InitiativeA } }))
+        using (var broadcast = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Test", message = "Test", type = "GeneralInfo", everybody = true, initiativeIds = new[] { api.Data.InitiativeA } }))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, broadcast);
         using (var forgotten = await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new ForgotPasswordRequest(guest.Email)))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, forgotten);

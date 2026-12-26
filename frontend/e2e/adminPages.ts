@@ -1,6 +1,6 @@
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
-import { dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
+import { broadcast, dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
 
 // The master data and administration pages with their dialogs, for every check that holds for all of them: the size
 // of the controls and the names of the fields (touchTargets.spec.ts), contrast and text size (admin.readability.spec.ts).
@@ -181,12 +181,33 @@ export const adminPages: { title: string; visit: (page: Page, visit: Visit) => P
 
       await page.getByRole('button', { name: 'Details öffnen' }).click()
       await measure(heading(page, 'Versandinformationen'))
+    },
+  },
+  {
+    title: 'mail to many people',
+    visit: async (page, { open, measure }) => {
+      const api = await open('/rundmail')
+      api.broadcasts = [broadcast(1, 'Winterfahrplan', ['Sent', 'Pending']), broadcast(2, 'Weihnachtsfeier', ['Sent', 'Failed']), broadcast(3, 'Neue Haltestelle', ['Sent'])]
+      await page.getByRole('button', { name: 'Aktualisieren' }).click()
+      await measure(heading(page, 'Neue Haltestelle'))
+      await page.getByRole('button', { name: 'Details zu Weihnachtsfeier' }).click()
+      await measure(page.getByRole('dialog', { name: 'Rundmail' }).getByRole('list', { name: 'Empfänger' }))
       await page.getByRole('button', { name: 'Schließen', exact: true }).click()
 
+      await page.getByRole('radio', { name: 'Bestimmte Rollen' }).check()
+      await page.getByRole('button', { name: 'Versand vorbereiten' }).click()
+      await measure(page.getByRole('alert'))
+      await page.getByRole('radio', { name: 'Einzelne Personen' }).check()
+      await page.getByRole('checkbox', { name: 'Erika Beispiel' }).check()
+      await measure(page.getByText('1 Person ausgewählt: Erika Beispiel'))
       await page.getByLabel('Betreff').fill('Winterfahrplan')
       await page.getByLabel('Nachricht').fill('Ab Januar gelten neue Zeiten.')
-      await page.getByRole('button', { name: 'Vorschau' }).click()
+      await page.getByRole('button', { name: 'Versand vorbereiten' }).click()
+      // The button fades in once the number is there. What counts is how it looks afterwards.
+      await expect(page.getByRole('button', { name: 'Jetzt senden' })).toHaveCSS('opacity', '1')
       await measure(heading(page, 'Zusammenfassung'))
+      await page.getByRole('button', { name: 'Jetzt senden' }).click()
+      await measure(page.getByRole('status'))
     },
   },
   {

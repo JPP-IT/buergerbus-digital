@@ -68,6 +68,8 @@ export function useRoleVisibility() {
       canManageRoles: isStaff,
       canManageRoleAssignments: isStaff,
       canManageNotifications: isAdmin,
+      // The disposition writes to its own initiative only (F17).
+      canSendBroadcasts: isStaff,
       canManageSettings: isAdmin,
     }
   }, [currentUser, isLoading])

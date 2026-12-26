@@ -1,22 +1,30 @@
-export type NotificationType = 'GeneralInfo' | 'SystemMaintenance' | 'VehicleMaintenance' | 'UserCreated'
+export type NotificationType = 'GeneralInfo' | 'SystemMaintenance' | 'VehicleMaintenance'
 
-export type NotificationRecipientGroup = 'All' | 'Admins' | 'Disponents' | 'Drivers'
+export type NotificationRecipientRole = 'Admin' | 'Disponent' | 'Fahrer' | 'Gast'
 
-export type NotificationRecipientRole = 'Admin' | 'Disponent' | 'Fahrer'
-
+// Exactly one of everybody, roles and userIds. The server refuses everything else (F17).
 export interface SendNotificationRequest {
   subject: string
   message: string
   type: NotificationType
-  initiativeIds: number[]
-  roles: string[]
-  recipientGroup?: NotificationRecipientGroup
+  initiativeIds?: number[]
+  everybody?: true
+  roles?: NotificationRecipientRole[]
+  userIds?: number[]
 }
 
 export interface NotificationSendResult {
   notificationId: string
   recipientCount: number
   status: string
+}
+
+export interface BroadcastRecipient {
+  id: number
+  name: string
+  initiativeId: number
+  initiativeName: string | null
+  roles: string[]
 }
 
 export interface NotificationSummary {
@@ -27,6 +35,7 @@ export interface NotificationSummary {
   status: string
   createdAt: string
   sentAt?: string | null
+  recipientCount: number
   sentCount: number
   failedCount: number
 }
@@ -50,6 +59,7 @@ export interface NotificationDetails {
   recipientGroup: string
   status: string
   createdByUserId: number
+  createdByName?: string | null
   createdAt: string
   sentAt?: string | null
   recipients: NotificationRecipient[]

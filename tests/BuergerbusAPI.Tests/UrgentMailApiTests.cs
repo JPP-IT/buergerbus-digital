@@ -201,7 +201,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
 
     private async Task BroadcastAsync(string subject)
         => await OkAsync(await (await api.ClientAsync(TestAccounts.AdminA)).PostAsJsonAsync("/api/v1/admin/broadcast-emails",
-            new { subject, message = "Test", type = "GeneralInfo", initiativeIds = new[] { api.Data.InitiativeA } }));
+            new { subject, message = "Test", type = "GeneralInfo", everybody = true, initiativeIds = new[] { api.Data.InitiativeA } }));
 
     private Task<bool> SetMailsPerMinuteAsync(int count) => api.WithScopeAsync(async services =>
     {

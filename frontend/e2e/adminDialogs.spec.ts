@@ -69,6 +69,7 @@ function hold() {
 const button = (container: Page | Locator, name: string) => container.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
 
 async function fillMail(page: Page) {
+  await page.getByRole('radio', { name: 'Alle aktiven Nutzer' }).check()
   await page.getByLabel('Betreff').fill('Winterfahrplan')
   await page.getByLabel('Nachricht').fill('Ab Januar gelten neue Zeiten.')
 }
@@ -91,7 +92,7 @@ const windows: { title: string; path: string; opener: string; last: string; prep
   { title: 'Admin-Rolle bestätigen', path: '/rollenverteilung', opener: 'Admin', last: 'Bestätigen', closesOnEscape: true },
   { title: 'Neue Mitteilung', path: '/admin/benachrichtigungen', opener: 'Neue Mitteilung', last: 'Mitteilung erstellen' },
   { title: 'Mitteilung bearbeiten', path: '/admin/benachrichtigungen', opener: 'Bearbeiten', last: 'Änderungen speichern' },
-  { title: 'Zusammenfassung', path: '/admin/email', opener: 'Versand vorbereiten', last: 'Jetzt senden', prepare: fillMail },
+  { title: 'Zusammenfassung', path: '/rundmail', opener: 'Versand vorbereiten', last: 'Jetzt senden', prepare: fillMail },
   { title: 'Versandinformationen', path: '/admin/email', opener: 'Details öffnen', last: 'Schließen' },
   { title: 'Einladung bearbeiten', path: '/admin/email/templates', opener: 'Bearbeiten', last: 'Speichern' },
 ]
@@ -184,7 +185,7 @@ test('the preview of a template lies over its form and gives the keyboard back t
 // Otherwise a second click while the first one is on its way sends it again.
 const sending: { what: string; path: string; key: string; start: (page: Page) => Promise<unknown>; title: string; submit: string; done: string; opener: string }[] = [
   {
-    what: 'a mail to many people', path: '/admin/email', key: 'POST admin/broadcast-emails', title: 'Zusammenfassung', submit: 'Jetzt senden', done: 'Rundmail an 12 Empfänger zur Zustellung eingereiht.', opener: 'Versand vorbereiten',
+    what: 'a mail to many people', path: '/rundmail', key: 'POST admin/broadcast-emails', title: 'Zusammenfassung', submit: 'Jetzt senden', done: 'Rundmail an 12 Empfänger zur Zustellung eingereiht.', opener: 'Versand vorbereiten',
     start: async page => { await fillMail(page); await button(page, 'Versand vorbereiten').click() },
   },
   {

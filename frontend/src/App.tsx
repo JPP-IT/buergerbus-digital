@@ -22,6 +22,7 @@ const FahrzeuginfosPage = lazy(() => import('./pages/FahrzeuginfosPage'))
 const FahrgastinfosPage = lazy(() => import('./pages/FahrgastinfosPage'))
 const ZieladressenPage = lazy(() => import('./pages/ZieladressenPage'))
 const MietanfragenPage = lazy(() => import('./pages/MietanfragenPage'))
+const RundmailPage = lazy(() => import('./pages/RundmailPage'))
 const RollenverteilungPage = lazy(() => import('./pages/RollenverteilungPage'))
 const InitiativenPage = lazy(() => import('./pages/InitiativenPage'))
 const UserProfilePage = lazy(() => import('./pages/UserProfilePage'))
@@ -65,6 +66,7 @@ function App() {
             <Route path="/fahrgastinfos" element={<FahrgastinfosPage />} />
             <Route path="/zieladressen" element={<ZieladressenPage />} />
             <Route path="/rollenverteilung" element={<RollenverteilungPage />} />
+            <Route path="/rundmail" element={<RundmailPage />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route path="/admin/benachrichtigungen" element={<AdminNotificationsPage />} />

@@ -261,7 +261,7 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         }
 
         var admin = await api.ClientAsync(TestAccounts.AdminA);
-        using var queued = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Rundmail", message = "Test", type = "GeneralInfo", initiativeIds = new[] { initiative } });
+        using var queued = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Rundmail", message = "Test", type = "GeneralInfo", everybody = true, initiativeIds = new[] { initiative } });
         await ApiAssert.StatusAsync(HttpStatusCode.OK, queued);
         var broadcast = (await queued.Content.ReadFromJsonAsync<NotificationResultDto>())!.NotificationId;
         // It is refused for the last time, and after the others.

@@ -246,7 +246,7 @@ public sealed class MailDeliveryTests : MailApiTests
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());
         using var queued = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails",
-            new { subject = "Rundmail", message = "Test", type = "GeneralInfo", initiativeIds = new[] { initiative } });
+            new { subject = "Rundmail", message = "Test", type = "GeneralInfo", everybody = true, initiativeIds = new[] { initiative } });
         await ApiAssert.StatusAsync(HttpStatusCode.OK, queued);
         Assert.Equal(members.Order(), await api.WithDbAsync(db => db.EmailOutbox.Select(mail => mail.Recipient).Order().ToListAsync()));
         return [.. members];
