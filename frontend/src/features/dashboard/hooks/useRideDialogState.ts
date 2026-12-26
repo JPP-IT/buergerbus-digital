@@ -11,6 +11,7 @@ import { snapTimeToFiveMinuteStep } from "../utils/timeUtils";
 import { normalizePassengerText } from "../utils/rideDisplayUtils";
 import {
   applyThemeDestinationToPassengers,
+  changePassengerAddress,
   chooseFollowingDay,
   createEmptyPassenger,
   createInitialRideForms,
@@ -517,9 +518,17 @@ export function useRideDialogState({
             return setPassengerReturnTrip(passenger, Boolean(value));
           }
 
+          if (field === "pickupAddress" || field === "destinationAddress") {
+            return changePassengerAddress(passenger, field, String(value));
+          }
+
           return {
             ...(field === "name" && typeof value === "string" ? renamePassenger(passenger, value) : passenger),
             [field]: passengerValue,
+            // Entered by hand, so it is compared with the way there again.
+            ...(field === "returnPickupAddress" || field === "returnDestinationAddress"
+              ? { ownReturnAddresses: { ...passenger.ownReturnAddresses, [field]: false } }
+              : {}),
           };
         });
 
@@ -616,7 +625,7 @@ export function useRideDialogState({
             }
 
             return {
-              ...passenger,
+              ...changePassengerAddress(passenger, "pickupAddress", normalizePassengerText(selectedGuest.adresse)),
               sourceGuestId: selectedGuestId,
               saveAsGuest: false,
               name: `${normalizePassengerText(selectedGuest.vorname)} ${normalizePassengerText(selectedGuest.nachname)}`.trim(),
@@ -624,7 +633,6 @@ export function useRideDialogState({
               festnetznummer: normalizePassengerText(selectedGuest.festnetznummer),
               handynummer: normalizePassengerText(selectedGuest.handynummer),
               hinweise: normalizePassengerText(selectedGuest.hinweise),
-              pickupAddress: normalizePassengerText(selectedGuest.adresse),
             };
           }),
         },

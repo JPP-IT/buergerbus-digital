@@ -4,7 +4,7 @@ import type { FollowingDayTarget, RentalFormState, RideFormState, RideFormType }
 import { describe, field, isSame, mergeFields, plain, type Both, type Field } from '../../../utils/mergeFields.ts'
 import { splitName } from './rideEditing.ts'
 import {
-  applyThemeDestinationToPassengers,
+  changePassengerAddress,
   chooseFollowingDay,
   createEmptyPassenger,
   getDepartureTime,
@@ -351,8 +351,11 @@ export function mergeRideForms(
       onFollowingDay && (isChosen || time < getDepartureTime(form)),
     ), {
       ...ride.form,
+      // A way back that the own form has too starts where it says there.
       passengers: ride.keys.includes('themeDestination')
-        ? applyThemeDestinationToPassengers(inOwnOrder, own.themeDestination)
+        ? inOwnOrder.map(row => own.passengers[ownPlace(row)]?.hasReturnTrip
+          ? { ...row, destinationAddress: own.themeDestination }
+          : changePassengerAddress(row, 'destinationAddress', own.themeDestination))
         : inOwnOrder,
       passengerOrder: isOwnOrder ? 'changed' : current.passengerOrder,
       // What a change of a series covers is a choice of the planner, not a part of the ride.

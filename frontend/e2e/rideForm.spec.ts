@@ -65,6 +65,28 @@ test('a regular guest is chosen with the keyboard, and Enter alone keeps what wa
   await expect(name).toBeFocused()
 })
 
+test('the way back leads to the guest who is in the row, unless it was changed by hand', { tag: '@F08' }, async ({ page }) => {
+  const form = await openForm(page)
+  const choose = async (vorname: string) => {
+    await form.getByPlaceholder(/^Name des Fahrgasts/).fill(vorname)
+    await form.getByRole('listbox', { name: 'Stammgäste' }).getByRole('option', { name: new RegExp(`^${vorname} Stammgast`) }).click()
+  }
+  const wayBackTo = form.getByLabel('Ziel Rückfahrt')
+  await choose('Anna')
+  await form.getByRole('checkbox', { name: 'Rückfahrt in dieser Fahrt' }).check()
+  await expect(wayBackTo).toHaveValue('Musterweg 1, Musterstadt')
+  await choose('Annette')
+  await expect(wayBackTo).toHaveValue('Musterweg 2, Musterstadt')
+
+  const pickup = form.getByPlaceholder('Abholadresse')
+  await pickup.fill('Musterweg 3, Musterstadt')
+  await expect(wayBackTo).toHaveValue('Musterweg 3, Musterstadt')
+  await wayBackTo.fill('Musterweg')
+  await pickup.fill('')
+  await pickup.pressSequentially('Musterweg 4')
+  await expect(wayBackTo).toHaveValue('Musterweg')
+})
+
 test('a name of one word is not doubled, and only a draft may keep it', { tag: '@F07' }, async ({ page }) => {
   const form = await openForm(page)
   const sent: Array<{ vorname: string; nachname: string }> = []

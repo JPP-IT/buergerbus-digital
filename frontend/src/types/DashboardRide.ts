@@ -34,6 +34,8 @@ export type PassengerForm = {
   hasReturnTrip?: boolean
   returnPickupAddress?: string
   returnDestinationAddress?: string
+  // Only in the form: which of the two have not gone along with the way there, see changePassengerAddress.
+  ownReturnAddresses?: { returnPickupAddress?: boolean; returnDestinationAddress?: boolean }
   returnTime?: string
   returnEndTime?: string
   // The day of a time above, where it was chosen or saved explicitly and differs from the rule of

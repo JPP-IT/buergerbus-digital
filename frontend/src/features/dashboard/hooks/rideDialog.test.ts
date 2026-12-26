@@ -326,6 +326,37 @@ await check('neuer Fahrgast einer Themenfahrt', themeRide, add({ name: 'Dora Neu
 await check('Termin', doctorRide, [change(81, 'appointmentTime', '10:00')], { teilnehmer: { 81: { terminzeit: `${day}10:00:00` } } })
 await check('Rückfahrt später', doctorRide, [change(81, 'returnTime', '11:00')],
   { teilnehmer: { 81: { rueckfahrt: { abholadresse: 'Praxis', zieladresse: 'Testweg 81', startzeit: `${day}11:00:00`, endzeit: `${day}10:50:00` } } } })
+// F08: the way back goes along with the way there, but an address of its own is never replaced.
+const typing = (id: number, field: Parameters<typeof change>[1], ...values: string[]) => values.map((value) => change(id, field, value))
+const setWayBack = (id: number, hasReturnTrip: boolean): Step => (dialog) => dialog.updatePassengerField(id, 'hasReturnTrip', hasReturnTrip)
+const chooseGuest = (id: number): Step => (dialog) => dialog.autofillPassengerFromKnownGuest(id, 5)
+const wayBack = (abholadresse: string, zieladresse: string) => ({ abholadresse, zieladresse, startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00` })
+const guestFive = { fahrgastId: 5, vorname: 'Eva', nachname: 'Marie Stamm', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' }
+await check('Rückfahrt zum anderen Stammgast', doctorRide, [chooseGuest(81)], { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Stammweg 5') } } })
+await check('eigenes Ziel der Rückfahrt bei einem anderen Stammgast', doctorRide, [change(81, 'returnDestinationAddress', 'Apotheke'), chooseGuest(81)],
+  { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Apotheke') } } })
+await check('Rückfahrt nach dem Wechsel neu angekreuzt', doctorRide, [setWayBack(81, false), chooseGuest(81), setWayBack(81, true)], { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Stammweg 5') } } })
+await check('eigenes Ziel der Rückfahrt nach dem Abwählen', doctorRide, [change(81, 'returnDestinationAddress', 'Apotheke'), setWayBack(81, false), setWayBack(81, true)],
+  { teilnehmer: { 81: { rueckfahrt: wayBack('Praxis', 'Apotheke') } } })
+await check('Rückfahrt mit neuen Adressen der Hinfahrt', doctorRide, [...typing(81, 'pickupAddress', 'Testweg 8', 'Testweg 82'), ...typing(81, 'destinationAddress', '', 'Klinik')],
+  { fahrt: { zielort: 'Klinik' }, teilnehmer: { 81: { abholadresse: 'Testweg 82', zieladresse: 'Klinik', rueckfahrt: wayBack('Klinik', 'Testweg 82') } } })
+// While somebody types, the address of the way there is the same as the own one of the way back for a moment.
+await check('eigenes Ziel der Rückfahrt beim Tippen', doctorRide, [change(81, 'returnDestinationAddress', 'Testweg 8'), ...typing(81, 'pickupAddress', 'Testweg 8', 'Testweg 89')],
+  { teilnehmer: { 81: { abholadresse: 'Testweg 89', rueckfahrt: wayBack('Praxis', 'Testweg 8') } } })
+await check('Ziel der Rückfahrt von Hand wieder gleich', doctorRide,
+  [change(81, 'returnDestinationAddress', 'Apotheke'), change(81, 'pickupAddress', 'Testweg 8'), change(81, 'returnDestinationAddress', 'Testweg 8'), change(81, 'pickupAddress', 'Testweg 89')],
+  { teilnehmer: { 81: { abholadresse: 'Testweg 89', rueckfahrt: wayBack('Praxis', 'Testweg 89') } } })
+await check('ohne Rückfahrt', nightRide, [change(21, 'pickupAddress', 'Neuweg 1'), setWayBack(21, true), setWayBack(21, false)], { teilnehmer: { 21: { abholadresse: 'Neuweg 1' } } })
+const newWayBack = await save(null, [setWayBack(1, true), ...typing(1, 'pickupAddress', 'T', 'Testweg 1'), change(1, 'destinationAddress', 'Praxis'), change(1, 'time', '09:00')])
+assertEqual(newWayBack.sent?.teilnehmer[0].rueckfahrt, { abholadresse: 'Praxis', zieladresse: 'Testweg 1', startzeit: null, endzeit: null }, 'Rückfahrt vor den Adressen angekreuzt')
+const themeWithReturn = (from: string) => ride({
+  titel: 'Markt', fahrttyp: 'theme', zielort: 'Marktplatz',
+  teilnehmer: [passenger(31, 'Anna', 'Test', `${day}09:00:00`, { zieladresse: 'Marktplatz' }, { id: 311, abholadresse: from, zieladresse: 'Testweg 31', startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00`, art: 'Rueckfahrt' })],
+})
+const castle = ['Markt', 'S', 'Schloss'].map((value): Step => (dialog) => dialog.updateRideField('themeDestination', value))
+for (const [from, to] of [['Marktplatz', 'Schloss'], ['Markt', 'Markt'], ['Apotheke', 'Apotheke']]) {
+  await check(`Rückfahrt einer Themenfahrt ab ${from}`, themeWithReturn(from), castle, { fahrt: { zielort: 'Schloss' }, teilnehmer: { 31: { zieladresse: 'Schloss', rueckfahrt: wayBack(to, 'Testweg 31') } } })
+}
 // F03: any address can be typed, also one that is close to a saved target address.
 for (const typed of ['Eigener Weg 7, 00000 Testort', 'Rathaus (Hintereingang)', 'rathaus neubau']) {
   await check(`freie Zieladresse: ${typed}`, nightRide, [change(22, 'destinationAddress', typed)], { teilnehmer: { 22: { zieladresse: typed } } })
