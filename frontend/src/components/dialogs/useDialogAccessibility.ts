@@ -39,7 +39,9 @@ export function useDialogAccessibility<T extends HTMLElement = HTMLElement>(
 
     // Before it takes the focus, or the dialog below would take it back.
     if (dialog) openDialogs.push(dialog)
-    ;(firstFocusable ?? dialog)?.focus()
+    // The first button of a question stands below its text. A question higher than the screen, as with large letters,
+    // would open scrolled down to it.
+    ;(firstFocusable ?? dialog)?.focus({ preventScroll: true })
 
     // Safari passes over buttons with the Tab key. From the last field it goes on to the bar of the browser and then
     // to what is behind the dialog, such as the page or the form that a question lies over.
