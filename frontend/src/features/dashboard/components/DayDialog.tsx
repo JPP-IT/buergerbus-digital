@@ -615,7 +615,7 @@ export function DayDialog({
                 <article
                   key={ride.id}
                   ref={ride.id === initialRideId ? initialRideRef : undefined}
-                  className="min-w-0 scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4"
+                  className="min-w-0 scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 narrow:p-3"
                 >
                   {dayRole === "fahrer" && ride.type !== "rental" ? (
                     <>
@@ -725,7 +725,7 @@ export function DayDialog({
                         <div className="mt-4 space-y-3 border-t border-slate-200 pt-3">
                           {ride.remarks?.trim() ? (
                             <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 narrow:tracking-normal">
                                 Bemerkungen
                               </div>
                               <div className="mt-2 break-words whitespace-pre-line text-base leading-7 text-slate-700">
@@ -749,10 +749,10 @@ export function DayDialog({
                               return (
                                 <li
                                   key={passenger.id}
-                                  className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-3 transition ${passenger.istAbgehakt ? "opacity-70" : ""}`}
+                                  className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-3 transition narrow:p-2 ${passenger.istAbgehakt ? "opacity-70" : ""}`}
                                 >
                                   <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <label className="inline-flex min-h-11 min-w-0 items-center gap-3 text-lg font-semibold text-slate-800 sm:text-2xl">
+                                    <label className="inline-flex min-h-11 min-w-0 items-center gap-3 text-lg font-semibold text-slate-800 narrow:gap-2 sm:text-2xl">
                                       <input
                                         type="checkbox"
                                         checked={Boolean(passenger.istAbgehakt)}
@@ -791,8 +791,8 @@ export function DayDialog({
                                     </p>
                                   ) : null}
 
-                                  <div className="mt-3 grid gap-2 md:grid-cols-3">
-                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
+                                  <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
+                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 narrow:px-2">
                                       <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         Abholort
                                       </div>
@@ -800,7 +800,7 @@ export function DayDialog({
                                         {passenger.pickupAddress || "-"}
                                       </div>
                                     </div>
-                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
+                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 narrow:px-2">
                                       <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         Ziel
                                       </div>
@@ -808,7 +808,7 @@ export function DayDialog({
                                         {passenger.destinationAddress || "-"}
                                       </div>
                                     </div>
-                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
+                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 narrow:px-2">
                                       <div className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         <Phone
                                           className="h-3.5 w-3.5"
@@ -873,7 +873,7 @@ export function DayDialog({
                         isOwn={isFahrer}
                         className="mt-3"
                       />
-                      <div className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
+                      <div className="mt-3 grid grid-cols-1 gap-2 text-sm text-slate-600 sm:grid-cols-2">
                         <div className="min-w-0 break-words">
                           <span className="font-semibold text-slate-700">
                             Fahrtart:
@@ -924,7 +924,7 @@ export function DayDialog({
                             ) : null}
                             <div className="sm:col-span-2">
                               <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 narrow:tracking-normal">
                                   Bemerkungen
                                 </div>
                                 <div className="mt-2 break-words whitespace-pre-line text-base leading-7 text-slate-700">

@@ -13,8 +13,9 @@ type DialogFrameProps = {
 
 /**
  * The frame of a dialog with a form: on a phone it fills the screen, and only a part of its content scrolls.
- * On a very low screen, such as one that is zoomed in to 300 %, header and buttons would leave no room for that part,
- * so there the dialog scrolls as a whole, and nothing in it by itself: the wheel would stay in that part.
+ * On a very low screen, such as one that is zoomed in to 300 % or a phone with very large letters, header and buttons
+ * would leave no room for that part, so there the dialog scrolls as a whole, and nothing in it by itself: the wheel
+ * would stay in that part.
  * Escape does not close it, because all entries would be gone.
  */
 export function DialogFrame({ title, width = 'max-w-2xl', onClose, children }: DialogFrameProps) {
@@ -37,7 +38,7 @@ export function DialogFrame({ title, width = 'max-w-2xl', onClose, children }: D
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className={`flex max-h-[calc(100dvh-1rem)] w-full ${width} flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)] [@media(max-height:20rem)]:block [@media(max-height:20rem)]:overflow-y-auto`}
+        className={`flex max-h-[calc(100dvh-1rem)] w-full ${width} flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)] low-screen:block low-screen:overflow-y-auto`}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
           <h2 id={titleId} className="min-w-0 break-words text-xl font-bold text-slate-800">{title}</h2>

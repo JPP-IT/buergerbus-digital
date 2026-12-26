@@ -514,7 +514,7 @@ function UserProfilePage() {
                     </div>
                   ) : null}
 
-                  <div className="sm:col-span-2 flex justify-end gap-3 pt-2">
+                  <div className="sm:col-span-2 flex flex-wrap justify-end gap-3 pt-2">
                     <button
                       type="button"
                       onClick={cancelEditing}
@@ -534,7 +534,7 @@ function UserProfilePage() {
                   </div>
                 </div>
               ) : (
-                <div className="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 break-words text-sm text-slate-700 sm:grid-cols-2">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Name</p>
                     <p className="mt-1 text-sm font-semibold text-slate-800">{buildDisplayName(profile)}</p>

@@ -654,7 +654,7 @@ function FahrzeuginfosPage() {
     <main className="min-h-screen bg-slate-100 text-slate-900">
       <header className="border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setIsSideMenuOpen(true)}
@@ -664,7 +664,7 @@ function FahrzeuginfosPage() {
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <h1 className="text-2xl font-bold text-slate-800">Fahrzeugverwaltung</h1>
+            <h1 className="min-w-0 text-2xl font-bold text-slate-800">Fahrzeugverwaltung</h1>
           </div>
 
           <UserMenuButton
