@@ -146,6 +146,7 @@ function ProfilePage() {
     }
 
     if (phoneError) {
+      setSaveSuccess(null)
       setSaveError('Bitte prüfe die Telefonnummer.')
       return
     }
@@ -193,6 +194,7 @@ function ProfilePage() {
 
   async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setChangePasswordSuccess(null)
 
     const { currentPassword, newPassword, confirmNewPassword } = passwordForm
 
@@ -218,7 +220,6 @@ function ProfilePage() {
 
     setIsChangingPassword(true)
     setChangePasswordError(null)
-    setChangePasswordSuccess(null)
 
     try {
       const response = await changePassword({

@@ -6,31 +6,31 @@ import { dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi
 // of the controls and the names of the fields (touchTargets.spec.ts), contrast and text size (admin.readability.spec.ts).
 
 const admin = { ...driver, id: 8, username: 'verwaltung.test', email: 'verwaltung@example.test', vorname: 'Vera', activeRole: 'admin', roles: ['admin', 'disponent'], fahrer: null }
-const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'maximilian.mustermann@example.test', isActive: true, accountStatus: 'invited' }
+export const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'maximilian.mustermann@example.test', isActive: true, accountStatus: 'invited' }
 const inactive = { ...driver, id: 10, username: 'inaktiv.test', email: 'inaktiv@example.test', isActive: false, accountStatus: 'inactive' }
 export const passenger = {
   id: 1, vorname: 'Anna', nachname: 'Musterfrau', adresse: 'Testweg 1, 12345 Musterstadt', telefonnummer: '01234 567890', festnetznummer: '01234 567891',
   handynummer: '0170 1234567', email: 'anna@example.test', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
 }
-const settings = {
+export const settings = {
   temporaryParticipantRetentionDays: 30, inactivePassengerRetentionDays: 365, enableDriverAssignmentEmails: true, enableSelfRegistrationEmails: true,
   defaultRideDurationMinutes: 60, showDashboardNotifications: true, maxEmailAttempts: 5, emailHistoryRetentionDays: 90, maxEmailsPerMinute: 30,
   enableEmailHistoryCleanup: true, auditLogRetentionDays: 365, notificationRetentionDays: 90, updatedAtUtc: '2026-12-01T00:00:00Z',
 }
-const notification = {
+export const notification = {
   id: 'n1', title: 'Neue Haltestelle', message: 'Ab Montag am Marktplatz.', audience: 'All', initiativeId: null, initiativeName: null, priority: 'Info',
   validFromUtc: '2026-12-01T00:00:00Z', validUntilUtc: null, isActive: true, createdAtUtc: '2026-12-01T00:00:00Z', updatedAtUtc: null,
 }
-const mail = {
-  id: 'm1', emailType: 'UserCreated', recipient: 'eingeladen@example.test', subject: 'Einladung', status: 'Sent', attempts: 1,
+export const mail = {
+  id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', emailType: 'UserCreated', recipient: 'eingeladen@example.test', subject: 'Einladung', status: 'Sent', attempts: 1,
   createdAtUtc: '2026-12-01T00:00:00Z', sentAtUtc: '2026-12-01T00:01:00Z', nextAttemptUtc: null, lastError: null,
 }
-const template = {
-  id: 1, templateType: 'UserCreated', displayName: 'Einladung', description: 'Geht an neue Konten.', allowedPlaceholders: ['Name', 'Link'], requiredPlaceholders: ['Link'],
+export const template = {
+  id: 1, templateType: 'UserCreated', displayName: 'Einladung', description: 'Geht an neue Konten.', allowedPlaceholders: ['Name', 'Link', 'ExpirationMinutes', 'ChangedFieldsSummary'], requiredPlaceholders: ['Link'],
   subject: 'Einladung', heading: 'Willkommen', intro: 'Hallo', body: 'Bitte öffne den Link.', closing: 'Viele Grüße', signature: 'Testinitiative', footer: '', updatedAtUtc: '2026-12-01T00:00:00Z',
 }
-const sitePage = { id: 'p1', slug: 'datenschutzerklaerung', title: 'Datenschutz', content: 'Angaben zur Testinitiative', isPublished: true, showInFooter: true, footerSortOrder: 1 }
-const footerLink = { id: 'f1', label: 'Datenschutz', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'datenschutzerklaerung', externalUrl: null, sortOrder: 1, isActive: true, openInNewTab: false }
+export const sitePage = { id: 'p1', slug: 'datenschutzerklaerung', title: 'Datenschutz', content: 'Angaben zur Testinitiative', isPublished: true, showInFooter: true, footerSortOrder: 1 }
+export const footerLink = { id: 'f1', label: 'Datenschutz', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'datenschutzerklaerung', externalUrl: null, sortOrder: 1, isActive: true, openInNewTab: false }
 
 // An admin sees everything on these pages.
 export async function openAsAdmin(page: Page, path: string, answers: Record<string, unknown> = {}) {
@@ -183,7 +183,7 @@ export const adminPages: { title: string; visit: (page: Page, visit: Visit) => P
       await measure(heading(page, 'Versandinformationen'))
       await page.getByRole('button', { name: 'Schließen', exact: true }).click()
 
-      await page.getByLabel('Betreff').fill('Winterfahrplan')
+      await page.getByLabel('Betreff').fill('Neue Datenschutzbestimmungen')
       await page.getByLabel('Nachricht').fill('Ab Januar gelten neue Zeiten.')
       await page.getByRole('button', { name: 'Vorschau' }).click()
       await measure(heading(page, 'Zusammenfassung'))

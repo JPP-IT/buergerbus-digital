@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { ui } from '../../../design/ui'
@@ -172,7 +173,10 @@ function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps)
   return (
     <div className="space-y-4">
       <section ref={listRef} tabIndex={-1} aria-label="Eingetragene Sperrzeiten" className="scroll-mt-4 rounded-lg border border-slate-200 outline-none">
-        {notice ? <p role={notice.isError ? 'alert' : 'status'} className={`m-3 rounded-xl border px-4 py-3 text-sm ${notice.isError ? ui.danger : ui.success}`}>{notice.text}</p> : null}
+        <div role="status">
+          {notice && !notice.isError ? <AnswerInSight className={`m-3 rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice.text}</AnswerInSight> : null}
+        </div>
+        {notice?.isError ? <AnswerInSight role="alert" className={`m-3 rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{notice.text}</AnswerInSight> : null}
         {loadError ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm text-rose-800">
             {loadError}

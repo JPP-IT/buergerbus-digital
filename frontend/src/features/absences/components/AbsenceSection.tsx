@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
 import { ui } from '../../../design/ui'
 import { createAbsence, deleteAbsence, getAbsences, updateAbsence } from '../../../services/absenceApi'
@@ -102,7 +103,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
     setToDelete(null)
   }
 
-  const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</p> : null
+  const errorMessage = error ? <AnswerInSight role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</AnswerInSight> : null
 
   return (
     <div className="space-y-4">
@@ -137,7 +138,9 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
         </>
       )}
 
-      <p role="status" className={success ? `rounded-xl border px-4 py-3 text-sm ${ui.success}` : 'sr-only'}>{success}</p>
+      <div role="status" className={success ? undefined : 'sr-only'}>
+        {success ? <AnswerInSight className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{success}</AnswerInSight> : null}
+      </div>
 
       {loadError && !error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{loadError}</p> : null}
       {!absences && !loadError ? <p className="text-sm text-slate-600">Abwesenheiten werden geladen …</p> : null}
@@ -148,7 +151,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
             <li key={absence.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
               <AbsenceSummary absence={absence} />
               {draft ? null : (
-                <div className="flex shrink-0 gap-2">
+                <div className="flex flex-wrap gap-2 sm:shrink-0">
                   <button type="button" onClick={() => open({ id: absence.id, form: toAbsenceForm(absence) })} aria-label={`Bearbeiten: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Bearbeiten</button>
                   <button type="button" onClick={() => { setToDelete(absence); setSuccess('') }} aria-label={`Löschen: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Löschen</button>
                 </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { AnswerInSight } from '../components/AnswerInSight'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 import { ui } from '../design/ui'
 import { PassengerHeader } from '../features/passengers/components/PassengerHeader'
@@ -130,7 +131,7 @@ function ZieladressenPage() {
           />
 
           {/* Next to the buttons, so that it is in sight when one of them was just pressed. */}
-          {deleteError ? <p role="alert" className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>{deleteError}</p> : null}
+          {deleteError ? <AnswerInSight role="alert" className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>{deleteError}</AnswerInSight> : null}
           <div className="flex w-full flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-end">
             <button type="button" onClick={() => setOpenDialog('add')} disabled={addresses === null} className="min-h-11 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
               Zieladresse hinzufügen

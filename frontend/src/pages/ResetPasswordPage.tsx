@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronLeft, LockKeyhole } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { AnswerInSight } from '../components/AnswerInSight'
 import { useAuth } from '../context/AuthContext'
 import LoginFooter from '../features/footer/components/LoginFooter'
 import { resetPassword } from '../services/passwordReset'
@@ -191,16 +192,18 @@ function ResetPasswordPage({ variant = 'reset' }: ResetPasswordPageProps) {
               </div>
 
               {error ? (
-                <p className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                <AnswerInSight role="alert" className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
                   {error}
-                </p>
+                </AnswerInSight>
               ) : null}
 
-              {successMessage ? (
-                <p className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                  {successMessage}
-                </p>
-              ) : null}
+              <div role="status" className={successMessage ? undefined : 'sr-only'}>
+                {successMessage ? (
+                  <AnswerInSight className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                    {successMessage}
+                  </AnswerInSight>
+                ) : null}
+              </div>
 
               <button
                 type="submit"

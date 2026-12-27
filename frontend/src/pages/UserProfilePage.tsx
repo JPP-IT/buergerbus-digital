@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Menu, Trash2, UserRound } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { AnswerInSight } from '../components/AnswerInSight'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import UserMenuButton from '../components/UserMenuButton'
 import { INPUT_LIMITS } from '../config/inputLimits'
@@ -284,16 +285,18 @@ function UserProfilePage() {
 
       <div className="p-2 sm:p-3 lg:p-4">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          {actionSuccess ? (
-            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-              {actionSuccess}
-            </div>
-          ) : null}
+          <div role="status">
+            {actionSuccess ? (
+              <AnswerInSight className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                {actionSuccess}
+              </AnswerInSight>
+            ) : null}
+          </div>
 
           {actionError ? (
-            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <AnswerInSight key={actionError} role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
               {actionError}
-            </div>
+            </AnswerInSight>
           ) : null}
 
           {isLoading ? (
@@ -337,7 +340,7 @@ function UserProfilePage() {
               </div>
 
               {isEditMode ? (
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="block">
                       <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Benutzername</span>

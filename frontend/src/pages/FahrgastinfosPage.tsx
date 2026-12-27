@@ -29,6 +29,7 @@ import { useAuth } from '../context/AuthContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import type { Fahrgast, FahrgastFormData } from '../types/Fahrgast'
 import type { Initiative } from '../types/Initiative'
+import { AnswerInSight } from '../components/AnswerInSight'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 import { useOpenedEntry } from '../components/dialogs/useOpenedEntry'
 import { ui } from '../design/ui'
@@ -372,9 +373,9 @@ function FahrgastinfosPage() {
 
           {/* Next to the buttons, so that it is in sight when one of them was just pressed. */}
           {deleteError ? (
-            <div role="alert" className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>
+            <AnswerInSight role="alert" className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>
               {deleteError}
-            </div>
+            </AnswerInSight>
           ) : null}
 
           {!isCrudRestricted ? (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { chooseMails, getMailSettings, type MailChoices } from '../../../services/mailSettingsApi'
 import { useRoleVisibility } from '../../../hooks/useRoleVisibility'
 import { FiveMinuteTimeField } from '../../dashboard/components/FiveMinuteTimeField'
@@ -105,6 +106,7 @@ export function MailSelection() {
             <li key={mail}>
               <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
                 <input
+                  id={`mail-${mail}-choice`}
                   type="checkbox"
                   checked={choice !== false}
                   onChange={(event) => void choose(mail, choice, event.target.checked && mail === 'Tagesuebersicht' ? lastTime : event.target.checked)}
@@ -128,10 +130,10 @@ export function MailSelection() {
                 </span>
               </label>
               {errors[mail] ? (
-                <p id={`mail-${mail}-error`} role="alert" className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
+                <AnswerInSight to={`mail-${mail}-choice`} id={`mail-${mail}-error`} role="alert" className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
                   <span className="sr-only">{texts[mail].label}: </span>
                   {errors[mail]}
-                </p>
+                </AnswerInSight>
               ) : null}
               {mail === 'Tagesuebersicht' ? (
                 // Always there: if it disappeared, the page would move and a second tap would hit the mail above.

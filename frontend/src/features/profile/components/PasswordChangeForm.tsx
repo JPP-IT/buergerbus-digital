@@ -1,5 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react'
 import type { FormEvent } from 'react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { MIN_PASSWORD_LENGTH } from '../../../utils/password'
 import type { PasswordFormData } from '../types'
 
@@ -117,16 +118,18 @@ export function PasswordChangeForm({
           </button>
         </div>
 
-        {changePasswordSuccess ? (
-          <p className="lg:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            {changePasswordSuccess}
-          </p>
-        ) : null}
+        <div role="status" className={changePasswordSuccess ? 'lg:col-span-2' : 'sr-only'}>
+          {changePasswordSuccess ? (
+            <AnswerInSight className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+              {changePasswordSuccess}
+            </AnswerInSight>
+          ) : null}
+        </div>
 
         {changePasswordError ? (
-          <p className="lg:col-span-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <AnswerInSight role="alert" className="lg:col-span-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {changePasswordError}
-          </p>
+          </AnswerInSight>
         ) : null}
 
         <div className="lg:col-span-2 flex justify-end">
