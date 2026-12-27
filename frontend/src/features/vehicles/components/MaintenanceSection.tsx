@@ -1,11 +1,12 @@
 import { useRef, type FormEvent, type MouseEvent } from 'react'
 import { Pencil } from 'lucide-react'
+import { scrollsAsWhole } from '../../../components/dialogs/useAnswerInSight'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import { NO_AUTOFILL } from '../../../utils/autofill'
 import { formatCurrency, formatDisplayDate } from '../utils'
 
 // The margin keeps a field clear of the bar with the buttons, also with a message in it.
-const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
+const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 low-screen-long:scroll-mb-4 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
 
 interface MaintenanceSectionProps {
   detailsError: string
@@ -74,17 +75,17 @@ function MaintenanceSection({
           <div className="px-4 py-6 text-sm text-slate-500">Noch keine Wartungen vorhanden.</div>
         ) : (
           <div className="max-h-[350px] overflow-y-auto">
-            <div className="space-y-3 p-3 md:hidden">
+            <div className="space-y-3 p-3 narrow:p-1.5 md:hidden">
               {wartungen.map((wartung) => (
                 <article
                   key={wartung.id}
-                  className={`rounded-lg border bg-white p-4 ${
+                  className={`rounded-lg border bg-white p-4 narrow:p-2 ${
                     editingWartungId === wartung.id
                       ? 'border-[#0053a0] ring-2 ring-[#0053a0]/15'
                       : 'border-slate-200'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3 narrow:flex-wrap">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold uppercase text-slate-500">
                         Letzter Termin
@@ -103,8 +104,8 @@ function MaintenanceSection({
                     </button>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                    <div className="col-span-2">
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm narrow:grid-cols-1">
+                    <div className="col-span-full">
                       <dt className="text-xs font-semibold uppercase text-slate-500">
                         Nächster Termin
                       </dt>
@@ -112,7 +113,7 @@ function MaintenanceSection({
                         {formatDisplayDate(wartung.naechsterTermin ?? '')}
                       </dd>
                     </div>
-                    <div className="col-span-2">
+                    <div className="col-span-full">
                       <dt className="text-xs font-semibold uppercase text-slate-500">Grund</dt>
                       <dd className="mt-1 break-words text-slate-800">{wartung.grund ?? '-'}</dd>
                     </div>
@@ -197,8 +198,10 @@ function MaintenanceSection({
       <form
         onSubmit={onSave}
         // The next field, or the same one after a message. Not on focus, so that nothing moves under the pointer.
+        // Where the dialog scrolls as a whole, the message does not stay in sight by itself and goes first.
         onKeyUp={(event) => {
-          if (event.key === 'Tab' || event.key === 'Enter') (event.target as HTMLElement).scrollIntoView({ block: 'nearest' })
+          const field = event.target as HTMLElement
+          if (event.key === 'Tab' || (event.key === 'Enter' && !scrollsAsWhole(field.closest('[role="dialog"]')!))) field.scrollIntoView({ block: 'nearest' })
         }}
         className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2"
       >
@@ -259,7 +262,7 @@ function MaintenanceSection({
           />
         </div>
 
-        <div className="sticky bottom-0 -mx-4 grid grid-cols-1 gap-2 bg-slate-50/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:col-span-2 sm:mx-0 sm:flex sm:flex-wrap sm:justify-end sm:px-0 sm:pb-3">
+        <div className="sticky bottom-0 low-screen-long:static -mx-4 grid grid-cols-1 gap-2 bg-slate-50/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:col-span-2 sm:mx-0 sm:flex sm:flex-wrap sm:justify-end sm:px-0 sm:pb-3">
           {/* Next to the button, because the bar lies over the end of the form. */}
           {formError ? (
             <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:w-full" role="alert">

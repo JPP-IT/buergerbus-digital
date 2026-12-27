@@ -192,7 +192,7 @@ export function RegularRideForm({
         <SuggestionInput
           labelClassName="block text-sm font-semibold text-slate-700"
           label={
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex flex-wrap items-center gap-2">
               <UserRound className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
               Fahrer (max. 1)
               {assignedDriverAbsences.length > 0 ? (
@@ -258,7 +258,7 @@ export function RegularRideForm({
           Zeiten der Fahrt
         </p>
 
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <fieldset className="min-w-0">
             <legend className="text-sm font-semibold text-slate-700">
               Abfahrt
