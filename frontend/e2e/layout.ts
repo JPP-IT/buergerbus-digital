@@ -261,3 +261,12 @@ export function findOutOfReach(page: Page) {
     return problems
   })
 }
+
+// Letters are wider on some systems, and not every browser knows where a German word can be split.
+export async function widenLetters(page: Page) {
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    document.head.append(Object.assign(document.createElement('style'), {
+      textContent: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; hyphens: manual !important }',
+    }))
+  }))
+}

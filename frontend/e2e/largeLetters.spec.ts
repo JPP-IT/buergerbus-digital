@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { adminPages, inList, openAsAdmin } from './adminPages'
-import { findClippedText, findHorizontalOverflow, findOutOfReach, findOutsideOfCard, findSqueezedText, findTextBeyondItsBox, setBrowserFontSize } from './layout'
+import { findClippedText, findHorizontalOverflow, findOutOfReach, findOutsideOfCard, findSqueezedText, findTextBeyondItsBox, setBrowserFontSize, widenLetters } from './layout'
 import { dayFromToday, initiatives, mockApi, rentalRequest, ride, today, type MockApi } from './mockApi'
 
 // F20: many who drive or plan set larger letters on their phone. Nothing leaves the screen sideways then, and every
@@ -44,12 +44,7 @@ async function measure(element: Locator, where: string, { percent }: typeof size
 async function useLargeLetters(page: Page, { percent, width, height }: typeof sizes[number]) {
   await page.setViewportSize({ width, height })
   await setBrowserFontSize(page, percent)
-  // Letters are wider on some systems, and not every browser knows where a German word can be split.
-  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
-    document.head.append(Object.assign(document.createElement('style'), {
-      textContent: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; hyphens: manual !important }',
-    }))
-  }))
+  await widenLetters(page)
 }
 
 for (const size of sizes) {
