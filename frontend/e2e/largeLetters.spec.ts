@@ -51,8 +51,7 @@ for (const size of sizes) {
   test.describe(`letters at ${size.percent} % on ${size.width}x${size.height}`, () => {
     test.beforeEach(({ page }) => useLargeLetters(page, size))
 
-    // The pages of the mails and of the settings are still open here.
-    for (const { title, visit } of adminPages.filter(({ title }) => !['mails', 'settings'].includes(title))) {
+    for (const { title, visit } of adminPages) {
       test(title, { tag: '@F20' }, async ({ page }) => {
         let step = 0
         await visit(page, { open: async (path, answers) => (api = await openAsAdmin(page, path, answers)), measure: element => measure(element, `step ${++step}`, size) })
