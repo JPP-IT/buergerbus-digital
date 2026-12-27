@@ -665,8 +665,9 @@ for (const { percent, width, height } of sizes.slice(0, 2)) {
       const from = page.getByLabel('Von', { exact: true })
       await from.click({ position: { x: 20, y: 20 } })
       const before = await scrolledTo(page)
-      await page.keyboard.type('01122026')
-      await expect(from).toHaveValue('2026-12-01')
+      // The same day whether the browser expects the day or the month first.
+      await page.keyboard.type('12122026')
+      await expect(from).toHaveValue('2026-12-12')
       await expect(page.getByText('E-Mail-Daten konnten nicht geladen werden.')).toBeVisible()
       expect(await scrolledTo(page)).toBe(before)
     })
