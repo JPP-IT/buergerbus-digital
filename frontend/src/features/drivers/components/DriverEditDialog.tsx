@@ -138,7 +138,7 @@ export function DriverEditDialog({ driver, onClose, onSaved, onReloaded }: Drive
             </fieldset>
           </div>
           {/* Next to the buttons, so that the message is in sight when the button was just pressed. */}
-          <div className="max-h-[60dvh] shrink-0 space-y-3 overflow-y-auto border-t border-slate-200 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
+          <div className="max-h-[60dvh] low-screen:max-h-none shrink-0 space-y-3 overflow-y-auto border-t border-slate-200 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
             {errorMessage}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
               <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>

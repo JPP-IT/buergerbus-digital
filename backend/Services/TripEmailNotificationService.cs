@@ -44,11 +44,15 @@ public sealed class TripEmailNotificationService(
                     if (isUrgent)
                         urgent.UnionWith(stored);
 
-                    // Whoever has done it knows. What still waits for them about these rides is out of date.
+                    // Whoever has done it knows. What still waits for them about these rides is out of date, and what waits for
+                    // others, also from an earlier change, is not passed on to them.
                     if (driverId is null && actingUserId is not null)
                     {
                         var rides = group.Select(item => (int?)item.Ride.RideId).ToList();
-                        await db.WaitingNews.Where(news => news.UserId == actingUserId && news.ToldTo != null && rides.Contains(news.RideId)).ExecuteDeleteAsync();
+                        var waiting = db.WaitingNews.Where(news => news.ToldTo != null && rides.Contains(news.RideId));
+                        await waiting.Where(news => news.UserId == actingUserId).ExecuteDeleteAsync();
+                        var andThem = $",{actingUserId}";
+                        await waiting.ExecuteUpdateAsync(set => set.SetProperty(news => news.ToldTo, news => news.ToldTo + andThem));
                     }
                 }
                 catch (Exception exception)
@@ -76,7 +80,8 @@ public sealed class TripEmailNotificationService(
     /// <summary>The same news for several people, each on their own: what cannot be stored for one does not stop the others.</summary>
     /// <param name="concerned">For the log: only a number, no names or addresses.</param>
     /// <returns>The accounts that have them now.</returns>
-    private async Task<List<int>> StoreAsync(List<Benutzer> users, bool isForPlanners, string concerned, Func<Benutzer, IEnumerable<WaitingNews>> newsFor)
+    private async Task<List<int>> StoreAsync(
+        List<Benutzer> users, bool isForPlanners, string concerned, Func<Benutzer, IEnumerable<WaitingNews>> newsFor)
     {
         var stored = new List<int>();
         foreach (var user in users)

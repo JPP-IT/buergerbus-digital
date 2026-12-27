@@ -57,7 +57,7 @@ SELECT MigrationId, ProductVersion FROM __EFMigrationsHistory ORDER BY Migration
 
 ## Manueller Smoke-Test
 
-Auf dem Linux-Docker-Testhost mit separaten Test-Volumes eine `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../README.md#development-starten) vorbereiten. Für den vollständigen Lauf zwei Testinitiativen und Konten für Admin, Disposition, Fahrer und Gast anlegen. Die Compose-Datei verwendet feste Containernamen. Den Teststack auf einem Host ohne laufende Instanz mit denselben Namen starten.
+Auf dem Linux-Docker-Testhost mit separaten Test-Volumes eine `.env` mit künstlichen Zugangsdaten und Mailpit wie im [README](../README.md#development) vorbereiten. Für den vollständigen Lauf zwei Testinitiativen und Konten für Admin, Disposition, Fahrer und Gast anlegen. In der `.env` einen eigenen `COMPOSE_PROJECT_NAME` eintragen, damit der Teststack eigene Container und Volumes bekommt.
 
 ```bash
 docker compose --profile dev config --quiet

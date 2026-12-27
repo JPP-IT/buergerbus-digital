@@ -10,7 +10,7 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "F18")]
 public sealed class DriversMayTakeRidesMigrationTests
 {
-    private const string PreviousMigration = "20261224105456_AddMailAttemptIndex";
+    private const string PreviousMigration = "20261223100000_SortPassengersByPickupTime";
 
     // Before the setting all drivers could take open rides.
     [MariaDbFact]

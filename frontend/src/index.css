@@ -3,6 +3,20 @@
 /* dark: follows the choice in the profile (class on html), not the setting of the device. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* F20: rem in a media query grows with the letters that people set in their browser. A phone with 360 px is 22.5rem
+   wide at the usual size, 15rem at 150 % and 11.25rem at 200 %.
+   narrow: a phone with large letters. Columns become rows there, and margins smaller.
+   low-screen: header and buttons of a dialog would leave no room for its form, so the dialog scrolls as a whole.
+   low-screen-long: the same for the long forms, whose header and buttons are higher. At the usual size 19rem are 304 px,
+   so from 257 px on their buttons stay in sight on a phone held sideways. */
+@custom-variant narrow (@media (max-width: 22rem));
+@custom-variant low-screen {
+  @media (max-height: 20rem), (max-height: 28rem) and (max-width: 22rem), (max-height: 34rem) and (max-width: 14rem) { @slot; }
+}
+@custom-variant low-screen-long {
+  @media (max-height: 16rem), (max-height: 19rem) and (min-height: 305px) and (max-width: 40rem), (max-height: 28rem) and (max-width: 22rem), (max-height: 34rem) and (max-width: 16rem) { @slot; }
+}
+
 /* F20: base text of at least 16 px. The two small steps of the scale move up by one, so that every
    text-sm reads at 16 px and text-xs, used for secondary details, at 14 px. Spacing stays as it is. */
 @theme {
@@ -18,12 +32,23 @@
   select { height: 2.75rem; }
 }
 
+/* F20: with large letters on a phone, a single word of a heading can be wider than the screen. There it wraps. */
+@layer base {
+  @media (max-width: 22rem) {
+    h1, h2, h3 { overflow-wrap: break-word; hyphens: auto; }
+  }
+}
+
 /* Adminseiten nutzen dieselben Abstände wie der Dashboard-Header. */
 body[data-admin-page="true"] main > header {
   padding: 0.375rem 0.75rem;
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+@media (max-width: 22rem) {
+  body[data-admin-page="true"] main > header { flex-wrap: wrap; }
 }
 
 @media (min-width: 640px) {
@@ -46,6 +71,7 @@ html.dark .text-slate-600 { color: #d1d3d7; }
 html.dark .text-slate-500, html.dark .text-slate-400 { color: #adb1b8; }
 html.dark .border-slate-100, html.dark .border-slate-200, html.dark .border-slate-300 { border-color: #4a4d53; }
 html.dark input.bg-white, html.dark select.bg-white, html.dark textarea.bg-white { background-color: #18191b; color: #f5f5f5; }
+html.dark .disabled\:bg-slate-100:disabled { background-color: #2b2d31; color: #adb1b8; }
 html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-100:hover { background-color: #35373c; }
 html.dark .shadow-sm, html.dark .shadow-xl, html.dark .shadow-2xl { --tw-shadow-color: rgb(0 0 0 / 0.35); }
 

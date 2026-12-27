@@ -333,7 +333,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
   // F12: the mails this role can choose. Guests have no profile.
   const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
-    : ['FahrerGesucht', 'Uebernahmen', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
+    : ['FahrerGesucht', 'UebernommeneFahrten', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
   let dailyOverview = { um: null as string | null }
   // F13: the changes of the rides, newest first, each with the count of changes it led to.
   const history = rides.map(({ id }) => ({
@@ -411,7 +411,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
-    if (key === 'GET /api/v1/initiatives/1/settings' && role !== 'gast') return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
+    if (/^GET \/api\/v1\/initiatives\/\d+\/settings$/.test(key) && role !== 'gast') return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })
     if (key === 'PUT /api/v1/initiatives/1/settings' && (role === 'disponent' || role === 'admin')) {
       state.driversMayTakeRides = (request.postDataJSON() as { fahrerDuerfenUebernehmen: boolean }).fahrerDuerfenUebernehmen
       return json(route, { fahrerDuerfenUebernehmen: state.driversMayTakeRides })

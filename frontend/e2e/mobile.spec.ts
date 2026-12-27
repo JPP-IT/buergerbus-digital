@@ -45,6 +45,56 @@ test.describe('F15 Login', () => {
     await expect(page).toHaveURL(/\/dashboard$/)
   })
 
+  const isCalendar = (url: URL) => url.pathname.endsWith('/DashboardPage.tsx')
+
+  test('the calendar is loaded before somebody signs in', { tag: '@P6' }, async ({ page }) => {
+    api = await mockApi(page)
+    const calendar = page.waitForResponse(response => isCalendar(new URL(response.url())))
+    await page.goto('/')
+
+    await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible()
+    expect((await calendar).ok()).toBe(true)
+    await expect(page).not.toHaveURL(/\/dashboard$/)
+  })
+
+  // How often the page itself was loaded.
+  function countPages(page: Page) {
+    const count = { pages: 0 }
+    page.on('request', request => { if (request.isNavigationRequest()) count.pages += 1 })
+    return count
+  }
+
+  // Like a browser that remembers a file it could not load until the page is loaded again. Not all of them do.
+  for (const start of ['/', '/dashboard']) {
+    test(`the calendar appears although it could not be loaded ahead: ${start}`, { tag: '@P6' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: start === '/dashboard' })
+      const count = countPages(page)
+      await page.route(isCalendar, route => count.pages < 2 ? route.abort() : route.fallback())
+      const failed = page.waitForEvent('requestfailed', request => isCalendar(new URL(request.url())))
+      await page.goto(start)
+      await failed
+
+      if (start === '/') {
+        await page.getByLabel('E-Mail-Adresse').fill(driver.email)
+        await page.getByLabel('Passwort', { exact: true }).fill(password)
+        await page.getByRole('button', { name: 'Login', exact: true }).click()
+      }
+
+      await expect(page.getByRole('button', { name: 'Tag', exact: true })).toBeVisible()
+      await expect(page).toHaveURL(/\/dashboard$/)
+    })
+  }
+
+  test('a calendar that never loads does not reload the page over and over', { tag: '@P6' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.route(isCalendar, route => route.abort())
+    const count = countPages(page)
+    await page.goto('/dashboard')
+
+    await expect(page.getByRole('alert')).toContainText('Die Seite konnte nicht geladen werden')
+    expect(count.pages).toBe(2)
+  })
+
   test('shows a wrong password readably', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page)
     await page.goto('/')
@@ -811,8 +861,7 @@ test.describe('F15 availability', () => {
     await expect(question.getByRole('listitem')).toHaveText([
       /^Du bist am .* von 08:45 bis 09:45 Uhr schon für eine andere Fahrt eingeplant\.$/, /^Du bist am .* abwesend \(Fortbildung\)\.$/,
     ])
-    // With day and time, because most rides have the same title.
-    await expect(question).toContainText(new RegExp(`Du bist am .+ um 09:00 Uhr noch nicht angemeldet: ${OPEN_RIDE}\\.`))
+    await expect(question).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}.`)
     await expect(question.getByRole('button', { name: 'Trotzdem anmelden' })).toBeInViewport()
     await expectMobileLayout(page)
 
@@ -827,108 +876,6 @@ test.describe('F15 availability', () => {
     await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
     await expect(question).toHaveCount(0)
     await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
-  })
-
-  // The driver goes on before the server has answered. Nobody would see the question, and the ride would stay open.
-  test('a driver who closes the day early still hears about an overlap', { tag: '@F18' }, async ({ page }) => {
-    api = await mockApi(page, { signedIn: true })
-    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
-    let answer = () => {}
-    const isAnswered = new Promise<void>(resolve => { answer = resolve })
-    await page.route(url => url.pathname === '/api/v1/rides/3/self-registration', async route => { await isAnswered; await route.fallback() })
-    await page.goto('/dashboard')
-
-    const dialog = await openToday(page)
-    const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
-    await takeRide.click()
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    answer()
-
-    const notice = page.getByRole('status').filter({ hasText: 'noch nicht angemeldet' })
-    await expect(notice).toContainText(OPEN_RIDE)
-    await expect(notice).toContainText('Du bist in diesem Zeitraum bereits eingeplant. Öffne den Tag noch einmal, wenn du die Fahrt trotzdem übernehmen möchtest.')
-    await expect(notice).toBeInViewport()
-    await expectMobileLayout(page)
-
-    // Whoever follows the notice does not find it again.
-    await openToday(page)
-    await takeRide.click()
-    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
-    await expect(dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Abmelden' })).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    await expect(notice).toHaveCount(0)
-  })
-
-  // Neither answer may hide the other one, or stay behind a day that is open by then.
-  test('a driver who goes on quickly hears about every overlap', { tag: '@F18' }, async ({ page }) => {
-    api = await mockApi(page, { signedIn: true })
-    const longWord = 'Weihnachtsmarktbesichtigungsfahrtgemeinschaft'
-    api.changeRide(2, { titel: longWord }, [])
-    api.absences.push({ id: 1, fahrerId: 7, von: `${today()}T13:00:00`, bis: `${today()}T20:00:00`, art: 'Fortbildung' })
-    let answer = () => {}
-    const isAnswered = new Promise<void>(resolve => { answer = resolve })
-    await page.route(url => url.pathname.endsWith('/self-registration'), async route => { await isAnswered; await route.fallback() })
-    await page.goto('/dashboard')
-
-    const titles = [longWord, OPEN_RIDE]
-    const dialog = page.getByRole('dialog')
-    for (const title of titles) {
-      await openToday(page)
-      await dialog.getByRole('article').filter({ hasText: title }).getByRole('button', { name: 'Anmelden' }).click()
-      await page.keyboard.press('Escape')
-      await expect(dialog).toHaveCount(0)
-    }
-    await openToday(page)
-    // A refusal is told after the rides have been loaded again. Both come while the day is open.
-    let reloads = 0
-    page.on('requestfinished', request => { if (new URL(request.url()).pathname === '/api/v1/rides') reloads += 1 })
-    answer()
-    await expect.poll(() => reloads).toBe(2)
-    const notices = page.locator('[role=status]').filter({ hasText: 'noch nicht angemeldet' })
-    await expect(notices).toHaveCount(0)
-    await page.keyboard.press('Escape')
-
-    await expect(notices).toHaveCount(2)
-    for (const title of titles) await expect(notices.filter({ hasText: title })).toBeInViewport()
-    expect(await notices.locator('p').evaluateAll(texts => texts.map(text => text.scrollWidth - text.clientWidth))).toEqual([0, 0])
-    await expectMobileLayout(page)
-    // Without the kind of the absence. Each notice goes on its own.
-    await expect(notices.filter({ hasText: 'Fortbildung' })).toHaveCount(0)
-    await notices.filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Hinweis schließen' }).click()
-    await expect(notices).toHaveCount(1)
-  })
-
-  test('a late answer does not contradict a newer one', { tag: '@F18' }, async ({ page }) => {
-    api = await mockApi(page, { signedIn: true })
-    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
-    let answer = () => {}
-    const isAnswered = new Promise<void>(resolve => { answer = resolve })
-    let tries = 0
-    await page.route(url => url.pathname === '/api/v1/rides/3/self-registration', async route => { if (++tries === 1) await isAnswered; await route.fallback() })
-    await page.goto('/dashboard')
-
-    const dialog = await openToday(page)
-    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
-    await openRide.getByRole('button', { name: 'Anmelden' }).click()
-    await expect.poll(() => tries).toBe(1)
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    await openToday(page)
-    await openRide.getByRole('button', { name: 'Anmelden' }).click()
-    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
-    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
-
-    // A refusal is told after the rides have been loaded again.
-    const refusal = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides/3/self-registration')
-    const reload = refusal.then(() => page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides'))
-    answer()
-    expect((await refusal).status()).toBe(409)
-    await reload
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: OPEN_RIDE })).toHaveCount(0)
   })
 
   // F18: where the disposition assigns the rides, a driver is offered nothing that the server would refuse.
@@ -954,18 +901,29 @@ test.describe('F15 availability', () => {
     api.driversMayTakeRides = false
     await takeRide.click()
 
-    // The buttons go together with the message, and the focus does not get lost with them.
     await expect(dialog.getByRole('alert')).toContainText('In deiner Initiative teilt die Disposition die Fahrten ein.')
-    await expect(dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')).toBeVisible()
-    await expect(dialog.getByRole('button', { name: /^(Anmelden|Abmelden)$/ })).toHaveCount(0)
-    await expect(dialog).toBeFocused()
+    await expect(takeRide).toBeVisible()
+  })
 
-    // Switched on again, it holds as soon as a day is opened.
+  test('the setting holds as soon as a day is opened', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+    const dialog = await openToday(page)
+    const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
+    const assigned = dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')
+    await expect(takeRide).toBeVisible()
+
+    api.driversMayTakeRides = false
+    await page.keyboard.press('Escape')
+    await openToday(page)
+    await expect(assigned).toBeVisible()
+    await expect(takeRide).toHaveCount(0)
+
     api.driversMayTakeRides = true
     await page.keyboard.press('Escape')
     await openToday(page)
     await expect(takeRide).toBeVisible()
-    await expect(dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')).toHaveCount(0)
+    await expect(assigned).toHaveCount(0)
   })
 
   // The answer to the day that has just been opened comes late.
@@ -1060,9 +1018,268 @@ test.describe('F15 availability', () => {
 
     await setting.uncheck()
 
-    await expect(page.getByRole('alert')).toBeVisible()
+    // It is saved. "Try again" would allow it once more.
+    await expect(page.getByText('Gespeichert. Fahrten teilt jetzt nur noch die Disposition ein.')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(setting).not.toBeChecked()
   })
+
+  // The ride leaves the list, and the pressed button with it.
+  test('a driver goes on with the keyboard after taking a ride out of the open ones', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    await page.goto('/dashboard')
+    await page.getByRole('button', { name: 'Offene Fahrten', exact: true }).click()
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    await openRide.getByRole('button', { name: 'Anmelden' }).press('Enter')
+
+    await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+    await expect(openRide).toHaveCount(0)
+    await expect(dialog).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+
+  // Large letters, as set in the phone. The day may scroll, but the buttons must not lie below the screen for good.
+  for (const percent of [150, 200, 300]) {
+    test(`the question about an overlap can be answered with letters at ${percent} %`, { tag: ['@F18', '@F20'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const dialog = await openToday(page)
+      await dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' }).click()
+      const question = dialog.getByRole('alert')
+      await expect(question.getByText('Mögliche Überschneidung')).toBeInViewport()
+      for (const name of ['Abbrechen', 'Trotzdem anmelden']) {
+        const button = question.getByRole('button', { name })
+        await button.scrollIntoViewIfNeeded()
+        // The browser also scrolls a box that hides what does not fit. A finger does not.
+        expect(await button.evaluate(element => {
+          for (let box = element.parentElement; box; box = box.parentElement) {
+            if (box.scrollTop > 0 && getComputedStyle(box).overflowY === 'hidden') return 'scrolled where a finger cannot'
+          }
+          return 'reached'
+        })).toBe('reached')
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+      }
+      await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+      await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+    })
+  }
+
+  // The answer comes after the day was closed: the calendar says that the ride was not taken.
+  test('a refusal that arrives after the day was closed stands in the calendar', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    await page.route('**/self-registration*', async route => {
+      await new Promise<void>(resolve => { answer = resolve })
+      await route.fallback()
+    })
+    await page.goto('/dashboard')
+
+    const takeAndClose = async (meanwhile = () => {}) => {
+      const dialog = await openToday(page)
+      const asked = page.waitForRequest('**/self-registration*')
+      await dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' }).click()
+      await asked
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      meanwhile()
+      answer()
+    }
+
+    await takeAndClose()
+    const notice = page.getByRole('status').filter({ hasText: OPEN_RIDE })
+    await expect(notice).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}. Du bist in diesem Zeitraum bereits eingeplant.`)
+    await expect(notice).toBeInViewport()
+    await expectMobileLayout(page)
+    await page.getByRole('button', { name: 'Hinweis schließen' }).click()
+
+    // Any other refusal as well.
+    await takeAndClose(() => api.changeRide(3, { titel: 'Neuer Titel' }, [{ feld: 'Titel', alt: null, neu: 'Neuer Titel', fahrgast: null }]))
+    await expect(notice).toContainText(`${OPEN_RIDE}: Diese Fahrt wurde inzwischen geändert.`)
+  })
+
+  // Taken in the second attempt: "Du bist noch nicht angemeldet" would now be wrong. Other messages stay.
+  test('the refusal leaves the calendar once the ride is taken', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+    let answer = () => {}
+    let isHeld = true
+    await page.route('**/self-registration*', async route => {
+      if (isHeld) await new Promise<void>(resolve => { answer = resolve })
+      await route.fallback()
+    })
+    await page.goto('/dashboard')
+
+    const dialog = await openToday(page)
+    const openRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE })
+    const asked = page.waitForRequest('**/self-registration*')
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await asked
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    answer()
+    const notice = page.getByRole('status').filter({ hasText: 'Du bist noch nicht angemeldet' })
+    await expect(notice).toContainText(OPEN_RIDE)
+
+    // Asked again, the driver leaves it at that: still not taken, so the message stays.
+    isHeld = false
+    await openToday(page)
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await dialog.getByRole('alert').getByRole('button', { name: 'Abbrechen' }).click()
+    await page.keyboard.press('Escape')
+    await expect(notice).toContainText(OPEN_RIDE)
+
+    await openToday(page)
+    await openRide.getByRole('button', { name: 'Anmelden' }).click()
+    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(openRide.getByRole('button', { name: 'Abmelden' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  // Neither answer may hide the other one.
+  test('a driver who goes on quickly hears about every overlap', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    const longWord = 'Weihnachtsmarktbesichtigungsfahrtgemeinschaft'
+    api.changeRide(2, { titel: longWord }, [])
+    api.absences.push({ id: 1, fahrerId: 7, von: `${today()}T13:00:00`, bis: `${today()}T20:00:00`, art: 'Fortbildung' })
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname.endsWith('/self-registration'), async route => { await isAnswered; await route.fallback() })
+    await page.goto('/dashboard')
+
+    const titles = [longWord, OPEN_RIDE]
+    const dialog = page.getByRole('dialog')
+    for (const title of titles) {
+      await openToday(page)
+      await dialog.getByRole('article').filter({ hasText: title }).getByRole('button', { name: 'Anmelden' }).click()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    }
+    await openToday(page)
+    // A refusal is told after the rides have been loaded again. Both come while the day is open.
+    let reloads = 0
+    page.on('requestfinished', request => { if (new URL(request.url()).pathname === '/api/v1/rides') reloads += 1 })
+    answer()
+    await expect.poll(() => reloads).toBe(2)
+    await page.keyboard.press('Escape')
+
+    const notices = page.getByRole('status').filter({ hasText: 'noch nicht angemeldet' })
+    await expect(notices).toHaveCount(2)
+    for (const title of titles) await expect(notices.filter({ hasText: title })).toBeInViewport()
+    expect(await notices.locator('p').evaluateAll(texts => texts.map(text => text.scrollWidth - text.clientWidth))).toEqual([0, 0])
+    await expectMobileLayout(page)
+    // Without the kind of the absence. Each notice goes on its own.
+    await expect(notices.filter({ hasText: 'Fortbildung' })).toHaveCount(0)
+    await notices.filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Hinweis schließen' }).click()
+    await expect(notices).toHaveCount(1)
+  })
+
+  // Large letters on small phones and sideways: the header alone may fill the screen. The rides and, after the
+  // answer, the way back to the top must be within reach of a finger.
+  for (const { width, height, percent } of [
+    { width: 360, height: 740, percent: 200 },
+    { width: 320, height: 568, percent: 150 },
+    { width: 320, height: 568, percent: 200 },
+    { width: 667, height: 331, percent: 200 },
+  ]) {
+    test(`the day stays within reach at ${width}x${height} with letters at ${percent} %`, { tag: ['@F18', '@F20'] }, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      api = await mockApi(page, { signedIn: true })
+      api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const dialog = await openToday(page)
+      const close = dialog.getByRole('button', { name: 'Dialog schließen' })
+      const takeRide = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })
+      const question = dialog.getByRole('alert')
+      // A box that hides what does not fit can be scrolled by the browser, but not by a finger.
+      const expectWithinReach = async (button: Locator) => {
+        const isStuck = () => dialog.evaluate(day => day.scrollTop > 0 && getComputedStyle(day).overflowY === 'hidden')
+        expect(await isStuck(), 'the day is scrolled and cannot be scrolled back').toBe(false)
+        await button.scrollIntoViewIfNeeded()
+        expect(await isStuck(), 'a finger cannot scroll there').toBe(false)
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+      }
+
+      await expectWithinReach(takeRide)
+      await takeRide.click()
+      await expectWithinReach(question.getByRole('button', { name: 'Abbrechen' }))
+      await question.getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(question).toHaveCount(0)
+      await expectWithinReach(close)
+
+      await expectWithinReach(takeRide)
+      await takeRide.click()
+      await expectWithinReach(question.getByRole('button', { name: 'Trotzdem anmelden' }))
+      await question.getByRole('button', { name: 'Trotzdem anmelden' }).click()
+      await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
+      await expectWithinReach(close)
+      await close.click()
+      await expect(dialog).toHaveCount(0)
+    })
+  }
+
+  // The day may be scrolled down to the ride: the question still covers what is on the screen. It can be higher than
+  // the screen itself. What is asked stays above the buttons then.
+  for (const { width, height, percent } of [
+    { width: 360, height: 740, percent: 100 },
+    { width: 360, height: 740, percent: 200 },
+    { width: 320, height: 568, percent: 200 },
+    { width: 667, height: 331, percent: 200 },
+  ]) {
+    test(`the question whether to delete a ride stands on the screen at ${width}x${height} with letters at ${percent} %`, { tag: '@F20' }, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      await page.goto('/dashboard')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const dialog = await openToday(page)
+      const remove = dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Löschen' })
+      await remove.scrollIntoViewIfNeeded()
+      await dialog.evaluate(day => day.scrollTo({ top: day.scrollHeight, behavior: 'instant' }))
+      await remove.click()
+
+      const question = dialog.getByRole('heading', { name: 'Fahrt wirklich löschen?' })
+      const isOnTop = (button: Locator) => button.evaluate(element => {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      })
+      await expect(question).toBeInViewport({ ratio: 1 })
+      const covered = await dialog.getByRole('button', { name: 'Dialog schließen' }).or(remove).evaluateAll(buttons => buttons.every(button => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        const [middleX, middleY] = [x + width / 2, y + height / 2]
+        if (middleY < 0 || middleY > innerHeight) return true
+        return !button.contains(document.elementFromPoint(middleX, middleY))
+      }))
+      expect(covered, 'nothing of the day can be pressed behind the question').toBe(true)
+      // At the very top of its box, and with all of the box in reach nothing is hidden behind it.
+      const { above, hidden } = await question.evaluate(heading => {
+        const [box, own] = [heading.parentElement!, heading.getBoundingClientRect()]
+        const isHigher = box.scrollHeight > box.clientHeight
+        return { above: own.top - box.getBoundingClientRect().top, hidden: isHigher ? 0 : own.bottom - heading.nextElementSibling!.getBoundingClientRect().top }
+      })
+      expect(above, 'nothing shows above the question').toBeLessThanOrEqual(1)
+      expect(hidden, 'nothing is hidden behind the question').toBeLessThanOrEqual(0)
+      for (const name of ['Abbrechen', 'Endgültig löschen', 'Abbrechen']) {
+        const button = dialog.getByRole('button', { name })
+        await button.focus()
+        await expect(button).toBeInViewport({ ratio: 0.9 })
+        expect(await isOnTop(button), `${name} is not behind the question`).toBe(true)
+        await expect(question).toBeInViewport({ ratio: 1 })
+      }
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(remove).toBeInViewport()
+    })
+  }
 
   test('the own profile fits the screen', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
@@ -1429,8 +1646,7 @@ test.describe('F13 several people at work', () => {
 
     await save.click()
     await expect(form).toHaveCount(0)
-    // The form saves every ride of this kind under this title.
-    const saved = articleOf(await openToday(page), 'Standardfahrt')
+    const saved = articleOf(await openToday(page), OWN_RIDE)
     await expect(saved).toContainText('Abfahrt 08:30 Uhr')
     await expect(saved).toContainText('Bitte zweimal klingeln.')
   })
@@ -3251,7 +3467,7 @@ test.describe('F03 no addresses or persons from the device', () => {
   }))
   const protectedFields = (...labels: string[]) => labels.map(label => `${label} | none`)
   const phones = ['Telefonnummer', 'Festnetznummer', 'Handynummer']
-  const PASSENGER = 'Name des Fahrgasts (z. B. Max)'
+  const PASSENGER = 'Name des Fahrgasts (Vor- und Nachname)'
 
   test('neither in a ride nor for a passenger or a target address', { tag: '@F03' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'disponent' })

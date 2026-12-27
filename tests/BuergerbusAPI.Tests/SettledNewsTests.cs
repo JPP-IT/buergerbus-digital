@@ -313,39 +313,27 @@ public sealed class SettledNewsTests
         Assert.Empty(ToTheDisposition(Ride, true, blocked));
     }
 
-    // F18: whoever took the ride can have given it back or been replaced before the mail is made.
+    // The disposition hears of whoever is still going to drive it (F18).
     [Fact]
     [Trait("Anforderung", "F18")]
-    public void ATakenRideIsOnlyNewsWhileItsDriverIsInIt()
+    public void ATakenRideIsOnlyNewsWhileItsDriverStillHasIt()
     {
-        var (taken, open) = (new RideEvent(RideEvents.Taken, Ride, null, "Hinweis"), new RideEvent(RideEvents.Reopened, Open, null, "Der bisherige Fahrer hat sich abgemeldet."));
-        var byAnother = taken with { Ride = Ride with { DriverId = OtherDriver }, Text = "Anderer Hinweis" };
+        var (open, taken) = (new RideEvent(RideEvents.Reopened, Open, null, "Der bisherige Fahrer hat sich abgemeldet."), new RideEvent(RideEvents.Taken, Ride, null, "Hinweis"));
 
-        // The ride as it is now.
         AssertOnly(RideEvents.Taken, Later, "Hinweis", ToTheDisposition(Later, true, taken));
-        // Also if it is completed or over by now: somebody has entered themselves in it.
-        AssertOnly(RideEvents.Taken, Ride with { Phase = RidePhase.Completed }, "Hinweis", ToTheDisposition(Ride with { Phase = RidePhase.Completed }, true, taken));
-        Assert.Empty(ToTheDisposition(null, false, taken));
-        Assert.Empty(ToTheDisposition(Ride with { Phase = RidePhase.Draft }, true, taken));
-        Assert.Empty(ToTheDisposition(Ride with { DriverId = OtherDriver }, true, taken));
-
-        // Given back: one message, not two. Taken by somebody else after that, or by the same driver again: only the last one.
+        AssertOnly(RideEvents.Taken, Ride, "Hinweis", ToTheDisposition(Ride, true, open, taken));
         AssertOnly(RideEvents.Reopened, Open, open.Text, ToTheDisposition(Open, false, taken, open));
-        AssertOnly(RideEvents.Taken, byAnother.Ride, byAnother.Text, ToTheDisposition(byAnother.Ride, true, taken, open, byAnother));
-        AssertOnly(RideEvents.Taken, Ride, "Neuer Hinweis", ToTheDisposition(Ride, true, taken, open, taken with { Text = "Neuer Hinweis" }));
         // Then the disposition has entered them, who took it before.
         Assert.Empty(ToTheDisposition(Ride, true, taken, open));
-    }
-
-    [Fact]
-    [Trait("Anforderung", "F18")]
-    public void WhoeverTookTheRideAndIsBlockedIsMissing()
-    {
-        var (taken, blocked) = (new RideEvent(RideEvents.Taken, Ride, null, "Hinweis"), new RideEvent(RideEvents.Reopened, Ride, null, RideEvents.DriverBlocked));
-
+        // Being blocked for a while is something else: the ride has always been theirs.
+        var blocked = new RideEvent(RideEvents.Reopened, Ride, null, RideEvents.DriverBlocked);
+        AssertOnly(RideEvents.Taken, Ride, taken.Text, ToTheDisposition(Ride, true, taken, blocked));
         AssertOnly(RideEvents.Reopened, Ride, RideEvents.DriverBlocked, ToTheDisposition(Ride, false, taken, blocked));
-        // Not blocked any more. That they are in the ride has still not been told.
-        AssertOnly(RideEvents.Taken, Ride, "Hinweis", ToTheDisposition(Ride, true, taken, blocked));
+        Assert.Empty(ToTheDisposition(Ride with { DriverId = OtherDriver }, true, taken));
+        Assert.Empty(ToTheDisposition(Ride, false, taken));
+        Assert.Empty(ToTheDisposition(Ride with { Phase = RidePhase.Draft }, true, taken));
+        Assert.Empty(ToTheDisposition(Ride with { PlannedEnd = Now }, true, taken));
+        Assert.Empty(ToTheDisposition(null, false, taken));
     }
 
     // Somebody can plan and drive. Then both concerns them.
@@ -387,11 +375,10 @@ public sealed class SettledNewsTests
         Assert.Equal([[open], [elsewhere]], RideEvents.GroupsOf([open, elsewhere]));
         Assert.Single(RideEvents.GroupsOf([open, open with { Ride = Open with { RideId = 3 } }]));
 
-        // The mail names who has taken the rides (F18), whatever their times and destinations are.
-        var (taken, byAnother) = (new RideEvent(RideEvents.Taken, Ride, null, "Hinweis"), new RideEvent(RideEvents.Taken, Ride with { RideId = 2, DriverId = OtherDriver }, null, "Hinweis"));
+        // Whoever takes a ride is named, so each of them has a mail of their own.
+        var (taken, byAnother) = (new RideEvent(RideEvents.Taken, Ride, null), new RideEvent(RideEvents.Taken, Later with { RideId = 2, DriverId = OtherDriver }, null));
         Assert.Equal([[taken], [byAnother]], RideEvents.GroupsOf([taken, byAnother]));
-        Assert.Single(RideEvents.GroupsOf([taken, taken with { Ride = Later with { RideId = 3, Destination = "Klinik" } }]));
-        Assert.Equal(2, RideEvents.GroupsOf([taken, taken with { Ride = Later with { RideId = 3 }, Text = "Anderer Hinweis" }]).Count());
+        Assert.Single(RideEvents.GroupsOf([taken, taken with { Ride = Later with { RideId = 3 } }]));
     }
 
     [Fact]

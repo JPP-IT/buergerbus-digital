@@ -16,8 +16,9 @@ function dayOf(ofYear: number, ofMonth: number, ofDay: number) {
   }
 }
 
-// The 10th of the next month: always ahead, and never the day the clock changes.
-export const rideDay = dayOf(year, month, 10)
+// The 10th of the next month and the days after it: always ahead, and never the day the clock changes.
+export const rideDate = (daysLater: number) => dayOf(year, month, 10 + daysLater)
+export const rideDay = rideDate(0)
 
 // So soon that a mail about it is urgent. About a later day it can wait for others for up to an hour (F12.6).
 export const tomorrow = dayOf(year, month - 1, today + 1)
@@ -56,7 +57,8 @@ export async function openMenu(page: Page) {
 }
 
 // The day in the calendar with all its rides.
-export async function openRideDay(page: Page, { label } = rideDay) {
+export async function openRideDay(page: Page, date: number | typeof tomorrow = 0) {
+  const { label } = typeof date === 'number' ? rideDate(date) : date
   const day = page.getByRole('button', { name: new RegExp(`(^|\\D)${label}`) })
   // The calendar opens on the current month, after saving a ride on the month of the ride.
   const dayDialog = page.getByRole('dialog', { name: new RegExp(label) })
@@ -74,10 +76,10 @@ export async function startNewRide(page: Page) {
   return form
 }
 
-export async function chooseDriver(form: Locator, driver: Account) {
+export async function chooseDriver(form: Locator, driver: Account, state: 'Fahrer zugewiesen' | 'Fahrer abwesend' = 'Fahrer zugewiesen') {
   await form.getByPlaceholder('Name des Fahrers').fill(driver.name)
   await form.getByRole('option', { name: driver.name }).click()
-  await expect(form.getByText('Fahrer zugewiesen')).toBeVisible()
+  await expect(form.getByText(state, { exact: true })).toBeVisible()
 }
 
 // "09:30" in the two lists for hour and minute.
@@ -192,8 +194,8 @@ export async function expectPassengers(form: Locator, passengers: Passenger[]) {
 
 // Opens the ride of the day with "Bearbeiten". The form loads it again from the server; that answer is what is
 // stored, including what the form does not show.
-export async function editRide(page: Page) {
-  const day = await openRideDay(page)
+export async function editRide(page: Page, daysLater = 0) {
+  const day = await openRideDay(page, daysLater)
   const answer = page.waitForResponse(response =>
     response.request().method() === 'GET' && /\/api\/v1\/rides\/\d+$/.test(new URL(response.url()).pathname))
   await day.getByRole('article').getByRole('button', { name: 'Bearbeiten' }).click()
@@ -217,7 +219,10 @@ export function seatSections(container: Locator) {
   return container.locator('section', { hasText: 'Plätze je Fahrtabschnitt' }).last().getByRole('listitem')
 }
 
-export async function save(form: Locator, button: 'Fahrt erstellen' | 'Änderungen übernehmen') {
+export async function save(
+  form: Locator,
+  button: 'Fahrt erstellen' | 'Serie erstellen' | 'Änderungen übernehmen' | 'Ab diesem Termin übernehmen',
+) {
   await form.getByRole('button', { name: button }).click()
   await expect(form).toBeHidden()
 }

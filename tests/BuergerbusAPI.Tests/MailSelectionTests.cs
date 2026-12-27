@@ -25,10 +25,10 @@ public sealed class MailSelectionTests
 
     [Theory]
     [InlineData(AuthUtils.FahrerRole, "NeueFahrten EigeneAnmeldungen Aenderungen KurzfristigeAenderungen Absagen")]
-    [InlineData(AuthUtils.DisponentRole, "FahrerGesucht Uebernahmen Mietanfragen")]
-    [InlineData(AuthUtils.AdminRole, "FahrerGesucht Uebernahmen Mietanfragen")]
+    [InlineData(AuthUtils.DisponentRole, "FahrerGesucht UebernommeneFahrten Mietanfragen")]
+    [InlineData(AuthUtils.AdminRole, "FahrerGesucht UebernommeneFahrten Mietanfragen")]
     [InlineData(AuthUtils.GastRole, "")]
-    [InlineData("Disponent,Fahrer", "NeueFahrten EigeneAnmeldungen Aenderungen KurzfristigeAenderungen Absagen FahrerGesucht Uebernahmen Mietanfragen")]
+    [InlineData("Disponent,Fahrer", "NeueFahrten EigeneAnmeldungen Aenderungen KurzfristigeAenderungen Absagen FahrerGesucht UebernommeneFahrten Mietanfragen")]
     public void EverybodyIsOnlyAskedAboutTheirOwnMails(string roles, string expected)
         => Assert.Equal(expected, Offered(roles, Settings));
 

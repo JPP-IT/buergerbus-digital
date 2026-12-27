@@ -55,7 +55,7 @@ import {
   isRideAssignedToDriver,
 } from "../utils/driverAssignmentUtils";
 
-import { getRideDestination } from "../utils/rideEditing";
+import { getRideDestination, splitName } from "../utils/rideEditing";
 
 type UseDashboardRideActionsParams = {
   isRideCrudRestricted: boolean;
@@ -113,6 +113,9 @@ type UseDashboardRideActionsParams = {
 
   // A message for the calendar after the dialog has closed, such as the dates a change of a series left out.
   setRideNotice?: (message: string | null) => void;
+  // With the message of a series, if there is one: the calendar can then say both.
+  onRideSaved?: (ride: CalendarRide, seriesMessage?: string | null) => void;
+  onRideDeleted?: () => void;
 };
 
 export function normalizeErrorMessage(error: unknown) {
@@ -173,6 +176,8 @@ export function useDashboardRideActions({
   canManageAsStaff,
   canSelfRegisterAsDriver,
   setRideNotice,
+  onRideSaved,
+  onRideDeleted,
 }: UseDashboardRideActionsParams) {
   // Loads the rides again after every action, also after a refusal, because then the ride
   // has changed in the meantime. A failed reload must not hide the result of the action.
@@ -270,6 +275,7 @@ export function useDashboardRideActions({
           notice = describeSeriesDeletion(result.geloescht, result.behalten, scope === "all");
         }
         isDone = true;
+        onRideDeleted?.();
       });
     } catch (error) {
       const isGone = error instanceof NotFoundError;
@@ -294,6 +300,7 @@ export function useDashboardRideActions({
     rideInEditId,
     setRideInEditId,
     setRidePendingDelete,
+    onRideDeleted,
   ]);
 
   // The ride may have been changed by somebody else. Opening it again has to show that.
@@ -393,16 +400,24 @@ export function useDashboardRideActions({
 
   // A series changes several rides at once, so the calendar loads them again. Dates that were left out are no
   // error, but the planner has to know about them, or it looks as if all of them had changed.
-  const finishSeries = useCallback(async (isStillOpen: () => boolean, result?: BackendFahrtSerieDto) => {
+  const finishSeries = useCallback(async (isStillOpen: () => boolean, series: BackendFahrtSerieDto, message: string | null) => {
     await reloadFahrten().catch(() => undefined);
-    setRideNotice?.(result ? describeSeriesResult(result.unveraendert ?? 0, result.fahrerBehalten ?? 0) : null);
+    if (message !== null) {
+      setRideNotice?.(message);
+    }
     if (!isStillOpen()) {
       return;
     }
 
+    // Of a new series the first date, otherwise the one that was open in the form.
+    const ride = series.fahrten.find(({ id }) => id === rideInEditId) ?? series.fahrten[0];
+    if (ride) {
+      onRideSaved?.(mapBackendRideToCalendarRide(ride, fahrerListe), message);
+    }
+
     setRideInEditId(null);
     setIsRideDialogOpen(false);
-  }, [reloadFahrten, setIsRideDialogOpen, setRideInEditId, setRideNotice]);
+  }, [fahrerListe, onRideSaved, reloadFahrten, rideInEditId, setIsRideDialogOpen, setRideInEditId, setRideNotice]);
 
   // The form starts from the ride as it is now: a driver may have entered themselves since the calendar was
   // loaded, and saving an older state would take them out again. Without an answer it opens with what the
@@ -453,6 +468,13 @@ export function useDashboardRideActions({
           return;
         }
 
+        const fromDate = parseDateInputValue(rentalDateFrom);
+        const toDate = parseDateInputValue(rentalDateTo);
+        if (fromDate > toDate) {
+          setRideSaveError("„Datum bis“ darf nicht vor „Datum von“ liegen.");
+          return;
+        }
+
         // Without a time from which it is needed, the vehicle is away from the start of the first day. Until midnight of
         // the same day is the whole day.
         const isWholeDay = !rentalTimeFrom && rentalTimeTo === "00:00" && rentalDateFrom === rentalDateTo;
@@ -461,16 +483,14 @@ export function useDashboardRideActions({
           : rentalTimeFrom;
 
         if (rideInEditId !== null) {
-          const editedDate = parseDateInputValue(rentalDateFrom);
-
           const existingRide = calendarRides.find(
             (ride) => ride.id === rideInEditId,
           );
 
           const editedRentalRide: CalendarRideDraft = {
             id: rideInEditId,
-            date: editedDate,
-            dateBis: parseDateInputValue(rentalDateTo),
+            date: fromDate,
+            dateBis: toDate,
             type: "rental",
             status: statusOverride ?? "rental",
             title: rentalName.trim() || "Vermietung",
@@ -511,32 +531,27 @@ export function useDashboardRideActions({
             return;
           }
 
+          onRideSaved?.(backendRide);
+
           setExpandedRideIds((current) =>
             current.filter((id) => id !== rideInEditId),
           );
 
           setCurrentMonth(
-            new Date(editedDate.getFullYear(), editedDate.getMonth(), 1),
+            new Date(fromDate.getFullYear(), fromDate.getMonth(), 1),
           );
 
-          setSelectedDate(editedDate);
+          setSelectedDate(fromDate);
           setRideInEditId(null);
           setIsRideDialogOpen(false);
 
           return;
         }
 
-        const fromDate = parseDateInputValue(rentalDateFrom);
-        const toDate = parseDateInputValue(rentalDateTo);
-
-        const startsAfterEnds = fromDate.getTime() > toDate.getTime();
-        const startDate = startsAfterEnds ? toDate : fromDate;
-        const endDate = startsAfterEnds ? fromDate : toDate;
-
         const rentalRide: CalendarRideDraft = {
           id: nextRideId,
-          date: startDate,
-          dateBis: endDate,
+          date: fromDate,
+          dateBis: toDate,
           type: "rental",
           status: statusOverride ?? "rental",
           title: rentalName.trim() || "Vermietung",
@@ -576,9 +591,11 @@ export function useDashboardRideActions({
           return;
         }
 
-        setSelectedDate(startDate);
+        onRideSaved?.(backendRide);
+
+        setSelectedDate(fromDate);
         setCurrentMonth(
-          new Date(startDate.getFullYear(), startDate.getMonth(), 1),
+          new Date(fromDate.getFullYear(), fromDate.getMonth(), 1),
         );
 
         setRideInEditId(null);
@@ -630,6 +647,18 @@ export function useDashboardRideActions({
         return;
       }
 
+      // The server would save a draft without the regular passenger, and nobody would know.
+      const isGuestNameMissing = passengers.some((passenger) => {
+        const { vorname, nachname } = splitName(passenger);
+        return passenger.saveAsGuest && passenger.sourceGuestId == null && !(vorname && nachname);
+      });
+      if (isGuestNameMissing) {
+        setRideSaveError(
+          "Wer als Stammgast gespeichert wird, braucht Vorname und Nachname. Bitte ergänze den Namen.",
+        );
+        return;
+      }
+
       const destination = rideType === "theme"
         ? activeRideForm.themeDestination.trim()
         : getRideDestination(passengers, loadedRide);
@@ -655,7 +684,8 @@ export function useDashboardRideActions({
             rideType === "theme"
               ? normalizePassengerText(activeRideForm.themeTitle).trim() ||
                 "Themenfahrt"
-              : "Standardfahrt",
+              // The form does not show the title of a regular ride, so it stays as it is.
+              : (loadedRide?.type === "standard" && loadedRide.title.trim()) || "Standardfahrt",
           time: rideTime,
           endTime,
           endOnFollowingDay: activeRideForm.endOnFollowingDay,
@@ -689,7 +719,7 @@ export function useDashboardRideActions({
             return;
           }
 
-          await finishSeries(isStillOpen, changed);
+          await finishSeries(isStillOpen, changed, describeSeriesResult(changed.unveraendert ?? 0, changed.fahrerBehalten ?? 0));
           return;
         }
 
@@ -712,6 +742,8 @@ export function useDashboardRideActions({
         if (!isStillOpen()) {
           return;
         }
+
+        onRideSaved?.(backendRide);
 
         setRideInEditId(null);
         setIsRideDialogOpen(false);
@@ -763,14 +795,15 @@ export function useDashboardRideActions({
           return;
         }
 
+        let created;
         try {
-          await createFahrtSerie({ ...payload, regel: seriesRule }, options);
+          created = await createFahrtSerie({ ...payload, regel: seriesRule }, options);
         } catch (error) {
           await reportError(error);
           return;
         }
 
-        await finishSeries(isStillOpen);
+        await finishSeries(isStillOpen, created, null);
         return;
       }
 
@@ -792,6 +825,8 @@ export function useDashboardRideActions({
       if (!isStillOpen()) {
         return;
       }
+
+      onRideSaved?.(backendRide);
 
       setRideInEditId(null);
       setIsRideDialogOpen(false);
@@ -829,6 +864,7 @@ export function useDashboardRideActions({
       fahrerListe,
       setCalendarRides,
       setNextRideId,
+      onRideSaved,
     ],
   );
 

@@ -7,9 +7,9 @@ import { DayPlan } from "../features/dashboard/components/DayPlan";
 import { DayPlanPrintDialog } from "../features/dashboard/components/DayPlanPrintDialog";
 import { RideDialog } from "../features/dashboard/components/RideDialog";
 import { RentalRequestDialog } from "../features/rentals/components/RentalRequestDialog";
-import { useDashboardCalendarModel } from "../features/dashboard/hooks/useDashboardCalendarModel";
+import { isShownByFilter, useDashboardCalendarModel } from "../features/dashboard/hooks/useDashboardCalendarModel";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useInitiative } from "../context/InitiativeContext";
@@ -26,15 +26,15 @@ import { useTargetAddresses } from "../features/targetAddresses/useTargetAddress
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
 import { useDriversMayTakeRides } from "../features/dashboard/hooks/useDriversMayTakeRides";
 import { normalizeErrorMessage, useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
-import { ForbiddenError } from "../services/fahrtApi";
 import { downloadOwnRidesCalendar, downloadRideCalendar } from "../services/rideCalendarApi";
 import {
   normalizeDate,
   addDays,
   addMonths,
   toDateInputValue,
+  toDateKey,
 } from "../features/dashboard/utils/dateUtils";
-import { getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
+import { formatDialogHeading, getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
 import { buildDayPlan, getRidesOfDay } from "../features/dashboard/utils/dayPlan";
 import { CalendarLoadingNotice } from "../features/dashboard/components/CalendarLoadingNotice";
 import { CalendarNotice } from "../features/dashboard/components/CalendarNotice";
@@ -44,6 +44,7 @@ import ProtectedSideMenu from "../components/ProtectedSideMenu";
 import { DashboardNotificationBanner } from "../features/dashboard/components/DashboardNotificationBanner";
 
 import type { CalendarRide } from "../types/DashboardRide";
+import type { WriteOptions } from "../services/fahrtApi";
 type DayRole = "dispo" | "fahrer";
 
 const calendarViews: CalendarView[] = ["Monat", "Woche", "Tag"];
@@ -70,9 +71,10 @@ function DashboardPage() {
 
   // Rollenabhängige UI-Regeln
   const isRideCrudRestricted = !canManageDataCrud;
+  const hasOwnRides = !isDisponent || hasFahrerRole;
   const visibleTopFilters = !canViewRides
     ? []
-    : isDisponent
+    : !hasOwnRides
       ? topFilters.filter((filter) => filter !== "Meine Fahrten")
       : topFilters;
 
@@ -105,7 +107,15 @@ function DashboardPage() {
   // Lokale ID nur als Fallback für neue UI-Objekte, echte IDs kommen vom Backend
   const [nextRideId, setNextRideId] = useState(1);
   // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
-  const [rideNotice, setRideNotice] = useState<string | null>(null);
+  const [shownNotice, setShownNotice] = useState<{
+    text: string;
+    isAboutSavedRide: boolean;
+  } | null>(null);
+  const rideNotice = shownNotice?.text ?? null;
+  const setRideNotice = useCallback(
+    (text: string | null) => setShownNotice(text === null ? null : { text, isAboutSavedRide: false }),
+    [],
+  );
   const [isExportingOwnRides, setIsExportingOwnRides] = useState(false);
   // Counts the openings of the ride form and of the question whether to delete: an answer for "Bearbeiten" or
   // "Löschen" that arrives after the day was closed or another ride was opened is out of date and is dropped.
@@ -117,27 +127,11 @@ function DashboardPage() {
       rideNoticeRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [rideNotice]);
-  // What the server answered to "Anmelden" or "Abmelden" after the driver had closed the day, one answer for each
-  // ride (F18). They wait until no dialog covers the calendar.
-  const [missedAnswers, setMissedAnswers] = useState<{ rideId: number; message: string }[]>([]);
-  const missedAnswersRef = useRef<HTMLDivElement>(null);
-  const hasUnseenAnswer = useRef(false);
-  const newestAssignments = useRef(new Map<number, symbol>());
-  function dropMissedAnswer(rideId: number) {
-    setMissedAnswers((answers) => answers.filter((answer) => answer.rideId !== rideId));
-  }
-  // The day can be opened again before the first answer is there. A new try makes that answer out of date.
-  function startSelfAssignment(rideId: number) {
-    const assignment = Symbol();
-    newestAssignments.current.set(rideId, assignment);
-    dropMissedAnswer(rideId);
-    return (message: string) => {
-      if (newestAssignments.current.get(rideId) === assignment) {
-        hasUnseenAnswer.current = true;
-        setMissedAnswers((answers) => [...answers, { rideId, message }]);
-      }
-    };
-  }
+  // What the server refused after the day had been closed, such as "Anmelden" (F18): the newest answer for each ride,
+  // so that no ride hides another.
+  const [refusals, setRefusals] = useState<{ rideId: number; text: string }[]>([]);
+  const refusalsRef = useRef<HTMLDivElement>(null);
+  const hasUnseenRefusal = useRef(false);
 
   // Aktive Initiative für Admins / initiativeübergreifende Ansicht
   const { activeInitiativeId: selectedInitiativeId, setActiveInitiativeId: setSelectedInitiativeId } = useInitiative();
@@ -155,6 +149,7 @@ function DashboardPage() {
     vehiclesState,
     initiativeListe,
     knownGuests,
+    hasGuestsError,
     isLoadingRides,
     ridesLoadedAt,
     ridesError,
@@ -236,13 +231,14 @@ function DashboardPage() {
     fahrzeugListe,
   });
 
+  // Behind an open day nobody sees a refusal, and closing the day scrolls back to it. So this waits until then.
   const isRideOrDayOpen = isDayDialogOpen || isRideDialogOpen;
   useEffect(() => {
-    if (hasUnseenAnswer.current && missedAnswersRef.current) {
-      hasUnseenAnswer.current = false;
-      missedAnswersRef.current.scrollIntoView({ block: "nearest" });
+    if (hasUnseenRefusal.current && !isRideOrDayOpen) {
+      hasUnseenRefusal.current = false;
+      refusalsRef.current?.scrollIntoView({ block: "nearest" });
     }
-  }, [missedAnswers, isRideOrDayOpen]);
+  }, [refusals, isRideOrDayOpen]);
 
   // Abwesende Fahrer werden im Kalender, im Tagesdialog und in der Fahrerauswahl gekennzeichnet
   const { absences, hasAbsenceError } = useDriverAbsences(
@@ -281,6 +277,25 @@ function DashboardPage() {
   } = useCurrentDriverIdentity(currentUser);
   // The own initiative decides, also for admins who are looking at another one.
   const { driversMayTakeRides, reloadDriversMayTakeRides } = useDriversMayTakeRides(hasFahrerRole ? currentUser?.initiative?.id ?? null : null);
+
+  // Eine Fahrt, die nach dem Speichern nicht zu sehen ist, soll nicht verloren wirken. Zu einer Vermietung springt
+  // der Kalender von selbst. Ein anderer Hinweis bleibt stehen: Er kann hinter dem Formular angekommen sein.
+  const tellWhereSavedRideIs = useCallback((ride: CalendarRide, seriesMessage: string | null = null) => {
+    const isElsewhere = ride.type !== "rental" && toDateKey(ride.date) !== toDateKey(selectedDate);
+    const parts = [
+      isElsewhere ? `Die Fahrt steht am ${formatDialogHeading(ride.date)} im Kalender.` : null,
+      isShownByFilter(ride, selectedFilter, currentDriverNames)
+        ? null
+        : `Unter „${selectedFilter}“ ist ${isElsewhere ? "sie" : "die Fahrt"} nicht zu sehen.`,
+    ].filter((part) => part !== null);
+    if (parts.length > 0) {
+      setShownNotice({ text: `${seriesMessage ?? "Gespeichert:"} ${parts.join(" ")}`, isAboutSavedRide: seriesMessage === null });
+    }
+  }, [currentDriverNames, selectedDate, selectedFilter]);
+  const forgetSavedRide = useCallback(
+    () => setShownNotice((current) => (current?.isAboutSavedRide ? null : current)),
+    [],
+  );
 
   const {
     saveRide,
@@ -342,15 +357,17 @@ function DashboardPage() {
     canManageAsStaff: isAdmin || isDisponent,
     canSelfRegisterAsDriver: hasFahrerRole && driversMayTakeRides,
     setRideNotice,
+    onRideSaved: tellWhereSavedRideIs,
+    onRideDeleted: forgetSavedRide,
   });
 
-  // Admins bekommen automatisch eine Initiative vorausgewählt, falls noch keine gesetzt ist
+  // Admins bekommen automatisch eine Initiative vorausgewählt, falls noch keine gesetzt ist oder es sie nicht mehr gibt
   useEffect(() => {
     if (!canManageInitiatives) {
       return;
     }
 
-    if (selectedInitiativeId == null && initiativeListe.length > 0) {
+    if (initiativeListe.length > 0 && !initiativeListe.some(({ id }) => id === selectedInitiativeId)) {
       setSelectedInitiativeId(initiativeListe[0].id);
     }
   }, [canManageInitiatives, initiativeListe, selectedInitiativeId, setSelectedInitiativeId]);
@@ -375,17 +392,6 @@ function DashboardPage() {
     setExpandedRideIds([rideId]);
     setCollapsedDriverRideIds([rideId]);
     openDayDialog(selectedDate, rideId);
-  }
-
-  // Refused because the disposition assigns the rides by now: the buttons go together with the message. Every other
-  // reason is said at once.
-  async function changeSelfAssignment(...change: Parameters<typeof toggleDriverSelfAssignment>) {
-    try {
-      await toggleDriverSelfAssignment(...change);
-    } catch (error) {
-      if (error instanceof ForbiddenError) await reloadDriversMayTakeRides();
-      throw error;
-    }
   }
 
   function closeDayDialog() {
@@ -473,6 +479,12 @@ function DashboardPage() {
 
   function cancelDeleteRide() {
     setRidePendingDelete(null);
+  }
+
+  // Once it has worked, the calendar no longer says that this ride was refused before.
+  async function changeSelfAssignment(ride: CalendarRide, options?: WriteOptions) {
+    await toggleDriverSelfAssignment(ride, options);
+    setRefusals((shown) => shown.filter((refusal) => refusal.rideId !== ride.id));
   }
 
   // Eine Fahrt als Kalenderdatei (F11). Lehnt der Server ab, hat sich die Fahrt inzwischen geändert.
@@ -607,10 +619,10 @@ function DashboardPage() {
       return;
     }
 
-    if (isDisponent && selectedFilter === "Meine Fahrten") {
+    if (!hasOwnRides && selectedFilter === "Meine Fahrten") {
       setSelectedFilter("Alle Fahrten");
     }
-  }, [canViewRides, isDisponent, selectedFilter]);
+  }, [canViewRides, hasOwnRides, selectedFilter]);
 
   // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren. Beim Laden ist ein Tag kurz leer,
   // die gewählte Ansicht bleibt.
@@ -633,7 +645,11 @@ function DashboardPage() {
         setSelectedFilter={setSelectedFilter}
         canManageInitiatives={canManageInitiatives}
         selectedInitiativeId={selectedInitiativeId}
-        setSelectedInitiativeId={setSelectedInitiativeId}
+        setSelectedInitiativeId={(initiativeId) => {
+          setRideNotice(null);
+          setRefusals([]);
+          setSelectedInitiativeId(initiativeId);
+        }}
         initiativeListe={initiativeListe}
         openSideMenu={() => setIsSideMenuOpen(true)}
         openProfile={isGast ? undefined : () => navigate("/profil")}
@@ -665,10 +681,10 @@ function DashboardPage() {
           {rideNotice ? (
             <CalendarNotice ref={rideNoticeRef} message={rideNotice} onClose={() => setRideNotice(null)} />
           ) : null}
-          {missedAnswers.length > 0 && !isRideOrDayOpen ? (
-            <div ref={missedAnswersRef}>
-              {missedAnswers.map(({ rideId, message }) => (
-                <CalendarNotice key={rideId} message={message} onClose={() => dropMissedAnswer(rideId)} />
+          {refusals.length > 0 ? (
+            <div ref={refusalsRef}>
+              {refusals.map(({ rideId, text }) => (
+                <CalendarNotice key={rideId} message={text} onClose={() => setRefusals((shown) => shown.filter((refusal) => refusal.rideId !== rideId))} />
               ))}
             </div>
           ) : null}
@@ -678,6 +694,16 @@ function DashboardPage() {
               className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
             >
               {ridesError}
+            </p>
+          ) : null}
+          {hasFahrerError && hasFahrerRole ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
+            >
+              Deine Angaben als Fahrer konnten nicht geladen werden. Deshalb
+              fehlen deine Fahrten unter „Meine Fahrten“, und du kannst dich
+              nicht abmelden. Bitte die Seite neu laden.
             </p>
           ) : null}
           {blockedPeriodsError ? (
@@ -771,7 +797,6 @@ function DashboardPage() {
           blockedPeriods={blockedPeriods}
           dayBlocks={getDayBlocks(selectedDate)}
           closeDayDialog={closeDayDialog}
-          startSelfAssignment={startSelfAssignment}
           openRideDialogForSelection={openRideDialogForSelection}
           openEditRideDialog={openEditRideDialog}
           requestDeleteRide={requestDeleteRide}
@@ -781,6 +806,10 @@ function DashboardPage() {
           toggleRideExpanded={toggleRideExpanded}
           toggleDriverRideCollapsed={toggleDriverRideCollapsed}
           toggleDriverSelfAssignment={changeSelfAssignment}
+          onRefusedAfterClosing={(text, rideId) => {
+            hasUnseenRefusal.current = true;
+            setRefusals((shown) => [...shown.filter((refusal) => refusal.rideId !== rideId), { rideId, text }]);
+          }}
           canToggleDriverAssignment={canToggleDriverAssignment}
           isAssignedByDisposition={!driversMayTakeRides}
           canManagePassengerChecks={canManagePassengerChecks}
@@ -837,6 +866,7 @@ function DashboardPage() {
         absences={absences}
         hasAbsenceError={hasAbsenceError}
         knownGuests={knownGuests}
+        hasGuestsError={hasGuestsError}
         targetAddresses={targetAddresses}
         rentalName={rentalName}
         setRentalName={setRentalName}

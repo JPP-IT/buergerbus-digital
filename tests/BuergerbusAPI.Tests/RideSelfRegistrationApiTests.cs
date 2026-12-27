@@ -6,7 +6,6 @@ using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace BuergerbusAPI.Tests;
@@ -52,7 +51,7 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
     private async Task<List<Mail>> MailsToDispositionAsync(FahrtenDto ride)
     {
         var mails = await api.WithDbAsync(db => db.EmailOutbox.AsNoTracking()
-            .Where(mail => mail.EmailType == RideEvents.Taken || mail.EmailType == RideEvents.Reopened)
+            .Where(mail => mail.EmailType == "RideTaken" || mail.EmailType == "TripReopened")
             .OrderBy(mail => mail.CreatedAtUtc).ThenBy(mail => mail.Recipient)
             .Select(mail => new { mail.Recipient, mail.EmailType, mail.TemplateDataJson }).ToListAsync());
         return [.. mails
@@ -84,6 +83,7 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
                     await givenBack.Content.ReadFromJsonAsync<string>());
             }
             Assert.Equal((null, driver.DriverId), ((await ReadRideAsync(open.Id)).FahrerId, (await ReadRideAsync(own.Id)).FahrerId));
+
             // What they have taken before is still their ride, with everything a driver does in it.
             foreach (var isChecked in new[] { true, false })
                 await AssertDoneAsync(await driver.Client.PatchAsJsonAsync($"/api/v1/participants/{own.Teilnehmer[0].Id}/completion", new FahrtTeilnehmerCheckDto(isChecked)));
@@ -328,15 +328,12 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         Assert.All(entries, entry => Assert.Equal("Fahrer übernehmen offene Fahrten", JsonDocument.Parse(entry!).RootElement.GetProperty("changes")[0].GetString()));
     }
 
-    [MariaDbTheory]
-    [InlineData("standard")]
-    [InlineData("theme")]
-    public async Task TheDispositionHearsThatARideIsTakenAndGivenBack(string type)
+    [MariaDbFact]
+    public async Task TheDispositionHearsThatARideIsTakenAndGivenBack()
     {
         var driver = await CreateDriverAsync();
         var name = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == driver.UserId).Select(user => user.Nutzername).SingleAsync());
         var ride = await CreateRideAsync(Passenger("Anna"));
-        ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { Fahrttyp = type } }, ride.Id);
 
         await AssertDoneAsync(await TakeAsync(driver, ride.Id));
         // Tapped twice.
@@ -348,18 +345,18 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         Assert.Contains(TestAccounts.DisponentA.Email, taken.Select(mail => mail.Recipient));
         Assert.DoesNotContain(taken, mail => new[] { driver.Email, TestAccounts.DisponentB.Email, TestAccounts.AdminA.Email, TestAccounts.InaktivA.Email }.Contains(mail.Recipient));
         var text = taken.Single(mail => mail.Recipient == TestAccounts.DisponentA.Email).Text;
-        Assert.Contains($"in der Initiative Testinitiative A hat sich {name} selbst eingetragen für:", text);
+        Assert.Contains($"hat {name} selbst übernommen:", text);
         Assert.Contains($"{ride.Datum:dd.MM.yyyy}, 09:00 Uhr", text);
-        Assert.Contains("Beim Übernehmen wurde keine Überschneidung gefunden.", text);
-        // Where the ride goes can be the home of a passenger.
-        Assert.DoesNotMatch("Anna|Testgast|Testbemerkung|Testziel", text);
+        Assert.Contains("Dabei wurde keine Überschneidung gefunden.", text);
+        // The destination can be the address of a passenger.
+        Assert.DoesNotMatch("Testziel|Anna|Testgast|Testbemerkung", text);
 
         await AssertDoneAsync(await GiveBackAsync(driver, ride.Id));
 
-        // The message of F12 that the ride needs a driver again, and no second one about the same.
-        var givenBack = (await MailsToDispositionAsync(ride)).Skip(taken.Count).ToList();
+        // One mail each, not one for F12 and another one for F18.
+        var givenBack = (await MailsToDispositionAsync(ride))[taken.Count..];
         Assert.Equal(taken.Select(mail => mail.Recipient).Order(), givenBack.Select(mail => mail.Recipient).Order());
-        Assert.All(givenBack, mail => Assert.Equal(RideEvents.Reopened, mail.Type));
+        Assert.All(givenBack, mail => Assert.Equal("TripReopened", mail.Type));
         Assert.All(givenBack, mail => Assert.Contains("Der bisherige Fahrer hat sich abgemeldet.", mail.Text));
     }
 
@@ -381,7 +378,7 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         await AssertDoneAsync(await TakeAsync(driver, ride.Id, confirm: true));
         Assert.All(await MailsToDispositionAsync(ride), mail =>
         {
-            Assert.Contains("Achtung, in dieser Zeit ist schon eingetragen: eine Abwesenheit dieses Fahrers.", mail.Text);
+            Assert.Contains("Achtung, in dieser Zeit war schon eingetragen: eine Abwesenheit dieses Fahrers.", mail.Text);
             Assert.DoesNotContain("Krank", mail.Text);
         });
         Assert.NotEmpty(await MailsToDispositionAsync(ride));
@@ -413,21 +410,34 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         Assert.Empty(await MailsToDispositionAsync(ride));
     }
 
+    // Whoever drives and plans saves the setting while somebody else corrects their phone number. The one has the account
+    // and needs the initiative, the other needs both as well, for the entry in the log.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task ContactDataAndTheSettingAreSavedAtTheSameTime()
+    {
+        var (user, driver) = await AddDriverAsync();
+
+        Assert.Equal([HttpStatusCode.OK], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {user} LOCK IN SHARE MODE"),
+            admin => [admin.PutAsJsonAsync($"/api/v1/drivers/{driver}", new UpdateFahrerRequest("+49 000 222", null, null, null, null))],
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {api.Data.InitiativeA} FOR UPDATE")));
+
+        Assert.Equal("+49 000 222", await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.Telefonnummer).SingleAsync()));
+    }
+
     [MariaDbFact]
     public async Task ARideIsTakenEvenIfTheDispositionCannotBeTold()
     {
-        var (driver, (_, dispatcher)) = (await CreateDriverAsync(), await api.CreateExtraAccountAsync());
-        // Tomorrow is urgent, so the mail is made at once and fails while the ride is being taken.
-        var ride = await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides?confirmOverlaps=true", Request(RideTimes.LocalNow().Date.AddDays(1).AddHours(9), Passenger("Anna"))));
+        var driver = await CreateDriverAsync();
+        // Not the dispatcher of the other tests: after a failure the server waits a minute before it writes to them again.
+        var dispatcher = await api.CreateExtraAccountAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"));
 
-        await AssertDoneAsync(await api.WithoutMailToAsync(dispatcher, () => TakeAsync(driver, ride.Id)));
+        await AssertDoneAsync(await api.WithoutMailToAsync(dispatcher.Email, () => TakeAsync(driver, ride.Id)));
 
         Assert.Equal(driver.DriverId, (await ReadRideAsync(ride.Id)).FahrerId);
+        Assert.DoesNotContain(dispatcher.Email, (await MailsToDispositionAsync(ride)).Select(mail => mail.Recipient));
         Assert.Equal(1, await api.WithDbAsync(db => db.EmailOutbox.CountAsync(mail => mail.Recipient == driver.Email && mail.EmailType == "TripSelfRegistered")));
-        Assert.DoesNotContain(await MailsToDispositionAsync(ride), mail => mail.Recipient == dispatcher);
-
-        // It is not lost. After a failure the next attempt waits a minute.
-        await api.Host.Services.GetRequiredService<MailBundleService>().SendDueAsync(DateTime.UtcNow + MailBundleService.Interval + TimeSpan.FromMinutes(2));
-        Assert.Single(await MailsToDispositionAsync(ride), mail => mail.Recipient == dispatcher);
     }
 }

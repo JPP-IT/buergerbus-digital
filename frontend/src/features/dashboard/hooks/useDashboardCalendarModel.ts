@@ -20,6 +20,14 @@ type UseDashboardCalendarModelParams = {
   selectedView: CalendarView;
 };
 
+export function isShownByFilter(ride: CalendarRide, selectedFilter: string, currentDriverNames: string[]) {
+  if (selectedFilter === "Offene Fahrten") {
+    return ride.status === "open";
+  }
+
+  return selectedFilter !== "Meine Fahrten" || currentDriverNames.includes(normalizeName(ride.driverName));
+}
+
 export function useDashboardCalendarModel({
   calendarRides,
   selectedFilter,
@@ -28,23 +36,10 @@ export function useDashboardCalendarModel({
   selectedDate,
   selectedView,
 }: UseDashboardCalendarModelParams) {
-  const filteredCalendarRides = useMemo(() => {
-    if (selectedFilter === "Offene Fahrten") {
-      return calendarRides.filter((ride) => ride.status === "open");
-    }
-
-    if (selectedFilter === "Meine Fahrten") {
-      if (currentDriverNames.length === 0) {
-        return [];
-      }
-
-      return calendarRides.filter((ride) =>
-        currentDriverNames.includes(normalizeName(ride.driverName)),
-      );
-    }
-
-    return calendarRides;
-  }, [calendarRides, currentDriverNames, selectedFilter]);
+  const filteredCalendarRides = useMemo(
+    () => calendarRides.filter((ride) => isShownByFilter(ride, selectedFilter, currentDriverNames)),
+    [calendarRides, currentDriverNames, selectedFilter],
+  );
 
   const ridesByDay = useMemo(() => {
     return filteredCalendarRides.reduce<Map<string, CalendarRide[]>>(

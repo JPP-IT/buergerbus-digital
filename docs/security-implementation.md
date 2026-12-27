@@ -164,6 +164,18 @@ Sperre (`LockAccountRulesAsync`).
 Alle Antworten der API tragen `Cache-Control: no-store`, damit auf einem gemeinsam genutzten Rechner keine
 Personendaten im Zwischenspeicher des Browsers bleiben.
 
+Das Backend komprimiert seine Antworten, das Frontend-Nginx Seite, Skripte und Stile. Aus der Größe einer
+komprimierten Antwort lässt sich ein Geheimnis erraten, wenn es neben Text steht, den ein Angreifer bestimmt, und
+er den Browser des Opfers immer neue Anfragen stellen lassen kann (BREACH). Deshalb gilt:
+
+- Komprimiert werden nur Antworten auf `GET`. Tokens stehen nur in Antworten auf `POST` und `PUT`: beim Anmelden,
+  beim Erneuern der Anmeldung und wenn jemand die eigenen Rollen ändert.
+- Eine fremde Seite kann keine angemeldete Anfrage auslösen: Die API nimmt nur den Bearer-Token an, den die
+  Anwendung im Arbeitsspeicher hält. Das Refresh-Cookie gilt nur unter `/api/v1/auth` und ist `SameSite=Strict`.
+- Ein Proxy davor darf Antworten der API nicht selbst komprimieren. Das mitgelieferte Caddyfile tut es nicht.
+
+Ein neuer Endpunkt darf deshalb auf `GET` keinen Token und kein anderes Geheimnis zurückgeben.
+
 Auf einen unerwarteten Fehler antwortet die API außerhalb der Entwicklungsumgebung mit `500` und ohne
 Einzelheiten. Die Ursache steht nur im Log. Die Oberfläche sagt dann, was nicht geklappt hat, und bittet, es
 später noch einmal zu versuchen.

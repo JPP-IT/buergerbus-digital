@@ -74,7 +74,7 @@ export function DayPlanPrintDialog({
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={handleKeyDown}
-          className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)]"
+          className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)] low-screen-long:block low-screen-long:overflow-y-auto"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
             <h2 id={titleId} className="min-w-0 break-words text-xl font-bold text-slate-800">
@@ -92,7 +92,7 @@ export function DayPlanPrintDialog({
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm text-slate-700 sm:px-6">
             <p className="font-semibold text-slate-800">{formatDialogHeading(day)}</p>
-            <fieldset>
+            <fieldset className="min-w-0">
               <legend className={ui.label}>Fahrten</legend>
               {choices.map((item) => (
                 <label key={item.value} className="flex min-h-11 items-center gap-3">
@@ -109,7 +109,7 @@ export function DayPlanPrintDialog({
                 </label>
               ))}
             </fieldset>
-            <fieldset disabled={!canLeaveOut}>
+            <fieldset disabled={!canLeaveOut} className="min-w-0">
               <legend className={ui.label}>Inhalt</legend>
               {[
                 { anonymous: false, label: "Mit Fahrgastdaten", hint: "Namen, Adressen, Telefonnummern und Hinweise, zum Fahren." },

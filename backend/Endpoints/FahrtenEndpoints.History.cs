@@ -84,7 +84,7 @@ public static partial class FahrtenEndpoints
         }
     }
 
-    /// <summary>As the disposition sees them everywhere, with the name of the account as long as somebody has entered no other.</summary>
+    /// <summary>The names as they are now. A deleted driver is missing.</summary>
     internal static async Task<Dictionary<int, string>> DriverNamesAsync(AppDbContext db, IReadOnlyCollection<int> driverIds, CancellationToken ct = default)
         => await db.Fahrer.AcrossInitiatives().Where(driver => driverIds.Contains(driver.Id))
             .Select(driver => new { driver.Id, driver.Benutzer!.Vorname, driver.Benutzer.Nachname, driver.Benutzer.Nutzername })

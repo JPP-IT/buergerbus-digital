@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { CalendarPlus, ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
@@ -20,7 +20,7 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { canToggleDriverAssignmentForRide, describeMissedAnswer, describeOpenSelfAssignment, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { canToggleDriverAssignmentForRide, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
@@ -200,8 +200,6 @@ type DayDialogProps = {
   dayBlocks: BlockOfDay[];
 
   closeDayDialog: () => void;
-  // Gives back whom to tell about a refusal that comes after the day has been closed.
-  startSelfAssignment: (rideId: number) => (message: string) => void;
   openRideDialogForSelection: () => void;
   openEditRideDialog: (ride: CalendarRide) => void | Promise<void>;
   requestDeleteRide: (ride: CalendarRide) => Promise<void>;
@@ -212,6 +210,8 @@ type DayDialogProps = {
   toggleRideExpanded: (rideId: number) => void;
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
+  // An action was refused after the day had been closed, so it can no longer say so itself.
+  onRefusedAfterClosing: (message: string, rideId: number) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   // The initiative does not let its drivers take rides or give them back (F18).
   isAssignedByDisposition: boolean;
@@ -244,7 +244,6 @@ export function DayDialog({
   blockedPeriods,
   dayBlocks,
   closeDayDialog,
-  startSelfAssignment,
   openRideDialogForSelection,
   openEditRideDialog,
   requestDeleteRide,
@@ -254,11 +253,19 @@ export function DayDialog({
   toggleRideExpanded,
   toggleDriverRideCollapsed,
   toggleDriverSelfAssignment,
+  onRefusedAfterClosing,
   canToggleDriverAssignment,
   isAssignedByDisposition,
   canManagePassengerChecks,
   togglePassengerCompleted,
 }: DayDialogProps) {
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   // The driver is planned elsewhere or absent when this ride takes place, and is asked before taking it (F18). The
@@ -269,13 +276,6 @@ export function DayDialog({
   // are only marked with aria-disabled, so that the focus stays on them and Escape still reaches the dialog.
   const [isRideActionRunning, setIsRideActionRunning] = useState(false);
   const rideActionRuns = useRef(false);
-  const isOpen = useRef(true);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
   // A tick waits for the server too, but only that one: quick taps on the next passengers go through.
   const [pendingChecks, setPendingChecks] = useState<number[]>([]);
   const pendingCheckIds = useRef(new Set<number>());
@@ -308,13 +308,20 @@ export function DayDialog({
       (target.isConnected ? target : dialogRef.current)?.focus();
     }
   }, [ridePendingDelete, dialogRef]);
-  // The same when a refused action has taken its ride, and with it the pressed button, out of the day, when the
-  // question about an overlap is answered, and when the disposition assigns the rides by now.
-  useEffect(() => {
-    if ((actionError || !overlapQuestion || isAssignedByDisposition) && document.activeElement === document.body) {
+  // The same when an action has taken its ride, and with it the pressed button, out of the day, when the question about
+  // an overlap is answered, and when the disposition assigns the rides by now. At once, or an Escape right after it
+  // would go nowhere.
+  useLayoutEffect(() => {
+    if ((actionError || actionNotice || !overlapQuestion || isAssignedByDisposition) && document.activeElement === document.body) {
       dialogRef.current?.focus();
     }
-  }, [actionError, overlapQuestion, isAssignedByDisposition, dialogRef]);
+  }, [actionError, actionNotice, overlapQuestion, isAssignedByDisposition, dialogRef]);
+  const overlapQuestionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (overlapQuestion) {
+      overlapQuestionRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, [overlapQuestion]);
 
   // Only when the day opens. Later the person decides what to look at.
   const initialRideRef = useRef<HTMLElement>(null);
@@ -333,12 +340,7 @@ export function DayDialog({
   }
 
   // The question about an overlap stays until the action is through, so that its buttons keep the focus meanwhile.
-  async function runRideAction(
-    ride: CalendarRide,
-    action: () => void | Promise<void>,
-    notice: string,
-    start?: DayDialogProps["startSelfAssignment"],
-  ) {
+  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string) {
     if (rideActionRuns.current) {
       return;
     }
@@ -347,7 +349,6 @@ export function DayDialog({
     setIsRideActionRunning(true);
     setActionError(null);
     setActionNotice(null);
-    const tellAfterClosing = start?.(ride.id);
     try {
       await action();
       setOverlapQuestion(null);
@@ -355,7 +356,11 @@ export function DayDialog({
     } catch (error) {
       const isOverlap = error instanceof RideOverlapError;
       if (!isOpen.current) {
-        tellAfterClosing?.(describeMissedAnswer(ride, normalizeErrorMessage(error), isOverlap));
+        const message = normalizeErrorMessage(error);
+        onRefusedAfterClosing(
+          isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`,
+          ride.id,
+        );
         return;
       }
 
@@ -377,7 +382,6 @@ export function DayDialog({
     ride,
     () => toggleDriverSelfAssignment(ride, options),
     describeSelfAssignment(ride, !isRideAssignedToDriver(ride, currentDriverDisplayName)),
-    startSelfAssignment,
   );
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
@@ -470,7 +474,9 @@ export function DayDialog({
         aria-labelledby={headingId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        // With large letters or on a small screen the header leaves too little room for the rides: then the whole
+        // day scrolls, header and all. Otherwise only the rides do.
+        className="relative flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-y-auto overflow-x-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
         onClick={(event) => event.stopPropagation()}
       >
         {/* A phone held sideways leaves under 400 px: a smaller header leaves room for the rides. */}
@@ -557,11 +563,11 @@ export function DayDialog({
         ) : null}
 
         {overlapQuestion ? (
-          <div className="shrink-0 px-4 pt-3 sm:px-8">
+          <div ref={overlapQuestionRef} className="shrink-0 px-4 pt-3 sm:px-8">
             <RideOverlapNotice
               warning={overlapQuestion.error}
               isSaving={isRideActionRunning}
-              hint={describeOpenSelfAssignment(overlapQuestion.ride)}
+              hint={`Du bist noch nicht angemeldet: ${overlapQuestion.ride.title}.`}
               confirmLabel="Trotzdem anmelden"
               onConfirm={() => changeSelfAssignment(overlapQuestion.ride, { confirmOverlaps: true })}
               onCancel={() => {
@@ -588,7 +594,11 @@ export function DayDialog({
           </div>
         ) : null}
 
-        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:flex-[0_1_460px] sm:px-8 sm:py-5 [@media(max-height:480px)]:py-3">
+        <div
+          className={`relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8 ${overlapQuestion
+            ? "min-h-0 sm:flex-[0_9999_460px]"
+            : "min-h-40 py-4 sm:flex-[0_1_460px] sm:py-5 [@media(max-height:480px)]:py-3"}`}
+        >
           <BlockedVehiclesOfDay blocks={dayBlocks} className="mb-3" />
           {selectedDayRides.length === 0 ? (
             <div className={`flex flex-col ${dayBlocks.length > 0 ? "" : "h-full"}`}>
@@ -615,7 +625,7 @@ export function DayDialog({
                 <article
                   key={ride.id}
                   ref={ride.id === initialRideId ? initialRideRef : undefined}
-                  className="min-w-0 scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4"
+                  className="min-w-0 scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 narrow:p-3"
                 >
                   {dayRole === "fahrer" && ride.type !== "rental" ? (
                     <>
@@ -725,7 +735,7 @@ export function DayDialog({
                         <div className="mt-4 space-y-3 border-t border-slate-200 pt-3">
                           {ride.remarks?.trim() ? (
                             <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 narrow:tracking-normal">
                                 Bemerkungen
                               </div>
                               <div className="mt-2 break-words whitespace-pre-line text-base leading-7 text-slate-700">
@@ -749,10 +759,10 @@ export function DayDialog({
                               return (
                                 <li
                                   key={passenger.id}
-                                  className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-3 transition ${passenger.istAbgehakt ? "opacity-70" : ""}`}
+                                  className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-3 transition narrow:p-2 ${passenger.istAbgehakt ? "opacity-70" : ""}`}
                                 >
                                   <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <label className="inline-flex min-h-11 min-w-0 items-center gap-3 text-lg font-semibold text-slate-800 sm:text-2xl">
+                                    <label className="inline-flex min-h-11 min-w-0 items-center gap-3 text-lg font-semibold text-slate-800 narrow:gap-2 sm:text-2xl">
                                       <input
                                         type="checkbox"
                                         checked={Boolean(passenger.istAbgehakt)}
@@ -791,8 +801,8 @@ export function DayDialog({
                                     </p>
                                   ) : null}
 
-                                  <div className="mt-3 grid gap-2 md:grid-cols-3">
-                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
+                                  <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
+                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 narrow:px-2">
                                       <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         Abholort
                                       </div>
@@ -800,7 +810,7 @@ export function DayDialog({
                                         {passenger.pickupAddress || "-"}
                                       </div>
                                     </div>
-                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
+                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 narrow:px-2">
                                       <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         Ziel
                                       </div>
@@ -808,7 +818,7 @@ export function DayDialog({
                                         {passenger.destinationAddress || "-"}
                                       </div>
                                     </div>
-                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2">
+                                    <div className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 narrow:px-2">
                                       <div className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                                         <Phone
                                           className="h-3.5 w-3.5"
@@ -873,7 +883,7 @@ export function DayDialog({
                         isOwn={isFahrer}
                         className="mt-3"
                       />
-                      <div className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
+                      <div className="mt-3 grid grid-cols-1 gap-2 text-sm text-slate-600 sm:grid-cols-2">
                         <div className="min-w-0 break-words">
                           <span className="font-semibold text-slate-700">
                             Fahrtart:
@@ -924,7 +934,7 @@ export function DayDialog({
                             ) : null}
                             <div className="sm:col-span-2">
                               <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 narrow:tracking-normal">
                                   Bemerkungen
                                 </div>
                                 <div className="mt-2 break-words whitespace-pre-line text-base leading-7 text-slate-700">
@@ -1077,12 +1087,14 @@ export function DayDialog({
         </div>
 
         {ridePendingDelete ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/45 p-2 backdrop-blur-[2px] sm:p-4">
-            <section className="max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+12px)] shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:pb-5">
-              <h3 className="text-xl font-semibold text-slate-800">
+          // Fixed, because the day may be scrolled.
+          <div className="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/45 p-2 backdrop-blur-[2px] sm:p-4">
+            <section className="max-h-[calc(100dvh-1rem)] w-full max-w-md scroll-pt-28 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 pb-[calc(env(safe-area-inset-bottom)+12px)] shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:scroll-pt-16 sm:pb-5">
+              {/* Stays above the buttons when large letters make all of this higher than the screen. */}
+              <h3 className="sticky -top-5 -mx-5 -mt-5 bg-white px-5 pt-5 pb-2 text-xl font-semibold text-slate-800">
                 Fahrt wirklich löschen?
               </h3>
-              <p className="mt-2 text-sm text-slate-600">
+              <p className="text-sm text-slate-600">
                 Die Fahrt{" "}
                 <span className="font-semibold text-slate-800">
                   {ridePendingDelete.title}

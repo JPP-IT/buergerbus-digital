@@ -277,6 +277,8 @@ location / {
 
 `Strict-Transport-Security` (HSTS) kann nur dieser Proxy setzen, weil nur er HTTPS spricht. Die übrigen Sicherheits-Kopfzeilen kommen vom Anwendungs-Nginx. Der eingebaute Caddy setzt HSTS selbst.
 
+Schalte am Proxy keine Komprimierung für `/api` ein. Was sich gefahrlos komprimieren lässt, komprimiert die Anwendung selbst, siehe [Antworten und Protokolle](docs/security-implementation.md#antworten-und-protokolle).
+
 Die Zugriffsprüfung am Anwendungs-Nginx verwendet die Quell-IP, die tatsächlich im Container ankommt. Prüfe bei NAT die vom Container gesehene Adresse und beschränke den Zielport per Firewall auf den zentralen Proxy. ASP.NET verarbeitet die Client-IP und das Schema ausschließlich von seinem unmittelbar angeschlossenen, konfigurierten Proxy. [ASP.NET-Core-Dokumentation zu Reverse Proxys](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 
 ### Überwachung
@@ -533,7 +535,7 @@ npm run test:calendar
 
 ## Abnahmeszenarien
 
-Fünf Abläufe klickt Playwright so durch, wie es später Menschen tun: in der gebauten Oberfläche, mit dem echten Backend, einer leeren MariaDB und Mailpit als Postfach. Jeder Ablauf läuft am Bildschirm (1280 px) und in Smartphone-Breite (360 px). Dazu kommen ohne Nummer: der Tag eines Fahrers vom Anmelden bis zur abgeschlossenen Fahrt (F06, F15), die Mietanfrage vom Gast bis zur Antwort per E-Mail (F16), gleichzeitiges Bearbeiten der Stammdaten (F13) und die Testdaten (P3).
+Fünf Abläufe klickt Playwright so durch, wie es später Menschen tun: in der gebauten Oberfläche, mit dem echten Backend, einer leeren MariaDB und Mailpit als Postfach. Jeder Ablauf läuft am Bildschirm (1280 px) und in Smartphone-Breite (360 px). Dazu kommen ohne Nummer: der Tag eines Fahrers vom Anmelden bis zur abgeschlossenen Fahrt (F06, F15), die Mietanfrage vom Gast bis zur Antwort per E-Mail (F16), gleichzeitiges Bearbeiten von Stammdaten und einer Fahrt (F13), eine Serie (F09), ein gesperrter Bus mit abwesendem Fahrer (F04, F18, F19) und die Testdaten (P3).
 
 | Nr. | Ablauf | Anforderung |
 | --- | ------ | ----------- |
@@ -572,7 +574,7 @@ tests/start-restore.sh
 
 ## Container-Images
 
-`tests/start-images.sh` startet die beiden Images für den Server mit `docker-compose.yml` und einer Wegwerf-Datenbank und fragt `/health/live` und die Startseite ab. Es braucht Docker und räumt danach auf. Nur bei einem Fehler zeigt es die Protokolle der Container.
+`tests/start-images.sh` startet die beiden Images für den Server mit `docker-compose.yml` und einer Wegwerf-Datenbank und fragt `/health/live`, die Startseite und deren Skript ab. Es braucht Docker und räumt danach auf. Nur bei einem Fehler zeigt es die Protokolle der Container.
 
 ```bash
 docker build --tag buergerbus-backend backend

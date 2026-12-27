@@ -35,15 +35,6 @@ public sealed class RideEventsTests
     }
 
     [Fact]
-    [Trait("Anforderung", "F18")]
-    public void WhoTakesARideIsConfirmedAndTheDispositionHearsOfIt()
-    {
-        var assigned = Assert.Single(Between(Later with { DriverId = null }, Later, acting: Driver));
-
-        Assert.Equal([new RideEvent("TripSelfRegistered", Later, Driver), new RideEvent("RideTaken", Later, null, "Hinweis")], RideEvents.OfSelfRegistration(assigned, "Hinweis"));
-    }
-
-    [Fact]
     public void WithoutADriverNobodyIsTold()
     {
         var open = Later with { DriverId = null };
@@ -64,13 +55,24 @@ public sealed class RideEventsTests
     }
 
     [Fact]
-    [Trait("Anforderung", "F18")]
     public void ARideWithoutItsDriverIsOpenAgain()
     {
         Assert.Equal(["TripDriverRemoved 7", "TripReopened Disposition"], Types(Later, Later with { DriverId = null }));
         Assert.Equal(Reason, Between(Later, Later with { DriverId = null })[1].Text);
         // With another driver it is not open.
         Assert.Equal(["TripDriverAssigned 8", "TripDriverRemoved 7"], Types(Later, Later with { DriverId = OtherDriver }));
+    }
+
+    // The disposition does not need to look for anybody any more (F18). A ride that is over was only entered afterwards.
+    [Fact]
+    [Trait("Anforderung", "F18")]
+    public void ATakenRideIsToldToItsDriverAndTheDisposition()
+    {
+        var assigned = Assert.Single(Between(Later with { DriverId = null }, Later));
+        Assert.Equal([new RideEvent("TripSelfRegistered", Later, Driver), new RideEvent("RideTaken", Later, null, "Hinweis")], RideEvents.BySelfRegistration(assigned, "Hinweis", Now));
+
+        var over = assigned with { Ride = Ride(Now.AddHours(-2)) };
+        Assert.Equal(["TripSelfRegistered"], RideEvents.BySelfRegistration(over, "Hinweis", Now).Select(item => item.Type));
     }
 
     // The guest drives a rental, so nobody looks for a driver there.
@@ -84,7 +86,6 @@ public sealed class RideEventsTests
     }
 
     [Fact]
-    [Trait("Anforderung", "F18")]
     public void NobodyIsToldWhatTheyDidThemselves()
     {
         Assert.Equal(["TripReopened Disposition"], Types(Later, Later with { DriverId = null }, acting: Driver));

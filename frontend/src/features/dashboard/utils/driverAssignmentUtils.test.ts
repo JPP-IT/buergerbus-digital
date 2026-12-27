@@ -1,5 +1,5 @@
 import type { CalendarRide } from '../../../types/DashboardRide'
-import { canManagePassengerChecksForRide, canToggleDriverAssignmentForRide, describeMissedAnswer, describeOpenSelfAssignment, describeSelfAssignment, isRideAssignedToDriver } from './driverAssignmentUtils.ts'
+import { canManagePassengerChecksForRide, canToggleDriverAssignmentForRide, describeSelfAssignment, isRideAssignedToDriver } from './driverAssignmentUtils.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
   if (actual !== expected) {
@@ -71,9 +71,3 @@ assertEqual(buttonFor({ ...openRide, type: 'rental', status: 'rental' }), 'none'
 assertEqual(describeSelfAssignment(ownRide, true), 'Du fährst am Mittwoch, 10.03. um 09:00 Uhr: Testfahrt.', 'assigned')
 assertEqual(describeSelfAssignment(ownRide, false), 'Du bist am Mittwoch, 10.03. um 09:00 Uhr abgemeldet: Testfahrt.', 'given back')
 assertEqual(describeSelfAssignment({ ...ownRide, time: '' }, true), 'Du fährst am Mittwoch, 10.03.: Testfahrt.', 'without a time')
-assertEqual(describeOpenSelfAssignment(ownRide), 'Du bist am Mittwoch, 10.03. um 09:00 Uhr noch nicht angemeldet: Testfahrt.', 'asked about an overlap')
-
-// F18: the day was closed before the answer came.
-assertEqual(describeMissedAnswer(ownRide, 'Du bist schon eingeplant.', true),
-  'Du bist am Mittwoch, 10.03. um 09:00 Uhr noch nicht angemeldet: Testfahrt. Du bist schon eingeplant. Öffne den Tag noch einmal, wenn du die Fahrt trotzdem übernehmen möchtest.', 'a question nobody saw')
-assertEqual(describeMissedAnswer(ownRide, 'Fahrt wurde nicht gefunden.', false), 'Testfahrt am Mittwoch, 10.03. um 09:00 Uhr: Fahrt wurde nicht gefunden.', 'a refusal nobody saw')

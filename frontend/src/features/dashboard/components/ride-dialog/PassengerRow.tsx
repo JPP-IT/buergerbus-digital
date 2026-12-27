@@ -177,11 +177,11 @@ export function PassengerRow({
   return (
     <div
       data-testid="passenger-row"
-      className={`rounded-xl border bg-white p-3 ${sorting?.isDropTarget ? "border-[#0053a0] ring-2 ring-[#0053a0]/30 dark:border-[#8ab4f8] dark:ring-[#8ab4f8]/40" : "border-slate-200"} ${sorting?.isDragged ? "opacity-60" : ""}`}
+      className={`rounded-xl border bg-white p-3 narrow:p-2 ${sorting?.isDropTarget ? "border-[#0053a0] ring-2 ring-[#0053a0]/30 dark:border-[#8ab4f8] dark:ring-[#8ab4f8]/40" : "border-slate-200"} ${sorting?.isDragged ? "opacity-60" : ""}`}
       onDragOver={sorting?.dragOver}
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 narrow:flex-wrap">
           {sorting ? (
             // For the mouse only: by touch and keyboard the buttons do the same.
             <span
@@ -224,7 +224,7 @@ export function PassengerRow({
         </button>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <SuggestionInput
             name={`Name Fahrgast ${passengerIndex + 1}`}
@@ -236,7 +236,7 @@ export function PassengerRow({
             onChoose={(guest) => autofillPassengerFromKnownGuest(passenger.id, guest.id)}
             opensOnFocus={passenger.sourceGuestId == null}
             suggest={suggestGuests}
-            placeholder="Name des Fahrgasts (z. B. Max)"
+            placeholder="Name des Fahrgasts (Vor- und Nachname)"
             className={textFieldClassName}
             renderItem={(guest) => (
               <>
@@ -342,14 +342,14 @@ export function PassengerRow({
           className="sm:col-span-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
 
-        <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-3">
           {renderTimeField("time", "Abholung", "Abholung")}
           {renderTimeField("appointmentTime", "Termin/Ankunft (optional)", "Termin oder Ankunft")}
           {renderTimeField("endTime", "Ausstieg (optional)", "Ausstieg")}
         </div>
 
-        <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-          <label className="flex items-center gap-3 text-sm font-semibold text-slate-700">
+        <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 narrow:p-2">
+          <label className="flex items-center gap-3 narrow:gap-2 text-sm font-semibold text-slate-700">
             <input
               type="checkbox"
               checked={Boolean(passenger.hasReturnTrip)}
@@ -358,12 +358,12 @@ export function PassengerRow({
               }
               className="h-4 w-4 rounded border-slate-300"
             />
-            <Undo2 className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
-            Rückfahrt in dieser Fahrt
+            <Undo2 className="h-4 w-4 text-[#0053a0] narrow:hidden" aria-hidden="true" />
+            <span className="min-w-0 break-words">Rückfahrt in dieser Fahrt</span>
           </label>
 
           {passenger.hasReturnTrip ? (
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {renderReturnAddress("returnPickupAddress", "Abholort Rückfahrt", "z. B. Arztpraxis")}
               {renderReturnAddress("returnDestinationAddress", "Ziel Rückfahrt", "z. B. Wohnadresse")}
               {renderTimeField("returnTime", "Abholung Rückfahrt", "Abholung Rückfahrt")}
@@ -372,7 +372,7 @@ export function PassengerRow({
           ) : null}
         </div>
 
-        <label className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700">
+        <label className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 narrow:gap-2 narrow:px-2">
           <input
             type="checkbox"
             checked={Boolean(passenger.hatBegleitperson)}
@@ -381,7 +381,7 @@ export function PassengerRow({
             }
             className="h-4 w-4 rounded border-slate-300"
           />
-          Begleitperson fährt mit (1 zusätzlicher Sitzplatz)
+          <span className="min-w-0 break-words narrow:hyphens-auto">Begleitperson fährt mit (1 zusätzlicher Sitzplatz)</span>
         </label>
 
         <label className="min-w-0 text-sm font-semibold text-slate-700">

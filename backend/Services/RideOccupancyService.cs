@@ -59,7 +59,7 @@ public static class RideOccupancyService
             return null;
 
         return Calculate(ride.Startzeit, end, capacity, ride.Teilnehmer.SelectMany(p =>
-            SeatIntervals(p.Teilstrecken.Select(RideLegTimes.Of), p.HatBegleitperson, ride.Startzeit, end)));
+            SeatIntervals(RideLegTimes.Of(p), p.HatBegleitperson, ride.Startzeit, end)));
     }
 
     /// <summary>

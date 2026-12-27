@@ -101,26 +101,6 @@ public static class FahrtenMapper
             t.Reihenfolge,
             t.Status,
             t.FahrgastId,
-            t.Fahrgast == null
-                ? null
-                : new FahrgastDto(
-                    t.Fahrgast.Id,
-                    t.Fahrgast.Vorname,
-                    t.Fahrgast.Nachname,
-                    t.Fahrgast.Adresse,
-                    t.Fahrgast.Email,
-                    t.Fahrgast.Telefonnummer,
-                    t.Fahrgast.Bemerkung,
-                    t.Fahrgast.Festnetznummer,
-                    t.Fahrgast.Handynummer,
-                    t.Fahrgast.Hinweise,
-                    t.Fahrgast.AngelegtAm,
-                    t.Fahrgast.GeaendertAm,
-                    t.Fahrgast.LetzteNutzung,
-                    t.Fahrgast.Aktiv,
-                    t.Fahrgast.InitiativeId,
-                    t.Fahrgast.Initiative?.Name
-                ),
             t.Art.ToString(),
             t.Terminzeit
         );

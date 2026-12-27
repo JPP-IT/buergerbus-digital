@@ -215,7 +215,7 @@ function FahrerinfosPage() {
             <button
               type="button"
               onClick={() => setIsSideMenuOpen(true)}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40"
               aria-label="Navigation öffnen"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />

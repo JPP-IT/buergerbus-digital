@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
-import { dayFromToday, driver, initiatives, mockApi, rentalRequest, type MockApi } from './mockApi'
+import { dayFromToday, driver, initiatives, mockApi, rentalRequest, targetAddress, type MockApi } from './mockApi'
 
 // F20: the windows of the administration are dialogs for the keyboard and for a screen reader as well. F13: what they
 // send goes out once, and a refusal is told where it is read.
@@ -80,6 +80,12 @@ async function fillUser(page: Page, role: string) {
   await dialog.getByLabel('Name').fill('Neue Testperson')
   await dialog.getByLabel('E-Mail').fill('neu@example.test')
   return dialog
+}
+
+async function chooseAddress(page: Page) {
+  api.targetAddresses = [targetAddress(1, 'Gemeinschaftspraxis am Bahnhof')]
+  await page.reload()
+  await page.getByLabel('Gemeinschaftspraxis am Bahnhof auswählen').filter({ visible: true }).click()
 }
 
 // What opens each window, and before that what has to be there first; its last button, and how it is closed.
@@ -164,6 +170,34 @@ test('the keyboard stays in a question that lies over a form', { tag: '@F20' }, 
   await expect(question).toHaveCount(0)
   await expect.poll(isInForm).toBe(true)
 })
+
+// A question can be higher than the screen. It opens with what is asked, and a finger gets to the answers.
+for (const { title, path, opener, answer, prepare } of [
+  { title: 'Admin-Rolle bestätigen', path: '/rollenverteilung', opener: 'Admin', answer: 'Bestätigen' },
+  { title: 'Zieladresse löschen', path: '/zieladressen', opener: 'Zieladresse löschen', answer: 'Zieladresse löschen', prepare: chooseAddress },
+]) {
+  for (const { width, height } of [{ width: 360, height: 740 }, { width: 320, height: 568 }, { width: 667, height: 331 }]) {
+    test(`the question "${title}" can be read and answered at ${width}x${height} with large letters`, { tag: '@F20' }, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await open(page, path)
+      await prepare?.(page)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await button(page, opener).click()
+
+      const dialog = page.getByRole('dialog', { name: title, exact: true })
+      await expect(dialog.getByRole('heading', { name: title })).toBeInViewport({ ratio: 1 })
+      for (const name of [answer, 'Abbrechen']) {
+        await button(dialog, name).scrollIntoViewIfNeeded()
+        await expect(button(dialog, name)).toBeInViewport({ ratio: 0.9 })
+      }
+      const isStuck = await dialog.evaluate(box => box.scrollTop > 0 && getComputedStyle(box).overflowY === 'hidden')
+      expect(isStuck, 'a finger cannot scroll there').toBe(false)
+      await button(dialog, 'Abbrechen').click()
+      await expect(dialog).toHaveCount(0)
+      await expect(button(page, opener)).toBeFocused()
+    })
+  }
+}
 
 test('the preview of a template lies over its form and gives the keyboard back to it', { tag: '@F20' }, async ({ page }) => {
   await open(page, '/admin/email/templates', (route, key) =>
@@ -316,6 +350,27 @@ test('after a role is confirmed the keyboard is back at its button', { tag: '@F2
   await expect(role).toHaveAttribute('aria-pressed', 'true')
   await expect(role).toBeFocused()
   expect(sent).toHaveLength(1)
+})
+
+test('a driver whose role comes back is no longer shown as inactive', { tag: '@F20' }, async ({ page }) => {
+  const user = { ...driver, id: 9, roles: ['Disponent'], activeRole: 'Disponent', fahrerId: 7, isActive: false, accountStatus: 'active' }
+  await open(page, '/rollenverteilung', route => route.fulfill({ json: { roles: (route.request().postDataJSON() as { roles: string[] }).roles, activeRole: 'Disponent' } }))
+  await page.route(url => url.pathname === '/api/v1/users', route =>
+    route.fulfill({ json: { items: [user], page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } }))
+  await page.reload()
+  const hint = page.getByText('Fahrer inaktiv').filter({ visible: true })
+  const role = page.getByRole('button', { name: /^Fahrer/ }).filter({ visible: true })
+  await expect(hint).toHaveCount(1)
+
+  await role.click()
+  await expect(role).toBeEnabled()
+  await expect(role).toHaveAttribute('aria-pressed', 'true')
+  await expect(hint).toHaveCount(0)
+
+  await role.click()
+  await expect(role).toBeEnabled()
+  await expect(role).toHaveAttribute('aria-pressed', 'false')
+  await expect(hint).toHaveCount(1)
 })
 
 test('Enter saves an initiative, and a refusal keeps what was entered', { tag: '@F20' }, async ({ page }) => {

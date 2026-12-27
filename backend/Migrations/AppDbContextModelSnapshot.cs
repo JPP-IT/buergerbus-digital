@@ -162,6 +162,8 @@ namespace BuergerbusAPI.Migrations
 
                     b.HasIndex("InitiativeId");
 
+                    b.HasIndex("TimestampUtc");
+
                     b.HasIndex("UserId");
 
                     b.HasIndex("EntityType", "EntityId");

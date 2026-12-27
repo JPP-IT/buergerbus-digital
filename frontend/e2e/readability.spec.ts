@@ -167,8 +167,6 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Asked before taking a second ride at the same time.
     test('overlap question for a driver', { tag: '@F18' }, async ({ page }) => {
-      // The day is long on a phone, and every part of it is checked.
-      test.slow()
       api = await mockApi(page, { signedIn: true })
       api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00` }, [])
       await page.goto('/dashboard')
@@ -439,8 +437,14 @@ for (const theme of ['light', 'dark'] as const) {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/profil')
       await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+      // Without the overview its time cannot be chosen, and that has to be visible.
+      const time = page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')
+      const background = () => time.evaluate(element => getComputedStyle(element).backgroundColor)
+      await expect(time).toBeDisabled()
+      const switchedOff = await background()
       await page.getByRole('checkbox', { name: 'Tagesübersicht' }).click()
       await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+      expect(await background()).not.toBe(switchedOff)
       await expectReadable(page)
     })
   })

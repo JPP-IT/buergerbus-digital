@@ -15,5 +15,5 @@ public enum Mailarten
     Absagen = 16,
     FahrerGesucht = 32,
     Mietanfragen = 64,
-    Uebernahmen = 128
+    UebernommeneFahrten = 128
 }

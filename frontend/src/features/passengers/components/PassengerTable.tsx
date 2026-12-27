@@ -63,7 +63,7 @@ export function PassengerTable({
                       : 'border-red-200 bg-red-50 text-red-700'
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-3 narrow:flex-wrap">
                   <div className="min-w-0">
                     <h2 className="break-words text-lg font-semibold text-slate-900">
                       {guest.vorname} {guest.nachname}

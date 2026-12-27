@@ -38,10 +38,10 @@ public sealed class RideConflictTextTests
     // Each kind once, however often and in whatever order it was found.
     [InlineData("eine andere Fahrt dieses Fahrers, eine Abwesenheit dieses Fahrers, ein anderer Fahrer in derselben Tour", Tour, Absence, Ride, Ride, Absence)]
     public void TheDispositionReadsWhatTheDriverHasConfirmed(string found, params string[] kinds)
-        => Assert.Equal($"Achtung, in dieser Zeit ist schon eingetragen: {found}. Die Übernahme wurde trotzdem bestätigt. Bitte prüfe die Planung.",
+        => Assert.Equal($"Achtung, in dieser Zeit war schon eingetragen: {found}. Die Übernahme wurde trotzdem bestätigt. Bitte prüfe die Planung.",
             RideConflictService.NoteForDisposition(Overlaps(kinds)));
 
     [Fact]
     public void TheDispositionReadsThatNothingWasFound()
-        => Assert.Equal("Beim Übernehmen wurde keine Überschneidung gefunden.", RideConflictService.NoteForDisposition([]));
+        => Assert.Equal("Dabei wurde keine Überschneidung gefunden.", RideConflictService.NoteForDisposition([]));
 }

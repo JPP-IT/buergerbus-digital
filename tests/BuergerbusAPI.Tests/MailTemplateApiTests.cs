@@ -174,7 +174,7 @@ public sealed class MailTemplateApiTests(SeededApiFixture api) : IClassFixture<S
         await SaveAsync(EmailTemplateService.Default(RideEvents.Taken) with { Intro = "Hallo {{RecipientName}}, {{DriverName}} fährt.", Body = "{{RideList}}\n{{OverlapNote}}" }, HttpStatusCode.OK);
         try
         {
-            Assert.Equal("▸ Fahrt übernommen\nHallo Max Mustermann, Erika Musterfrau fährt.\n\n17.07.2026, 13:30 Uhr\nBeim Übernehmen wurde keine Überschneidung gefunden.", await PartAsync(RideEvents.Taken));
+            Assert.Equal("▸ Fahrt übernommen\nHallo Max Mustermann, Erika Musterfrau fährt.\n\n17.07.2026, 13:30 Uhr\nDabei wurde keine Überschneidung gefunden.", await PartAsync(RideEvents.Taken));
         }
         finally
         {
