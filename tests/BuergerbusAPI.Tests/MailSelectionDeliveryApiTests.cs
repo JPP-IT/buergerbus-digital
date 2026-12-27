@@ -15,7 +15,7 @@ namespace BuergerbusAPI.Tests;
 [Trait("Anforderung", "F12")]
 public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : RideApiTests(fixture)
 {
-    private const Mailarten Everything = (Mailarten)127;
+    private const Mailarten Everything = (Mailarten)255;
 
     // Every mail a driver can get, in the order in which it comes about below.
     private static readonly string[] DriverMails =
@@ -54,16 +54,19 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
     [MariaDbFact]
     public async Task TheDispositionGetsOnlyWhatEachOfThemHasChosen()
     {
-        var (all, noDriver, noRental) = (await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync());
+        var (all, noDriver, noTaken, noRental) = (await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync());
         await ChooseAsync(await api.LoginAsync(noDriver.Email, SeededApiFixture.Password), "FahrerGesucht", false);
+        await ChooseAsync(await api.LoginAsync(noTaken.Email, SeededApiFixture.Password), "UebernommeneFahrten", false);
         await ChooseAsync(await api.LoginAsync(noRental.Email, SeededApiFixture.Password), "Mietanfragen", false);
 
-        await LoseADriverAsync();
+        var open = await LoseADriverAsync();
+        await OkAsync(await (await api.ClientAsync(TestAccounts.FahrerA)).PostAsync($"/api/v1/rides/{open}/self-registration", null));
         await AskForAVehicleAsync();
 
-        Assert.Equal(["TripReopened", "RentalRequestReceived"], await TypesAsync(all.Email));
-        Assert.Equal(["RentalRequestReceived"], await TypesAsync(noDriver.Email));
-        Assert.Equal(["TripReopened"], await TypesAsync(noRental.Email));
+        Assert.Equal(["TripReopened", "RideTaken", "RentalRequestReceived"], await TypesAsync(all.Email));
+        Assert.Equal(["RideTaken", "RentalRequestReceived"], await TypesAsync(noDriver.Email));
+        Assert.Equal(["TripReopened", "RentalRequestReceived"], await TypesAsync(noTaken.Email));
+        Assert.Equal(["TripReopened", "RideTaken"], await TypesAsync(noRental.Email));
     }
 
     // They are still responsible and see it in the application. The administration is there for initiatives without anybody.
@@ -149,10 +152,11 @@ public sealed class MailSelectionDeliveryApiTests(SeededApiFixture fixture) : Ri
         await OkAsync(await DeleteAsync(soon.Id));
     }
 
-    private async Task LoseADriverAsync()
+    private async Task<int> LoseADriverAsync()
     {
         var ride = await PlanAsync(NextStart(), (await AddDriverAsync()).Driver);
         await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrerId = null } }, ride.Id, TestAccounts.DisponentA);
+        return ride.Id;
     }
 
     private async Task<FahrtenDto> PlanAsync(DateTime start, int driver, int? vehicle = null)

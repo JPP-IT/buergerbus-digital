@@ -430,6 +430,37 @@ public sealed class MailBundleApiTests : MailApiTests
         Assert.NotEqual(waiting, decided);
     }
 
+    // One message for everything a driver has taken, and none about what they have given back meanwhile (F18).
+    [MariaDbFact]
+    [Trait("Anforderung", "F18")]
+    public async Task TheDispositionReadsWhoHasTakenWhichRides()
+    {
+        var dispatcher = await api.CreateExtraAccountAsync();
+        var (first, second) = (await AddDriverWithMailAsync(), await AddDriverWithMailAsync());
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == first.User).ExecuteUpdateAsync(set => set.SetProperty(user => user.Vorname, "Erika").SetProperty(user => user.Nachname, "Beispiel")));
+        var (one, two, other, givenBack) = (await OpenAsync(), await OpenAsync(), await OpenAsync(), await OpenAsync());
+        var (firstClient, secondClient) = (await api.LoginAsync(first.Email, SeededApiFixture.Password), await api.LoginAsync(second.Email, SeededApiFixture.Password));
+        foreach (var ride in new[] { one, two, givenBack })
+            await OkAsync(await firstClient.PostAsync(RouteOf(ride), null));
+        await OkAsync(await firstClient.DeleteAsync(RouteOf(givenBack)));
+        await OkAsync(await secondClient.PostAsync(RouteOf(other), null));
+        // The name is the one at the time of the mail.
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == first.User).ExecuteUpdateAsync(set => set.SetProperty(user => user.Nachname, "Musterfrau")));
+
+        await SendAsync(AnHour);
+
+        var mail = Assert.Single(await MailsAsync(dispatcher.Email));
+        Assert.Equal(("NewsBundle", "3 Neuigkeiten vom Bürgerbus"), (mail.Type, mail.Subject));
+        AssertInOrder(mail.Text,
+            "▸ Fahrt wieder offen", $"{givenBack.Datum:dd.MM.yyyy}, 09:00 Uhr",
+            "▸ Fahrt übernommen", "Erika Musterfrau", $"{one.Datum:dd.MM.yyyy}, 09:00 Uhr", $"{two.Datum:dd.MM.yyyy}, 09:00 Uhr",
+            "▸ Fahrt übernommen", $"{other.Datum:dd.MM.yyyy}, 09:00 Uhr");
+        Assert.DoesNotMatch("Beispiel|Testziel|Testgast|Anna", mail.Text);
+
+        async Task<FahrtenDto> OpenAsync() => await CreateRideAsync(Passenger("Anna"));
+        static string RouteOf(FahrtenDto ride) => $"/api/v1/rides/{ride.Id}/self-registration";
+    }
+
     // Nobody else knows that somebody has to decide.
     [MariaDbTheory]
     [InlineData("blocked")]
@@ -636,7 +667,8 @@ public sealed class MailBundleApiTests : MailApiTests
         var (route, driverClient) = ($"/api/v1/rides/{id}/self-registration", await api.LoginAsync(driver.Email, SeededApiFixture.Password));
         await OkAsync(await driverClient.DeleteAsync(route));
         await OkAsync(await driverClient.PostAsync(route, null));
-        Assert.Equal(1, await WaitingAsync(colleague.Id));
+        // Open again and taken again (F18).
+        Assert.Equal(2, await WaitingAsync(colleague.Id));
         var self = await AddMemberAsync(initiative, role);
         var client = await api.LoginAsync(self.Email, SeededApiFixture.Password);
         if (isAloneByThen)
@@ -644,7 +676,7 @@ public sealed class MailBundleApiTests : MailApiTests
 
         var ride = (await client.GetFromJsonAsync<FahrtenDto>($"/api/v1/rides/{id}"))!;
         await OkAsync(await client.PutAsJsonAsync($"/api/v1/rides/{id}", Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrerId = null }, Teilnehmer = [Passenger("Anna")] }));
-        Assert.Equal((0, isAloneByThen ? 1 : 2), (await WaitingAsync(self.Id), await WaitingAsync(colleague.Id)));
+        Assert.Equal((0, isAloneByThen ? 2 : 3), (await WaitingAsync(self.Id), await WaitingAsync(colleague.Id)));
         if (!isAloneByThen)
             await BlockAsync();
         await SendAsync(AnHour);

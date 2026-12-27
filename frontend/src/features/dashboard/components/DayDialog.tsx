@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { CalendarPlus, ChevronDown, ChevronUp, Clock3, Phone, Plus, Undo2, X } from "lucide-react";
 
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
@@ -20,7 +20,7 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { canToggleDriverAssignmentForRide, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
@@ -213,6 +213,8 @@ type DayDialogProps = {
   // An action was refused after the day had been closed, so it can no longer say so itself.
   onRefusedAfterClosing: (message: string, rideId: number) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
+  // The initiative does not let its drivers take rides or give them back (F18).
+  isAssignedByDisposition: boolean;
   canManagePassengerChecks: (ride: CalendarRide) => boolean;
   togglePassengerCompleted: (
     ride: CalendarRide,
@@ -253,6 +255,7 @@ export function DayDialog({
   toggleDriverSelfAssignment,
   onRefusedAfterClosing,
   canToggleDriverAssignment,
+  isAssignedByDisposition,
   canManagePassengerChecks,
   togglePassengerCompleted,
 }: DayDialogProps) {
@@ -306,8 +309,8 @@ export function DayDialog({
     }
   }, [ridePendingDelete, dialogRef]);
   // The same when a refused action has taken its ride, and with it the pressed button, out of the day, and when
-  // the question about an overlap is answered.
-  useEffect(() => {
+  // the question about an overlap is answered. At once, or an Escape right after it would go nowhere.
+  useLayoutEffect(() => {
     if ((actionError || !overlapQuestion) && document.activeElement === document.body) {
       dialogRef.current?.focus();
     }
@@ -611,6 +614,12 @@ export function DayDialog({
                 <AbsencesNotLoaded>Fahrten mit abwesendem Fahrer sind deshalb nicht gekennzeichnet.</AbsencesNotLoaded>
               ) : null}
               <AbsencesOfDay absences={absencesOfDay} />
+              {dayRole === "fahrer" && isAssignedByDisposition
+                && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, currentDriverDisplayName)) ? (
+                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                  Die Fahrten teilt in deiner Initiative die Disposition ein. Bitte wende dich an sie, wenn du eine Fahrt übernehmen oder abgeben möchtest.
+                </p>
+              ) : null}
               {selectedDayRides.map((ride) => (
                 <article
                   key={ride.id}

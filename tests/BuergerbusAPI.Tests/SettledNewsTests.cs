@@ -313,6 +313,23 @@ public sealed class SettledNewsTests
         Assert.Empty(ToTheDisposition(Ride, true, blocked));
     }
 
+    // The disposition hears of whoever is still going to drive it (F18).
+    [Fact]
+    [Trait("Anforderung", "F18")]
+    public void ATakenRideIsOnlyNewsWhileItsDriverStillHasIt()
+    {
+        var (open, taken) = (new RideEvent(RideEvents.Reopened, Open, null, "Der bisherige Fahrer hat sich abgemeldet."), new RideEvent(RideEvents.Taken, Ride, null, "Hinweis"));
+
+        AssertOnly(RideEvents.Taken, Later, "Hinweis", ToTheDisposition(Later, true, taken));
+        AssertOnly(RideEvents.Taken, Ride, "Hinweis", ToTheDisposition(Ride, true, open, taken));
+        AssertOnly(RideEvents.Reopened, Open, open.Text, ToTheDisposition(Open, false, taken, open));
+        Assert.Empty(ToTheDisposition(Ride with { DriverId = OtherDriver }, true, taken));
+        Assert.Empty(ToTheDisposition(Ride, false, taken));
+        Assert.Empty(ToTheDisposition(Ride with { Phase = RidePhase.Draft }, true, taken));
+        Assert.Empty(ToTheDisposition(Ride with { PlannedEnd = Now }, true, taken));
+        Assert.Empty(ToTheDisposition(null, false, taken));
+    }
+
     // Somebody can plan and drive. Then both concerns them.
     [Fact]
     public void BothRolesOfOnePersonAreTold()
@@ -351,6 +368,11 @@ public sealed class SettledNewsTests
         var (open, elsewhere) = (new RideEvent(RideEvents.Reopened, Open, null, RideEvents.DriverBlocked), new RideEvent(RideEvents.Reopened, Open with { RideId = 2, InitiativeId = 2 }, null, RideEvents.DriverBlocked));
         Assert.Equal([[open], [elsewhere]], RideEvents.GroupsOf([open, elsewhere]));
         Assert.Single(RideEvents.GroupsOf([open, open with { Ride = Open with { RideId = 3 } }]));
+
+        // Whoever takes a ride is named, so each of them has a mail of their own.
+        var (taken, byAnother) = (new RideEvent(RideEvents.Taken, Ride, null), new RideEvent(RideEvents.Taken, Later with { RideId = 2, DriverId = OtherDriver }, null));
+        Assert.Equal([[taken], [byAnother]], RideEvents.GroupsOf([taken, byAnother]));
+        Assert.Single(RideEvents.GroupsOf([taken, taken with { Ride = Later with { RideId = 3 } }]));
     }
 
     [Fact]

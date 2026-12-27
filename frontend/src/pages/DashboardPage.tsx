@@ -24,6 +24,7 @@ import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogSta
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { useTargetAddresses } from "../features/targetAddresses/useTargetAddresses";
 import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
+import { useDriversMayTakeRides } from "../features/dashboard/hooks/useDriversMayTakeRides";
 import { normalizeErrorMessage, useDashboardRideActions } from "../features/dashboard/hooks/useDashboardRideActions";
 import { downloadOwnRidesCalendar, downloadRideCalendar } from "../services/rideCalendarApi";
 import {
@@ -261,6 +262,8 @@ function DashboardPage() {
     currentDriverIdentity,
     currentCreatorDisplayName,
   } = useCurrentDriverIdentity(currentUser);
+  // The own initiative decides, also for admins who are looking at another one.
+  const driversMayTakeRides = useDriversMayTakeRides(hasFahrerRole ? currentUser?.initiative?.id ?? null : null);
 
   // Eine Fahrt, die nach dem Speichern nicht zu sehen ist, soll nicht verloren wirken. Zu einer Vermietung springt
   // der Kalender von selbst. Ein anderer Hinweis bleibt stehen: Er kann hinter dem Formular angekommen sein.
@@ -339,7 +342,7 @@ function DashboardPage() {
     reloadFahrten,
 
     canManageAsStaff: isAdmin || isDisponent,
-    canSelfRegisterAsDriver: hasFahrerRole,
+    canSelfRegisterAsDriver: hasFahrerRole && driversMayTakeRides,
     setRideNotice,
     onRideSaved: tellWhereSavedRideIs,
     onRideDeleted: forgetSavedRide,
@@ -798,6 +801,7 @@ function DashboardPage() {
           onRefusedAfterClosing={(text, rideId) =>
             setShownNotice({ text, isAboutSavedRide: false, refusedRideId: rideId })}
           canToggleDriverAssignment={canToggleDriverAssignment}
+          isAssignedByDisposition={!driversMayTakeRides}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}
         />

@@ -343,6 +343,7 @@ test('the administration reads when it gets the mails of the disposition', { tag
   await page.goto('/profil')
   const whenAdmin = /Als Admin bekommst du diese E-Mail nur von Initiativen ohne aktive Disposition\./
   await expect(mail(page, 'Fahrer gesucht')).toHaveAccessibleDescription(whenAdmin)
+  await expect(mail(page, 'Übernommene Fahrten')).toHaveAccessibleDescription(whenAdmin)
   await expect(mail(page, 'Neue Mietanfragen')).toHaveAccessibleDescription(whenAdmin)
   await expectMobileLayout(page)
 })
