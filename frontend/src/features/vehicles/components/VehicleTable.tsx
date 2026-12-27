@@ -70,7 +70,7 @@ function VehicleTable({
                 isSelected ? 'border-[#0053a0] ring-2 ring-[#0053a0]/15' : 'border-slate-200'
               }`}
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3 narrow:flex-wrap">
                 <div className="min-w-0">
                   <h3 className="break-words text-base font-semibold text-slate-900">
                     {vehicle.bezeichnung}
@@ -82,8 +82,8 @@ function VehicleTable({
                 <span className={getStatusBadgeClasses(vehicle.status)}>{vehicle.status}</span>
               </div>
 
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                <div className="col-span-2">
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm narrow:grid-cols-1">
+                <div className="col-span-full">
                   <dt className="text-xs font-semibold uppercase text-slate-500">Initiative</dt>
                   <dd className="mt-1 break-words text-slate-800">{vehicle.initiativeName ?? '-'}</dd>
                 </div>

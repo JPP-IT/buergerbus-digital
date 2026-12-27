@@ -41,13 +41,13 @@ export function InitiativeDeleteDialog({
         aria-labelledby="initiative-delete-dialog-title"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] sm:max-h-[calc(100dvh-2rem)] [@media(max-height:20rem)]:block [@media(max-height:20rem)]:overflow-y-auto"
+        className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-[0_35px_80px_rgba(15,23,42,0.4)] sm:max-h-[calc(100dvh-2rem)] low-screen:block low-screen:overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="shrink-0 bg-rose-600 px-5 py-4 text-white sm:px-8 sm:py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 id="initiative-delete-dialog-title" className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">Initiative löschen</h2>
+              <h2 id="initiative-delete-dialog-title" className="break-words text-2xl font-semibold tracking-tight narrow:text-xl sm:text-3xl">Initiative löschen</h2>
               <p className="mt-1 break-words text-sm text-white">
                 Möchtest du die Initiative „{initiative.name}“ wirklich löschen?
               </p>

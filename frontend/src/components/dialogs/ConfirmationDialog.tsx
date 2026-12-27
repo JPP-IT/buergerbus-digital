@@ -46,7 +46,7 @@ export function ConfirmationDialog({
         className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
       >
         <h2 id={titleId} className="text-xl font-bold text-slate-900">{title}</h2>
-        <p id={descriptionId} className="mt-3 text-sm leading-6 text-slate-600">{description}</p>
+        <p id={descriptionId} className="mt-3 break-words text-sm leading-6 text-slate-600">{description}</p>
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button type="button" onClick={onCancel} disabled={isConfirming} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             Abbrechen

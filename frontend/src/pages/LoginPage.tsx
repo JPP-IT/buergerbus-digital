@@ -38,7 +38,7 @@ function LoginPage() {
   return (
     <AuthLayout>
       <section className="w-full max-w-md">
-        <div className="w-full rounded-[2rem] border border-[#0053a0]/15 bg-white p-6 shadow-[0_30px_80px_rgba(0,83,160,0.16)] sm:p-8">
+        <div className="w-full rounded-[2rem] border border-[#0053a0]/15 bg-white p-6 narrow:p-4 shadow-[0_30px_80px_rgba(0,83,160,0.16)] sm:p-8">
           <div className="mb-8 space-y-3">
             <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0053a0]/10 text-[#0053a0]">
               <Bus className="h-6 w-6" aria-hidden="true" />

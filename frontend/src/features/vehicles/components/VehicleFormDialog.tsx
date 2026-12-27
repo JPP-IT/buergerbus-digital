@@ -13,6 +13,7 @@ import BlockedPeriodSection from './BlockedPeriodSection'
 import DamageSection from './DamageSection'
 import MaintenanceSection from './MaintenanceSection'
 import { ChangedMeanwhileNotice } from '../../../components/dialogs/ChangedMeanwhileNotice'
+import { useAnswerInSight } from '../../../components/dialogs/useAnswerInSight'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
 import type { EntryChange } from '../../../components/dialogs/useOpenedEntry'
 import { ui } from '../../../design/ui'
@@ -103,6 +104,7 @@ function VehicleFormDialog({
   onWartungFieldChange,
 }: VehicleFormDialogProps) {
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLDivElement>(onClose, true, { closeOnEscape: false })
+  useAnswerInSight(dialogRef)
 
   // The button to save goes with its tab. The focus stays in the dialog.
   useEffect(() => {
@@ -120,6 +122,7 @@ function VehicleFormDialog({
   const renderTabButton = (tab: FahrzeugTab, label: string) => (
     <button
       type="button"
+      data-tab={tab}
       onClick={() => {
         if (!isCreateMode || tab === 'stammdaten') {
           onSetActiveTab(tab)
@@ -145,11 +148,11 @@ function VehicleFormDialog({
         aria-labelledby="vehicle-dialog-title"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="flex h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-lg sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        className="flex h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-lg sm:h-auto sm:max-h-[calc(100dvh-2rem)] low-screen-long:block low-screen-long:overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-4 sm:px-6">
-          <h2 id="vehicle-dialog-title" className="text-xl font-bold text-slate-800">{title}</h2>
+          <h2 id="vehicle-dialog-title" className="min-w-0 text-xl font-bold text-slate-800">{title}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -342,7 +345,7 @@ function VehicleFormDialog({
         </div>
 
         {activeTab === 'stammdaten' ? (
-          <div className="grid max-h-[60dvh] shrink-0 grid-cols-1 gap-2 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex sm:flex-wrap sm:justify-end sm:px-6 sm:pb-4">
+          <div className="grid max-h-[60dvh] low-screen-long:max-h-none shrink-0 grid-cols-1 gap-2 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:flex sm:flex-wrap sm:justify-end sm:px-6 sm:pb-4">
             {/* Next to the button, because the fields are scrolled. */}
             {formError ? (
               <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:w-full" role="alert">
