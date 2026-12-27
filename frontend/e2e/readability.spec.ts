@@ -211,9 +211,11 @@ for (const theme of ['light', 'dark'] as const) {
       api.rentalRequests = [
         rentalRequest(2, day, { personenzahl: 9, bemerkung: 'Wir holen das Fahrzeug selbst ab.' }),
         rentalRequest(1, dayFromToday(6), { status: 'Abgelehnt', antwort: 'An diesem Tag ist die Werkstatt dran.', bearbeitetAm: `${today()}T07:00:00Z`, bearbeitetVon: 'Disposition Test' }),
+        rentalRequest(3, dayFromToday(4), { status: 'Entfallen', bearbeitetAm: `${today()}T06:00:00Z`, bearbeitetVon: 'Disposition Test' }),
       ]
       await page.goto('/mietanfragen')
-      await expect(page.getByRole('heading', { name: 'Entschieden (1)' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Entschieden (2)' })).toBeVisible()
+      await expect(page.getByText('Der Gast bekommt dazu eine E-Mail, wenn sein Konto noch aktiv ist')).toBeVisible()
       await expectReadable(page)
 
       await page.getByRole('button', { name: 'Annehmen' }).click()
@@ -415,6 +417,14 @@ for (const theme of ['light', 'dark'] as const) {
       api = await mockApi(page, { signedIn: true })
       await page.goto('/profil')
       await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue(driver.email)
+      // Without the overview its time cannot be chosen, and that has to be visible.
+      const time = page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')
+      const background = () => time.evaluate(element => getComputedStyle(element).backgroundColor)
+      await expect(time).toBeDisabled()
+      const switchedOff = await background()
+      await page.getByRole('checkbox', { name: 'Tagesübersicht' }).click()
+      await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+      expect(await background()).not.toBe(switchedOff)
       await expectReadable(page)
     })
   })

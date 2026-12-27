@@ -14,7 +14,8 @@ public partial class AppDbContext
     private static readonly HashSet<string> OnTheClockInBerlin =
     [
         "Datum", "DatumBis", "Startzeit", "Endzeit", "Terminzeit", "Beginn", "Ende", "Von", "Bis",
-        "LetzterTermin", "NaechsterTermin", "Betriebsaufnahme", "Enstanden_Am", "Behoben_Am", "LetzteG25", "NaechsteG25"
+        "LetzterTermin", "NaechsterTermin", "Betriebsaufnahme", "Enstanden_Am", "Behoben_Am", "LetzteG25", "NaechsteG25",
+        "TagesuebersichtErledigtBis"
     ];
 
     private static readonly ValueConverter<DateTime, DateTime> MomentInUtc = new(

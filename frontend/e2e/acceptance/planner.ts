@@ -5,18 +5,23 @@ import type { Account } from './api'
 // What a person does in the browser, in the words of the interface. If the interface changes, this file
 // changes and the scenarios stay.
 
-// The 10th of the next month and the days after it: always ahead, and never the day the clock changes.
-export function rideDate(daysLater: number) {
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date())
-  const [year, month] = today.split('-').map(Number)
-  const date = new Date(Date.UTC(year, month, 10 + daysLater))
+const [year, month, today] = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()).split('-').map(Number)
+
+// As in Date.UTC: the month counts from 0, and a day after its last one is in the next month.
+function dayOf(ofYear: number, ofMonth: number, ofDay: number) {
+  const date = new Date(Date.UTC(ofYear, ofMonth, ofDay))
   return {
     iso: date.toISOString().slice(0, 10),
     label: new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date),
   }
 }
 
+// The 10th of the next month and the days after it: always ahead, and never the day the clock changes.
+export const rideDate = (daysLater: number) => dayOf(year, month, 10 + daysLater)
 export const rideDay = rideDate(0)
+
+// So soon that a mail about it is urgent. About a later day it can wait for others for up to an hour (F12.6).
+export const tomorrow = dayOf(year, month - 1, today + 1)
 
 export type Passenger = {
   name: string
@@ -52,8 +57,8 @@ export async function openMenu(page: Page) {
 }
 
 // The day in the calendar with all its rides.
-export async function openRideDay(page: Page, daysLater = 0) {
-  const { label } = rideDate(daysLater)
+export async function openRideDay(page: Page, date: number | typeof tomorrow = 0) {
+  const { label } = typeof date === 'number' ? rideDate(date) : date
   const day = page.getByRole('button', { name: new RegExp(`(^|\\D)${label}`) })
   // The calendar opens on the current month, after saving a ride on the month of the ride.
   const dayDialog = page.getByRole('dialog', { name: new RegExp(label) })
