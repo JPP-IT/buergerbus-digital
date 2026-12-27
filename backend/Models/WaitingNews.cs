@@ -22,7 +22,10 @@ public class WaitingNews
     /// <summary>Does not wait for others, see <see cref="Services.MailUrgency"/>.</summary>
     public bool IsUrgent { get; set; }
 
-    /// <summary>For the disposition: the numbers of all accounts that were told, so one of them takes care of it. A driver has none.</summary>
+    /// <summary>
+    /// For the disposition: the numbers of all accounts that were told, so one of them takes care of it, and of whoever has
+    /// done it. A driver has none.
+    /// </summary>
     public string? ToldTo { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }

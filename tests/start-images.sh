@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the two images for the server once with docker-compose.yml, its restrictions and a throwaway database,
-# and asks for the start page and the backend. Synthetic data only.
+# and asks for the start page, its script and the backend. Synthetic data only.
 # Usage: tests/start-images.sh <backend image> <frontend image>
 set -Eeuo pipefail
 
@@ -72,4 +72,8 @@ done
 get() { docker compose exec -T frontend-prod busybox wget -q -T 5 -O - "http://127.0.0.1$1"; }
 [[ "$(get /health/live)" == Healthy ]] || { echo 'The backend does not answer.' >&2; exit 1; }
 [[ "$(get /)" == *'<div id="root">'* ]] || { echo 'The start page is missing.' >&2; exit 1; }
-echo 'ok  Both images start without root, the backend and the start page answer'
+script="$(get / | sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p')"
+[[ -n "$script" ]] || { echo 'The start page names no script.' >&2; exit 1; }
+docker compose exec -T frontend-prod busybox wget -q -T 5 --header 'Accept-Encoding: gzip' -O - "http://127.0.0.1$script" > script.js.gz
+gzip --test script.js.gz || { echo 'The scripts are not compressed.' >&2; exit 1; }
+echo 'ok  Both images start without root, the backend and the start page answer, the scripts are compressed'

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import LoginForm from '../components/LoginForm'
@@ -6,12 +6,16 @@ import type { LoginCredentials } from '../types/Login'
 import { useAuth } from '../context/AuthContext'
 import AuthLayout from '../layouts/AuthLayout'
 import LoginFooter from '../features/footer/components/LoginFooter'
+import { preloadDashboardPage } from './loadDashboardPage'
 
 function LoginPage() {
   const navigate = useNavigate()
   const { login, error } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+
+  // Once the form is there, so it does not have to wait. Typing the password takes longer.
+  useEffect(preloadDashboardPage, [])
 
   async function handleLogin(credentials: LoginCredentials) {
     setIsSubmitting(true)
@@ -34,7 +38,7 @@ function LoginPage() {
   return (
     <AuthLayout>
       <section className="w-full max-w-md">
-        <div className="w-full rounded-[2rem] border border-[#0053a0]/15 bg-white p-6 shadow-[0_30px_80px_rgba(0,83,160,0.16)] sm:p-8">
+        <div className="w-full rounded-[2rem] border border-[#0053a0]/15 bg-white p-6 narrow:p-4 shadow-[0_30px_80px_rgba(0,83,160,0.16)] sm:p-8">
           <div className="mb-8 space-y-3">
             <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0053a0]/10 text-[#0053a0]">
               <Bus className="h-6 w-6" aria-hidden="true" />

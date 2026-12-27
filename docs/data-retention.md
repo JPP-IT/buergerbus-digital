@@ -35,7 +35,8 @@ keine Namen enthalten, darauf weist das Formular hin. Gelöscht werden sie von H
 
 **Vorgemerkte Meldungen** (`WaitingNews`, F12) brauchen keine Frist: Sie werden gelöscht, sobald daraus eine Mail
 geworden ist, in der Regel nach höchstens einer Stunde. Darin stehen Nummer, Zeiten und Ziel der Fahrt und die
-Nummern der benachrichtigten Konten, keine Namen, Telefonnummern oder Hinweise von Fahrgästen.
+Nummern der benachrichtigten Konten und der Person, die die Fahrt selbst geöffnet hat, keine Namen, Telefonnummern oder
+Hinweise von Fahrgästen.
 
 **Stammgäste inaktiv setzen** (`inactivePassengerRetentionDays`, Startwert 60, Grenzen 1–3650) ist keine
 Löschfrist und steht deshalb neben der Standardfahrtdauer, nicht bei den Löschfristen. `FahrgastCleanupService`

@@ -192,7 +192,7 @@ function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps)
                     <p className="font-semibold text-slate-800">{period}</p>
                     <p className="text-slate-600">{block.grund}{isBlockOver(block, now) ? ' (vorbei)' : ''}</p>
                   </div>
-                  <div className="flex shrink-0 gap-2">
+                  <div className="flex shrink-0 flex-wrap gap-2">
                     <button type="button" disabled={isBusy} onClick={() => showForm(block)} aria-label={`Bearbeiten: ${period}`} className={ui.secondaryButton}>Bearbeiten</button>
                     <button type="button" disabled={isBusy} onClick={() => setDeleting(block)} aria-label={`Löschen: ${period}`} className={ui.secondaryButton}>Löschen</button>
                   </div>

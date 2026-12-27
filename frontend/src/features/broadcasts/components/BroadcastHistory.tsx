@@ -42,7 +42,7 @@ export function BroadcastHistory() {
   useEffect(() => { void load(1) }, [load])
 
   return (
-    <section aria-labelledby="sent-broadcasts" className="rounded-2xl border border-slate-200 p-4 sm:p-5">
+    <section aria-labelledby="sent-broadcasts" className="rounded-2xl border border-slate-200 p-4 narrow:p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="sent-broadcasts" className="text-xl font-bold text-slate-800">Gesendete Rundmails</h2>
         <button type="button" onClick={() => void load(result?.page ?? 1)} className={ui.secondaryButton}>Aktualisieren</button>
@@ -55,7 +55,7 @@ export function BroadcastHistory() {
           {result?.items.map((item) => {
             const state = stateOf(item)
             return (
-              <li key={item.id} className="rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
+              <li key={item.id} className="rounded-xl border border-slate-200 p-4 text-sm text-slate-700 narrow:p-2">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 break-words font-bold text-slate-800">{item.subject}</h3>
                   <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${state.look}`}>{state.label}</span>

@@ -139,7 +139,7 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
       : 'Alle aktiven Nutzer'
 
   return (
-    <section aria-labelledby={`${fieldId}-title`} className="rounded-2xl border border-slate-200 p-4 sm:p-5">
+    <section aria-labelledby={`${fieldId}-title`} className="rounded-2xl border border-slate-200 p-4 narrow:p-3 sm:p-5">
       <h2 id={`${fieldId}-title`} className="text-xl font-bold text-slate-800">Neue Rundmail</h2>
       {people === null ? (
         loadError

@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test'
 
 import { adminPages, heading, inList, openAsAdmin, passenger } from './adminPages'
-import { findClippedText, findFieldsWithoutName, findSmallTargets } from './layout'
+import { findClippedText, findFieldsWithoutName, findSmallTargets, widenLetters } from './layout'
 import { mockApi, type MockApi } from './mockApi'
 
 // F15: every control of the master data and administration pages and of their dialogs is at least 44 x 44 px, on a
@@ -14,9 +14,10 @@ let api: MockApi
 let tooSmall: Set<string>
 let nameless: Set<string>
 
-test.beforeEach(() => {
+test.beforeEach(async ({ page }) => {
   tooSmall = new Set()
   nameless = new Set()
+  await widenLetters(page)
 })
 
 test.afterEach(() => {

@@ -33,7 +33,7 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
     private static readonly string[] Order =
     [
         RideEvents.Cancelled, RideEvents.DriverRemoved, RideEvents.ChangedAtShortNotice, RideEvents.Reopened,
-        RentalRequestReceived, RideEvents.Updated, RideEvents.DriverAssigned, RideEvents.SelfRegistered
+        RentalRequestReceived, RideEvents.Updated, RideEvents.DriverAssigned, RideEvents.SelfRegistered, RideEvents.Taken
     ];
 
     // By account, 0 for the news of deleted ones.
@@ -147,13 +147,12 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
         var taken = rows.Select(row => row.Id).ToList();
         foreach (var row in left)
         {
-            var told = row.ToldTo!.Split(',').Select(int.Parse).Where(id => id != row.UserId).ToList();
-            var others = await db.Benutzer.AsNoTracking().Include(user => user.BenutzerRollen).ThenInclude(role => role.Rolle)
-                .Where(user => told.Contains(user.Id)).ToListAsync(ct);
-            if (others.Any(user => MailRecipients.PlansFor(user, row.InitiativeId)) || await IsWaitingForOthersAsync(row))
+            // Those who are responsible now. An administrator is not one of them as long as there is a disposition.
+            var told = row.ToldTo!.Split(',').Select(int.Parse).Where(id => id != row.UserId).ToHashSet();
+            var planners = await recipients.PlannersAsync(row.InitiativeId);
+            if (planners.Any(planner => told.Contains(planner.Id)) || await IsWaitingForOthersAsync(row))
                 continue;
 
-            var planners = await recipients.PlannersAsync(row.InitiativeId);
             db.WaitingNews.AddRange(planners.Select(planner => new WaitingNews
             {
                 UserId = planner.Id, InitiativeId = row.InitiativeId, RideId = row.RideId, RentalRequestId = row.RentalRequestId, EventJson = row.EventJson,
@@ -229,12 +228,14 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
         var initiatives = settled.Select(item => item.Ride.InitiativeId).Concat(requests.Select(request => request.InitiativeId)).Distinct().ToList();
         var names = await db.Initiativen.AsNoTracking().Where(item => initiatives.Contains(item.Id)).ToDictionaryAsync(item => item.Id, item => item.Name, ct);
         (int? Id, string Name) InitiativeOf(int id) => names.TryGetValue(id, out var name) ? (id, name) : (null, "Bürgerbus");
+        var takenBy = settled.Where(item => item.Type == RideEvents.Taken).Select(item => item.Ride.DriverId!.Value).Distinct().ToList();
+        var drivers = takenBy.Count == 0 ? [] : await FahrtenEndpoints.DriverNamesAsync(db, takenBy, ct);
         foreach (var group in RideEvents.GroupsOf(settled))
         {
             var type = group[0].Type;
             var (id, name) = InitiativeOf(group[0].Ride.InitiativeId);
             var isUrgent = MailUrgency.IsUrgent(type, group.Any(item => RideEvents.IsAtShortNotice(item.Ride, now)));
-            news.Add(new News(type, ContextOf(user, group, name), id, name, isUrgent, group[0].Ride.Start));
+            news.Add(new News(type, ContextOf(user, group, name, drivers), id, name, isUrgent, group[0].Ride.Start));
         }
 
         foreach (var request in requests)
@@ -253,12 +254,12 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
     // may only leave after they have been taken out of their rides. That mail names nothing but the date.
     private static bool MayKnow(Benutzer user, RideEvent item) => item.Type switch
     {
-        RideEvents.Reopened => MailRecipients.PlansFor(user, item.Ride.InitiativeId),
+        RideEvents.Reopened or RideEvents.Taken => MailRecipients.PlansFor(user, item.Ride.InitiativeId),
         RideEvents.Cancelled or RideEvents.DriverRemoved => user.Aktiv,
         _ => user.Aktiv && user.InitiativeId == item.Ride.InitiativeId && user.Fahrer is { Aktiv: true } driver && driver.Id == item.DriverId
     };
 
-    private static object ContextOf(Benutzer user, IReadOnlyList<RideEvent> group, string initiativeName)
+    private static object ContextOf(Benutzer user, IReadOnlyList<RideEvent> group, string initiativeName, Dictionary<int, string> drivers)
     {
         var rides = group.Select(item => item.Ride).ToList();
         var (name, days, time, text) = (user.Nutzername ?? user.Vorname ?? "", RideEvents.DaysOf(rides), rides[0].Start.ToString("HH:mm"), group[0].Text);
@@ -270,6 +271,7 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
             RideEvents.Updated => new TripUpdatedTemplateContext(name, days, time, destination, initiativeName, text),
             RideEvents.ChangedAtShortNotice => new TripChangedShortNoticeTemplateContext(name, days, time, initiativeName, text),
             RideEvents.Reopened => new TripReopenedTemplateContext(name, days, RideEvents.ListOf(rides), initiativeName, text),
+            RideEvents.Taken => new RideTakenTemplateContext(name, drivers.GetValueOrDefault(rides[0].DriverId!.Value, "Ein Fahrer"), days, RideEvents.ListOf(rides), initiativeName, text),
             RideEvents.Cancelled or RideEvents.DriverRemoved => new TripEndedForDriverTemplateContext(name, days, RideEvents.ListOf(rides), initiativeName),
             var type => throw new InvalidOperationException($"Unbekannte Meldung {type}.")
         };

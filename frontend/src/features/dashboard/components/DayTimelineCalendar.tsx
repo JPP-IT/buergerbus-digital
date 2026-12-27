@@ -39,12 +39,14 @@ const dayHeaderDateFormatter = new Intl.DateTimeFormat("de-DE", {
   year: "numeric",
 });
 
+// All heights in px at the usual size of the letters. They grow with the letters.
 const DAY_TIMELINE_HOUR_HEIGHT = 48;
 const DAY_TIMELINE_VERTICAL_PADDING = 18;
 // Room for time and title, and for a finger.
 const DAY_TIMELINE_MIN_RIDE_HEIGHT = 44;
 const DAY_TIMELINE_TOTAL_HEIGHT =
   DAY_TIMELINE_HOUR_HEIGHT * 24 + DAY_TIMELINE_VERTICAL_PADDING * 2;
+const inRem = (pixels: number) => `${pixels / 16}rem`;
 const dayTimelineHourMarkers = Array.from({ length: 25 }, (_, index) => index);
 // Without rides the day opens in the morning.
 const DAY_TIMELINE_DEFAULT_START_MINUTES = 7 * 60;
@@ -115,7 +117,8 @@ export function DayTimelineCalendar({
   useEffect(() => {
     const scroller = timelineScrollRef.current;
     if (!scroller) return;
-    scroller.scrollTop = (startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    scroller.scrollTop = ((startMinutes / 60) * DAY_TIMELINE_HOUR_HEIGHT * rem) / 16;
   }, [dayKey, startMinutes]);
 
   const dayTimelineUnscheduledRides = useMemo(() => {
@@ -125,7 +128,7 @@ export function DayTimelineCalendar({
   }, [selectedDate, selectedDayRides]);
 
   return (
-    <div className="@container mt-4 min-w-0 sm:mt-5">
+    <div className="@container/day mt-4 min-w-0 sm:mt-5">
       <div className="mb-3 text-center text-sm font-semibold capitalize text-slate-600 sm:mb-4">
         {dayHeaderLabel}, {dayHeaderDateLabel}
       </div>
@@ -143,17 +146,14 @@ export function DayTimelineCalendar({
           <div className="grid grid-cols-[3.5rem_1fr] sm:grid-cols-[4.5rem_1fr]">
             <div
               className="relative bg-white"
-              style={{ height: `${DAY_TIMELINE_TOTAL_HEIGHT}px` }}
+              style={{ height: inRem(DAY_TIMELINE_TOTAL_HEIGHT) }}
             >
               {dayTimelineHourMarkers.map((hour) => (
                 <div
                   key={hour}
-                  className="absolute right-2 -translate-y-1/2 text-sm font-semibold text-slate-600 sm:right-3"
+                  className="absolute right-2 -translate-y-1/2 text-sm font-semibold text-slate-600 sm:right-3 narrow:right-1 narrow:text-xs"
                   style={{
-                    top: `${
-                      hour * DAY_TIMELINE_HOUR_HEIGHT +
-                      DAY_TIMELINE_VERTICAL_PADDING
-                    }px`,
+                    top: inRem(hour * DAY_TIMELINE_HOUR_HEIGHT + DAY_TIMELINE_VERTICAL_PADDING),
                   }}
                 >
                   {formatHourLabel(hour)}
@@ -162,18 +162,15 @@ export function DayTimelineCalendar({
             </div>
 
             <div
-              className="relative border-l border-slate-200 bg-slate-50/50"
-              style={{ height: `${DAY_TIMELINE_TOTAL_HEIGHT}px` }}
+              className="relative border-l border-slate-200 bg-slate-50/50 [--gap:0.5rem] narrow:[--gap:2px]"
+              style={{ height: inRem(DAY_TIMELINE_TOTAL_HEIGHT) }}
             >
               {dayTimelineHourMarkers.map((hour) => (
                 <div
                   key={hour}
                   className="absolute inset-x-0 border-t border-dashed border-slate-200"
                   style={{
-                    top: `${
-                      hour * DAY_TIMELINE_HOUR_HEIGHT +
-                      DAY_TIMELINE_VERTICAL_PADDING
-                    }px`,
+                    top: inRem(hour * DAY_TIMELINE_HOUR_HEIGHT + DAY_TIMELINE_VERTICAL_PADDING),
                   }}
                 />
               ))}
@@ -197,6 +194,7 @@ export function DayTimelineCalendar({
                     startMinutes,
                     endMinutes,
                   );
+                  const timeRange = (displayTime || "---").replace(/ Uhr$/, "");
                   // Time and title fit into the shortest chip of 44 px at 14 px; from 48 px, an hour, the
                   // title reads at 16 px.
                   const roomy = height >= 48;
@@ -210,12 +208,12 @@ export function DayTimelineCalendar({
                       key={ride.id}
                       type="button"
                       onClick={() => openDayDialog(selectedDate, ride.id)}
-                      className={`absolute overflow-hidden rounded-xl border border-black/5 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${columnCount > 3 ? "px-0.5" : "px-2"} ${getRideColor(ride)}`}
+                      className={`absolute overflow-hidden rounded-xl border border-black/5 py-px text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition hover:brightness-95 sm:rounded-2xl sm:px-3 ${columnCount > 3 ? "px-0.5 narrow:px-0" : "px-2 narrow:px-1"} ${getRideColor(ride)}`}
                       style={{
-                        top: `${top}px`,
-                        left: `calc(${leftPercent}% + 0.5rem)`,
-                        width: `calc(${widthPercent}% - 0.5rem)`,
-                        height: `${height}px`,
+                        top: inRem(top),
+                        left: `calc(${leftPercent}% + var(--gap))`,
+                        width: `calc(${widthPercent}% - var(--gap))`,
+                        height: inRem(height),
                       }}
                       title={getDayTimelineRideTitle(
                         ride,
@@ -223,24 +221,32 @@ export function DayTimelineCalendar({
                         endMinutes,
                       )}
                     >
-                      <div className="space-y-0.5">
+                      <div className="@container space-y-0.5">
                         <span
                           className={`block rounded-full border border-white/30 bg-black/15 text-center font-semibold text-white ${
                             showFullRentalPeriod
                               ? "whitespace-normal break-words px-2 py-1 text-xs leading-tight"
-                              : `truncate py-0 text-xs leading-tight sm:px-1.5 ${columnCount > 1 ? "px-0" : "px-1.5"}`
+                              : `truncate px-(--pad) py-0 leading-tight sm:[--pad:0.375rem] ${
+                                  // Large letters shrink so that the time can be read, but not below 14 px.
+                                  columnCount > 1
+                                    ? "[--pad:0px] text-[length:max(14px,min(var(--text-xs),(100cqw-2px-2*var(--pad))/3.3))]"
+                                    : "[--pad:0.375rem] text-[length:max(14px,min(var(--text-xs),(100cqw-2px-2*var(--pad))/8.2))]"
+                                }`
                           }`}
                         >
                           {columnCount > 2 && !showFullRentalPeriod ? (
                             <>
-                              <span className="@4xl:hidden">{(displayTime || "---").slice(0, 5)}</span>
-                              <span className="hidden @4xl:inline">{displayTime || "---"}</span>
+                              <span className="@4xl/day:hidden">{(displayTime || "---").slice(0, 5)}</span>
+                              <span className="hidden @4xl/day:inline">{displayTime || "---"}</span>
                             </>
                           ) : (
                             <>
-                              {(displayTime || "---").replace(/ Uhr$/, "")}
+                              {timeRange.slice(0, columnCount === 2 && !showFullRentalPeriod ? 5 : undefined)}
+                              {columnCount === 2 && !showFullRentalPeriod ? (
+                                <span className="@max-[20rem]/day:hidden">{timeRange.slice(5)}</span>
+                              ) : null}
                               {displayTime?.endsWith(" Uhr") ? (
-                                <span className={columnCount === 2 ? "hidden sm:inline" : undefined}> Uhr</span>
+                                <span className={columnCount === 2 ? "hidden sm:inline" : "@max-[17rem]/day:hidden"}> Uhr</span>
                               ) : null}
                             </>
                           )}
@@ -257,7 +263,7 @@ export function DayTimelineCalendar({
                           {height >= 72 &&
                           ride.type !== "rental" &&
                           ride.passengerCount !== null ? (
-                            <div className="mt-1 text-xs leading-tight text-white">
+                            <div className="mt-1 text-xs leading-tight text-white narrow:hyphens-auto narrow:break-words">
                               {!ride.isOverview && ride.occupancy && ride.occupancy.abschnitte.length > 0
                                 ? `Mind. ${Math.max(0, ride.occupancy.kapazitaet - ride.occupancy.maximaleBelegung)} frei`
                                 : countOf(ride.passengerCount, "Fahrgast", "Fahrgäste")}

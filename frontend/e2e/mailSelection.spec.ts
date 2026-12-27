@@ -101,7 +101,9 @@ test('after several failures the box shows what the server has', { tag: '@F12' }
   await mail(page, 'Absagen').click()
   await mail(page, 'Absagen').click()
 
-  await expect(page.getByRole('alert').filter({ hasText: 'Die Auswahl konnte nicht gespeichert werden.' })).toBeVisible()
+  // Off is what the last click wanted, so nothing is left to do.
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
   expect(refused).toBe(2)
   await expect(mail(page, 'Absagen')).not.toBeChecked()
 })
@@ -180,7 +182,7 @@ test('a waiting time is not saved for somebody else', { tag: '@F12' }, async ({ 
   expect(saved).toEqual(['{"arten":{"Aenderungen":false}}'])
 })
 
-// The choice has arrived, only the answer has not.
+// The choice has arrived, only the answer has not. Whoever was told to try again would switch the mail on again.
 test('after a lost answer the box shows what the server has', { tag: '@F12' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true })
   let hasArrived = false
@@ -195,7 +197,8 @@ test('after a lost answer the box shows what the server has', { tag: '@F12' }, a
 
   await mail(page, 'Absagen').click()
 
-  await expect(page.getByRole('alert').filter({ hasText: 'Absagen:' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ has: mail(page, 'Absagen') }).getByRole('status')).toHaveText('Gespeichert')
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(mail(page, 'Absagen')).not.toBeChecked()
 })
 
@@ -223,7 +226,7 @@ test('the daily overview is off until somebody chooses a time', { tag: '@F12' },
   const minute = page.getByLabel('Uhrzeit der Tagesübersicht: Minute')
   await page.goto('/profil')
   await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
-  await expect(hour).toHaveCount(0)
+  await expect(hour).toBeDisabled()
 
   await mail(page, 'Tagesübersicht').click()
   await expect(hour).toHaveValue('07')
@@ -242,10 +245,107 @@ test('the daily overview is off until somebody chooses a time', { tag: '@F12' },
   await expect(mail(page, 'Absagen')).toBeChecked()
 
   await mail(page, 'Tagesübersicht').click()
-  await expect(hour).toHaveCount(0)
+  await expect(hour).toBeDisabled()
+  await expect(minute).toBeDisabled()
   await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
   await page.reload()
   await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
+})
+
+// At the end of the page. If the time disappeared, the page would move and the second tap would hit the mail above.
+test('a double tap on the daily overview changes nothing else', { tag: '@F12' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  api = await mockApi(page, { signedIn: true })
+  await page.goto('/profil')
+  await mail(page, 'Tagesübersicht').click()
+  await page.getByLabel('Uhrzeit der Tagesübersicht: Stunde').selectOption('18')
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const box = (await mail(page, 'Tagesübersicht').boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+
+  await page.mouse.click(x, y)
+  await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
+  await page.mouse.click(x, y)
+
+  await expect(mail(page, 'Tagesübersicht')).toBeChecked()
+  await expect(mail(page, 'Absagen')).toBeChecked()
+  // With the time from before, not the first one again.
+  await expect(page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')).toHaveValue('18')
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Uhrzeit der Tagesübersicht: Stunde')).toHaveValue('18')
+  await expect(mail(page, 'Absagen')).toBeChecked()
+})
+
+// The same with the message about a failure, which goes away with the first tap.
+test('a double tap after a failure changes nothing else', { tag: '@F12' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  api = await mockApi(page, { signedIn: true })
+  let isDown = true
+  await page.route(url => url.pathname === '/api/v1/users/me/mail-settings', route =>
+    isDown && route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: {} }) : route.fallback())
+  await page.goto('/profil')
+  await mail(page, 'Tagesübersicht').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  isDown = false
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const box = (await mail(page, 'Tagesübersicht').boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+
+  await page.mouse.click(x, y)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.mouse.click(x, y)
+
+  await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
+  await expect(page.getByRole('listitem').filter({ has: mail(page, 'Tagesübersicht') }).getByRole('status')).toHaveText('Gespeichert')
+  await page.reload()
+  await expect(mail(page, 'Tagesübersicht')).not.toBeChecked()
+  await expect(mail(page, 'Absagen')).toBeChecked()
+})
+
+// "Gespeichert" has a line of its own on a very narrow phone. It stands at another mail or the same one, and goes away with the tap.
+for (const [name, edge] of [['Kurzfristige Änderungen', 'upper'], ['Absagen', 'lower']]) {
+  test(`a double tap on the ${edge} edge of "${name}" changes nothing else`, { tag: '@F12' }, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    api = await mockApi(page, { signedIn: true })
+    let answer = Promise.resolve()
+    await page.route(url => url.pathname === '/api/v1/users/me/mail-settings', async route => {
+      if (route.request().method() === 'PUT') await answer
+      return route.fallback()
+    })
+    await page.goto('/profil')
+    await mail(page, 'Kurzfristige Änderungen').click()
+    const saved = page.getByText('Gespeichert', { exact: true })
+    await expect(saved).toBeVisible()
+    const label = page.getByText('Kurzfristige Änderungen', { exact: true })
+    expect((await saved.boundingBox())!.y).toBeGreaterThan((await label.boundingBox())!.y + 10)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const chosen = () => page.getByRole('checkbox').evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).checked))
+    const before = await chosen()
+    const row = (await page.locator('label').filter({ has: mail(page, name) }).boundingBox())!
+    const [x, y] = [row.x + row.width / 2, edge === 'upper' ? row.y + 6 : row.y + row.height - 6]
+
+    let give = () => {}
+    answer = new Promise<void>(resolve => { give = resolve })
+    await page.mouse.click(x, y)
+    await expect(saved).toHaveCount(0)
+    await page.mouse.click(x, y)
+    give()
+
+    await expect(saved).toBeVisible()
+    expect(await chosen()).toEqual(before)
+  })
+}
+
+test('the administration reads when it gets the mails of the disposition', { tag: '@F12' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  await page.goto('/profil')
+  const whenAdmin = /Als Admin bekommst du diese E-Mail nur von Initiativen ohne aktive Disposition\./
+  await expect(mail(page, 'Fahrer gesucht')).toHaveAccessibleDescription(whenAdmin)
+  await expect(mail(page, 'Übernommene Fahrten')).toHaveAccessibleDescription(whenAdmin)
+  await expect(mail(page, 'Neue Mietanfragen')).toHaveAccessibleDescription(whenAdmin)
+  await expectMobileLayout(page)
 })
 
 // As with the arrow keys, which change the time at every step.

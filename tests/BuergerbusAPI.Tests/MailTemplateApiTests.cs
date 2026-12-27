@@ -171,7 +171,7 @@ public sealed class MailTemplateApiTests(SeededApiFixture api) : IClassFixture<S
     [Trait("Anforderung", "F12")]
     public async Task ADefaultMessageInABundleHasNoGreetingAndNoEnd()
     {
-        foreach (var type in new[] { RideEvents.DriverAssigned, RideEvents.SelfRegistered, RideEvents.Updated, RideEvents.Cancelled, RideEvents.DriverRemoved, RideEvents.Reopened, "RentalRequestReceived" })
+        foreach (var type in new[] { RideEvents.DriverAssigned, RideEvents.SelfRegistered, RideEvents.Updated, RideEvents.Cancelled, RideEvents.DriverRemoved, RideEvents.Reopened, RideEvents.Taken, "RentalRequestReceived" })
         {
             var template = EmailTemplateService.Default(type);
             var part = await PartAsync(type);

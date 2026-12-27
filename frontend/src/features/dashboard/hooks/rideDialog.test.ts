@@ -27,7 +27,7 @@ const { useRideDialogState } = await load('features/dashboard/hooks/useRideDialo
 const { useDashboardRideActions } = await load('features/dashboard/hooks/useDashboardRideActions.ts') as typeof import('./useDashboardRideActions')
 const { useDashboardData } = await load('features/dashboard/hooks/useDashboardData.ts') as typeof import('./useDashboardData')
 const { mapBackendRideToCalendarRide } = await load('services/dashboardState.ts') as typeof import('../../../services/dashboardState')
-const { getFahrtVerlauf, NotFoundError, RideChangedError, updateFahrt } = await load('services/fahrtApi.ts') as typeof import('../../../services/fahrtApi')
+const { getFahrtVerlauf, NotFoundError, RideChangedError, RideOverlapError, updateFahrt } = await load('services/fahrtApi.ts') as typeof import('../../../services/fahrtApi')
 const { MISSING_DEPARTURE_ERROR } = await load('features/dashboard/utils/rideFormUtils.ts') as typeof import('../utils/rideFormUtils')
 const { RideDialog } = await load('features/dashboard/components/RideDialog.tsx') as typeof import('../components/RideDialog')
 const { RideOverlapNotice } = await load('features/dashboard/components/ride-dialog/RideOverlapNotice.tsx') as typeof import('../components/ride-dialog/RideOverlapNotice')
@@ -55,6 +55,8 @@ const vehicles = [{ id: 3, kapazitaet: 8 }, { id: 4, kapazitaet: 2 }] as Fahrzeu
 const guests = [{
   id: 5, vorname: 'Eva Marie', nachname: 'Stamm', adresse: 'Stammweg 5', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt',
 }] as Fahrgast[]
+// Older entries can have the only name twice.
+guests.push({ ...guests[0], id: 6, vorname: 'Cora', nachname: 'Cora' })
 const drivers = [{ fahrerId: 1, benutzerId: 11, name: 'Falk Falsch' }, { fahrerId: 11, benutzerId: 1, name: 'Frieda Fahrer' }] as FahrerListItem[]
 // Named like the places in the rides below. Their addresses must not get into a ride unless somebody chooses them.
 const targetAddresses: Zieladresse[] = ['Rathaus', 'Praxis', 'Marktplatz'].map((bezeichnung, index) => ({
@@ -106,7 +108,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
-      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, hasDriverError: false, absences: [], hasAbsenceError: false, knownGuests: guests, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
+      ...dialog, vehiclesState: 'loaded', isOpen: true, isRideCrudRestricted: false, dialogHeading: '', fahrerListe: drivers, hasDriverError: false, absences: [], hasAbsenceError: false, knownGuests: guests, hasGuestsError: false, targetAddresses, remarksPlaceholder: '', selectedRideVehicle: null, blockedPeriods,
       saveRide: actions.saveRide, loadCurrentState: actions.loadCurrentState,
     })
   }))
@@ -271,12 +273,17 @@ await check('anderer Stammgast in der Zeile', nightRide, [(dialog) => dialog.aut
   { teilnehmer: { 22: { fahrgastId: 5, vorname: 'Eva', nachname: 'Marie Stamm', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' } } })
 // The departure is a field of its own now.
 await check('spätere Abholzeit', nightRide, [change(21, 'time', '23:35')], { teilnehmer: { 21: { startzeit: `${day}23:35:00` } } })
+// The form shows no title for a regular ride. One that was given earlier stays.
+await check('eigener Titel einer Standardfahrt', { ...nightRide, titel: 'Fahrt zum Markt' }, [(dialog) => dialog.updateRideField('remarks', 'Klingel links')], { fahrt: { bemerkung: 'Klingel links' } })
 await check('Abfahrt', nightRide, [(dialog) => dialog.updateRideField('departureTime', '23:00')], { fahrt: { startzeit: `${day}23:00:00` } })
 await check('spätere Abholzeit nach Mitternacht', nightRide, [change(22, 'time', '00:20')], { teilnehmer: { 22: { startzeit: `${next}00:20:00` } } })
 await check('späterer Ausstieg', nightRide, [change(22, 'endTime', '00:45')], { teilnehmer: { 22: { endzeit: `${next}00:45:00` } } })
 // The form shows the segment that it saves.
 await check('Ausstieg bei zwei Teilstrecken', nightRide, [change(21, 'endTime', '23:45')], { teilnehmer: { 21: { endzeit: `${day}23:45:00` } } })
 assertEqual(mapBackendRideToCalendarRide(nightRide).passengers[0].endTime, '23:40', 'Ausstieg der ersten Teilstrecke')
+// Deleting a driver used to leave the status of the ride behind. Without a driver it is open, so that somebody can take it.
+assertEqual([null, 11].map(fahrerId => mapBackendRideToCalendarRide({ ...nightRide, status: 'Zugewiesen', fahrerId, fahrerEingetragen: fahrerId !== null }).status), ['open', 'assigned'], 'zugewiesen nur mit Fahrer')
+assertEqual(mapBackendRideToCalendarRide({ ...rental, status: 'Zugewiesen' }).status, 'rental', 'Vermietung bleibt Vermietung')
 await check('ohne Ausstieg', nightRide, [change(22, 'endTime', '')], { teilnehmer: { 22: { endzeit: null } } })
 await check('Begleitperson', nightRide, [(dialog) => dialog.updatePassengerField(22, 'hatBegleitperson', true)], { teilnehmer: { 22: { hatBegleitperson: true } } })
 await check('Hilfsmittel', nightRide, [change(23, 'hilfsmittel', ' ')], { teilnehmer: { 23: { hilfsmittel: null } } })
@@ -300,6 +307,17 @@ await check('Hinweise und Handynummer nur für diese Fahrt', nightRide, [
   (dialog) => dialog.updatePassengerField(23, 'handynummer', ''),
 ], { teilnehmer: { 23: { hinweise: 'nur heute: Rollator und Stock', handynummer: null } } })
 await check('als Stammgast speichern', nightRide, [(dialog) => dialog.updatePassengerSaveAsGuest(23, true)], { teilnehmer: { 23: { alsStammgastSpeichern: true, adresse: 'Testweg 23' } } })
+// Nothing is made up for a missing name. A draft may go without it, but nobody becomes a regular passenger then.
+await check('Entwurf mit nur einem Namen', draft, [change(1, 'name', 'Max')], { added: { vorname: 'Max', nachname: '' } }, 'saved')
+const cora = ride({ teilnehmer: [passenger(24, 'Cora', 'Cora', `${day}09:00:00`)] })
+await check('doppelter Name bleibt', cora, [change(24, 'phone', '+49 000 999')], { teilnehmer: { 24: { telefonnummer: '+49 000 999' } } })
+await check('doppelter Name als Stammgast', cora, [(dialog) => dialog.updatePassengerSaveAsGuest(24, true)], { teilnehmer: { 24: { alsStammgastSpeichern: true, adresse: 'Testweg 24' } } })
+await check('Stammgast mit doppeltem Namen', nightRide, [(dialog) => dialog.autofillPassengerFromKnownGuest(22, 6)],
+  { teilnehmer: { 22: { fahrgastId: 6, vorname: 'Cora', nachname: 'Cora', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' } } })
+for (const [name, status] of [['Max', undefined], ['Max', 'saved'], [' ', 'saved']] as const) {
+  const nameless = await save(cora, [change(24, 'name', name), (dialog) => dialog.updatePassengerSaveAsGuest(24, true)], status)
+  assertEqual([nameless.sent, nameless.message, nameless.isOpen], [null, 'Wer als Stammgast gespeichert wird, braucht Vorname und Nachname. Bitte ergänze den Namen.', true], `Stammgast ohne ganzen Namen: ${name}, ${status}`)
+}
 await check('erster Fahrgast entfernt', nightRide, [remove(21)], { teilnehmer: { 21: null } })
 await check('einer entfernt, einer dazu', nightRide, [remove(22), ...add({ name: 'Dora Neu', pickupAddress: 'Neuweg 1', destinationAddress: 'Rathaus', time: '23:50' })],
   { teilnehmer: { 22: null }, added: { vorname: 'Dora', nachname: 'Neu', abholadresse: 'Neuweg 1', zieladresse: 'Rathaus', startzeit: `${day}23:50:00` } })
@@ -308,6 +326,37 @@ await check('neuer Fahrgast einer Themenfahrt', themeRide, add({ name: 'Dora Neu
 await check('Termin', doctorRide, [change(81, 'appointmentTime', '10:00')], { teilnehmer: { 81: { terminzeit: `${day}10:00:00` } } })
 await check('Rückfahrt später', doctorRide, [change(81, 'returnTime', '11:00')],
   { teilnehmer: { 81: { rueckfahrt: { abholadresse: 'Praxis', zieladresse: 'Testweg 81', startzeit: `${day}11:00:00`, endzeit: `${day}10:50:00` } } } })
+// F08: the way back goes along with the way there, but an address of its own is never replaced.
+const typing = (id: number, field: Parameters<typeof change>[1], ...values: string[]) => values.map((value) => change(id, field, value))
+const setWayBack = (id: number, hasReturnTrip: boolean): Step => (dialog) => dialog.updatePassengerField(id, 'hasReturnTrip', hasReturnTrip)
+const chooseGuest = (id: number): Step => (dialog) => dialog.autofillPassengerFromKnownGuest(id, 5)
+const wayBack = (abholadresse: string, zieladresse: string) => ({ abholadresse, zieladresse, startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00` })
+const guestFive = { fahrgastId: 5, vorname: 'Eva', nachname: 'Marie Stamm', telefonnummer: '+49 000 5', festnetznummer: '+49 000 55', handynummer: '+49 170 5', hinweise: 'Klingel defekt', abholadresse: 'Stammweg 5' }
+await check('Rückfahrt zum anderen Stammgast', doctorRide, [chooseGuest(81)], { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Stammweg 5') } } })
+await check('eigenes Ziel der Rückfahrt bei einem anderen Stammgast', doctorRide, [change(81, 'returnDestinationAddress', 'Apotheke'), chooseGuest(81)],
+  { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Apotheke') } } })
+await check('Rückfahrt nach dem Wechsel neu angekreuzt', doctorRide, [setWayBack(81, false), chooseGuest(81), setWayBack(81, true)], { teilnehmer: { 81: { ...guestFive, rueckfahrt: wayBack('Praxis', 'Stammweg 5') } } })
+await check('eigenes Ziel der Rückfahrt nach dem Abwählen', doctorRide, [change(81, 'returnDestinationAddress', 'Apotheke'), setWayBack(81, false), setWayBack(81, true)],
+  { teilnehmer: { 81: { rueckfahrt: wayBack('Praxis', 'Apotheke') } } })
+await check('Rückfahrt mit neuen Adressen der Hinfahrt', doctorRide, [...typing(81, 'pickupAddress', 'Testweg 8', 'Testweg 82'), ...typing(81, 'destinationAddress', '', 'Klinik')],
+  { fahrt: { zielort: 'Klinik' }, teilnehmer: { 81: { abholadresse: 'Testweg 82', zieladresse: 'Klinik', rueckfahrt: wayBack('Klinik', 'Testweg 82') } } })
+// While somebody types, the address of the way there is the same as the own one of the way back for a moment.
+await check('eigenes Ziel der Rückfahrt beim Tippen', doctorRide, [change(81, 'returnDestinationAddress', 'Testweg 8'), ...typing(81, 'pickupAddress', 'Testweg 8', 'Testweg 89')],
+  { teilnehmer: { 81: { abholadresse: 'Testweg 89', rueckfahrt: wayBack('Praxis', 'Testweg 8') } } })
+await check('Ziel der Rückfahrt von Hand wieder gleich', doctorRide,
+  [change(81, 'returnDestinationAddress', 'Apotheke'), change(81, 'pickupAddress', 'Testweg 8'), change(81, 'returnDestinationAddress', 'Testweg 8'), change(81, 'pickupAddress', 'Testweg 89')],
+  { teilnehmer: { 81: { abholadresse: 'Testweg 89', rueckfahrt: wayBack('Praxis', 'Testweg 89') } } })
+await check('ohne Rückfahrt', nightRide, [change(21, 'pickupAddress', 'Neuweg 1'), setWayBack(21, true), setWayBack(21, false)], { teilnehmer: { 21: { abholadresse: 'Neuweg 1' } } })
+const newWayBack = await save(null, [setWayBack(1, true), ...typing(1, 'pickupAddress', 'T', 'Testweg 1'), change(1, 'destinationAddress', 'Praxis'), change(1, 'time', '09:00')])
+assertEqual(newWayBack.sent?.teilnehmer[0].rueckfahrt, { abholadresse: 'Praxis', zieladresse: 'Testweg 1', startzeit: null, endzeit: null }, 'Rückfahrt vor den Adressen angekreuzt')
+const themeWithReturn = (from: string) => ride({
+  titel: 'Markt', fahrttyp: 'theme', zielort: 'Marktplatz',
+  teilnehmer: [passenger(31, 'Anna', 'Test', `${day}09:00:00`, { zieladresse: 'Marktplatz' }, { id: 311, abholadresse: from, zieladresse: 'Testweg 31', startzeit: `${day}10:30:00`, endzeit: `${day}10:50:00`, art: 'Rueckfahrt' })],
+})
+const castle = ['Markt', 'S', 'Schloss'].map((value): Step => (dialog) => dialog.updateRideField('themeDestination', value))
+for (const [from, to] of [['Marktplatz', 'Schloss'], ['Markt', 'Markt'], ['Apotheke', 'Apotheke']]) {
+  await check(`Rückfahrt einer Themenfahrt ab ${from}`, themeWithReturn(from), castle, { fahrt: { zielort: 'Schloss' }, teilnehmer: { 31: { zieladresse: 'Schloss', rueckfahrt: wayBack(to, 'Testweg 31') } } })
+}
 // F03: any address can be typed, also one that is close to a saved target address.
 for (const typed of ['Eigener Weg 7, 00000 Testort', 'Rathaus (Hintereingang)', 'rathaus neubau']) {
   await check(`freie Zieladresse: ${typed}`, nightRide, [change(22, 'destinationAddress', typed)], { teilnehmer: { 22: { zieladresse: typed } } })
@@ -379,8 +428,20 @@ for (const clear of [(dialog: Dialog) => dialog.setRentalDateFrom(''), (dialog: 
   const incompleteRental = await save(rental, [clear])
   assertEqual([incompleteRental.sent, incompleteRental.message, incompleteRental.isOpen], [null, 'Bitte ein gültiges Datum von und bis auswählen.', true], 'Vermietung ohne Datum')
 }
+// The days are not swapped: which of the two is wrong, only the planner knows.
+for (const [from, steps] of [
+  [null, [(dialog) => dialog.openRideDialog('2027-01-10', 3), (dialog) => dialog.setRideType('rental'), (dialog) => dialog.setRentalDateTo('2027-01-08')]],
+  [rental, [(dialog) => dialog.setRentalDateTo('2026-12-15')]],
+] as Array<[BackendFahrtDto | null, Step[]]>) {
+  const endsTooEarly = await save(from, steps)
+  assertEqual([endsTooEarly.sent, endsTooEarly.message, endsTooEarly.isOpen], [null, '„Datum bis“ darf nicht vor „Datum von“ liegen.', true], `${from ? 'geänderte' : 'neue'} Vermietung mit Ende vor dem Beginn`)
+}
 await check('Bemerkung', nightRide, [(dialog) => dialog.updateRideField('remarks', 'Neu')], { fahrt: { bemerkung: 'Neu' } })
 await check('zu kleines Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(4)], { fahrt: { fahrzeugId: 4 } })
+// "Fahrzeug auswählen" is a choice as well: a draft may go without a vehicle.
+await check('Fahrzeug abgewählt', nightRide, [(dialog) => dialog.autofillFahrzeug(0)], { fahrt: { fahrzeugId: null, status: 'Gespeichert' } }, 'saved')
+await check('Fahrzeug einer Vermietung abgewählt', rental, [(dialog) => dialog.autofillFahrzeug(0)], { fahrt: { fahrzeugId: null, status: 'Gespeichert' } }, 'saved')
+await check('unbekanntes Fahrzeug', nightRide, [(dialog) => dialog.autofillFahrzeug(99)])
 await check('Fahrer entfernt', nightRide, [(dialog) => dialog.updateRideField('driverName', '')], { fahrt: { fahrerId: null, status: 'Offen' } })
 await check('anderer Fahrer', nightRide, [(dialog) => dialog.autofillFahrer(11)], { fahrt: { fahrerId: 11 } })
 await check('Ziel einer Themenfahrt', themeRide, [(dialog) => dialog.updateRideField('themeDestination', 'Schloss')], { fahrt: { zielort: 'Schloss' }, teilnehmer: { 31: { zieladresse: 'Schloss' } } })
@@ -492,7 +553,7 @@ assertEqual(confirmedSeries.request, 'POST /api/v1/ride-series?confirmOverlaps=t
 
 const notice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   isSaving: false, onConfirm: nothing,
-  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
+  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', overlaps: [{ art: 'Fahrer', hinweis: 'Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', fahrtId: 2, startzeit: '2026-12-23T09:00:00', ende: '2026-12-23T10:00:00', termin: '2026-12-23T00:00:00' }] },
 }))
 assertEqual(['Termin am 23.12.2026: Der Fahrer ist von 09:00 bis 10:00 Uhr eingeplant.', 'Trotzdem speichern'].map((text) => notice.includes(text)), [true, true], 'Hinweis nennt den Termin')
 // Only the list scrolls; the button stays below it, also with many overlaps on a phone held sideways, where
@@ -502,10 +563,16 @@ assertEqual([notice.indexOf('<ul class="mt-2 max-h-[min(12rem,15dvh)]') >= 0, no
 // While saving, the button keeps the focus: it is marked, not disabled.
 const savingNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
   isSaving: true, onConfirm: nothing,
-  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', formKey: null, overlaps: [] },
+  warning: { message: 'Der ausgewählte Fahrer ist in diesem Zeitraum bereits eingeplant.', overlaps: [] },
 }))
 assertEqual([savingNotice.includes('aria-disabled="true"'), /\sdisabled=""/.test(savingNotice), /\sdisabled=""|aria-disabled="/.test(notice)],
   [true, false, false], 'Hinweis: beim Speichern nur aria-disabled')
+// F18: a driver who takes a ride can also leave it. The form has its own button for that.
+const driverNotice = renderToStaticMarkup(createElement(RideOverlapNotice, {
+  isSaving: false, onConfirm: nothing, onCancel: nothing, confirmLabel: 'Trotzdem anmelden', hint: 'Du bist noch nicht angemeldet.', warning: { message: 'Du bist in diesem Zeitraum abwesend.', overlaps: [] },
+}))
+assertEqual([driverNotice, notice].map((html) => ['Trotzdem anmelden', 'Du bist noch nicht angemeldet.', 'Abbrechen', 'Trotzdem speichern', 'Gespeichert wird erst'].map((text) => html.includes(text))),
+  [[true, true, true, false, false], [false, false, false, true, true]], 'Hinweis für Fahrer')
 
 // F13: somebody else saved the ride while it was open in the form.
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -662,6 +729,14 @@ answer = json200({})
 await driverActions.toggleDriverSelfAssignment(shownRide)
 await driverActions.toggleDriverSelfAssignment({ ...shownRide, status: 'assigned', fahrerId: 11, driverName: 'Frieda Fahrer', hasDriver: true })
 assertEqual(requests, ['POST /api/v1/rides/1/self-registration?version=5', 'DELETE /api/v1/rides/1/self-registration?version=5'], 'Übernehmen und Austragen mit Stand')
+// F18: planned elsewhere or absent at that time, the driver is asked first. Only the answer to that is sent as confirmed.
+requests = []
+answer = (sentRequest) => sentRequest.includes('confirmOverlaps=true') ? new Response('{}')
+  : problem(409, { title: 'Mögliche Überschneidung', detail: 'Du bist in diesem Zeitraum bereits eingeplant.', ueberschneidungen: [{ art: 'Fahrer', hinweis: 'Du bist schon eingeplant.', fahrtId: 2, startzeit: `${day}09:00:00`, ende: `${day}10:00:00` }] })
+const askedDriver = await driverActions.toggleDriverSelfAssignment(shownRide).then(() => null, (error: unknown) => error)
+assertEqual(askedDriver instanceof RideOverlapError && [askedDriver.message, askedDriver.overlaps.length], ['Du bist in diesem Zeitraum bereits eingeplant.', 1], 'Übernehmen: Rückfrage bei Überschneidung')
+await driverActions.toggleDriverSelfAssignment(shownRide, { confirmOverlaps: true })
+assertEqual(requests, ['POST /api/v1/rides/1/self-registration?version=5', 'POST /api/v1/rides/1/self-registration?version=5&confirmOverlaps=true'], 'Übernehmen: trotzdem')
 answer = () => problem(409, { detail: 'Diese Fahrt hat schon jemand anderes übernommen.', inzwischenGeaendert: true, vonDir: false })
 const reloadsBefore = driverNow().reloads
 assertEqual([await failure(() => driverActions.toggleDriverSelfAssignment(shownRide)), driverNow().reloads - reloadsBefore], ['Diese Fahrt hat schon jemand anderes übernommen.', 1], 'schon von jemand anderem übernommen')
@@ -759,7 +834,7 @@ function day16(item: CalendarRide, view: Partial<ComponentProps<typeof DayDialog
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
     collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
-    confirmDeleteRide: async () => null, exportRide: later, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, canToggleDriverAssignment: () => false, canManagePassengerChecks: () => false,
+    confirmDeleteRide: async () => null, exportRide: later, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, onRefusedAfterClosing: nothing, canToggleDriverAssignment: () => false, isAssignedByDisposition: false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
 }
@@ -795,6 +870,20 @@ for (const selectedDayRides of [[drivenRide], []]) {
   assertEqual(contains(day16(drivenRide, { selectedDayRides, absencesOfDay: [{ ...sick[0], name: 'Frieda Fahrer' }] }), ['Abwesend</p>', 'Frieda Fahrer: Krank, Mi., 16.12.2026, ab 10:30 Uhr']), [], `${selectedDayRides.length} Fahrten: Abwesende des Tages`)
 }
 assertEqual(day16(drivenRide, { hasAbsenceError: true }).includes('Die Abwesenheiten der Fahrer konnten nicht geladen werden.'), true, 'Abwesenheiten nicht geladen')
+
+// F18: where the disposition assigns the rides, drivers read that instead of finding a button. Only at rides they could take
+// or give back otherwise, and not in the view for planning.
+const assignedHint = 'Die Fahrten teilt in deiner Initiative die Disposition ein.'
+const openRide = mapBackendRideToCalendarRide(standardRide)
+for (const [view, shown] of [
+  [{ dayRole: 'fahrer', isAssignedByDisposition: true }, true],
+  [{ dayRole: 'fahrer', isAssignedByDisposition: false }, false],
+  [{ dayRole: 'dispo', isAssignedByDisposition: true }, false],
+] as const) {
+  assertEqual(day16(openRide, view).includes(assignedHint), shown, `Hinweis zur Disposition: ${JSON.stringify(view)}`)
+}
+assertEqual([day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, currentDriverDisplayName: 'Frieda Fahrer' }), day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, currentDriverDisplayName: 'Erik Test' })]
+  .map((html) => html.includes(assignedHint)), [true, false], 'Hinweis zur Disposition: nur bei der eigenen Fahrt')
 
 // F19: a blocked vehicle is marked in the form and at the rides planned with it, only while it is blocked.
 const optionsOf = (html: string) => [...html.matchAll(/<option value="[34]"[^>]*>([^<]*)</g)].map(([, text]) => text.split(' – ')[3] ?? '')

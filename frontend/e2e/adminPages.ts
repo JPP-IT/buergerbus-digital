@@ -6,7 +6,7 @@ import { broadcast, dayFromToday, driver, initiatives, mockApi, targetAddress, t
 // of the controls and the names of the fields (touchTargets.spec.ts), contrast and text size (admin.readability.spec.ts).
 
 const admin = { ...driver, id: 8, username: 'verwaltung.test', email: 'verwaltung@example.test', vorname: 'Vera', activeRole: 'admin', roles: ['admin', 'disponent'], fahrer: null }
-const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'eingeladen@example.test', isActive: true, accountStatus: 'invited' }
+const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'maximilian.mustermann@example.test', isActive: true, accountStatus: 'invited' }
 const inactive = { ...driver, id: 10, username: 'inaktiv.test', email: 'inaktiv@example.test', isActive: false, accountStatus: 'inactive' }
 export const passenger = {
   id: 1, vorname: 'Anna', nachname: 'Musterfrau', adresse: 'Testweg 1, 12345 Musterstadt', telefonnummer: '01234 567890', festnetznummer: '01234 567891',
@@ -29,8 +29,8 @@ const template = {
   id: 1, templateType: 'UserCreated', displayName: 'Einladung', description: 'Geht an neue Konten.', allowedPlaceholders: ['Name', 'Link'], requiredPlaceholders: ['Link'],
   subject: 'Einladung', heading: 'Willkommen', intro: 'Hallo', body: 'Bitte öffne den Link.', closing: 'Viele Grüße', signature: 'Testinitiative', footer: '', updatedAtUtc: '2026-12-01T00:00:00Z',
 }
-const sitePage = { id: 'p1', slug: 'impressum', title: 'Impressum', content: 'Angaben zur Testinitiative', isPublished: true, showInFooter: true, footerSortOrder: 1 }
-const footerLink = { id: 'f1', label: 'Impressum', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'impressum', externalUrl: null, sortOrder: 1, isActive: true, openInNewTab: false }
+const sitePage = { id: 'p1', slug: 'datenschutzerklaerung', title: 'Datenschutz', content: 'Angaben zur Testinitiative', isPublished: true, showInFooter: true, footerSortOrder: 1 }
+const footerLink = { id: 'f1', label: 'Datenschutz', linkType: 'InternalPage', sitePageId: 'p1', sitePageSlug: 'datenschutzerklaerung', externalUrl: null, sortOrder: 1, isActive: true, openInNewTab: false }
 
 // An admin sees everything on these pages.
 export async function openAsAdmin(page: Page, path: string, answers: Record<string, unknown> = {}) {
@@ -234,14 +234,14 @@ export const adminPages: { title: string; visit: (page: Page, visit: Visit) => P
   {
     title: 'change log',
     visit: async (page, { open, measure }) => {
-      const entry = { id: 7, timestampUtc: '2026-12-01T10:00:00Z', action: 'Deleted', entityType: 'Passenger', entityId: '3', initiativeName: 'Testinitiative', result: 'Success' }
+      const entry = { id: 7, timestampUtc: '2026-12-01T10:00:00Z', action: 'EMAIL_TEMPLATE_UPDATED', entityType: 'EmailTemplate', entityId: '3', initiativeName: 'Testinitiative', result: 'Success' }
       await open('/admin/audit-logs', {
         '/api/v1/admin/audit-logs': { items: [entry], page: 1, pageSize: 25, totalCount: 1 },
         '/api/v1/admin/audit-logs/7': { ...entry, metadata: {} },
       })
-      await measure(page.getByRole('row').filter({ hasText: 'Passenger #3' }))
+      await measure(page.getByRole('row').filter({ hasText: 'EmailTemplate #3' }))
       await page.getByRole('button', { name: 'Details öffnen' }).click()
-      await measure(page.getByRole('dialog', { name: 'Deleted' }))
+      await measure(page.getByRole('dialog', { name: 'EMAIL_TEMPLATE_UPDATED' }))
     },
   },
   {

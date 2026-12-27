@@ -10,6 +10,7 @@ import type { FahrerListItem } from "../../../types/FahrerListItem";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { Zieladresse } from "../../../types/Zieladresse";
 import type { WriteOptions } from "../../../services/fahrtApi";
+import { useAnswerInSight } from "../../../components/dialogs/useAnswerInSight";
 import { useDialogAccessibility } from "../../../components/dialogs/useDialogAccessibility";
 import type { VehiclesState } from "../hooks/useDashboardData";
 import type { RideChangeNotice as RideChange, RideOverlapWarning } from "../hooks/useRideDialogState";
@@ -46,6 +47,7 @@ type RideDialogProps = {
   absences: Absence[];
   hasAbsenceError: boolean;
   knownGuests: Fahrgast[];
+  hasGuestsError: boolean;
   targetAddresses: Zieladresse[];
 
   rentalName: string;
@@ -126,6 +128,7 @@ function OpenRideDialog({
   absences,
   hasAbsenceError,
   knownGuests,
+  hasGuestsError,
   targetAddresses,
   rentalName,
   setRentalName,
@@ -168,6 +171,7 @@ function OpenRideDialog({
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(closeRideDialog, isOpen, {
     closeOnEscape: false,
   });
+  useAnswerInSight(dialogRef);
 
   const isRegularRide = rideType !== "rental";
   const isNewSeries = isRegularRide && rideInEditId === null
@@ -210,15 +214,15 @@ function OpenRideDialog({
         aria-labelledby={headingId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-[0_40px_100px_rgba(15,23,42,0.45)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        className="flex h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-[0_40px_100px_rgba(15,23,42,0.45)] outline-none sm:h-auto sm:max-h-[calc(100dvh-2rem)] low-screen-long:block low-screen-long:overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         {/* On a phone held sideways the header, the form and the footer are lower, so that the buttons and a notice
             about overlaps still fit below the form. */}
         <header className="shrink-0 bg-[#0053a0] px-5 py-4 text-white sm:px-8 sm:py-5 [@media(max-height:480px)]:py-2">
           <div className="flex items-start justify-between gap-4">
-            <div className="[@media(max-height:480px)]:flex [@media(max-height:480px)]:flex-wrap [@media(max-height:480px)]:items-baseline [@media(max-height:480px)]:gap-x-3">
-              <h2 id={headingId} className="text-2xl font-semibold tracking-tight sm:text-4xl [@media(max-height:480px)]:text-2xl">
+            <div className="min-w-0 [@media(max-height:480px)]:flex [@media(max-height:480px)]:flex-wrap [@media(max-height:480px)]:items-baseline [@media(max-height:480px)]:gap-x-3">
+              <h2 id={headingId} className="text-2xl font-semibold tracking-tight narrow:text-xl sm:text-4xl [@media(max-height:480px)]:text-2xl">
                 {rideInEditId !== null
                   ? "Fahrt bearbeiten"
                   : "Neue Fahrt erstellen"}
@@ -240,7 +244,7 @@ function OpenRideDialog({
         </header>
 
         {/* What is typed while the current state is loading would be lost. */}
-        <div inert={isLoadingCurrent} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 [@media(max-height:480px)]:py-2">
+        <div inert={isLoadingCurrent} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 narrow:px-3 [@media(max-height:480px)]:py-2">
           {rideChangeNotice?.kind === "reloaded" ? (
             <RideReloadedNotice notice={rideChangeNotice} isLoading={isLoadingCurrent} followingDates={changesFollowingDates} />
           ) : null}
@@ -309,6 +313,7 @@ function OpenRideDialog({
               absences={absences}
               hasAbsenceError={hasAbsenceError}
               knownGuests={knownGuests}
+              hasGuestsError={hasGuestsError}
               targetAddresses={targetAddresses}
               selectedRideVehicle={selectedRideVehicle}
               defaultRideDurationMinutes={defaultRideDurationMinutes}
@@ -357,7 +362,7 @@ function OpenRideDialog({
 
         {/* Where the footer does not fit below the header, it scrolls itself, so that its last button can still be
             reached. Otherwise the form above it gives way. */}
-        <footer className="min-h-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 sm:max-h-[calc(100dvh-13rem)] sm:shrink-0 [@media(max-height:480px)]:max-h-[calc(100dvh-7rem)] [@media(max-height:480px)]:py-2">
+        <footer className="min-h-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:bg-slate-50 sm:px-8 sm:pb-4 sm:max-h-[calc(100dvh-13rem)] sm:shrink-0 [@media(max-height:480px)]:max-h-[calc(100dvh-7rem)] low-screen-long:max-h-none! [@media(max-height:480px)]:py-2">
           {/* Next to the buttons, where the planner looks after saving. */}
           {rideSaveError ? (
             <div role="alert" className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 [@media(max-height:480px)]:mb-2 [@media(max-height:480px)]:py-2">

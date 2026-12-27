@@ -29,7 +29,7 @@ export function RecipientPicker({ people, chosen, showInitiative, onChange }: Re
       </label>
       <div role="group" aria-label="Personen" className="mt-2 max-h-72 overflow-y-auto rounded-xl border border-slate-200">
         {found.slice(0, SHOWN).map((person) => (
-          <label key={person.id} className="flex min-h-11 items-center gap-3 border-b border-slate-100 px-3 py-2 text-sm text-slate-800 last:border-b-0">
+          <label key={person.id} className="flex min-h-11 items-center gap-3 border-b border-slate-100 px-3 py-2 text-sm text-slate-800 last:border-b-0 narrow:gap-2 narrow:px-2">
             <input type="checkbox" checked={chosen.includes(person.id)} onChange={() => toggle(person.id)} className="h-5 w-5 shrink-0 accent-[#0053a0]" />
             <span className="min-w-0 break-words">
               <span className="block font-medium">{person.name}</span>

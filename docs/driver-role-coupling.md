@@ -25,7 +25,9 @@ Ein Fahrer ist für neue Zuweisungen und normale Listen nur verfügbar, wenn all
 
 ## Serverseitige Absicherung
 
-Neue Fahrerzuweisungen prüfen die Verfügbarkeitsregel und antworten bei nicht mehr verfügbaren Fahrern mit `409 Conflict`. Die Selbstanmeldung prüft dieselbe Regel und antwortet bei fehlender aktiver Fahrerberechtigung mit `403 Forbidden`. Beim Anlegen und Ändern einer Fahrt gilt die Regel ebenso, auch in Entwürfen, hier mit `400 Bad Request`.
+Neue Fahrerzuweisungen prüfen die Verfügbarkeitsregel und antworten bei nicht mehr verfügbaren Fahrern mit `409 Conflict`. Die Selbstanmeldung prüft dieselbe Regel und antwortet bei fehlender aktiver Fahrerberechtigung mit `403 Forbidden`, ebenso wenn die Initiative Fahrten nur von der Disposition einteilen lässt, siehe [Offene Fahrten selbst übernehmen](api-structure.md#offene-fahrten-selbst-übernehmen). Beim Anlegen und Ändern einer Fahrt gilt die Regel ebenso, auch in Entwürfen, hier mit `400 Bad Request`.
+
+Ist der Fahrer in dieser Zeit schon eingeplant oder abwesend, ist das keine Sperre, sondern eine Rückfrage, siehe [Überschneidungen](api-structure.md#serien-und-überschneidungen-f09).
 
 Eine veröffentlichte Fahrt behält beim Speichern ihren Fahrer und ihr Fahrzeug, auch wenn beide inzwischen nicht mehr verfügbar sind. Das gilt nicht, wenn die Fahrt schon vorbei ist und auf einen späteren Zeitpunkt in der Zukunft verschoben wird: Dann werden beide geprüft wie bei einer neuen Fahrt.
 

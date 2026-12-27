@@ -4,14 +4,16 @@ import type { FollowingDayTarget, RentalFormState, RideFormState, RideFormType }
 import { describe, field, isSame, mergeFields, plain, type Both, type Field } from '../../../utils/mergeFields.ts'
 import { splitName } from './rideEditing.ts'
 import {
-  applyThemeDestinationToPassengers,
+  changePassengerAddress,
   chooseFollowingDay,
   createEmptyPassenger,
   getDepartureTime,
   getEarliestPickupTime,
+  hasOwnReturnAddress,
   hasPassengerDraftContent,
   isPassengerTimeOnFollowingDay,
   isRideEndOnFollowingDay,
+  returnAddressOf,
 } from './rideFormUtils.ts'
 import { formatGermanDate } from './rideSeries.ts'
 
@@ -86,7 +88,7 @@ const timeField = (label: string, key: PassengerTimeField): Field<PassengerForm>
   passenger => timeText(passenger[key], passenger.followingDay?.[key]),
 )
 
-// The form has one field for the name, the server first and last name: "Cora" comes back as "Cora Cora".
+// Without the extra spaces that somebody may have typed, as it is saved.
 const fullName = (passenger: PassengerForm) => {
   const { vorname, nachname } = splitName(passenger)
   return `${vorname} ${nachname}`.trim()
@@ -99,7 +101,8 @@ const deletedPassenger = 'Gelöschter Fahrgast'
 function isSomebodyElse(earlier: PassengerForm, now: PassengerForm) {
   const [was, is] = [earlier, now].map(passenger => {
     const { vorname, nachname } = splitName(passenger)
-    return { vorname: vorname.toLowerCase(), nachname: nachname.toLowerCase() }
+    // The only name of somebody in a draft can be either of the two.
+    return { vorname: vorname.toLowerCase(), nachname: (nachname || vorname).toLowerCase() }
   })
   if (earlier.sourceGuestId == null && !was.vorname && !was.nachname) return false
   if (earlier.sourceGuestId != null && now.sourceGuestId != null) return earlier.sourceGuestId !== now.sourceGuestId
@@ -123,9 +126,15 @@ const passengerFields: Field<PassengerForm>[] = [
   field('Begleitperson', ['hatBegleitperson'], undefined, ({ hatBegleitperson }) => hatBegleitperson ? 'ja' : 'nein'),
   field('Hilfsmittel', ['hilfsmittel']),
 ]
+// An address of the way back that goes along with the way there is not changed by a change of that one.
+const returnAddressField = (label: string, wayThere: keyof typeof returnAddressOf) => field<PassengerForm>(
+  label,
+  [returnAddressOf[wayThere]],
+  passenger => !passenger.hasReturnTrip ? '' : hasOwnReturnAddress(passenger, wayThere) ? [plain(passenger[returnAddressOf[wayThere]])] : 'along',
+)
 const returnFields: Field<PassengerForm>[] = [
-  field('Abholort Rückfahrt', ['returnPickupAddress']),
-  field('Ziel Rückfahrt', ['returnDestinationAddress']),
+  returnAddressField('Abholort Rückfahrt', 'destinationAddress'),
+  returnAddressField('Ziel Rückfahrt', 'pickupAddress'),
   timeField('Abholung Rückfahrt', 'returnTime'),
   timeField('Ankunft Rückfahrt', 'returnEndTime'),
 ]
@@ -137,6 +146,15 @@ const isTimeKey = (key: keyof PassengerForm): key is PassengerTimeField => (time
 const withoutUnusedReturnTrip = (passenger: PassengerForm): PassengerForm => passenger.hasReturnTrip
   ? passenger
   : { ...passenger, hasReturnTrip: false, returnPickupAddress: '', returnDestinationAddress: '', returnTime: '', returnEndTime: '' }
+
+// Where the way there leads to the same place by now, the address is still one of its own, see changePassengerAddress.
+const withOwnReturnAddressesOf = (base: PassengerForm | undefined, saved: PassengerForm): PassengerForm => {
+  if (!base?.hasReturnTrip || !saved.hasReturnTrip || isSomebodyElse(base, saved)) return saved
+
+  const isStillOwn = (wayThere: keyof typeof returnAddressOf) => hasOwnReturnAddress(base, wayThere)
+    && plain(base[returnAddressOf[wayThere]]) === plain(saved[returnAddressOf[wayThere]])
+  return { ...saved, ownReturnAddresses: { returnPickupAddress: isStillOwn('destinationAddress'), returnDestinationAddress: isStillOwn('pickupAddress') } }
+}
 
 const hasOtherReturnTrip = (left: PassengerForm, right: PassengerForm) =>
   left.hasReturnTrip !== right.hasReturnTrip || returnFields.some(item => !isSame(item, left, right))
@@ -160,6 +178,8 @@ function mergePassenger(
   fields: Field<PassengerForm>[],
   states: [base: PassengerForm, own: PassengerForm, current: PassengerForm],
   isReplaced: boolean,
+  // Of a theme ride, where it belongs to the ride.
+  themeDestination?: string,
 ) {
   const [base, typed, current] = states.map(withoutUnusedReturnTrip)
   // Saved as a regular passenger meanwhile: the same person must not be saved as another one.
@@ -170,10 +190,26 @@ function mergePassenger(
   // other. The times belong to the ride.
   const isOwn = isReplaced ? (item: Field<PassengerForm>) => !item.keys.some(isTimeKey) : undefined
   const wayThere = mergeFields(fields, base, own, current, isOwn)
-  const wayBack = mergeReturnTrip(base, own, wayThere.form, isOwn)
-  const form = wayBack.form
+  const wayBack = mergeReturnTrip(base, own, current, isOwn)
+  const form = { ...wayThere.form, hasReturnTrip: wayBack.form.hasReturnTrip }
+  for (const key of returnKeys) Object.assign(form, { [key]: wayBack.form[key] })
+  if (themeDestination !== undefined) form.destinationAddress = themeDestination
   if (form.sourceGuestId != null) form.saveAsGuest = false
   const keys = [...wayThere.keys, ...wayBack.keys]
+  // Where the way back went along with the way there, it goes along with the merged one.
+  if (form.hasReturnTrip) {
+    for (const wayThereKey of ['pickupAddress', 'destinationAddress'] as const) {
+      const key = returnAddressOf[wayThereKey]
+      const from = keys.includes(key) ? own : current
+      // Put back to the way there by one person, while another one has moved that: it stays where it was put. The
+      // destination of a theme ride is that of the ride, wherever it goes.
+      const isPutBack = base.hasReturnTrip && hasOwnReturnAddress(base, wayThereKey) && plain(from[wayThereKey]) !== plain(form[wayThereKey])
+        && !(themeDestination !== undefined && wayThereKey === 'destinationAddress')
+      const isOwnAddress = hasOwnReturnAddress(from, wayThereKey) || isPutBack
+      if (!isOwnAddress) form[key] = form[wayThereKey]
+      form.ownReturnAddresses = { ...form.ownReturnAddresses, [key]: isOwnAddress }
+    }
+  }
 
   return {
     form,
@@ -187,15 +223,26 @@ function mergePassenger(
 
 const nameOf = (passenger: PassengerForm) => passenger.name.trim() || 'Fahrgast ohne Namen'
 
-/** Applies the own changes in the form of a standard or theme ride to the current state of the ride. */
+/**
+ * Applies the own changes in the form of a standard or theme ride to the current state of the ride. That state is the
+ * base for the next time, if somebody else saves the ride once more.
+ */
 export function mergeRideForms(
   base: RideFormState,
   own: RideFormState,
-  current: RideFormState,
+  saved: RideFormState,
   type: RideFormType,
   vehicles: NamedVehicle[] = [],
-): RideMerge<RideFormState> {
+): RideMerge<RideFormState> & { base: RideFormState } {
+  const current: RideFormState = {
+    ...saved,
+    passengers: saved.passengers.map(row =>
+      withOwnReturnAddressesOf(base.passengers.find(({ stored }) => stored && stored.id === row.stored?.id), row)),
+  }
   const ride = mergeFields(rideFields(base, vehicles), base, own, current)
+  const themeDestination = type === 'theme' ? ride.form.themeDestination : undefined
+  const toDestination = (passenger: PassengerForm) =>
+    themeDestination === undefined ? passenger : changePassengerAddress(passenger, 'destinationAddress', themeDestination)
   // In a theme ride the destination belongs to the ride and is in every row.
   const fields = type === 'theme' ? passengerFields.filter(item => item !== destinationField) : passengerFields
   const isChanged = (left: PassengerForm, right: PassengerForm, compared = fields) =>
@@ -262,7 +309,7 @@ export function mergeRideForms(
     const before = withId(base, row.stored.id)
     const mine = before ? keptRow(row.stored.id) : newRows.find(passenger => isSamePerson(passenger, row))
     if (before && isGone(before, row, mine)) {
-      passengers.push(row)
+      passengers.push(toDestination(row))
       // Another person has that place now, it has not become a new one.
       if (mine) ownIndex.set(row.id, own.passengers.indexOf(mine))
       continue
@@ -277,12 +324,12 @@ export function mergeRideForms(
       if (isChecked || isOther) changedByBoth.push([`Fahrgast ${nameOf(before)}`, isChecked ? 'inzwischen abgehakt' : 'inzwischen geändert'])
     }
     if (!mine) {
-      if (!before) passengers.push(row)
+      if (!before) passengers.push(toDestination(row))
       continue
     }
 
     newRows = newRows.filter(passenger => passenger !== mine)
-    const merged = mergePassenger(fields, [before ?? createEmptyPassenger(mine.id), mine, row], isReplaced)
+    const merged = mergePassenger(fields, [before ?? createEmptyPassenger(mine.id), mine, row], isReplaced, themeDestination)
     const labelled = (label: string) => `${label} (${nameOf(merged.form)})`
     passengers.push(merged.form)
     ownIndex.set(merged.form.id, own.passengers.indexOf(mine))
@@ -310,12 +357,11 @@ export function mergeRideForms(
     lastId += 1
     ownIndex.set(lastId, own.passengers.indexOf(passenger))
     passengers.push({
-      ...passenger,
+      ...toDestination(passenger),
       id: lastId,
       stored: undefined,
       istAbgehakt: false,
       abgehaktAm: null,
-      ...(type === 'theme' ? { destinationAddress: current.themeDestination } : {}),
     })
     keepDays(lastId, passenger, timeKeys)
   }
@@ -350,15 +396,14 @@ export function mergeRideForms(
       onFollowingDay && (isChosen || time < getDepartureTime(form)),
     ), {
       ...ride.form,
-      passengers: ride.keys.includes('themeDestination')
-        ? applyThemeDestinationToPassengers(inOwnOrder, own.themeDestination)
-        : inOwnOrder,
+      passengers: inOwnOrder,
       passengerOrder: isOwnOrder ? 'changed' : current.passengerOrder,
       // What a change of a series covers is a choice of the planner, not a part of the ride.
       series: own.series,
       seriesScope: own.seriesScope,
       includeChangedDates: own.includeChangedDates,
     }),
+    base: current,
     hasOwnChanges,
     changedByBoth: changedByBoth.map(describe),
     removedPassengers,

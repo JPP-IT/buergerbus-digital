@@ -4,7 +4,7 @@ Der Server prüft die Rechte bei jedem Aufruf. Die Oberfläche blendet nur aus, 
 
 ## Zwei Rollen je Konto
 
-Ein Konto kann zwei Rollen haben. Es zählt immer die höhere: Admin, Disponent, Fahrer, Gast. Die zweite Rolle fügt Rechte hinzu und nimmt keine weg. Ein Disponent mit der Rolle Fahrer plant also weiter alle Fahrten und kann zusätzlich selbst Fahrten übernehmen.
+Ein Konto kann zwei Rollen haben. Es zählt immer die höhere: Admin, Disponent, Fahrer, Gast. Die zweite Rolle fügt Rechte hinzu und nimmt keine weg. Ein Disponent mit der Rolle Fahrer plant also weiter alle Fahrten und kann zusätzlich selbst Fahrten übernehmen. Mitteilungen und Rundmails bekommt er für beide Rollen.
 
 Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRides` usw.), dann `AuthUtils.IsFahrer`. Alle übrigen Konten bekommen nur, was ein Gast sehen darf. Eine Prüfung auf „ist Gast“ gibt es bewusst nicht.
 
@@ -18,7 +18,8 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Kalenderdatei einer Fahrt (F11), `GET /api/v1/rides/{id}/calendar` | ja, keine Entwürfe | nur eigene, keine Entwürfe | nein (403) |
 | Kalenderdatei der eigenen Fahrten (F11), `GET /api/v1/rides/mine/calendar` | nur mit der Rolle Fahrer | ja | nein (403) |
 | Fahrgast abhaken | alle Fahrten, keine Entwürfe | eigene Fahrten, keine Entwürfe | nein (403) |
-| Fahrt selbst übernehmen oder abgeben | nur mit der Rolle Fahrer | Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
+| Fahrt selbst übernehmen oder abgeben (F18) | nur mit der Rolle Fahrer | wenn die Initiative es erlaubt: Standard- und Themenfahrten, keine Entwürfe, nicht nach Abschluss | nein (403) |
+| Festlegen, ob Fahrer Fahrten selbst übernehmen (F18), `/api/v1/initiatives/{id}/settings` | ja, die Disposition für die eigene Initiative | nur lesen | nein (403) |
 | `GET /api/v1/drivers` | alle Fahrer der Initiative, mit `?includeInactive=true` auch inaktive | nur der eigene Eintrag | nein (403) |
 | Abwesenheiten der Fahrer mit der Art (F04) | alle der Initiative, eintragen, ändern und löschen | nur die eigenen, eintragen, ändern und löschen | nein (403) |
 | Dienstzeiten der Fahrer (F04) | alle der Initiative, eintragen und löschen | nur die eigenen, eintragen und löschen | nein (403) |

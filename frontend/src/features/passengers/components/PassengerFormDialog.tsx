@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import type { FahrgastFormData } from '../../../types/Fahrgast'
 import type { Initiative } from '../../../types/Initiative'
 import { ChangedMeanwhileNotice } from '../../../components/dialogs/ChangedMeanwhileNotice'
+import { useAnswerInSight } from '../../../components/dialogs/useAnswerInSight'
 import { useDialogAccessibility } from '../../../components/dialogs/useDialogAccessibility'
 import type { EntryChange } from '../../../components/dialogs/useOpenedEntry'
 import { ui } from '../../../design/ui'
@@ -44,6 +45,7 @@ export function PassengerFormDialog({
   onSubmit,
 }: PassengerFormDialogProps) {
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, true, { closeOnEscape: false })
+  useAnswerInSight(dialogRef)
   const submitRef = useRef<HTMLButtonElement>(null)
 
   // Sent with Enter from a field, which is locked now and would lose the focus.
@@ -67,11 +69,11 @@ export function PassengerFormDialog({
         aria-labelledby="passenger-dialog-title"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="flex h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:h-auto sm:max-h-[calc(100dvh-2rem)]"
+        className="flex h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:h-auto sm:max-h-[calc(100dvh-2rem)] low-screen-long:block low-screen-long:overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-6">
-          <h2 id="passenger-dialog-title" className="text-xl font-bold text-slate-800">{title}</h2>
+          <h2 id="passenger-dialog-title" className="min-w-0 text-xl font-bold text-slate-800">{title}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -217,7 +219,7 @@ export function PassengerFormDialog({
 
               <div>
                 <label className="block">
-                  <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Initiative</span>
+                  <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Initiative{isAdmin ? <span className="text-rose-700" aria-hidden="true"> *</span> : null}</span>
                   {isAdmin ? (
                     <select
                       value={form.initiativeId ?? ''}
@@ -275,7 +277,7 @@ export function PassengerFormDialog({
           </div>
 
           {/* The message is next to the button, because the fields are scrolled. */}
-          <div className="max-h-[60dvh] shrink-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6 sm:pb-4">
+          <div className="max-h-[60dvh] low-screen-long:max-h-none shrink-0 overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6 sm:pb-4">
             {error ? (
               <p role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 {error}

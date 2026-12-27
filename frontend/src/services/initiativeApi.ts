@@ -5,6 +5,7 @@ import type {
   CreateInitiativeRequest,
   Initiative,
   InitiativeDeletePreview,
+  InitiativeSettings,
   UpdateInitiativeRequest,
 } from '../types/Initiative'
 
@@ -89,6 +90,30 @@ export async function getInitiativeDeletePreview(id: number): Promise<Initiative
       throw new Error('Keine Berechtigung.')
     }
     throw new Error(await readErrorMessage(response, 'Vorschau zum Löschen konnte nicht geladen werden.'))
+  }
+
+  return response.json()
+}
+
+export async function getInitiativeSettings(id: number): Promise<InitiativeSettings> {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/initiatives/${id}/settings`)
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, 'Die Einstellung konnte nicht geladen werden.'))
+  }
+
+  return response.json()
+}
+
+export async function saveInitiativeSettings(id: number, settings: InitiativeSettings): Promise<InitiativeSettings> {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/initiatives/${id}/settings`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(settings),
+  })
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, 'Die Einstellung konnte nicht gespeichert werden.'))
   }
 
   return response.json()

@@ -25,10 +25,10 @@ public sealed class MailSelectionTests
 
     [Theory]
     [InlineData(AuthUtils.FahrerRole, "NeueFahrten EigeneAnmeldungen Aenderungen KurzfristigeAenderungen Absagen")]
-    [InlineData(AuthUtils.DisponentRole, "FahrerGesucht Mietanfragen")]
-    [InlineData(AuthUtils.AdminRole, "FahrerGesucht Mietanfragen")]
+    [InlineData(AuthUtils.DisponentRole, "FahrerGesucht UebernommeneFahrten Mietanfragen")]
+    [InlineData(AuthUtils.AdminRole, "FahrerGesucht UebernommeneFahrten Mietanfragen")]
     [InlineData(AuthUtils.GastRole, "")]
-    [InlineData("Disponent,Fahrer", "NeueFahrten EigeneAnmeldungen Aenderungen KurzfristigeAenderungen Absagen FahrerGesucht Mietanfragen")]
+    [InlineData("Disponent,Fahrer", "NeueFahrten EigeneAnmeldungen Aenderungen KurzfristigeAenderungen Absagen FahrerGesucht UebernommeneFahrten Mietanfragen")]
     public void EverybodyIsOnlyAskedAboutTheirOwnMails(string roles, string expected)
         => Assert.Equal(expected, Offered(roles, Settings));
 
@@ -67,7 +67,7 @@ public sealed class MailSelectionTests
         Assert.All(MailSelection.Kinds, kind => Assert.Equal(kind.MailTypes.Order(StringComparer.Ordinal),
             EmailTemplateService.Types.Where(type => !MailSelection.IsWanted(kind.Art, type)).Order(StringComparer.Ordinal)));
         Assert.Equal([EmailTemplateService.DailyOverview, EmailTemplateService.NewsBundle, "PasswordReset", "RentalRequestAccepted", "RentalRequestCancelled", "RentalRequestRejected", "UserCreated"],
-            EmailTemplateService.Types.Where(type => MailSelection.IsWanted((Mailarten)127, type)).Order(StringComparer.Ordinal));
+            EmailTemplateService.Types.Where(type => MailSelection.IsWanted((Mailarten)255, type)).Order(StringComparer.Ordinal));
     }
 
     private static string Offered(string roles, SystemSettings settings)

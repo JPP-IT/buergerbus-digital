@@ -10,6 +10,7 @@ import { AbsenceSection } from '../features/absences/components/AbsenceSection'
 import { AbsenceSummary } from '../features/absences/components/AbsenceSummary'
 import { DriverEditDialog } from '../features/drivers/components/DriverEditDialog'
 import { DriverFilters } from '../features/drivers/components/DriverFilters'
+import { SelfRegistrationSetting } from '../features/drivers/components/SelfRegistrationSetting'
 import { DutyTimeSection } from '../features/dutyTimes/components/DutyTimeSection'
 import { summarizeDutyTimes } from '../features/dutyTimes/utils'
 import {
@@ -214,7 +215,7 @@ function FahrerinfosPage() {
             <button
               type="button"
               onClick={() => setIsSideMenuOpen(true)}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0053a0]/40"
               aria-label="Navigation öffnen"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
@@ -253,6 +254,7 @@ function FahrerinfosPage() {
                 onFilterChange={(changes) => setChosenFilter({ ...chosenFilter, ...changes })}
                 onOrderChange={setOrder}
               />
+              {activeInitiativeId == null ? null : <SelfRegistrationSetting key={activeInitiativeId} initiativeId={activeInitiativeId} />}
             </div>
           </div>
 
