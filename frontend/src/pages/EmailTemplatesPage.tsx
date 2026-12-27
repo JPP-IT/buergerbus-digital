@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Eye, Menu, Pencil, RotateCcw, Save, Send } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { AnswerInSight } from '../components/AnswerInSight'
 import { DialogFrame } from '../components/dialogs/DialogFrame'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { INPUT_LIMITS } from '../config/inputLimits'
@@ -143,8 +144,8 @@ export default function EmailTemplatesPage() {
         <p className="mt-2 text-sm text-slate-600">Automatische E-Mails bearbeiten, prüfen und als Test versenden.</p>
       </header>
 
-      {error && !edit ? <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => { setError(''); void load() }} className="min-h-11 rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold">Erneut laden</button></div> : null}
-      {notice && !edit ? <p className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
+      {error && !edit ? <AnswerInSight role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => { setError(''); void load() }} className="min-h-11 rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold">Erneut laden</button></AnswerInSight> : null}
+      <div role="status">{notice && !edit ? <AnswerInSight className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</AnswerInSight> : null}</div>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:rounded-3xl">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-6">

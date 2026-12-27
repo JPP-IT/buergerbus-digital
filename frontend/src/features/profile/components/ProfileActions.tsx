@@ -1,3 +1,5 @@
+import { AnswerInSight } from '../../../components/AnswerInSight'
+
 type ProfileActionsProps = {
   isSaving: boolean
   saveSuccess: string | null
@@ -15,16 +17,18 @@ export function ProfileActions({
   return (
     <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4">
       {saveError ? (
-        <p role="alert" className="min-w-0 flex-[1_1_15rem] rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
+        <AnswerInSight role="alert" className="min-w-0 flex-[1_1_15rem] rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
           {saveError}
-        </p>
+        </AnswerInSight>
       ) : null}
 
-      {saveSuccess ? (
-        <p role="status" className="min-w-0 flex-[1_1_15rem] rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700">
-          {saveSuccess}
-        </p>
-      ) : null}
+      <div role="status" className={saveSuccess ? 'min-w-0 flex-[1_1_15rem]' : 'sr-only'}>
+        {saveSuccess ? (
+          <AnswerInSight className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700">
+            {saveSuccess}
+          </AnswerInSight>
+        ) : null}
+      </div>
 
       <button
         type="button"

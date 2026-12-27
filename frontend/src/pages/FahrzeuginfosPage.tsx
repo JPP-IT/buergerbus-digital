@@ -697,11 +697,14 @@ function FahrzeuginfosPage() {
             </div>
           ) : null}
 
-          {successMessage ? (
-            <AnswerInSight role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-              {successMessage}
-            </AnswerInSight>
-          ) : null}
+          {/* A dialog that stays open says itself that the vehicle is saved. */}
+          <div role="status">
+            {successMessage && !isModalOpen ? (
+              <AnswerInSight className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                {successMessage}
+              </AnswerInSight>
+            ) : null}
+          </div>
 
           <div className="md:overflow-x-auto">
             <VehicleTable
@@ -714,9 +717,9 @@ function FahrzeuginfosPage() {
           </div>
           {/* Next to the buttons, so that it is in sight when one of them was just pressed. */}
           {deleteError ? (
-            <div role="alert" className={`mt-4 rounded-lg border px-4 py-3 text-sm ${ui.danger}`}>
+            <AnswerInSight role="alert" className={`mt-4 rounded-lg border px-4 py-3 text-sm ${ui.danger}`}>
               {deleteError}
-            </div>
+            </AnswerInSight>
           ) : null}
           {!isCrudRestricted ? (
             <div className="mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3 md:flex md:justify-end">

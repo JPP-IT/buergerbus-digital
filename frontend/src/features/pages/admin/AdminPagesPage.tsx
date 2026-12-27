@@ -194,7 +194,7 @@ function AdminPagesPage() {
 
               {isLoading ? <p className="mt-6 text-sm text-slate-500">Lade Seiten...</p> : null}
               {loadError ? <p className="mt-6 text-sm text-rose-600">{loadError}</p> : null}
-              {message ? <AnswerInSight role="status" className="mt-6 text-sm text-emerald-700">{message}</AnswerInSight> : null}
+              <div role="status">{message ? <AnswerInSight className="mt-6 text-sm text-emerald-700">{message}</AnswerInSight> : null}</div>
               {error ? <AnswerInSight role="alert" className="mt-6 text-sm text-rose-600">{error}</AnswerInSight> : null}
 
               <div className="mt-6 space-y-3">

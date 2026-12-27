@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { ui } from '../../../design/ui'
 import { getInitiativeSettings, saveInitiativeSettings } from '../../../services/initiativeApi'
 
@@ -8,12 +9,6 @@ export function SelfRegistrationSetting({ initiativeId }: { initiativeId: number
   const hintId = useId()
   const [isAllowed, setIsAllowed] = useState<boolean | null>(null)
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
-  // With large letters the answer to the click is below the screen. A message from opening the page moves nothing.
-  const messageRef = useRef<HTMLParagraphElement>(null)
-  const isAnswer = useRef(false)
-  useEffect(() => {
-    if (message && isAnswer.current) messageRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [message])
   // The box stays usable while it is being saved, so that it keeps the focus. The ref ignores a second click meanwhile.
   const saves = useRef(false)
 
@@ -32,7 +27,6 @@ export function SelfRegistrationSetting({ initiativeId }: { initiativeId: number
   async function save(next: boolean) {
     if (saves.current) return
     saves.current = true
-    isAnswer.current = true
     setIsAllowed(next)
     setMessage(null)
     try {
@@ -68,13 +62,10 @@ export function SelfRegistrationSetting({ initiativeId }: { initiativeId: number
       <p id={hintId} className="text-sm text-slate-600">
         Gilt für alle Fahrer dieser Initiative. Die Disposition erfährt es per E-Mail. Das lässt sich im Profil abwählen.
       </p>
-      <p
-        ref={messageRef}
-        role={message?.isError ? 'alert' : 'status'}
-        className={message ? `mt-2 rounded-xl border px-4 py-3 text-sm ${message.isError ? ui.danger : ui.success}` : 'sr-only'}
-      >
-        {message?.text}
-      </p>
+      <div role="status">
+        {message && !message.isError ? <AnswerInSight className={`mt-2 rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{message.text}</AnswerInSight> : null}
+      </div>
+      {message?.isError ? <AnswerInSight role="alert" className={`mt-2 rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{message.text}</AnswerInSight> : null}
     </div>
   )
 }

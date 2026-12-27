@@ -1,5 +1,6 @@
 import { useRef, type FormEvent, type MouseEvent } from 'react'
 import { Pencil } from 'lucide-react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { scrollsAsWhole } from '../../../components/dialogs/useAnswerInSight'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import { NO_AUTOFILL } from '../../../utils/autofill'
@@ -62,11 +63,13 @@ function MaintenanceSection({
         </div>
       ) : null}
 
-      {successMessage ? (
-        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {successMessage}
-        </div>
-      ) : null}
+      <div role="status" className={successMessage ? undefined : 'sr-only'}>
+        {successMessage ? (
+          <AnswerInSight className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+            {successMessage}
+          </AnswerInSight>
+        ) : null}
+      </div>
 
       <div className="rounded-lg border border-slate-200">
         {detailsLoading ? (

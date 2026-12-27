@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
 import { ui } from '../../../design/ui'
 import { createDutyTimes, deleteDutyTime, getDutyTimes } from '../../../services/dutyTimeApi'
@@ -92,7 +93,7 @@ export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionPr
     setToDelete(null)
   }
 
-  const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</p> : null
+  const errorMessage = error ? <AnswerInSight role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</AnswerInSight> : null
 
   return (
     <div className="space-y-4">
@@ -127,7 +128,9 @@ export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionPr
         </>
       )}
 
-      <p role="status" className={success ? `rounded-xl border px-4 py-3 text-sm ${ui.success}` : 'sr-only'}>{success}</p>
+      <div role="status" className={success ? undefined : 'sr-only'}>
+        {success ? <AnswerInSight className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{success}</AnswerInSight> : null}
+      </div>
 
       {loadError && !error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{loadError}</p> : null}
       {!times && !loadError ? <p className="text-sm text-slate-600">Dienstzeiten werden geladen …</p> : null}

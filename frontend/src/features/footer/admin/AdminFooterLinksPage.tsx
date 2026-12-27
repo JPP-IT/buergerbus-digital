@@ -217,7 +217,7 @@ function AdminFooterLinksPage() {
 
               {isLoading ? <p className="mt-6 text-sm text-slate-500">Lade Footer-Links...</p> : null}
               {error ? <AnswerInSight role="alert" className="mt-6 text-sm text-rose-600">{error}</AnswerInSight> : null}
-              {message ? <AnswerInSight role="status" className="mt-6 text-sm text-emerald-700">{message}</AnswerInSight> : null}
+              <div role="status">{message ? <AnswerInSight className="mt-6 text-sm text-emerald-700">{message}</AnswerInSight> : null}</div>
 
               <div className="mt-6 space-y-3">
                 {links.map((link) => (

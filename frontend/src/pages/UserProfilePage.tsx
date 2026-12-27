@@ -285,11 +285,13 @@ function UserProfilePage() {
 
       <div className="p-2 sm:p-3 lg:p-4">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          {actionSuccess ? (
-            <AnswerInSight role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-              {actionSuccess}
-            </AnswerInSight>
-          ) : null}
+          <div role="status">
+            {actionSuccess ? (
+              <AnswerInSight className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                {actionSuccess}
+              </AnswerInSight>
+            ) : null}
+          </div>
 
           {actionError ? (
             <AnswerInSight role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

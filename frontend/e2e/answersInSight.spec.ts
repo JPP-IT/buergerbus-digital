@@ -1,11 +1,11 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
-import { footerLink, inList, invited, mail, notification, openAsAdmin, settings, sitePage } from './adminPages'
+import { footerLink, inList, invited, mail, notification, openAsAdmin, passenger, settings, sitePage, template } from './adminPages'
 import { setBrowserFontSize, widenLetters } from './layout'
-import { initiatives, mockApi } from './mockApi'
+import { dayFromToday, driver, initiatives, mockApi, targetAddress } from './mockApi'
 
 // F20: the button may be far down the page, and its answer stands further up or below the screen. Whoever pressed it
-// sees the answer without searching for it, also when the same answer comes once more.
+// sees the answer without searching for it, also when the same answer comes once more. Nothing else moves the page.
 
 const sizes = [
   { percent: 100, width: 360, height: 740 },
@@ -15,11 +15,79 @@ const sizes = [
 
 type Answer = { title: string; open: (page: Page) => Promise<unknown>; press: (page: Page) => Promise<void>; answer: (page: Page) => Locator; once?: boolean }
 
-const click = (name: string) => (page: Page) => page.getByRole('button', { name, exact: true }).click()
+// At the upper edge of the screen, so that a message above the button is out of sight before.
+async function press(button: Locator) {
+  await button.evaluate(element => element.scrollIntoView({ block: 'start' }))
+  await button.click()
+}
+const click = (name: string) => (page: Page) => press(page.getByRole('button', { name, exact: true }))
+const clickLast = (name: string | RegExp) => (page: Page) => press(page.getByRole('button', { name }).filter({ visible: true }).last())
 const text = (words: string) => (page: Page) => page.getByText(words, { exact: true })
-const many = <T extends object>(entry: T, change: (index: number) => Partial<T>) => Array.from({ length: 8 }, (_, index) => ({ ...entry, ...change(index + 1) }))
+const many = <T extends object>(entry: T, change: (index: number) => object) => Array.from({ length: 8 }, (_, index) => ({ ...entry, ...change(index + 1) }))
 const refuse = (page: Page, method: string, path: string) =>
   page.route(url => url.pathname === path, route => route.request().method() === method ? route.fulfill({ status: 500 }) : route.fallback())
+const opened = (open: (page: Page) => Promise<unknown>, ...refused: [method: string, path: string]) => async (page: Page) => {
+  await open(page)
+  await refuse(page, ...refused)
+}
+
+const openSettings = (page: Page) => openAsAdmin(page, '/admin/einstellungen', { '/api/v1/admin/settings': settings })
+const openNotices = (page: Page) => openAsAdmin(page, '/admin/benachrichtigungen', {
+  '/api/v1/admin/notifications': many(notification, index => ({ id: `n${index}` })), '/api/v1/admin/notifications/n8': { ...notification, id: 'n8' },
+  '/api/v1/admin/notifications/n8/deactivate': { ...notification, id: 'n8', isActive: false },
+})
+const openPages = (page: Page) => openAsAdmin(page, '/admin/seiten', {
+  '/api/v1/admin/pages': { pages: many(sitePage, index => ({ id: `p${index}` })) }, '/api/v1/admin/pages/p8': { ...sitePage, id: 'p8' }, '/api/v1/admin/pages/p7': {},
+})
+const openLinks = (page: Page) => openAsAdmin(page, '/admin/footer-links', {
+  '/api/v1/admin/pages': { pages: [sitePage] }, '/api/v1/admin/footer-links': { links: many(footerLink, index => ({ id: `f${index}` })) },
+  '/api/v1/admin/footer-links/f8': { ...footerLink, id: 'f8' }, '/api/v1/admin/footer-links/f7': {},
+})
+const openTemplates = async (page: Page) => {
+  page.on('dialog', question => void question.accept())
+  await openAsAdmin(page, '/admin/email/templates', {
+    '/api/v1/admin/email/templates': many(template, index => ({ id: index, templateType: `T${index}` })), '/api/v1/admin/email/templates/T8': {}, '/api/v1/admin/email/templates/T8/reset': {},
+  })
+}
+const openUser = (page: Page) => openAsAdmin(page, `/users/${invited.id}/profile`, { [`/api/v1/users/${invited.id}`]: invited })
+const openDrivers = async (page: Page) => {
+  await mockApi(page, { signedIn: true, role: 'disponent' })
+  await page.goto('/fahrerinfos')
+}
+const openProfile = async (page: Page) => {
+  await mockApi(page, { signedIn: true })
+  await page.goto('/profil')
+}
+const mails = (page: Page) => page.getByRole('region', { name: 'E-Mails' })
+// First the last one, then the one above.
+const oneAfterTheOther = (name: string) => {
+  const pressed = new WeakMap<Page, number>()
+  return async (page: Page) => {
+    const count = pressed.get(page) ?? 0
+    pressed.set(page, count + 1)
+    const buttons = page.getByRole('button', { name })
+    await press(buttons.nth(await buttons.count() - 1 - count))
+  }
+}
+const editLast = (save: string | RegExp) => async (page: Page) => {
+  await clickLast('Bearbeiten')(page)
+  await clickLast(save)(page)
+}
+const deleteLast = async (page: Page) => {
+  await clickLast('Löschen')(page)
+  await page.getByRole('dialog').getByRole('button', { name: /löschen$/ }).click()
+}
+const openVehicle = async (page: Page, tab: string) => {
+  const api = await openAsAdmin(page, '/fahrzeuginfos', {
+    '/api/v1/initiatives/options': initiatives,
+    '/api/v1/vehicles/1/maintenance': many({ fahrzeugId: 1, initiativeId: 1, letzterTermin: `${dayFromToday(-30)}T00:00:00`, naechsterTermin: null, grund: 'Inspektion', ort: 'Werkstatt Nord', kosten: 120 }, index => ({ id: index })),
+    '/api/v1/vehicles/1/damages': many({ fahrzeugId: 1, initiativeId: 1, beschreibung: 'Kratzer an der Tür', entstandenAm: `${dayFromToday(-30)}T00:00:00`, behobenAm: null, status: 'Offen' }, index => ({ id: index })),
+  })
+  api.blockedPeriods.push(...Array.from({ length: 9 }, (_, index) => ({ id: 800 + index, fahrzeugId: 1, von: `${dayFromToday(20 + 2 * index)}T00:00:00`, bis: `${dayFromToday(21 + 2 * index)}T00:00:00`, grund: 'Werkstatt' })))
+  await inList(page.getByRole('checkbox')).check()
+  await page.getByRole('button', { name: 'Daten bearbeiten' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: tab, exact: true }).click()
+}
 
 const openMails = (page: Page) => openAsAdmin(page, '/admin/email', {
   '/api/v1/admin/settings': settings,
@@ -31,18 +99,10 @@ const openMails = (page: Page) => openAsAdmin(page, '/admin/email', {
 })
 
 const answers: Answer[] = [
-  {
-    title: 'settings that are saved',
-    open: page => openAsAdmin(page, '/admin/einstellungen', { '/api/v1/admin/settings': settings }),
-    press: click('Speichern'), answer: text('Einstellungen gespeichert.'),
-  },
+  { title: 'settings that are saved', open: openSettings, press: click('Speichern'), answer: text('Einstellungen gespeichert.') },
   {
     title: 'settings that are refused',
-    open: async page => {
-      await openAsAdmin(page, '/admin/einstellungen', { '/api/v1/admin/settings': settings })
-      await refuse(page, 'PUT', '/api/v1/admin/settings')
-    },
-    press: click('Speichern'), answer: text('Einstellungen konnten nicht gespeichert werden.'),
+    open: opened(openSettings, 'PUT', '/api/v1/admin/settings'), press: click('Speichern'), answer: text('Einstellungen konnten nicht gespeichert werden.'),
   },
   {
     title: 'a mail to everybody without a subject',
@@ -59,47 +119,35 @@ const answers: Answer[] = [
     },
     answer: text('Rundmail an 3 Empfänger zur Zustellung eingereiht.'),
   },
+  { title: 'a mail that is sent again', open: openMails, press: clickLast('Erneut senden'), answer: text('E-Mail erneut in die Warteschlange eingereiht.') },
   {
-    title: 'a mail that is sent again',
-    open: openMails, press: page => page.getByRole('button', { name: 'Erneut senden' }).last().click(), answer: text('E-Mail erneut in die Warteschlange eingereiht.'),
+    title: 'two mails that cannot be sent again',
+    open: opened(opened(openMails, 'POST', '/api/v1/admin/email/outbox/m8/retry'), 'POST', '/api/v1/admin/email/outbox/m7/retry'), press: oneAfterTheOther('Erneut senden'), answer: page => page.getByRole('alert'),
   },
+  { title: 'mails that cannot be loaded again', open: opened(openMails, 'GET', '/api/v1/admin/email/outbox'), press: click('Aktualisieren'), answer: text('E-Mail-Daten konnten nicht geladen werden.') },
+  { title: 'a mail template that is saved', open: openTemplates, press: editLast('Speichern'), answer: text('Vorlage gespeichert.') },
+  { title: 'a mail template that is reset', open: openTemplates, press: editLast(/Standard/), answer: text('Standardvorlage aktiviert.') },
+  { title: 'a notice that is switched off', open: openNotices, press: clickLast('Deaktivieren'), answer: text('Mitteilung deaktiviert.'), once: true },
   {
-    title: 'a notice that is switched off',
-    open: page => openAsAdmin(page, '/admin/benachrichtigungen', {
-      '/api/v1/admin/notifications': many(notification, index => ({ id: `n${index}` })), '/api/v1/admin/notifications/n8/deactivate': { ...notification, id: 'n8', isActive: false },
-    }),
-    press: page => page.getByRole('button', { name: 'Deaktivieren' }).last().click(), answer: text('Mitteilung deaktiviert.'), once: true,
+    title: 'a notice that cannot be switched off',
+    open: opened(openNotices, 'PATCH', '/api/v1/admin/notifications/n8/deactivate'), press: clickLast('Deaktivieren'), answer: page => page.getByRole('alert'),
   },
+  { title: 'a notice that is saved', open: openNotices, press: editLast('Änderungen speichern'), answer: text('Mitteilung gespeichert.') },
+  { title: 'a page of the footer', open: openPages, press: editLast(/speichern/i), answer: text('Seite wurde aktualisiert.') },
+  { title: 'a page of the footer that is refused', open: opened(openPages, 'PUT', '/api/v1/admin/pages/p8'), press: editLast(/speichern/i), answer: page => page.getByRole('alert') },
+  { title: 'two pages of the footer that are deleted', open: openPages, press: deleteLast, answer: text('Seite wurde gelöscht.') },
+  { title: 'a link of the footer', open: openLinks, press: editLast(/speichern/i), answer: text('Footer-Link wurde aktualisiert.') },
+  { title: 'a link of the footer that is refused', open: opened(openLinks, 'PUT', '/api/v1/admin/footer-links/f8'), press: editLast(/speichern/i), answer: page => page.getByRole('alert') },
+  { title: 'two links of the footer that are deleted', open: openLinks, press: deleteLast, answer: text('Footer-Link wurde gelöscht.') },
   {
-    title: 'a notice that is saved',
-    open: page => openAsAdmin(page, '/admin/benachrichtigungen', {
-      '/api/v1/admin/notifications': many(notification, index => ({ id: `n${index}` })), '/api/v1/admin/notifications/n8': { ...notification, id: 'n8' },
-    }),
-    press: async page => {
-      await page.getByRole('button', { name: 'Bearbeiten' }).last().click()
-      await click('Änderungen speichern')(page)
-    },
-    answer: text('Mitteilung gespeichert.'),
-  },
-  {
-    title: 'a page of the footer',
-    open: page => openAsAdmin(page, '/admin/seiten', { '/api/v1/admin/pages': { pages: many(sitePage, index => ({ id: `p${index}` })) }, '/api/v1/admin/pages/p8': { ...sitePage, id: 'p8' } }),
-    press: async page => {
-      await page.getByRole('button', { name: 'Bearbeiten' }).last().click()
-      await page.getByRole('button', { name: /speichern/i }).click()
-    },
-    answer: text('Seite wurde aktualisiert.'),
-  },
-  {
-    title: 'a link of the footer',
-    open: page => openAsAdmin(page, '/admin/footer-links', {
-      '/api/v1/admin/pages': { pages: [sitePage] }, '/api/v1/admin/footer-links': { links: many(footerLink, index => ({ id: `f${index}` })) }, '/api/v1/admin/footer-links/f8': { ...footerLink, id: 'f8' },
-    }),
-    press: async page => {
-      await page.getByRole('button', { name: 'Bearbeiten' }).last().click()
-      await page.getByRole('button', { name: /speichern/i }).click()
-    },
-    answer: text('Footer-Link wurde aktualisiert.'),
+    title: 'details of two changes that are refused',
+    open: opened(opened(page => openAsAdmin(page, '/admin/audit-logs', {
+      '/api/v1/admin/audit-logs': {
+        items: many({ timestampUtc: '2026-12-01T10:00:00Z', action: 'EMAIL_TEMPLATE_UPDATED', entityType: 'EmailTemplate', entityId: '3', initiativeName: 'Testinitiative', result: 'Success' }, index => ({ id: index })),
+        page: 1, pageSize: 25, totalCount: 8,
+      },
+    }), 'GET', '/api/v1/admin/audit-logs/8'), 'GET', '/api/v1/admin/audit-logs/7'),
+    press: oneAfterTheOther('Details öffnen'), answer: page => page.getByRole('alert'),
   },
   {
     title: 'a vehicle that is deleted',
@@ -115,17 +163,49 @@ const answers: Answer[] = [
     answer: text('Fahrzeug wurde gelöscht.'), once: true,
   },
   {
+    title: 'a vehicle that cannot be deleted',
+    open: opened(page => openAsAdmin(page, '/fahrzeuginfos', { '/api/v1/initiatives/options': initiatives }), 'DELETE', '/api/v1/vehicles/1'),
+    press: async page => {
+      await inList(page.getByRole('checkbox')).check()
+      await click('Fahrzeug löschen')(page)
+      await page.getByRole('dialog').getByRole('button', { name: 'Fahrzeug löschen' }).click()
+    },
+    answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'a passenger who cannot be deleted',
+    open: opened(async page => {
+      await openAsAdmin(page, '/fahrgastinfos', { '/api/v1/passengers': [passenger] })
+      await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' }))).click()
+    }, 'DELETE', '/api/v1/passengers/1'),
+    press: async page => {
+      await click('Fahrgast löschen')(page)
+      await page.getByRole('dialog').getByRole('button', { name: 'Fahrgast löschen' }).click()
+    },
+    answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'a target address that cannot be deleted',
+    open: opened(async page => {
+      const api = await openAsAdmin(page, '/zieladressen')
+      api.targetAddresses.push(targetAddress(601, 'Ärztehaus am Markt'))
+      await page.reload()
+      await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Ärztehaus am Markt auswählen' }))).click()
+    }, 'DELETE', '/api/v1/target-addresses/601'),
+    press: async page => {
+      await click('Zieladresse löschen')(page)
+      await page.getByRole('dialog').getByRole('button', { name: 'Zieladresse löschen' }).click()
+    },
+    answer: page => page.getByRole('alert'),
+  },
+  {
     title: 'an initiative that is changed',
     open: page => openAsAdmin(page, '/initiativen', { '/api/v1/admin/initiatives': many(initiatives[0], index => ({ id: index, name: `Testinitiative ${index}` })), '/api/v1/admin/initiatives/8': initiatives[0] }),
-    press: async page => {
-      await page.getByRole('button', { name: 'Bearbeiten' }).filter({ visible: true }).last().click()
-      await page.getByRole('dialog').getByRole('button', { name: /speichern/i }).click()
-    },
-    answer: text('Initiative wurde erfolgreich aktualisiert.'),
+    press: editLast(/speichern/i), answer: text('Initiative wurde erfolgreich aktualisiert.'),
   },
   {
     title: 'the profile of a user',
-    open: page => openAsAdmin(page, `/users/${invited.id}/profile`, { [`/api/v1/users/${invited.id}`]: invited }),
+    open: openUser,
     press: async page => {
       await click('Profil bearbeiten')(page)
       await click('Profil speichern')(page)
@@ -133,23 +213,125 @@ const answers: Answer[] = [
     answer: text('Profil wurde gespeichert.'),
   },
   {
-    title: 'what the drivers may do',
+    title: 'the profile of a user with a wrong phone number',
     open: async page => {
-      await mockApi(page, { signedIn: true, role: 'disponent' })
-      await page.goto('/fahrerinfos')
+      await openUser(page)
+      await click('Profil bearbeiten')(page)
+      await page.getByLabel('Telefonnummer').fill('0123 abc')
     },
-    press: page => page.getByRole('checkbox', { name: /selbst übernehmen und wieder abgeben/ }).click(), answer: page => page.getByText(/^Gespeichert\. Fahr/),
+    press: click('Profil speichern'), answer: text('Bitte prüfe die Telefonnummer.'),
+  },
+  { title: 'the own profile', open: openProfile, press: click('Speichern'), answer: text('Profil wurde gespeichert.') },
+  { title: 'the own profile that is refused', open: opened(openProfile, 'PUT', `/api/v1/users/${driver.id}`), press: click('Speichern'), answer: page => page.getByRole('alert') },
+  {
+    title: 'the own profile with a wrong phone number',
+    open: async page => {
+      await openProfile(page)
+      await page.getByLabel('Telefonnummer').fill('0123 abc')
+    },
+    press: click('Speichern'), answer: text('Bitte prüfe die Telefonnummer.'),
+  },
+  { title: 'a password without the old one', open: openProfile, press: click('Passwort ändern'), answer: page => page.getByRole('alert') },
+  {
+    title: 'a duty time without a weekday',
+    open: async page => {
+      await openProfile(page)
+      await click('Dienstzeit eintragen')(page)
+    },
+    press: click('Dienstzeit speichern'), answer: page => page.getByRole('form', { name: 'Dienstzeit eintragen' }).getByRole('alert'),
+  },
+  {
+    title: 'an empty new password',
+    open: async page => {
+      await mockApi(page)
+      await page.goto('/reset-password?token=test')
+    },
+    press: click('Passwort speichern'), answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'what the drivers may do',
+    open: openDrivers, press: page => press(page.getByRole('checkbox', { name: /selbst übernehmen und wieder abgeben/ })), answer: page => page.getByText(/^Gespeichert\. Fahr/),
   },
   {
     title: 'a kind of mail that cannot be chosen',
+    open: opened(openProfile, 'PUT', '/api/v1/users/me/mail-settings'), press: page => press(mails(page).getByRole('checkbox').last()), answer: page => mails(page).getByRole('alert'),
+  },
+  {
+    title: 'a new user without a role',
     open: async page => {
-      await mockApi(page, { signedIn: true })
-      await refuse(page, 'PUT', '/api/v1/users/me/mail-settings')
-      await page.goto('/profil')
+      await openAsAdmin(page, '/rollenverteilung', { '/api/v1/initiatives/options': initiatives, '/api/v1/roles': [{ id: 3, name: 'fahrer' }] })
+      await page.getByRole('button', { name: '+ Benutzer anlegen' }).click()
+      await page.getByRole('dialog').getByLabel('Name').fill('Max Mustermann')
+      await page.getByRole('dialog').getByLabel('E-Mail').fill('max@example.test')
     },
-    press: page => page.getByRole('region', { name: 'E-Mails' }).getByRole('checkbox').last().click(), answer: page => page.getByRole('region', { name: 'E-Mails' }).getByRole('alert'),
+    press: page => press(page.getByRole('dialog').getByRole('button', { name: 'Benutzer anlegen' })), answer: text('Bitte eine Rolle auswählen.'),
+  },
+  {
+    title: 'a vehicle that is blocked',
+    open: page => openVehicle(page, 'Sperrzeiten'),
+    press: async page => {
+      const form = page.getByRole('form', { name: 'Neue Sperrzeit' })
+      const day = await page.getByRole('region', { name: 'Eingetragene Sperrzeiten' }).getByRole('listitem').count()
+      await form.getByLabel('Gesperrt von').fill(dayFromToday(100 + day))
+      await form.getByLabel('Letzter Tag').fill(dayFromToday(100 + day))
+      await form.getByLabel('Grund').fill('Werkstatt')
+      await click('Sperrzeit eintragen')(page)
+    },
+    answer: text('Die Sperrzeit wurde eingetragen.'),
+  },
+  {
+    title: 'a vehicle that is not blocked any more',
+    open: page => openVehicle(page, 'Sperrzeiten'),
+    press: async page => {
+      await clickLast(/^Löschen/)(page)
+      await page.getByRole('dialog').last().getByRole('button', { name: /löschen$/i }).click()
+    },
+    answer: text('Die Sperrzeit wurde gelöscht.'),
+  },
+  {
+    title: 'a maintenance',
+    open: async page => {
+      await openVehicle(page, 'Wartungen')
+      await page.route(url => url.pathname === '/api/v1/vehicles/1/maintenance', route => route.request().method() === 'POST' ? route.fulfill({ status: 201, json: { id: 99 } }) : route.fallback())
+    },
+    press: async page => {
+      await page.getByLabel('Letzter Termin').fill(dayFromToday(-1))
+      await page.getByRole('dialog').getByLabel('Ort').fill('Werkstatt Nord')
+      await click('Wartung anlegen')(page)
+    },
+    answer: text('Wartung wurde erfolgreich angelegt.'),
+  },
+  {
+    title: 'a damage',
+    open: async page => {
+      await openVehicle(page, 'Schäden')
+      await page.route(url => url.pathname === '/api/v1/vehicles/1/damages', route => route.request().method() === 'POST' ? route.fulfill({ status: 201, json: { id: 99 } }) : route.fallback())
+    },
+    press: async page => {
+      await page.getByRole('dialog').getByLabel('Beschreibung').fill('Kratzer an der Tür')
+      await page.getByLabel('Entstanden am').fill(dayFromToday(-1))
+      await page.getByLabel('Behoben am').focus()
+      await click('Schaden anlegen')(page)
+    },
+    answer: text('Schaden wurde erfolgreich angelegt.'),
   },
 ]
+
+// Screen readers tell what changes in a region they know already, not a region that comes with its text.
+const markLateRegions = (page: Page) => page.addInitScript(() => {
+  new MutationObserver(changes => {
+    for (const added of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
+      if (!(added instanceof Element)) continue
+      for (const region of [added, ...added.querySelectorAll('*')]) {
+        if (region.getAttribute('role') === 'status' && region.textContent) region.setAttribute('data-late', '')
+      }
+    }
+  }).observe(document, { childList: true, subtree: true })
+})
+// An alert they always tell, and also what describes the field that gets the focus.
+const isTold = (answer: Locator) => answer.evaluate(element =>
+  element.closest('[role="alert"], [role="status"]:not([data-late])') !== null
+  || document.activeElement!.getAttribute('aria-describedby')?.split(' ').includes(element.id) === true)
 
 // Scrolling to an answer takes a frame or two.
 const settle = (page: Page) => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
@@ -160,6 +342,7 @@ for (const { percent, width, height } of sizes) {
       await page.setViewportSize({ width, height })
       await setBrowserFontSize(page, percent)
       await widenLetters(page)
+      await markLateRegions(page)
     })
 
     for (const { title, open, press, answer, once } of answers) {
@@ -170,6 +353,7 @@ for (const { percent, width, height } of sizes) {
           await expect(answer(page), `the ${attempt} answer`).toBeVisible()
           await settle(page)
           await expect(answer(page), `the ${attempt} answer`).toBeInViewport({ ratio: 1 })
+          expect(await isTold(answer(page)), 'a screen reader tells it').toBe(true)
         }
       })
     }
@@ -201,4 +385,224 @@ test('an empty history says so where the screen shows it', { tag: '@F20' }, asyn
     return words.getBoundingClientRect().right - cell.closest('table')!.parentElement!.getBoundingClientRect().right
   })
   expect(beyondTheBox).toBeLessThanOrEqual(0)
+})
+
+// Answers a request only when the test says so.
+async function hold(page: Page, method: string, path: string, response: Parameters<Route['fulfill']>[0]) {
+  let answer = () => {}
+  const allowed = new Promise<void>(resolve => { answer = resolve })
+  let isFirst = true
+  await page.route(url => url.pathname === path, async route => {
+    if (route.request().method() !== method || !isFirst) return route.fallback()
+    isFirst = false
+    await allowed
+    return route.fulfill(response)
+  })
+  return answer
+}
+// Without the browser making up for what changes its height further up, only the page itself scrolls.
+const scrolledTo = async (page: Page) => {
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' })
+  await settle(page)
+  return page.evaluate(() => window.scrollY)
+}
+
+type Meanwhile = { title: string; open: (page: Page) => Promise<unknown>; held: Parameters<typeof hold> extends [Page, ...infer Request] ? Request : never; press?: (page: Page) => Promise<void>; goOn: (page: Page) => Promise<unknown>; message: (page: Page) => Locator }
+
+const fill = (label: string) => (page: Page) => page.getByRole('textbox', { name: label, exact: true }).fill('Neuer Text')
+
+// Whoever goes on meanwhile waits for no answer.
+const meanwhile: Meanwhile[] = [
+  {
+    title: 'a message is written, and another one is sent again',
+    open: openMails, held: ['POST', '/api/v1/admin/email/outbox/m8/retry', { json: {} }], press: clickLast('Erneut senden'), goOn: fill('Nachricht'), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
+  },
+  {
+    title: 'a message is written, and the mails cannot be loaded',
+    open: openMails, held: ['GET', '/api/v1/admin/email/outbox', { status: 500 }], goOn: fill('Nachricht'), message: text('E-Mail-Daten konnten nicht geladen werden.'),
+  },
+  {
+    title: 'a new link is written, and another one is deleted',
+    open: openLinks, held: ['DELETE', '/api/v1/admin/footer-links/f8', { json: {} }], press: deleteLast, goOn: fill('Label'), message: text('Footer-Link wurde gelöscht.'),
+  },
+  {
+    title: 'the Tab key goes on, and a notice is switched off',
+    open: openNotices, held: ['PATCH', '/api/v1/admin/notifications/n8/deactivate', { json: {} }], press: clickLast('Deaktivieren'),
+    goOn: page => page.keyboard.press('Shift+Tab'),
+    message: text('Mitteilung deaktiviert.'),
+  },
+  {
+    title: 'a dialog is opened, and a notice is switched off behind it',
+    open: openNotices, held: ['PATCH', '/api/v1/admin/notifications/n8/deactivate', { json: {} }], press: clickLast('Deaktivieren'),
+    goOn: page => page.getByRole('button', { name: 'Bearbeiten' }).last().click(), message: text('Mitteilung deaktiviert.'),
+  },
+  {
+    title: 'a driver is searched, and the setting above is saved',
+    open: openDrivers, held: ['PUT', '/api/v1/initiatives/1/settings', { json: { fahrerDuerfenUebernehmen: true } }],
+    press: page => press(page.getByRole('checkbox', { name: /selbst übernehmen und wieder abgeben/ })), goOn: fill('Fahrer suchen'), message: page => page.getByText(/^Gespeichert\. Fahr/),
+  },
+  {
+    title: 'the last kind of mail is chosen, and the first one is refused',
+    open: openProfile, held: ['PUT', '/api/v1/users/me/mail-settings', { status: 500 }],
+    press: page => press(mails(page).getByRole('checkbox').first()),
+    goOn: page => mails(page).getByRole('checkbox').last().click(),
+    message: page => mails(page).getByRole('alert'),
+  },
+]
+
+for (const { percent, width, height } of sizes.slice(0, 2)) {
+  test.describe(`nothing moves with letters at ${percent} % on ${width}x${height}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await setBrowserFontSize(page, percent)
+      await widenLetters(page)
+    })
+
+    for (const { title, open, held, press, goOn, message } of meanwhile) {
+      test(title, { tag: '@F20' }, async ({ page }) => {
+        await open(page)
+        const answer = await hold(page, ...held)
+        // Without a button the page opens once more.
+        if (press) await press(page)
+        else await page.reload()
+        await goOn(page)
+        const before = await scrolledTo(page)
+        answer()
+        await expect(message(page)).toBeVisible()
+        expect(await scrolledTo(page)).toBe(before)
+      })
+    }
+
+    for (const { title, path, open } of [
+      { title: 'mails', path: '/api/v1/admin/email/outbox', open: openMails },
+      { title: 'settings', path: '/api/v1/admin/settings', open: openSettings },
+      { title: 'notices', path: '/api/v1/admin/notifications', open: openNotices },
+      { title: 'links of the footer', path: '/api/v1/admin/footer-links', open: openLinks },
+      { title: 'pages of the footer', path: '/api/v1/admin/pages', open: openPages },
+      { title: 'mail templates', path: '/api/v1/admin/email/templates', open: openTemplates },
+      { title: 'drivers', path: '/api/v1/initiatives/1/settings', open: openDrivers },
+    ]) {
+      test(`the page opens at its top although something is missing: ${title}`, { tag: '@F20' }, async ({ page }) => {
+        await open(page)
+        await refuse(page, 'GET', path)
+        await page.reload()
+        await expect(page.getByText(/konnten? nicht geladen werden|\b500\b/).first()).toBeAttached()
+        expect(await scrolledTo(page)).toBe(0)
+      })
+    }
+
+    test('a date is typed, and the mails of the year so far cannot be loaded', { tag: '@F20' }, async ({ page }) => {
+      await openMails(page)
+      await refuse(page, 'GET', '/api/v1/admin/email/outbox')
+      const from = page.getByLabel('Von', { exact: true })
+      await from.click({ position: { x: 20, y: 20 } })
+      const before = await scrolledTo(page)
+      await page.keyboard.type('01122026')
+      await expect(from).toHaveValue('2026-12-01')
+      await expect(page.getByText('E-Mail-Daten konnten nicht geladen werden.')).toBeVisible()
+      expect(await scrolledTo(page)).toBe(before)
+    })
+
+    test('the hint about a missing subject goes with the first letter and does not come back by itself', { tag: '@F20' }, async ({ page }) => {
+      await openMails(page)
+      const missing = page.getByText('Betreff und Nachricht sind erforderlich.')
+      for (const name of ['Betreff', 'Nachricht']) {
+        await click('Versand vorbereiten')(page)
+        await expect(missing).toBeVisible()
+        const field = page.getByRole('textbox', { name })
+        await field.fill('Winterfahrplan')
+        await expect(missing).toHaveCount(0)
+        const before = await scrolledTo(page)
+        await field.fill('')
+        expect(await scrolledTo(page)).toBe(before)
+        await expect(missing).toHaveCount(0)
+      }
+    })
+
+    test('another page opens at its top, also after a button was pressed', { tag: '@F20' }, async ({ page }) => {
+      await openSettings(page)
+      await refuse(page, 'GET', '/api/v1/admin/footer-links')
+      await click('Speichern')(page)
+      await expect(page.getByText('Einstellungen gespeichert.')).toBeVisible()
+      // As the back button of the browser does.
+      await page.evaluate(() => {
+        window.scrollTo(0, 0)
+        history.pushState(null, '', '/admin/footer-links')
+        dispatchEvent(new PopStateEvent('popstate'))
+      })
+      await expect(page.getByRole('alert')).toBeAttached()
+      expect(await scrolledTo(page)).toBe(0)
+    })
+  })
+}
+
+test('the hint at a wrong number is in sight when the field is at the lower edge', { tag: '@F20' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await openSettings(page)
+  const field = page.getByLabel('Änderungsprotokoll (Tage)')
+  await field.fill('1.09')
+  await field.evaluate(element => element.scrollIntoView({ block: 'end' }))
+  await page.getByRole('button', { name: 'Speichern', exact: true }).dispatchEvent('click')
+  await expect(page.getByText(/^Bitte eine ganze Zahl von/)).toBeInViewport({ ratio: 1 })
+})
+
+test('mails that cannot be loaded are not forgotten behind the summary', { tag: '@F20' }, async ({ page }) => {
+  await openMails(page)
+  await page.getByRole('textbox', { name: 'Betreff' }).fill('Winterfahrplan')
+  await page.getByRole('textbox', { name: 'Nachricht' }).fill('Ab Januar gelten neue Zeiten.')
+  const answer = await hold(page, 'GET', '/api/v1/admin/email/outbox', { status: 500 })
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('Failed')
+  await click('Versand vorbereiten')(page)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  answer()
+  const message = page.getByText('E-Mail-Daten konnten nicht geladen werden.')
+  await expect(message).toHaveCount(1)
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(message).toBeVisible()
+})
+
+test('a refused mail to everybody is reported in the summary only, and not any more when that is closed', { tag: '@F20' }, async ({ page }) => {
+  await openMails(page)
+  await refuse(page, 'POST', '/api/v1/admin/broadcast-emails')
+  await page.getByRole('textbox', { name: 'Betreff' }).fill('Winterfahrplan')
+  await page.getByRole('textbox', { name: 'Nachricht' }).fill('Ab Januar gelten neue Zeiten.')
+  await click('Versand vorbereiten')(page)
+  await click('Jetzt senden')(page)
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+  await expect(page.locator('[role="alert"]')).toHaveCount(1)
+  await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.locator('[role="alert"]')).toHaveCount(0)
+})
+
+test('a vehicle that is saved is reported once while its form stays open', { tag: '@F20' }, async ({ page }) => {
+  await openVehicle(page, 'Wartungen')
+  await page.route(url => url.pathname === '/api/v1/vehicles/1', route => route.request().method() === 'PUT' ? route.fulfill({ json: { id: 1, ...route.request().postDataJSON() as object } }) : route.fallback())
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Ort').fill('Werkstatt Nord')
+  await dialog.getByRole('button', { name: 'Stammdaten', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+  await expect(dialog.getByText('Das Fahrzeug ist gespeichert.')).toBeVisible()
+  await expect(page.getByText('Fahrzeug wurde erfolgreich gespeichert.')).toHaveCount(0)
+})
+
+test('an old message comes back with its tab, and the tab stays in sight', { tag: '@F20' }, async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 })
+  await setBrowserFontSize(page, 200)
+  await widenLetters(page)
+  await openVehicle(page, 'Sperrzeiten')
+  const tab = (name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true })
+  await tab('Wartungen').click()
+  await page.route(url => url.pathname === '/api/v1/vehicles/1/maintenance', route => route.request().method() === 'POST' ? route.fulfill({ status: 201, json: { id: 99 } }) : route.fallback())
+  await page.getByLabel('Letzter Termin').fill(dayFromToday(-1))
+  await page.getByRole('dialog').getByLabel('Ort').fill('Werkstatt Nord')
+  await click('Wartung anlegen')(page)
+  const message = page.getByText('Wartung wurde erfolgreich angelegt.')
+  await expect(message).toBeInViewport({ ratio: 1 })
+  await tab('Schäden').click()
+  await tab('Wartungen').click()
+  await expect(message).toBeVisible()
+  await settle(page)
+  await expect(tab('Wartungen')).toBeInViewport({ ratio: 1 })
 })

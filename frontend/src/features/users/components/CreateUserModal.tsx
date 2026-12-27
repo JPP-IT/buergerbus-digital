@@ -1,4 +1,4 @@
-import { useId, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useId, useRef, type Dispatch, type SetStateAction } from 'react'
 import type { InitiativeSummary, RoleSummary } from '../../../types/UserProfile'
 import type { CreateUserForm } from '../types'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
@@ -35,6 +35,7 @@ function CreateUserModal({
   setCreateForm,
 }: CreateUserModalProps) {
   const id = useId()
+  const fieldsRef = useRef<HTMLDivElement>(null)
   const change = (changes: Partial<CreateUserForm>) => setCreateForm((prev) => ({ ...prev, ...changes }))
 
   // Ties the message to its field, for screen readers.
@@ -51,6 +52,13 @@ function CreateUserModal({
     return message ? <p id={`${id}-${field}`} className="mt-1 text-sm text-rose-700">{message}</p> : null
   }
 
+  // To the first mistake. With large letters it may be above the screen, with its message below the field.
+  useEffect(() => {
+    const field = fieldsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    field?.focus({ preventScroll: true })
+    field?.closest('label')?.parentElement?.scrollIntoView({ block: 'nearest' })
+  }, [createFieldErrors])
+
   return (
     <RentalDialog
       title="Benutzer anlegen"
@@ -63,7 +71,7 @@ function CreateUserModal({
       notice={createError ? <RentalError>{createError}</RentalError> : null}
     >
       <p className="text-sm leading-6 text-slate-600">Felder mit <Required /> sind Pflicht.</p>
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div ref={fieldsRef} className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <Field label="Rolle" isRequired>
             <select
