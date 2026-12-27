@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 
 import { footerLink, inList, invited, mail, notification, openAsAdmin, passenger, settings, sitePage, template } from './adminPages'
 import { setBrowserFontSize, widenLetters } from './layout'
-import { dayFromToday, driver, initiatives, mockApi, targetAddress } from './mockApi'
+import { dayFromToday, driver, initiatives, loginRejected, mockApi, targetAddress } from './mockApi'
 
 // F20: the button may be far down the page, and its answer stands further up or below the screen. Whoever pressed it
 // sees the answer without searching for it, also when the same answer comes once more. Nothing else moves the page.
@@ -58,7 +58,32 @@ const openProfile = async (page: Page) => {
   await mockApi(page, { signedIn: true })
   await page.goto('/profil')
 }
+const changePassword = async (page: Page) => {
+  await page.route('**/api/v1/auth/change-password', route => route.fulfill({ json: { success: true, message: '' } }))
+  await page.locator('#currentPassword').fill('nur-ein-alter-test')
+  for (const field of ['#newPassword', '#confirmNewPassword']) await page.locator(field).fill('nur-ein-neuer-test')
+  await click('Passwort ändern')(page)
+}
 const mails = (page: Page) => page.getByRole('region', { name: 'E-Mails' })
+const openGuestPage = (path: string) => async (page: Page) => {
+  await mockApi(page)
+  await page.goto(path)
+}
+const openLogin = async (page: Page) => {
+  await openGuestPage('/')(page)
+  await page.getByLabel('Passwort', { exact: true }).fill('nur-ein-test')
+}
+// Two entries each, so that the second answer has a button too.
+const openOwnTimes = async (page: Page) => {
+  const api = await mockApi(page, { signedIn: true })
+  api.absences.push(...[20, 30].map(day => ({ id: day, fahrerId: 7, art: 'Urlaub', von: `${dayFromToday(day)}T00:00:00`, bis: `${dayFromToday(day + 1)}T00:00:00`, bemerkung: null })))
+  api.drivers[0].dienstzeiten.push(...[1, 2].map(wochentag => ({ id: 800 + wochentag, wochentag, von: '08:00:00', bis: '12:00:00' })))
+  await page.goto('/profil')
+}
+const deleteLastOf = (list: string) => async (page: Page) => {
+  await press(page.getByRole('list', { name: list }).getByRole('button', { name: /^Löschen/ }).last())
+  await page.getByRole('dialog').last().getByRole('button', { name: /löschen$/i }).click()
+}
 // First the last one, then the one above.
 const oneAfterTheOther = (name: string) => {
   const pressed = new WeakMap<Page, number>()
@@ -127,6 +152,31 @@ const answers: Answer[] = [
   { title: 'mails that cannot be loaded again', open: opened(openMails, 'GET', '/api/v1/admin/email/outbox'), press: click('Aktualisieren'), answer: text('E-Mail-Daten konnten nicht geladen werden.') },
   { title: 'a mail template that is saved', open: openTemplates, press: editLast('Speichern'), answer: text('Vorlage gespeichert.') },
   { title: 'a mail template that is reset', open: openTemplates, press: editLast(/Standard/), answer: text('Standardvorlage aktiviert.') },
+  {
+    title: 'mail templates that are still missing',
+    open: async page => {
+      await opened(openTemplates, 'GET', '/api/v1/admin/email/templates')(page)
+      await page.reload()
+    },
+    press: click('Erneut laden'), answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'a test mail',
+    open: async page => {
+      await openTemplates(page)
+      // The window has drawn itself without the last answer before the next one is there.
+      await page.route('**/api/v1/admin/email/templates/T8/test-send', async route => {
+        await new Promise(resolve => setTimeout(resolve, 150))
+        await route.fulfill({ json: {} })
+      })
+      await clickLast('Bearbeiten')(page)
+    },
+    press: async page => {
+      await page.getByLabel('Empfänger der Testmail').fill('test@example.test')
+      await click('Testmail senden')(page)
+    },
+    answer: text('Die Testmail wurde zur Versandwarteschlange hinzugefügt.'),
+  },
   { title: 'a notice that is switched off', open: openNotices, press: clickLast('Deaktivieren'), answer: text('Mitteilung deaktiviert.'), once: true },
   {
     title: 'a notice that cannot be switched off',
@@ -231,6 +281,11 @@ const answers: Answer[] = [
     },
     press: click('Speichern'), answer: text('Bitte prüfe die Telefonnummer.'),
   },
+  {
+    title: 'a password that is changed',
+    open: openProfile, press: page => changePassword(page),
+    answer: text('Passwort wurde erfolgreich geändert.'),
+  },
   { title: 'a password without the old one', open: openProfile, press: click('Passwort ändern'), answer: page => page.getByRole('alert') },
   {
     title: 'a duty time without a weekday',
@@ -241,16 +296,61 @@ const answers: Answer[] = [
     press: click('Dienstzeit speichern'), answer: page => page.getByRole('form', { name: 'Dienstzeit eintragen' }).getByRole('alert'),
   },
   {
-    title: 'an empty new password',
+    title: 'a duty time that cannot be deleted',
+    open: opened(openOwnTimes, 'DELETE', '/api/v1/duty-times/802'), press: deleteLastOf('Eingetragene Dienstzeiten'), answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'an absence without a kind',
     open: async page => {
-      await mockApi(page)
-      await page.goto('/reset-password?token=test')
+      await openProfile(page)
+      await click('Abwesenheit eintragen')(page)
     },
+    press: click('Abwesenheit speichern'), answer: page => page.getByRole('form', { name: 'Abwesenheit eintragen' }).getByRole('alert'),
+  },
+  { title: 'an absence that is deleted', open: openOwnTimes, press: deleteLastOf('Eingetragene Abwesenheiten'), answer: text('Die Abwesenheit wurde gelöscht.') },
+  { title: 'a login without an address', open: openLogin, press: click('Login'), answer: text('Bitte E-Mail-Adresse eingeben.') },
+  {
+    title: 'a login that is refused',
+    open: async page => {
+      await openLogin(page)
+      await page.getByLabel('E-Mail-Adresse').fill('niemand@example.test')
+    },
+    press: click('Login'), answer: text(loginRejected),
+  },
+  { title: 'a forgotten password without an address', open: openGuestPage('/passwort-vergessen'), press: click('Link anfordern'), answer: text('Bitte E-Mail-Adresse eingeben.') },
+  {
+    title: 'a forgotten password',
+    open: async page => {
+      await openGuestPage('/passwort-vergessen')(page)
+      await page.route('**/api/v1/auth/forgot-password', route => route.fulfill({ json: { success: true, message: '' } }))
+      await page.getByLabel('E-Mail-Adresse').fill('niemand@example.test')
+    },
+    press: click('Link anfordern'), answer: page => page.getByText(/^Falls ein Konto mit dieser E-Mail existiert/),
+  },
+  {
+    title: 'an empty new password',
+    open: openGuestPage('/reset-password?token=test'),
     press: click('Passwort speichern'), answer: page => page.getByRole('alert'),
   },
   {
     title: 'what the drivers may do',
     open: openDrivers, press: page => press(page.getByRole('checkbox', { name: /selbst übernehmen und wieder abgeben/ })), answer: page => page.getByText(/^Gespeichert\. Fahr/),
+  },
+  {
+    title: 'what the drivers may do cannot be saved',
+    open: opened(openDrivers, 'PUT', '/api/v1/initiatives/1/settings'), press: page => press(page.getByRole('checkbox', { name: /selbst übernehmen und wieder abgeben/ })), answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'the details of a driver',
+    open: async page => {
+      await openDrivers(page)
+      await inList(page.getByRole('checkbox', { name: /auswählen$/ })).check()
+    },
+    press: async page => {
+      await click('Bearbeiten')(page)
+      await page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click()
+    },
+    answer: text('Die Angaben zu Erika Beispiel wurden gespeichert.'),
   },
   {
     title: 'a kind of mail that cannot be chosen',
@@ -289,6 +389,15 @@ const answers: Answer[] = [
     answer: text('Die Sperrzeit wurde gelöscht.'),
   },
   {
+    title: 'a vehicle that stays blocked',
+    open: opened(page => openVehicle(page, 'Sperrzeiten'), 'DELETE', '/api/v1/blocked-periods/808'),
+    press: async page => {
+      await clickLast(/^Löschen/)(page)
+      await page.getByRole('dialog').last().getByRole('button', { name: /löschen$/i }).click()
+    },
+    answer: page => page.getByRole('region', { name: 'Eingetragene Sperrzeiten' }).getByRole('alert'),
+  },
+  {
     title: 'a maintenance',
     open: async page => {
       await openVehicle(page, 'Wartungen')
@@ -317,20 +426,22 @@ const answers: Answer[] = [
   },
 ]
 
-// Screen readers tell what changes in a region they know already, not a region that comes with its text.
-const markLateRegions = (page: Page) => page.addInitScript(() => {
+// Screen readers tell what changes in a region they know already, not a region that comes with its text. An alert they
+// always tell. Whatever they tell is marked here.
+const markWhatIsTold = (page: Page) => page.addInitScript(() => {
   new MutationObserver(changes => {
-    for (const added of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
-      if (!(added instanceof Element)) continue
-      for (const region of [added, ...added.querySelectorAll('*')]) {
-        if (region.getAttribute('role') === 'status' && region.textContent) region.setAttribute('data-late', '')
-      }
+    const added = changes.flatMap(({ addedNodes }) => [...addedNodes]).filter(node => node instanceof Element)
+    for (const region of added.flatMap(element => [element, ...element.querySelectorAll('*')])) {
+      if (region.getAttribute('role') === 'status' && region.textContent) region.setAttribute('data-late', '')
     }
-  }).observe(document, { childList: true, subtree: true })
+    for (const { target } of changes) (target instanceof Element ? target : target.parentElement)?.closest('[role="status"]:not([data-late])')?.setAttribute('data-told', '')
+    for (const alert of added.flatMap(element => [element, ...element.querySelectorAll('*')])) alert.closest('[role="alert"]')?.setAttribute('data-told', '')
+  }).observe(document, { childList: true, characterData: true, subtree: true })
 })
-// An alert they always tell, and also what describes the field that gets the focus.
+const forgetWhatWasTold = (page: Page) => page.evaluate(() => document.querySelectorAll('[data-told]').forEach(region => region.removeAttribute('data-told')))
+// Also what describes the field that gets the focus.
 const isTold = (answer: Locator) => answer.evaluate(element =>
-  element.closest('[role="alert"], [role="status"]:not([data-late])') !== null
+  element.closest('[data-told]') !== null
   || document.activeElement!.getAttribute('aria-describedby')?.split(' ').includes(element.id) === true)
 
 // Scrolling to an answer takes a frame or two.
@@ -342,18 +453,19 @@ for (const { percent, width, height } of sizes) {
       await page.setViewportSize({ width, height })
       await setBrowserFontSize(page, percent)
       await widenLetters(page)
-      await markLateRegions(page)
+      await markWhatIsTold(page)
     })
 
     for (const { title, open, press, answer, once } of answers) {
       test(`the answer is in sight: ${title}`, { tag: '@F20' }, async ({ page }) => {
         await open(page)
         for (const attempt of once ? ['first'] : ['first', 'second']) {
+          await forgetWhatWasTold(page)
           await press(page)
           await expect(answer(page), `the ${attempt} answer`).toBeVisible()
           await settle(page)
           await expect(answer(page), `the ${attempt} answer`).toBeInViewport({ ratio: 1 })
-          expect(await isTold(answer(page)), 'a screen reader tells it').toBe(true)
+          expect(await isTold(answer(page)), `a screen reader tells the ${attempt} answer`).toBe(true)
         }
       })
     }
@@ -416,6 +528,27 @@ const meanwhile: Meanwhile[] = [
   {
     title: 'a message is written, and another one is sent again',
     open: openMails, held: ['POST', '/api/v1/admin/email/outbox/m8/retry', { json: {} }], press: clickLast('Erneut senden'), goOn: fill('Nachricht'), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
+  },
+  {
+    title: 'another field is touched, and a mail is sent again',
+    open: openMails, held: ['POST', '/api/v1/admin/email/outbox/m8/retry', { json: {} }], press: clickLast('Erneut senden'),
+    goOn: page => page.getByRole('textbox', { name: 'Nachricht' }).click(), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
+  },
+  {
+    title: 'a box is ticked for a new link, and another one cannot be deleted',
+    open: openLinks, held: ['DELETE', '/api/v1/admin/footer-links/f8', { status: 500 }], press: deleteLast,
+    goOn: page => page.getByRole('checkbox', { name: 'Im neuen Tab öffnen' }).click(), message: page => page.getByRole('alert'),
+  },
+  {
+    title: 'a kind of mail is chosen, and the profile above is saved',
+    open: openProfile, held: ['PUT', `/api/v1/users/${driver.id}`, { json: driver }], press: click('Speichern'),
+    goOn: page => mails(page).getByRole('checkbox').last().click(), message: text('Profil wurde gespeichert.'),
+  },
+  {
+    title: 'a driver is chosen, and the setting above is saved',
+    open: openDrivers, held: ['PUT', '/api/v1/initiatives/1/settings', { json: { fahrerDuerfenUebernehmen: true } }],
+    press: page => press(page.getByRole('checkbox', { name: /selbst übernehmen und wieder abgeben/ })),
+    goOn: page => inList(page.getByRole('checkbox', { name: /auswählen$/ })).click(), message: page => page.getByText(/^Gespeichert\. Fahr/),
   },
   {
     title: 'a message is written, and the mails cannot be loaded',
@@ -490,6 +623,41 @@ for (const { percent, width, height } of sizes.slice(0, 2)) {
         expect(await scrolledTo(page)).toBe(0)
       })
     }
+
+    test('a window with a test mail is closed', { tag: '@F20' }, async ({ page }) => {
+      await openTemplates(page)
+      await clickLast('Bearbeiten')(page)
+      const dialog = page.getByRole('dialog')
+      for (const status of [200, 500]) {
+        await page.route('**/api/v1/admin/email/templates/T8/test-send', route => route.fulfill({ status, json: {} }))
+        await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+        await dialog.getByRole('button', { name: 'Testmail senden' }).click()
+        await expect(status === 200 ? dialog.getByText('Die Testmail wurde zur Versandwarteschlange hinzugefügt.') : dialog.getByRole('alert')).toBeVisible()
+        const before = await scrolledTo(page)
+        await dialog.getByRole('button', { name: 'Schließen' }).click()
+        await expect(dialog).toHaveCount(0)
+        expect(await scrolledTo(page)).toBe(before)
+        await clickLast('Bearbeiten')(page)
+      }
+    })
+
+    test('a window with a saved vehicle is closed without the last changes', { tag: '@F20' }, async ({ page }) => {
+      await openVehicle(page, 'Wartungen')
+      await page.route(url => url.pathname === '/api/v1/vehicles/1', route => route.request().method() === 'PUT' ? route.fulfill({ json: { id: 1, ...route.request().postDataJSON() as object } }) : route.fallback())
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Ort').fill('Werkstatt Nord')
+      await dialog.getByRole('button', { name: 'Stammdaten', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+      await expect(dialog.getByText('Das Fahrzeug ist gespeichert.')).toBeVisible()
+      await dialog.getByRole('button', { name: 'Stammdaten', exact: true }).click()
+      await dialog.getByLabel('Bezeichnung').fill('Anderer Name')
+      const before = await scrolledTo(page)
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(dialog).toHaveCount(0)
+      expect(await scrolledTo(page)).toBe(before)
+      // It would sound as if the last changes had been saved too.
+      await expect(page.getByText('Fahrzeug wurde erfolgreich gespeichert.')).toHaveCount(0)
+    })
 
     test('a date is typed, and the mails of the year so far cannot be loaded', { tag: '@F20' }, async ({ page }) => {
       await openMails(page)
@@ -574,17 +742,165 @@ test('a refused mail to everybody is reported in the summary only, and not any m
   await expect(page.locator('[role="alert"]')).toHaveCount(1)
   await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
   await expect(page.locator('[role="alert"]')).toHaveCount(0)
+  await click('Versand vorbereiten')(page)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.locator('[role="alert"]')).toHaveCount(0)
 })
 
-test('a vehicle that is saved is reported once while its form stays open', { tag: '@F20' }, async ({ page }) => {
-  await openVehicle(page, 'Wartungen')
-  await page.route(url => url.pathname === '/api/v1/vehicles/1', route => route.request().method() === 'PUT' ? route.fulfill({ json: { id: 1, ...route.request().postDataJSON() as object } }) : route.fallback())
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Ort').fill('Werkstatt Nord')
-  await dialog.getByRole('button', { name: 'Stammdaten', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Änderungen speichern' }).click()
-  await expect(dialog.getByText('Das Fahrzeug ist gespeichert.')).toBeVisible()
-  await expect(page.getByText('Fahrzeug wurde erfolgreich gespeichert.')).toHaveCount(0)
+test('the login explains what is missing the moment it goes to the field', { tag: '@F20' }, async ({ page }) => {
+  await openLogin(page)
+  // Later a screen reader would not tell it any more.
+  await page.evaluate(() => document.addEventListener('focusin', ({ target }) => {
+    const field = target as Element
+    field.setAttribute('data-told', document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent ?? '')
+  }))
+  await page.getByRole('button', { name: 'Login', exact: true }).click()
+  await expect(page.getByLabel('E-Mail-Adresse')).toHaveAttribute('data-told', 'Bitte E-Mail-Adresse eingeben.')
+})
+
+test.describe('the login on a phone with letters at 200 %', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await setBrowserFontSize(page, 200)
+    await markWhatIsTold(page)
+  })
+
+  for (const { way, send } of [{ way: 'its button', send: click('Login') }, { way: 'the Enter key', send: (page: Page) => page.keyboard.press('Enter') }]) {
+    test(`with ${way} what is wrong now takes the place of the last refusal`, { tag: '@F20' }, async ({ page }) => {
+      await widenLetters(page)
+      await openLogin(page)
+      const address = page.getByLabel('E-Mail-Adresse')
+      await address.fill('niemand@example.test')
+      await click('Login')(page)
+      await expect(page.getByText(loginRejected)).toBeVisible()
+      await address.fill('niemand')
+      await forgetWhatWasTold(page)
+      await send(page)
+      const hint = page.getByText('Bitte eine gültige E-Mail-Adresse eingeben.')
+      await expect(hint).toBeVisible()
+      await settle(page)
+      await expect(hint).toBeInViewport({ ratio: 1 })
+      expect(await isTold(hint)).toBe(true)
+      await expect(page.getByText(loginRejected)).toHaveCount(0)
+      // Nor does it come back with the next letter, only with the next refusal.
+      await address.fill('niemand@example.test')
+      await expect(hint).toHaveCount(0)
+      await expect(page.getByText(loginRejected)).toHaveCount(0)
+      await click('Login')(page)
+      await expect(page.getByText(loginRejected)).toBeInViewport({ ratio: 1 })
+    })
+  }
+
+  for (const { label, words } of [{ label: 'E-Mail-Adresse', words: 'Bitte eine gültige E-Mail-Adresse eingeben.' }, { label: 'Passwort', words: 'Bitte Passwort eingeben.' }]) {
+    test(`the hint is in sight below the field at the lower edge: ${label}`, { tag: '@F20' }, async ({ page }) => {
+      await openGuestPage('/')(page)
+      await page.getByLabel('E-Mail-Adresse').fill(label === 'Passwort' ? 'niemand@example.test' : 'niemand')
+      const field = page.getByLabel(label, { exact: true })
+      await field.focus()
+      await field.evaluate(element => element.scrollIntoView({ block: 'end' }))
+      await page.keyboard.press('Enter')
+      await expect(page.getByText(words)).toBeInViewport({ ratio: 1 })
+      expect(await page.getByText(words).evaluate(element => element.closest('[data-told]') !== null), 'a screen reader tells it although the field had the focus already').toBe(true)
+    })
+  }
+})
+
+// It scrolls back to the field with the next frame.
+test('after the Enter key the answer stays in sight in Safari too', { tag: '@F20' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 600 })
+  await setBrowserFontSize(page, 200)
+  await openProfile(page)
+  const field = page.locator('#currentPassword')
+  await field.fill('nur-ein-alter-test')
+  await field.evaluate(element => (element as HTMLInputElement).form!.addEventListener('submit', () => requestAnimationFrame(() => element.scrollIntoView({ block: 'start' }))))
+  await field.press('Enter')
+  const answer = page.getByText('Bitte alle Passwortfelder ausfüllen.')
+  await expect(answer).toBeVisible()
+  await settle(page)
+  await expect(answer).toBeInViewport({ ratio: 1 })
+})
+
+test('an answer that is in sight already moves nothing', { tag: '@F20' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await openProfile(page)
+  const save = page.getByRole('button', { name: 'Speichern', exact: true })
+  await save.evaluate(element => element.scrollIntoView({ block: 'end' }))
+  await page.evaluate(() => window.scrollBy(0, 150))
+  const before = await scrolledTo(page)
+  await save.click()
+  await expect(page.getByText('Profil wurde gespeichert.')).toBeInViewport({ ratio: 1 })
+  expect(await scrolledTo(page)).toBe(before)
+})
+
+test('the hint about the phone number is in sight, also in place of a message that has moved nothing', { tag: '@F20' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await openProfile(page)
+  const answer = await hold(page, 'PUT', `/api/v1/users/${driver.id}`, { status: 500 })
+  await click('Speichern')(page)
+  await page.getByLabel('Telefonnummer').fill('0123 abc')
+  answer()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await click('Speichern')(page)
+  await settle(page)
+  await expect(page.getByText('Bitte prüfe die Telefonnummer.')).toBeInViewport({ ratio: 1 })
+})
+
+test('the hint about the phone number of a user is in sight, also in place of another message', { tag: '@F20' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await opened(openUser, 'DELETE', `/api/v1/users/${invited.id}`)(page)
+  await click('Profil bearbeiten')(page)
+  await click('Profil löschen')(page)
+  await page.getByRole('dialog').getByRole('button', { name: /löschen$/i }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByLabel('Telefonnummer').fill('0123 abc')
+  await click('Profil speichern')(page)
+  await settle(page)
+  await expect(page.getByText('Bitte prüfe die Telefonnummer.')).toBeInViewport({ ratio: 1 })
+})
+
+// Two answers next to each other would leave open which one counts.
+test.describe('the last answer goes when the next one comes', () => {
+  const last = (page: Page, words: string) => expect(page.getByText(words, { exact: true })).toHaveCount(0)
+
+  test('the own profile', { tag: '@F20' }, async ({ page }) => {
+    await openProfile(page)
+    await click('Speichern')(page)
+    await expect(page.getByText('Profil wurde gespeichert.')).toBeVisible()
+    await page.getByLabel('Telefonnummer').fill('0123 abc')
+    await click('Speichern')(page)
+    await expect(page.getByText('Bitte prüfe die Telefonnummer.')).toBeVisible()
+    await last(page, 'Profil wurde gespeichert.')
+  })
+
+  test('the own password', { tag: '@F20' }, async ({ page }) => {
+    await openProfile(page)
+    await changePassword(page)
+    await expect(page.getByText('Passwort wurde erfolgreich geändert.')).toBeVisible()
+    await click('Passwort ändern')(page)
+    await expect(page.getByText('Bitte alle Passwortfelder ausfüllen.')).toBeVisible()
+    await last(page, 'Passwort wurde erfolgreich geändert.')
+  })
+
+  test('mails that are sent again', { tag: '@F20' }, async ({ page }) => {
+    await opened(openMails, 'POST', '/api/v1/admin/email/outbox/m7/retry')(page)
+    const again = page.getByRole('button', { name: 'Erneut senden' })
+    await again.nth(7).click()
+    await expect(page.getByText('E-Mail erneut in die Warteschlange eingereiht.')).toBeVisible()
+    await again.nth(6).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await last(page, 'E-Mail erneut in die Warteschlange eingereiht.')
+  })
+
+  test('links of the footer', { tag: '@F20' }, async ({ page }) => {
+    await openLinks(page)
+    const answer = await hold(page, 'DELETE', '/api/v1/admin/footer-links/f8', { status: 500 })
+    answer()
+    await deleteLast(page)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await deleteLast(page)
+    await expect(page.getByText('Footer-Link wurde gelöscht.')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
 })
 
 test('an old message comes back with its tab, and the tab stays in sight', { tag: '@F20' }, async ({ page }) => {

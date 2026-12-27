@@ -1,9 +1,15 @@
-import { useEffect, useRef, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { pressedButton } from './pressedButton'
 
 type AnswerInSightProps = ComponentProps<'div'> & {
-  // Id of the only control this is an answer to, where several can be on their way at once.
+  // Id of the box this is the answer to. Without it, it is the answer to a button.
   to?: string
+}
+
+// Whoever has ticked another box meanwhile has gone on.
+function findPressed(to?: string) {
+  const control = pressedButton()
+  return (to ? control?.id === to : control?.matches('button')) ? control : null
 }
 
 /**
@@ -12,24 +18,30 @@ type AnswerInSightProps = ComponentProps<'div'> & {
  */
 export function AnswerInSight({ to, className = '', ...props }: AnswerInSightProps) {
   const answerRef = useRef<HTMLDivElement>(null)
+  const [round, setRound] = useState(0)
 
   // After a dialog has closed and given the focus back to its button, which scrolls too.
   useEffect(() => {
-    const answer = answerRef.current
-    const button = pressedButton()
-    if (!answer || (to && button?.id !== to)) return
-
     function show() {
+      const answer = answerRef.current
       const isCovered = Array.from(document.querySelectorAll('[role="dialog"]')).some((dialog) => !dialog.contains(answer))
-      if (pressedButton() && !isCovered) answer?.scrollIntoView({ block: 'nearest' })
+      if (findPressed(to) && !isCovered) answer?.scrollIntoView({ block: 'nearest' })
     }
     show()
+    // After Enter, Safari scrolls back to the field when it draws the next frame.
+    let frame = 0
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(show) })
+    return () => cancelAnimationFrame(frame)
+  }, [to, round])
 
-    // The same mistake once more brings the same message, and nothing on the page changes.
-    const showAgain = () => requestAnimationFrame(() => requestAnimationFrame(show))
-    button?.addEventListener('click', showAgain)
-    return () => button?.removeEventListener('click', showAgain)
+  // The same mistake once more brings the same message, and nothing on the page changes. Drawn anew, it comes into
+  // sight again, and screen readers tell it again.
+  useEffect(() => {
+    const control = findPressed(to)
+    const showAgain = () => requestAnimationFrame(() => requestAnimationFrame(() => setRound((current) => current + 1)))
+    control?.addEventListener('click', showAgain)
+    return () => control?.removeEventListener('click', showAgain)
   }, [to])
 
-  return <div ref={answerRef} {...props} className={`scroll-my-3 ${className}`} />
+  return <div key={round} ref={answerRef} {...props} className={`scroll-my-3 ${className}`} />
 }

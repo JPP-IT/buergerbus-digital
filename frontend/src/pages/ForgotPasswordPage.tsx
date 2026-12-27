@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Bus, ChevronLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { AnswerInSight } from '../components/AnswerInSight'
 import LoginFooter from '../features/footer/components/LoginFooter'
 import { requestPasswordReset } from '../services/passwordReset'
 
@@ -92,17 +93,19 @@ function ForgotPasswordPage() {
                   className="w-full rounded-2xl border border-sky-200 bg-white px-4 py-4 text-base text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
                 />
                 {error ? (
-                  <p id="forgot-password-email-error" className="text-sm text-rose-600">
+                  <AnswerInSight role="alert" id="forgot-password-email-error" className="text-sm text-rose-600">
                     {error}
-                  </p>
+                  </AnswerInSight>
                 ) : null}
               </div>
 
-              {successMessage ? (
-                <p className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                  {successMessage}
-                </p>
-              ) : null}
+              <div role="status" className={successMessage ? undefined : 'sr-only'}>
+                {successMessage ? (
+                  <AnswerInSight className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                    {successMessage}
+                  </AnswerInSight>
+                ) : null}
+              </div>
 
               <button
                 type="submit"

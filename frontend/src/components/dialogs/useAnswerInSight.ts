@@ -13,7 +13,8 @@ export function useAnswerInSight(dialogRef: RefObject<HTMLElement | null>) {
     const dialog = dialogRef.current
     if (!dialog) return
 
-    const messages = () => Array.from(dialog.querySelectorAll('[role="alert"], [role="status"]'))
+    // Without the regions that wait for a message.
+    const messages = () => Array.from(dialog.querySelectorAll('[role="alert"], [role="status"]')).filter((message) => message.textContent)
     // The texts at the time of the click; null while nobody waits for an answer.
     let before: Set<string | null> | null = null
 

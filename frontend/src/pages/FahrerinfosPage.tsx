@@ -25,6 +25,7 @@ import {
 } from '../features/drivers/utils'
 import { toDateKey } from '../features/dashboard/utils/dateUtils'
 import { formatDay } from '../features/rentals/utils'
+import { AnswerInSight } from '../components/AnswerInSight'
 import { DialogFrame } from '../components/dialogs/DialogFrame'
 import { ui } from '../design/ui'
 import UserMenuButton from '../components/UserMenuButton'
@@ -389,7 +390,9 @@ function FahrerinfosPage() {
                 ) : null}
 
                 <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-                  <p role="status" className={success ? `rounded-xl border px-4 py-3 text-sm sm:flex-1 ${ui.success}` : 'sr-only'}>{success}</p>
+                  <div role="status" className={success ? 'sm:flex-1' : 'sr-only'}>
+                    {success ? <AnswerInSight className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{success}</AnswerInSight> : null}
+                  </div>
                   {renderAction('dutyTimes', 'Dienstzeiten')}
                   {renderAction('absences', 'Abwesenheiten')}
                   {renderAction('profile', 'Bearbeiten')}

@@ -79,8 +79,14 @@ for (const size of sizes) {
       await measure(page.getByRole('dialog'), 'day', size)
       await page.getByRole('button', { name: /^Fahrgäste anzeigen/ }).first().click()
       await measure(page.getByRole('dialog').getByText('Klingel defekt'), 'passengers', size)
+      api.absences.push({ id: 900, fahrerId: 7, art: 'Urlaub', von: `${dayFromToday(20)}T00:00:00`, bis: `${dayFromToday(30)}T00:00:00` })
       await page.goto('/profil')
-      await measure(page.getByLabel('E-Mail-Adresse'), 'profile', size)
+      const absences = page.getByRole('list', { name: 'Eingetragene Abwesenheiten' })
+      await measure(absences, 'profile', size)
+      for (const button of await absences.getByRole('button').all()) {
+        await button.scrollIntoViewIfNeeded()
+        await expect(button).toBeInViewport({ ratio: 1 })
+      }
     })
 
     test('other views of the calendar and a new rental', { tag: '@F20' }, async ({ page }) => {

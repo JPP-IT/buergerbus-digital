@@ -397,11 +397,12 @@ function FahrzeuginfosPage() {
       openedVehicle.open(toOpenedVehicle(saved))
       setVehicles((previous) => withSaved(previous, saved))
       setSelectedVehicleId(saved.id)
-      setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
       if (begunEntries.length > 0) {
+        // The dialog stays open and says itself that the vehicle is saved.
         setIsVehicleSaved(true)
         setActiveTab(begunEntries[0].tab)
       } else {
+        setSuccessMessage(isCreating ? 'Fahrzeug wurde erfolgreich angelegt.' : 'Fahrzeug wurde erfolgreich gespeichert.')
         setIsModalOpen(false)
       }
       void reloadVehicles()
@@ -697,9 +698,8 @@ function FahrzeuginfosPage() {
             </div>
           ) : null}
 
-          {/* A dialog that stays open says itself that the vehicle is saved. */}
           <div role="status">
-            {successMessage && !isModalOpen ? (
+            {successMessage ? (
               <AnswerInSight className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
                 {successMessage}
               </AnswerInSight>

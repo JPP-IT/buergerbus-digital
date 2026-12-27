@@ -65,6 +65,9 @@ export default function EmailTemplatesPage() {
   const closeTemplate = () => {
     if (isSaving) return
     previewRequest.current?.abort()
+    // The answer to a test mail has been read in the window.
+    setError('')
+    setNotice('')
     setEdit(null)
   }
 
@@ -175,7 +178,7 @@ export default function EmailTemplatesPage() {
       </div>
       <div className="max-h-[60dvh] low-screen:max-h-none shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
         {error ? <RentalError>{error}</RentalError> : null}
-        {notice ? <p role="status" className={`mb-3 rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}
+        <div role="status">{notice ? <p className={`mb-3 rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}</div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button type="button" onClick={() => void run('change', () => reset(edit.templateType))} aria-disabled={isSaving || undefined} className="inline-flex aria-disabled:opacity-60 min-h-11 items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 narrow:px-2 text-sm font-semibold text-rose-700 hover:bg-rose-50"><RotateCcw className="h-4 w-4" />Standard wiederherstellen</button>
           <div className="flex flex-wrap justify-end gap-3">
