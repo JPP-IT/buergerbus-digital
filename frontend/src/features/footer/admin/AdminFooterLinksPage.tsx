@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, Menu, Plus, Save, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import ProtectedSideMenu from '../../../components/ProtectedSideMenu'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
@@ -151,6 +152,8 @@ function AdminFooterLinksPage() {
   }
 
   async function handleDelete(linkId: string) {
+    setError(null)
+    setMessage(null)
     try {
       await deleteFooterLink(linkId)
       setLinks((current) => current.filter((link) => link.id !== linkId))
@@ -213,8 +216,8 @@ function AdminFooterLinksPage() {
               <p className="mt-1 text-sm text-slate-500">Nur aktive Links werden öffentlich angezeigt.</p>
 
               {isLoading ? <p className="mt-6 text-sm text-slate-500">Lade Footer-Links...</p> : null}
-              {error ? <p className="mt-6 text-sm text-rose-600">{error}</p> : null}
-              {message ? <p className="mt-6 text-sm text-emerald-700">{message}</p> : null}
+              {error ? <AnswerInSight role="alert" className="mt-6 text-sm text-rose-600">{error}</AnswerInSight> : null}
+              {message ? <AnswerInSight role="status" className="mt-6 text-sm text-emerald-700">{message}</AnswerInSight> : null}
 
               <div className="mt-6 space-y-3">
                 {links.map((link) => (

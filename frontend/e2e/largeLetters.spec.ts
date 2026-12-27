@@ -38,6 +38,8 @@ async function measure(element: Locator, where: string, { percent }: typeof size
   const page = element.page()
   // At 200 % a long word alone can be wider than a phone.
   const sideways = percent < 200 ? [...await findHorizontalOverflow(page, { exceptTables: true }), ...await findTextBeyondItsBox(page), ...await findOutsideOfCard(page), ...await findClippedText(page)] : []
+  // A field has no long word, so it fits at every size.
+  if (percent >= 200) sideways.push(...(await findHorizontalOverflow(page, { exceptTables: true })).filter(problem => /^<(input|select|textarea)> .* reaches from/.test(problem)))
   for (const problem of [...sideways, ...squeezed ? await findSqueezedText(page, percent < 200 ? 4 : 3) : [], ...await findOutOfReach(page)]) problems.add(`${where}: ${problem}`)
 }
 

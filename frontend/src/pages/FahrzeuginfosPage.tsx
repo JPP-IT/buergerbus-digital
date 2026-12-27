@@ -31,6 +31,7 @@ import type { Wartung, WartungFormData } from '../types/Wartung'
 import type { InitiativeSummary } from '../types/UserProfile'
 import { useAuth } from '../context/AuthContext'
 import UserMenuButton from '../components/UserMenuButton'
+import { AnswerInSight } from '../components/AnswerInSight'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import VehicleFormDialog from '../features/vehicles/components/VehicleFormDialog'
@@ -697,9 +698,9 @@ function FahrzeuginfosPage() {
           ) : null}
 
           {successMessage ? (
-            <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+            <AnswerInSight role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
               {successMessage}
-            </div>
+            </AnswerInSight>
           ) : null}
 
           <div className="md:overflow-x-auto">
