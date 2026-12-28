@@ -4,6 +4,7 @@ using BuergerbusAPI.Services;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
+using System.Data;
 using System.Security.Claims;
 
 namespace BuergerbusAPI.Endpoints;
@@ -186,11 +187,14 @@ public static class AdminNotificationEndpoints
             // The stored mail carries the old link; its deadline keeps running from the first attempt.
             if (item.EmailType == "UserCreated") return Results.BadRequest("Bitte unter „Rollenverteilung“ auf „Einladung erneut senden“ klicken.");
             // Without the entry in the change log nobody would know who has sent an unclear mail once more.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // As in the worker, it reads what others have stored while it had to wait for them.
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             // Only once, also if two people click: the second one would send a mail again that is already on its way.
             if (await db.EmailOutbox.Where(x => x.Id == id && x.Status == "Failed").ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "Pending")
                 .SetProperty(x => x.Attempts, 0).SetProperty(x => x.NextAttemptUtc, DateTime.UtcNow).SetProperty(x => x.LastError, (string?)null), ct) == 0)
                 return Results.BadRequest("Nur fehlgeschlagene E-Mails können erneut versendet werden.");
+            // Otherwise the history would go on telling that this person got nothing, and somebody would write to them once more.
+            await NotificationService.RecordAsync(db, item, "Pending");
             var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : (int?)null;
             await audit.WriteAsync("EMAIL_RETRY_MANUAL", "EmailOutbox", "success", userId, item.Id.ToString(), await audit.ExistingInitiativeAsync(item.InitiativeId), new { item.EmailType });
             await transaction.CommitAsync(CancellationToken.None);

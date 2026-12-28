@@ -44,18 +44,28 @@ Eine Anfrage nennt genau eine der drei Angaben. Nichts davon ist voreingestellt.
 
 Die Grenze zieht der Server (`MayBroadcast` in `AdminNotificationEndpoints.cs`, `Reachable` in `NotificationService.cs`), die Oberfläche zeigt sie nur.
 
-- Zur Auswahl stehen nur Personen der eigenen Initiative, mit Name und Rolle, ohne E-Mail-Adresse. Trägt ein Konto seine Adresse als Namen, steht dort dieser Name. Eine andere Initiative in der Anfrage ergibt `403`.
+- Zur Auswahl stehen nur Personen der eigenen Initiative, mit Name und Rolle, ohne E-Mail-Adresse. Eine andere Initiative in der Anfrage ergibt `403`.
 - Unter „Gesendete Rundmails“ stehen die Rundmails, die die Disposition dieser Initiative gesendet hat, auch die der Kollegen. Rundmails der Admins und Mails des Systems, zum Beispiel Einladungen, stehen dort nicht. Dafür trägt `Notification.InitiativeId` die Initiative. Bei Admins ist sie leer.
 - Rundmails der Disposition aus der Zeit davor gibt es nicht, sie durfte nicht senden.
-- Adressen sind im Verlauf für alle verkürzt (`m***@example.org`), auch wenn sie als Name eingetragen sind.
+- Adressen sind im Verlauf für alle verkürzt (`m***@example.org`). „Gesendet von“ nennt der Disposition niemanden, dessen Konto gelöscht ist oder inzwischen zu einer anderen Initiative gehört; die Seite sagt das so, ohne zu wissen, was von beidem stimmt.
+
+### Namen
+
+Auswahl, Zusammenfassung und Verlauf nennen Vor- und Nachname und dahinter den Benutzernamen: „Erika Beispiel (ebeispiel70)“ (`NameOf` in `NotificationService.cs`). Fehlt der Name im Profil, steht dort nur der Benutzername.
+
+- Die Suche findet jedes Wort in Name, Benutzername und Rolle, auch „Beispiel, Erika“.
+- Ist der Benutzername eine E-Mail-Adresse, steht nur Vor- und Nachname da. Eine Adresse, die im Profil im falschen Feld steht, ist verkürzt. Fehlen auch die, steht dort die verkürzte Adresse. Zwei solche Konten lassen sich in der Auswahl dann kaum unterscheiden; Abhilfe ist ein Name im Profil.
+- Bei den Empfängern behält der Verlauf den Namen vom Tag des Versands, bis die [Frist](data-retention.md) abläuft, auch wenn das Konto vorher gelöscht wird. Rundmails von früher nennen dort weiter den Benutzernamen. „Gesendet von“ zeigt immer den heutigen Namen des Kontos.
+- Die Mail selbst begrüßt wie alle anderen mit dem Benutzernamen.
 
 ## Versand und Protokoll
 
 - Alle Empfänger werden eingereiht oder niemand. Scheitert ein Schritt oder stürzt der Server ab, geht keine Mail hinaus.
 - Die Anfrage reiht die Mails nur ein. Das Senden übernimmt danach der Mailversand im Hintergrund (`EmailBackgroundWorker`), auch nach einem Neustart.
 - Geht die Antwort verloren, zum Beispiel im Funkloch, darf man es noch einmal versuchen: Die Oberfläche gibt jeder Rundmail eine eigene `id` mit. Kennt der Server sie schon, reiht er nichts ein und antwortet wie beim ersten Mal. Ein anderer Text oder andere Empfänger ergeben eine neue Rundmail. Ist unklar, ob sie eingereiht ist, sagt die Seite das und verweist auf „Gesendete Rundmails“.
+- Zwischen „Versand vorbereiten“ und „Jetzt senden“ liegen mindestens 0,7 Sekunden, damit ein doppeltes Tippen nichts sendet. Die Zusammenfassung nennt alle einzeln gewählten Personen.
 - Eingereiht heißt noch nicht gesendet. Bei 100 Mails in der Minute dauert eine Rundmail an 1.700 Personen etwa 17 Minuten. Dringende Mails gehen dazwischen hinaus.
-- Der Verlauf nennt zu jeder Person, ob die Mail wartet, gesendet ist, nicht gesendet werden konnte oder ob unklar ist, ob sie angekommen ist. Im Änderungsprotokoll steht jede Rundmail einmal, mit Absender, Art und Zahl der Empfänger, ohne Adressen. Dazu kommt nur, was beim Senden schiefgeht (`EMAIL_RETRY`, `EMAIL_FAILED`), und wer eine gescheiterte oder unklare Mail unter „E-Mail“ erneut sendet (`EMAIL_RETRY_MANUAL`).
+- Der Verlauf nennt zu jeder Person, ob die Mail wartet, gesendet ist, nicht gesendet werden konnte oder ob unklar ist, ob sie angekommen ist. Im Änderungsprotokoll steht jede Rundmail einmal, mit Absender, Art und Zahl der Empfänger, ohne Adressen. Dazu kommt nur, was beim Senden schiefgeht (`EMAIL_RETRY`, `EMAIL_FAILED`), und wer eine gescheiterte oder unklare Mail unter „E-Mail“ erneut sendet (`EMAIL_RETRY_MANUAL`). Die Person steht im Verlauf dann wieder auf „wartet“ und die Rundmail auf „Wird versendet“, damit ihr niemand noch einmal schreibt.
 
 ### Viele Empfänger (F17.4)
 
@@ -81,7 +91,7 @@ Gemessen am 26.12.2026 auf einem Entwickler-PC, mit MariaDB 11.4 in Docker und 1
 | 1.700 Empfänger, Abbruch mittendrin, ein Protokolleintrag je Rundmail | `LargeBroadcastApiTests` |
 | Wer die Wege überhaupt aufrufen darf | `EndpointRulesApiTests` |
 | Versand bis ins Testpostfach, auch mit zwei Servern | `MailDeliveryTests` |
-| Minutenlimit, abgelehnte Mails, Abbruch beim Senden | `MailQueueTests`, `MailInterruptionTests` |
+| Minutenlimit, abgelehnte Mails, Abbruch beim Senden, Stand nach „Erneut senden“ | `MailQueueTests`, `MailInterruptionTests` |
 | Dringende Mails gehen vor, eine Rundmail lässt sich nicht abwählen | `UrgentMailApiTests`, `MailSelectionDeliveryApiTests` |
 | Bedienung im Browser | `frontend/e2e/broadcast.spec.ts` |
 
@@ -101,3 +111,4 @@ Diese Punkte sind noch nicht mit dem Auftraggeber abgestimmt:
 - Die Disposition sieht nicht, was die Admins an ihre Initiative geschickt haben.
 - Im Änderungsprotokoll steht nicht mehr zu jeder Mail einer Rundmail, dass sie gesendet ist. Das steht im Verlauf der Rundmail bei jeder Person.
 - Die Disposition kann auch Admins anschreiben, deren Konto zu ihrer Initiative gehört.
+- Vor- und Nachname der Empfänger bleiben im Verlauf bis zum Ende der Löschfrist, auch nach dem Löschen des Kontos.

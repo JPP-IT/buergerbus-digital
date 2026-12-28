@@ -9,10 +9,13 @@ import type { BroadcastRecipient, NotificationRecipientRole, SendNotificationReq
 import { countOf } from '../../../utils/count'
 import { createId } from '../../../utils/createId'
 import { RentalDialog, RentalError } from '../../rentals/components/RentalDialog'
-import { allRoles, findMissingChoice, findReached, listNames, nobody, roleNames, toRecipients, type RecipientChoice } from '../recipients'
+import { allRoles, findMissingChoice, findReached, listNames, nobody, roleNames, sortByName, toRecipients, type RecipientChoice } from '../recipients'
 import { RecipientPicker } from './RecipientPicker'
 
 const radioClass = 'mt-0.5 h-5 w-5 shrink-0 accent-[#0053a0]'
+
+// In milliseconds. The systems count two clicks as one double click for up to half a second, and not everybody is that fast.
+const DOUBLE_TAP = 700
 
 const messageOf = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback
 
@@ -40,12 +43,16 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
 
   // The mail of the last try. The same mail keeps its id, so that another try after a lost answer does not send it twice.
   const lastTry = useRef<{ id: string; mail: SendNotificationRequest } | null>(null)
+  // Counts how often the people were asked for. An older answer would bring back somebody who is gone.
+  const asked = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   // Counts how often the summary was opened or closed, so that an answer for an earlier one is left out.
   const summary = useRef(0)
 
   const load = useCallback(async () => {
-    const loaded = await getBroadcastRecipients()
+    const request = ++asked.current
+    const loaded = sortByName(await getBroadcastRecipients())
+    if (asked.current !== request) return loaded
     const isThere = (userId: number) => loaded.some((person) => person.id === userId)
     setPeople(loaded)
     setInitiatives((current) => [...new Map([...current, ...loaded.map((person): [number, string] => [person.initiativeId, person.initiativeName ?? `Initiative ${person.initiativeId}`])])]
@@ -92,7 +99,8 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
     const opened = ++summary.current
     setCounting('running')
     try {
-      const loaded = await load()
+      // Whoever taps twice may hit "Jetzt senden" with the second tap, because it can appear at the same place.
+      const [loaded] = await Promise.all([load(), new Promise((done) => window.setTimeout(done, DOUBLE_TAP))])
       if (summary.current !== opened) return
       const isSomebodyGone = choice.kind === 'people' && choice.userIds.some((userId) => !loaded.some((person) => person.id === userId))
       const problem = isSomebodyGone ? 'Mindestens eine ausgewählte Person ist nicht mehr aktiv und steht nicht mehr in der Auswahl. Bitte prüfe sie.'
@@ -142,7 +150,8 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
     { kind: 'people', label: 'Einzelne Personen', hint: 'Du suchst sie nach dem Namen aus.' },
   ] as const
   const initiativeName = choice.initiativeId === null ? 'Alle Initiativen' : initiatives.find(([initiativeId]) => initiativeId === choice.initiativeId)?.[1] ?? ''
-  const recipients = choice.kind === 'people' ? listNames(reached, 30)
+  // Nobody may go unnoticed here. The list above does not show everybody who is chosen.
+  const recipients = choice.kind === 'people' ? listNames(reached, reached.length)
     : choice.kind === 'roles' ? choice.roles.map((role) => roleNames[role]).join(', ')
       : 'Alle aktiven Nutzer'
 
@@ -234,8 +243,9 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
           notice={error ? <RentalError>{error}</RentalError> : null}
         >
           <dl className="space-y-3 text-sm text-slate-800 narrow:hyphens-auto">
-            <Entry label="Empfänger" isNames={choice.kind === 'people'}>{recipients}</Entry>
+            {/* First, because the names can fill more than the screen. */}
             <Entry label="Anzahl">{counting === 'done' ? countOf(reached.length, 'Person', 'Personen') : counting === 'running' ? 'wird ermittelt …' : 'nicht bekannt'}</Entry>
+            <Entry label="Empfänger" isNames={choice.kind === 'people'}>{recipients}</Entry>
             {isAdmin && choice.kind !== 'people' ? <Entry label="Initiative">{initiativeName}</Entry> : null}
             <Entry label="Betreff">{subject}</Entry>
             <Entry label="Nachricht">{message}</Entry>

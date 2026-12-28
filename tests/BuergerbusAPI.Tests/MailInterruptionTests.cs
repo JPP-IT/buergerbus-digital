@@ -339,6 +339,61 @@ public sealed class MailInterruptionTests(SeededApiFixture api) : IClassFixture<
         Assert.NotNull(told.SentAt);
     }
 
+    [MariaDbFact]
+    [Trait("Anforderung", "F17")]
+    public async Task WhoeverIsSentAMailAgainWaitsInTheHistory()
+    {
+        var (broadcast, mails) = await QueueBroadcastAsync(3);
+        await FinishAsync(broadcast, mails, "Failed", "Failed", "Sent");
+        await using var host = Application(new FakeMailServer());
+        using var admin = ClientOf(host, await api.ClientAsync(TestAccounts.AdminA));
+
+        foreach (var (mail, status, states) in new[] { (mails[0], "PartiallyFailed", "Pending Failed Sent"), (mails[1], "Pending", "Pending Pending Sent") })
+        {
+            using var response = await ClickAsync(admin, mail);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+
+            var told = await ReadBroadcastAsync(broadcast);
+            var people = mails.Select(item => told.Recipients.Single(person => person.Id == item.NotificationRecipientId)).ToList();
+            Assert.Equal((status, states), (told.Status, string.Join(" ", people.Select(person => person.Status))));
+            Assert.All(people, person => Assert.Equal(person.Status == "Failed" ? Unclear : null, person.ErrorMessage));
+            Assert.Equal([false, false, true], people.Select(person => person.SentAt.HasValue));
+            // It is not finished any more.
+            Assert.Null(told.SentAt);
+        }
+    }
+
+    // Each of the two would still see the other one as it was, whoever comes first: all have failed, or all are waiting.
+    [MariaDbFact]
+    [Trait("Anforderung", "F17")]
+    public async Task TheHistoryIsRightWhenAMailIsSentAgainWhileTheLastOneIsFinished()
+    {
+        var (broadcast, mails) = await QueueBroadcastAsync(2);
+        await FinishAsync(broadcast, mails[..1], "Failed");
+        var database = new MeetingBeforeStoring(async () => await api.WithDbAsync(SeededApiFixture.CountWaitingAsync) > 0);
+        HttpClient? admin = null;
+        Task<HttpResponseMessage>? click = null;
+        var server = new FakeMailServer((to, ct) =>
+        {
+            // This one is refused again and waits for its next attempt.
+            if (to == mails[0].Recipient) throw new InvalidOperationException("Test");
+            database.IsActive = true;
+            click = Task.Run(() => ClickAsync(admin!, mails[0]));
+            return NoAnswer(to, ct);
+        });
+        await using var host = Application(server, database);
+        using var client = admin = ClientOf(host, await api.ClientAsync(TestAccounts.AdminA));
+
+        await RunAsync(host);
+
+        using var response = await click!.WaitAsync(Limit);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+        Assert.True(database.Met, "Versand und Klick waren nicht gleichzeitig fertig.");
+        var told = await ReadBroadcastAsync(broadcast);
+        Assert.Equal(("PartiallyFailed", "Pending Failed"), (told.Status, string.Join(" ", mails.Select(mail => told.Recipients.Single(person => person.Id == mail.NotificationRecipientId).Status))));
+        Assert.Null(told.SentAt);
+    }
+
     private static Task NoAnswer(string to, CancellationToken ct) => throw new MailMayHaveArrivedException(new SmtpProtocolException($"<{to}> {Subject} {Text}"));
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -411,6 +466,20 @@ public sealed class MailInterruptionTests(SeededApiFixture api) : IClassFixture<
         db.EmailOutbox.AddRange(mails);
         await db.SaveChangesAsync();
         return (broadcast.Id, mails.ToArray());
+    });
+
+    // As the worker leaves them.
+    private Task FinishAsync(Guid broadcast, EmailOutbox[] mails, params string[] states) => api.WithDbAsync(async db =>
+    {
+        foreach (var (mail, state) in mails.Zip(states))
+        {
+            var error = state == "Failed" ? Unclear : null;
+            await db.EmailOutbox.Where(item => item.Id == mail.Id).ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, state).SetProperty(item => item.Attempts, 1).SetProperty(item => item.LastError, error));
+            await db.NotificationRecipients.Where(item => item.Id == mail.NotificationRecipientId).ExecuteUpdateAsync(set => set
+                .SetProperty(item => item.Status, state).SetProperty(item => item.ErrorMessage, error).SetProperty(item => item.SentAt, state == "Sent" ? DateTime.UtcNow : null));
+        }
+
+        return await db.Notifications.Where(item => item.Id == broadcast).ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, "PartiallyFailed").SetProperty(item => item.SentAt, DateTime.UtcNow));
     });
 
     private static EmailOutbox NewMail() => new()

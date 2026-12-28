@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnswerInSight } from '../../../components/AnswerInSight'
 import { DialogFrame } from '../../../components/dialogs/DialogFrame'
 import { ui } from '../../../design/ui'
+import { useRoleVisibility } from '../../../hooks/useRoleVisibility'
 import { getNotificationDetails, getNotifications } from '../../../services/notifications'
 import type { NotificationDetails, NotificationRecipient, NotificationSummary, PagedNotifications } from '../../../types/Notifications'
 import { formatMoment } from '../../../utils/berlinTime'
@@ -97,6 +98,7 @@ export function BroadcastHistory() {
 }
 
 function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) {
+  const { isAdmin } = useRoleVisibility()
   const [details, setDetails] = useState<NotificationDetails | null>(null)
   const [error, setError] = useState('')
 
@@ -111,6 +113,9 @@ function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) 
 
   useEffect(() => { void load() }, [load])
 
+  // The server names nobody of another initiative to the disposition, and does not tell the difference.
+  const unknownSender = isAdmin ? 'nicht mehr vorhanden' : 'nicht mehr vorhanden oder in einer anderen Initiative'
+
   return (
     <DialogFrame title="Rundmail" onClose={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm text-slate-800 sm:px-6">
@@ -122,7 +127,7 @@ function BroadcastDetails({ id, onClose }: { id: string; onClose: () => void }) 
               {[
                 ['Betreff', details.subject],
                 ['Nachricht', details.message],
-                ['Gesendet von', details.createdByName ?? 'nicht mehr vorhanden'],
+                ['Gesendet von', details.createdByName ?? unknownSender],
                 ['Gesendet am', formatMoment(details.createdAt)],
                 ['Auswahl', details.recipientGroup],
               ].map(([label, value]) => (

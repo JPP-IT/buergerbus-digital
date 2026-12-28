@@ -49,11 +49,11 @@ public sealed class EmailOutboxService(AppDbContext db, AuditService audit, IHtt
     /// A broadcast to all its recipients (F17). They can be more than a thousand, so the mails are saved many at once and get no
     /// entry in the log of their own. The caller writes one for all of them, in the same transaction: everybody gets the mail or nobody.
     /// </summary>
-    public async Task EnqueueBroadcastAsync(Notification broadcast, Func<NotificationRecipient, string> htmlBodyFor)
+    public async Task EnqueueBroadcastAsync(Notification broadcast, Func<NotificationRecipient, (string UserName, string Html)> mailFor)
     {
         // A mail that somebody waits for must not wait until all of these are sent.
-        db.EmailOutbox.AddRange(broadcast.Recipients.Select(recipient => NewMail(broadcast.Type, recipient.Email, recipient.DisplayName, broadcast.Subject,
-            htmlBodyFor(recipient), isUrgent: false, broadcast.Id, recipient.Id, broadcast.InitiativeId)));
+        db.EmailOutbox.AddRange(broadcast.Recipients.Select(recipient => (recipient, mail: mailFor(recipient))).Select(item => NewMail(broadcast.Type, item.recipient.Email,
+            item.mail.UserName, broadcast.Subject, item.mail.Html, isUrgent: false, broadcast.Id, item.recipient.Id, broadcast.InitiativeId)));
         await db.SaveChangesAsync();
     }
 

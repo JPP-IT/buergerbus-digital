@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ui } from '../../../design/ui'
 import type { BroadcastRecipient } from '../../../types/Notifications'
+import { findPeople } from '../recipients'
 
 const SHOWN = 100
 
@@ -17,8 +18,7 @@ export function RecipientPicker({ people, chosen, showInitiative, onChange }: Re
   const [search, setSearch] = useState('')
 
   const describe = (person: BroadcastRecipient) => [person.roles.join(', '), showInitiative ? person.initiativeName : null].filter(Boolean).join(' · ')
-  const term = search.trim().toLocaleLowerCase('de')
-  const found = people.filter((person) => `${person.name} ${describe(person)}`.toLocaleLowerCase('de').includes(term))
+  const found = findPeople(people, search, describe)
   const toggle = (id: number) => onChange(chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id])
 
   return (

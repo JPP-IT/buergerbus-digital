@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BroadcastRecipient } from '../../types/Notifications'
-import { findMissingChoice, findReached, listNames, nobody, toRecipients, type RecipientChoice } from './recipients.ts'
+import { findMissingChoice, findPeople, findReached, listNames, nobody, sortByName, toRecipients, type RecipientChoice } from './recipients.ts'
 
 const person = (id: number, name: string, initiativeId: number, ...roles: string[]): BroadcastRecipient => ({ id, name, initiativeId, initiativeName: null, roles })
 const people = [
@@ -51,6 +51,23 @@ test('what is missing is said', () => {
   assert.equal(findMissingChoice({ ...nobody, kind: 'everybody' }), null)
   assert.equal(findMissingChoice({ ...nobody, kind: 'roles', roles: ['Gast'] }), null)
   assert.equal(findMissingChoice({ ...nobody, kind: 'people', userIds: [2] }), null)
+})
+
+test('people are found by first and last name, user name and role, in any order', () => {
+  const erika = person(1, 'Erika Maria Beispiel (ebeispiel70)', 1, 'Fahrer')
+  const others = [erika, person(2, 'Erik Muster (emuster)', 1, 'Fahrer'), person(3, 'Jörg Öztürk', 1, 'Gast')]
+  const found = (search: string) => findPeople(others, search, ({ roles }) => roles.join(', ')).map(({ id }) => id)
+  for (const search of ['erika', 'Beispiel', 'erika beispiel', 'Beispiel, Erika', ' EBEISPIEL70 ', 'beispiel fahrer']) assert.deepEqual(found(search), [1], search)
+  assert.deepEqual(found('erik fahrer'), [1, 2])
+  assert.deepEqual(found('ÖZTÜRK'), [3])
+  assert.deepEqual(found('erika gast'), [])
+  for (const nothing of ['', '  ', ',']) assert.deepEqual(found(nothing), [1, 2, 3])
+})
+
+test('people stand in the order of their names, as in a German list', () => {
+  const mixed = [person(4, 'Zoe', 1), person(3, 'anna', 1), person(2, 'Ömer', 1), person(9, 'Otto', 1), person(5, 'Otto', 1)]
+  assert.deepEqual(sortByName(mixed).map(({ id }) => id), [3, 2, 5, 9, 4])
+  assert.equal(mixed[0].name, 'Zoe', 'the answer of the server stays as it is')
 })
 
 // The server refuses two of them together.

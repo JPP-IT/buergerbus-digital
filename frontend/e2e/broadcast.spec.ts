@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { findClippedText } from './layout'
 import { broadcast, broadcastRecipients, mockApi, type MockApi } from './mockApi'
@@ -309,6 +309,142 @@ test('the summary is there at once and waits for the number', { tag: '@F17' }, a
   await expect(send).toBeDisabled()
 })
 
+// On a phone "Jetzt senden" can appear where the first tap was. Slow fingers need up to half a second for the second one.
+test('two quick taps do not send the mail', { tag: '@F17' }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const sent = await openPage(page, 'disponent', Array.from({ length: 8 }, (_, index) => broadcast(index + 1, `Rundmail ${index + 1}`, ['Sent'])))
+  await choice(page, 'Alle aktiven Nutzer').check()
+  await write(page)
+  const first = page.getByRole('button', { name: 'Versand vorbereiten' })
+  const second = summary(page).getByRole('button', { name: 'Jetzt senden' })
+  await first.click()
+  await expect(second).toBeEnabled()
+  const target = (await second.boundingBox())!
+  await summary(page).getByRole('button', { name: 'Abbrechen' }).click()
+  await first.evaluate((button, top) => window.scrollBy(0, button.getBoundingClientRect().top - top), target.y)
+
+  // Timed inside the page, so that a slow computer changes nothing.
+  const names = await page.evaluate(({ x, y }) => new Promise<string[]>(resolve => {
+    const tap = () => {
+      const button = document.elementFromPoint(x, y)!.closest('button')!
+      button.click()
+      return button.textContent
+    }
+    const names = [tap()]
+    setTimeout(() => resolve([...names, tap()]), 500)
+  }), { x: target.x + target.width / 2, y: target.y + target.height / 2 })
+
+  expect(names, 'both taps hit the same place').toEqual(['Versand vorbereiten', 'Jetzt senden'])
+  await expect(second).toBeEnabled()
+  expect(sent).toEqual([])
+  await second.click()
+  await expect(summary(page)).toHaveCount(0)
+  expect(sent).toHaveLength(1)
+})
+
+// Otherwise nobody would learn whether it went out.
+test('the summary stays open while the mail is being sent', { tag: '@F17' }, async ({ page }) => {
+  await openPage(page)
+  let answer = () => {}
+  const allowed = new Promise<void>(resolve => { answer = resolve })
+  await page.route(url => url.pathname.endsWith('/broadcast-emails'), async route => {
+    if (route.request().method() === 'POST') await allowed
+    return route.fallback()
+  })
+  await choice(page, 'Alle aktiven Nutzer').check()
+  await write(page)
+  await prepare(page)
+  await summary(page).getByRole('button', { name: 'Jetzt senden' }).click()
+  await expect(summary(page).getByRole('button', { name: 'Wird gesendet …' })).toBeVisible()
+  await summary(page).getByRole('button', { name: 'Abbrechen' }).click()
+  await page.keyboard.press('Escape')
+  await expect(summary(page)).toBeVisible()
+  answer()
+  await expect(summary(page)).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Rundmail an 3 Empfänger zur Zustellung eingereiht.')
+})
+
+// The summary was closed and opened again on a slow connection. What belongs to the first one says nothing about the second.
+for (const { title, late } of [
+  { title: 'an older list of people', late: { json: broadcastRecipients.slice(0, 1) } },
+  { title: 'a failure', late: { status: 503 } },
+]) {
+  test(`${title} that arrives late does not count for a newer summary`, { tag: '@F17' }, async ({ page }) => {
+    await openPage(page)
+    const answers: ((response: Parameters<Route['fulfill']>[0]) => Promise<void>)[] = []
+    await page.route(url => url.pathname.endsWith('/recipients'), route => { answers.push(response => route.fulfill(response)) })
+    await choice(page, 'Alle aktiven Nutzer').check()
+    await write(page)
+    await prepare(page)
+    await expect.poll(() => answers.length).toBe(1)
+    await summary(page).getByRole('button', { name: 'Abbrechen' }).click()
+    await prepare(page)
+    await expect.poll(() => answers.length).toBe(2)
+
+    // The newer one is still waiting for its number.
+    const send = summary(page).getByRole('button', { name: 'Jetzt senden' })
+    const arrived = page.waitForResponse(response => response.url().endsWith('/recipients'))
+    await answers[0](late)
+    await (await arrived).finished()
+    // As long as the summary waits at least, so that it could be done by now.
+    await page.waitForTimeout(800)
+    await expect(summary(page)).toContainText('wird ermittelt …')
+    await expect(send).toBeDisabled()
+    await expect(summary(page).getByRole('alert')).toHaveCount(0)
+    await answers[1]({ json: broadcastRecipients.slice(0, 3) })
+    await expect(summary(page)).toContainText('3 Personen')
+    await expect(send).toBeEnabled()
+  })
+}
+
+test('somebody who is gone meanwhile does not come back with an older answer', { tag: '@F17' }, async ({ page }) => {
+  await openPage(page)
+  const answers: ((response: Parameters<Route['fulfill']>[0]) => Promise<void>)[] = []
+  await page.route(url => url.pathname.endsWith('/recipients'), route => { answers.push(response => route.fulfill(response)) })
+  await choice(page, 'Alle aktiven Nutzer').check()
+  await write(page)
+  await prepare(page)
+  await expect.poll(() => answers.length).toBe(1)
+  await summary(page).getByRole('button', { name: 'Abbrechen' }).click()
+  await prepare(page)
+  await expect.poll(() => answers.length).toBe(2)
+  await answers[1]({ json: broadcastRecipients.slice(0, 2) })
+  await expect(summary(page)).toContainText('2 Personen')
+  const arrived = page.waitForResponse(response => response.url().endsWith('/recipients'))
+  await answers[0]({ json: broadcastRecipients.slice(0, 3) })
+  await (await arrived).finished()
+  await page.waitForTimeout(200)
+  await expect(summary(page)).toContainText('2 Personen')
+})
+
+test('single people are found by first and last name and stand in the order of their names', { tag: '@F17' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  const people = ['Zoe Zander (zz)', 'Örs Beispiel (obeispiel)', 'Erika Maria Beispiel (ebeispiel70)', 'Otto Muster (omuster)'].map((name, index) => ({ ...broadcastRecipients[0], id: index + 1, name }))
+  await page.route(url => url.pathname.endsWith('/recipients'), route => route.fulfill({ json: people }))
+  await page.goto('/rundmail')
+  await choice(page, 'Einzelne Personen').check()
+  const boxes = page.getByRole('group', { name: 'Personen' }).locator('label')
+  await expect(boxes).toHaveText([/^Erika/, /^Örs/, /^Otto/, /^Zoe/])
+  await page.getByLabel('Person suchen').fill('Beispiel, Erika')
+  await expect(boxes).toHaveText([/^Erika Maria Beispiel \(ebeispiel70\)/])
+})
+
+// The list above shows the first hundred only, and somebody chosen by mistake would get the mail.
+test('the summary names everybody who was chosen one by one', { tag: '@F17' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  const people = Array.from({ length: 45 }, (_, index) => String(index + 1).padStart(2, '0')).map((number, index) => ({ ...broadcastRecipients[0], id: index + 1, name: `Maximiliane Musterfrau (mmusterfrau${number})` }))
+  await page.route(url => url.pathname.endsWith('/recipients'), route => route.fulfill({ json: people }))
+  await page.goto('/rundmail')
+  await choice(page, 'Einzelne Personen').check()
+  for (const { name } of people) await person(page, name).check()
+  await write(page)
+  await prepare(page)
+  // Without scrolling, however many names there are.
+  await expect(summary(page).getByText('45 Personen', { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(summary(page)).toContainText(people.map(({ name }) => name).join(', '))
+  await expect(summary(page)).not.toContainText('weitere')
+})
+
 // Accounts come and go while somebody writes.
 test('the summary counts who is there when it opens, not when the page was opened', { tag: '@F17' }, async ({ page }) => {
   await openPage(page, 'admin')
@@ -366,6 +502,47 @@ test('the list names the page that it shows', { tag: '@F17' }, async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Rundmail von Seite 3' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ältere' })).toBeDisabled()
 })
+
+// Whoever goes on before the answer is there gets what was asked for last.
+for (const { title, late } of [{ title: 'a page', late: { json: { items: [], page: 2, pageSize: 25, totalCount: 60 } } }, { title: 'a failure', late: { status: 503 } }]) {
+  test(`${title} that arrives late does not replace the page that was asked for last`, { tag: '@F17' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer = () => {}
+    const allowed = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname.endsWith('/broadcast-emails'), async route => {
+      const number = Number(new URL(route.request().url()).searchParams.get('page'))
+      if (number === 2) {
+        await allowed
+        return route.fulfill(late)
+      }
+      const { recipients, ...item } = broadcast(number, `Rundmail von Seite ${number}`, ['Sent'])
+      return route.fulfill({ json: { items: [{ ...item, recipientCount: recipients.length, sentCount: 1, failedCount: 0 }], page: number, pageSize: 25, totalCount: 60 } })
+    })
+    await page.goto('/rundmail')
+    await expect(page.getByText('Seite 1 von 3')).toBeVisible()
+    await page.getByRole('button', { name: 'Ältere' }).click()
+    const newest = page.waitForResponse(response => new URL(response.url()).searchParams.get('page') === '1')
+    await page.getByRole('button', { name: 'Aktualisieren' }).click()
+    await (await newest).finished()
+    const arrived = page.waitForResponse(response => new URL(response.url()).searchParams.get('page') === '2')
+    answer()
+    await (await arrived).finished()
+    await page.waitForTimeout(200)
+    await expect(page.getByText('Seite 1 von 3')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Rundmail von Seite 1' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+}
+
+// The disposition is not told whether somebody is gone or plans for another initiative by now. The administration sees all.
+for (const { role, told } of [{ role: 'disponent', told: 'nicht mehr vorhanden oder in einer anderen Initiative' }, { role: 'admin', told: 'nicht mehr vorhanden' }] as const) {
+  test(`the role ${role} is told what is known about a sender without a name`, { tag: '@F17' }, async ({ page }) => {
+    await openPage(page, role, [{ ...broadcast(1, 'Weihnachtsfeier', ['Sent']), createdByName: null }])
+    await page.getByRole('button', { name: 'Details zu Weihnachtsfeier' }).click()
+    const sender = page.getByRole('dialog', { name: 'Rundmail' }).locator('div').filter({ has: page.locator('dt', { hasText: 'Gesendet von' }) }).last()
+    await expect(sender.locator('dd')).toHaveText(told)
+  })
+}
 
 test('the list tells what became of a broadcast and who got it', { tag: '@F17' }, async ({ page }) => {
   await openPage(page, 'disponent', [broadcast(1, 'Winterfahrplan', ['Sent', 'Failed', 'Pending']), broadcast(2, 'Weihnachtsfeier', ['Sent', 'Failed']), broadcast(3, 'Neue Haltestelle', ['Sent']), broadcast(4, 'Sommerfest', ['Failed'])])

@@ -489,29 +489,93 @@ public sealed class BroadcastApiTests(SeededApiFixture api) : IClassFixture<Seed
         Assert.Equal((sent, 0), (await CountMailsAsync(subject), await CountMailsAsync(other)));
     }
 
-    // An account may carry its own address as its name, for example the first admin.
-    [MariaDbFact]
-    public async Task ANameThatIsAnAddressIsHiddenInTheHistory()
+    // Who is called "ebeispiel70" is known to others as Erika Beispiel. An account may also carry its own address as its name, for
+    // example the first admin. Nobody gets to see that, neither in the choice nor in the history.
+    [MariaDbTheory]
+    [InlineData("Erika", "Beispiel", "ebeispiel70", "Erika Beispiel (ebeispiel70)")]
+    [InlineData(" Erika ", " ", "ebeispiel70", "Erika (ebeispiel70)")]
+    [InlineData(null, "Beispiel", "ebeispiel70", "Beispiel (ebeispiel70)")]
+    [InlineData("erika", "beispiel", "Erika Beispiel", "erika beispiel")]
+    [InlineData(null, null, "ebeispiel70", "ebeispiel70")]
+    [InlineData("Erika", "Beispiel", "{address}", "Erika Beispiel")]
+    [InlineData("", "", "{address}", "{hidden}")]
+    [InlineData("Erika", "{address}", "ebeispiel70", "Erika {hidden} (ebeispiel70)")]
+    [InlineData("{address}/{address}", " ", "ebeispiel70", "{hidden}/***{domain} (ebeispiel70)")]
+    public async Task PeopleAreFoundByTheirFullNameAndNoAddressIsShown(string? firstName, string? lastName, string userName, string expected)
     {
         var person = await api.CreateExtraAccountAsync(AuthUtils.DisponentRole);
-        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == person.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.Nutzername, person.Email)));
-        string history;
+        string? Fill(string? text) => text?.Replace("{address}", person.Email).Replace("{hidden}", $"{person.Email[0]}***{{domain}}").Replace("{domain}", person.Email[person.Email.IndexOf('@')..]);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == person.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(user => user.Vorname, Fill(firstName)).SetProperty(user => user.Nachname, Fill(lastName)).SetProperty(user => user.Nutzername, Fill(userName)!)));
         try
         {
-            using var response = await SendAsync(NewSubject(), userIds: [person.Id], client: await api.LoginAsync(person.Email, SeededApiFixture.Password));
+            var client = await api.LoginAsync(person.Email, SeededApiFixture.Password);
+            var choice = await client.GetStringAsync(Recipients);
+            var subject = NewSubject();
+            using var response = await SendAsync(subject, userIds: [person.Id], client: client);
             await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
-            var id = (await response.Content.ReadFromJsonAsync<NotificationResultDto>())!.NotificationId;
-            history = await (await api.ClientAsync(TestAccounts.AdminA)).GetStringAsync($"{Path}/{id}");
+            var history = await client.GetStringAsync($"{Path}/{(await response.Content.ReadFromJsonAsync<NotificationResultDto>())!.NotificationId}");
+
+            Assert.All([choice, history], answer => Assert.DoesNotContain(person.Email, answer));
+            var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            Assert.Equal(Fill(expected), JsonSerializer.Deserialize<List<BroadcastRecipientDto>>(choice, web)!.Single(item => item.Id == person.Id).Name);
+            var details = JsonSerializer.Deserialize<NotificationDetailsDto>(history, web)!;
+            Assert.Equal((Fill(expected), Fill(expected)), (Assert.Single(details.Recipients).DisplayName, details.CreatedByName));
+            // The mail itself greets as all others do. It goes to this person only.
+            var mail = await api.WithDbAsync(db => db.EmailOutbox.AsNoTracking().SingleAsync(item => item.Subject == subject));
+            Assert.Equal(Fill(userName), mail.RecipientName);
+            Assert.Contains($"Hallo {Fill(userName)},", HtmlOf(mail));
         }
         finally
         {
             // The other tests expect names without an address.
             await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == person.Id).ExecuteDeleteAsync());
         }
+    }
 
-        Assert.DoesNotContain(person.Email, history);
-        Assert.Contains($"\"displayName\":\"{person.Email[0]}***@", history);
-        Assert.Contains($"\"createdByName\":\"{person.Email[0]}***@", history);
+    // Entries from before were stored with the user name as it is.
+    [MariaDbFact]
+    public async Task AnAddressInAnOldEntryStaysHiddenInTheHistory()
+    {
+        var id = await QueueAsync(TestAccounts.DisponentA, [TestAccounts.DisponentA]);
+        const string address = "fritz.frueher@example.invalid";
+        await api.WithDbAsync(db => db.NotificationRecipients.Where(item => item.NotificationId == id).ExecuteUpdateAsync(set => set.SetProperty(item => item.DisplayName, address)));
+
+        var history = await (await api.ClientAsync(TestAccounts.DisponentA)).GetStringAsync($"{Path}/{id}");
+
+        Assert.DoesNotContain(address, history);
+        Assert.Contains("\"displayName\":\"f***@example.invalid\"", history);
+    }
+
+    // The disposition must not learn who works for another initiative. The administration sees all, so there a missing name means that
+    // the account is gone. The page says so in both cases.
+    [MariaDbFact]
+    public async Task OnlyTheAdministrationSeesASenderWhoBelongsToAnotherInitiativeByNow()
+    {
+        var sender = await api.CreateExtraAccountAsync(AuthUtils.DisponentRole);
+        Task<int> RemoveAsync() => api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == sender.Id).ExecuteDeleteAsync());
+        try
+        {
+            var client = await api.LoginAsync(sender.Email, SeededApiFixture.Password);
+            var name = (await client.GetFromJsonAsync<List<BroadcastRecipientDto>>(Recipients))!.Single(person => person.Id == sender.Id).Name;
+            using var response = await SendAsync(NewSubject(), userIds: [sender.Id], client: client);
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
+            var id = (await response.Content.ReadFromJsonAsync<NotificationResultDto>())!.NotificationId;
+            async Task<string> SenderForAsync(TestAccount account)
+                => (await (await api.ClientAsync(account)).GetFromJsonAsync<NotificationDetailsDto>($"{Path}/{id}"))!.CreatedByName ?? "nobody";
+            async Task<string> SenderForBothAsync() => $"{await SenderForAsync(TestAccounts.DisponentA)}, {await SenderForAsync(TestAccounts.AdminA)}";
+            Assert.Equal($"{name}, {name}", await SenderForBothAsync());
+
+            await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == sender.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, api.Data.InitiativeB)));
+            Assert.Equal($"nobody, {name}", await SenderForBothAsync());
+
+            await RemoveAsync();
+            Assert.Equal("nobody, nobody", await SenderForBothAsync());
+        }
+        finally
+        {
+            await RemoveAsync();
+        }
     }
 
     // Neither alone nor among others, and the answer does not tell whether there is such an account.
@@ -567,7 +631,6 @@ public sealed class BroadcastApiTests(SeededApiFixture api) : IClassFixture<Seed
         var active = await api.WithDbAsync(db => db.Benutzer.Where(user => user.Aktiv).Select(user => new { user.Id, user.InitiativeId }).ToListAsync());
         Assert.Equal(active.Where(user => user.InitiativeId == api.Data.InitiativeA).Select(user => user.Id).Order(), own.Select(person => person.Id).Order());
         Assert.Equal(active.Select(user => user.Id).Order(), all.Select(person => person.Id).Order());
-        Assert.Equal(all.Select(person => person.Name).Order(StringComparer.OrdinalIgnoreCase), all.Select(person => person.Name));
         var both = Assert.Single(own, person => person.Name == TestAccounts.DisponentFahrerA.Name);
         Assert.Equal(["Disponent", "Fahrer"], both.Roles.Order());
         Assert.Equal("Testinitiative B", Assert.Single(all, person => person.Name == TestAccounts.FahrerB.Name).InitiativeName);

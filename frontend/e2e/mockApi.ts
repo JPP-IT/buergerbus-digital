@@ -287,7 +287,7 @@ export const broadcastRecipients = [
 export function broadcast(id: number, subject: string, statuses: string[], recipientGroup = 'Alle aktiven Nutzer (Testinitiative)') {
   return {
     id: `00000000-0000-0000-0000-${String(id).padStart(12, '0')}`, type: 'GeneralInfo', subject, message: 'Ab Januar gelten neue Zeiten.', recipientGroup, status: 'Pending',
-    createdByUserId: 3, createdByName: 'Disposition Test', createdAt: '2026-12-01T08:00:00Z', sentAt: null,
+    createdByUserId: 3, createdByName: 'Disposition Test' as string | null, createdAt: '2026-12-01T08:00:00Z', sentAt: null,
     recipients: statuses.map((status, index) => ({
       id: `r${index}`, userId: index, email: 'e***@example.test', displayName: broadcastRecipients[index].name, status,
       errorMessage: status === 'Failed' ? 'E-Mail konnte nicht versendet werden.' : null, sentAt: null, createdAt: '2026-12-01T08:00:00Z',

@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Net;
+using System.Text.RegularExpressions;
 
 namespace BuergerbusAPI.Services;
 
@@ -44,8 +45,8 @@ public class NotificationService : INotificationService
 
     public async Task<List<BroadcastRecipientDto>> GetBroadcastRecipientsAsync(int? onlyInitiativeId, CancellationToken ct = default)
         => await Reachable(onlyInitiativeId)
-            .OrderBy(user => user.Nutzername).ThenBy(user => user.Id)
-            .Select(user => new BroadcastRecipientDto(user.Id, user.Nutzername, user.InitiativeId, user.Initiative!.Name,
+            .OrderBy(user => user.Id)
+            .Select(user => new BroadcastRecipientDto(user.Id, NameOf(user.Vorname, user.Nachname, user.Nutzername), user.InitiativeId, user.Initiative!.Name,
                 user.BenutzerRollen.Select(role => role.Rolle!.Rollenname).ToList()))
             .ToListAsync(ct);
 
@@ -82,7 +83,7 @@ public class NotificationService : INotificationService
             NotificationId = notification.Id,
             UserId = recipient.Id,
             Email = recipient.Email,
-            DisplayName = recipient.Nutzername,
+            DisplayName = NameOf(recipient.Vorname, recipient.Nachname, recipient.Nutzername),
             Status = RecipientStatusPending,
             CreatedAt = DateTime.UtcNow,
         }).ToList();
@@ -90,7 +91,9 @@ public class NotificationService : INotificationService
         _db.Notifications.Add(notification);
         await _db.SaveChangesAsync();
 
-        await _outbox.EnqueueBroadcastAsync(notification, recipient => BuildBroadcastHtml(notification, recipient));
+        // The mail itself greets with the user name, as all others do.
+        var userNames = recipients.ToDictionary(recipient => recipient.Id, recipient => recipient.Nutzername);
+        await _outbox.EnqueueBroadcastAsync(notification, recipient => (userNames[recipient.UserId], BuildBroadcastHtml(notification, userNames[recipient.UserId])));
         return new NotificationResultDto(notification.Id, notification.Recipients.Count, notification.Status);
     }
 
@@ -159,7 +162,8 @@ public class NotificationService : INotificationService
         }
 
         // Missing if the account is gone, or belongs to another initiative by now.
-        var sender = await _db.Benutzer.Where(user => user.Id == notification.CreatedByUserId).Select(user => user.Nutzername).FirstOrDefaultAsync();
+        var sender = await _db.Benutzer.Where(user => user.Id == notification.CreatedByUserId)
+            .Select(user => NameOf(user.Vorname, user.Nachname, user.Nutzername)).FirstOrDefaultAsync();
 
         return new NotificationDetailsDto(
             notification.Id,
@@ -169,7 +173,7 @@ public class NotificationService : INotificationService
             notification.RecipientGroup,
             notification.Status,
             notification.CreatedByUserId,
-            sender is null ? null : HideAddress(sender),
+            sender,
             notification.CreatedAt,
             notification.SentAt,
             notification.Recipients
@@ -184,6 +188,31 @@ public class NotificationService : INotificationService
                     recipient.SentAt,
                     recipient.CreatedAt))
                 .ToList());
+    }
+
+    /// <summary>
+    /// Tells the history what became of one mail, and what that makes of the whole message. The caller has locked the mail and
+    /// saves the changes in the same transaction. All callers lock in this order, so none waits for another one forever.
+    /// </summary>
+    /// <returns>Whether the history has the recipient of this mail.</returns>
+    public static async Task<bool> RecordAsync(AppDbContext db, EmailOutbox mail, string status, string? error = null)
+    {
+        if (mail.NotificationId is not { } notificationId || mail.NotificationRecipientId is not { } recipientId) return false;
+        // Two servers that finish the last two mails of a broadcast would each still see the other one waiting.
+        await db.Database.SqlQuery<Guid>($"SELECT Id FROM Notifications WHERE Id = {notificationId} FOR UPDATE").ToListAsync();
+        var notification = await db.Notifications.Include(item => item.Recipients).FirstOrDefaultAsync(item => item.Id == notificationId);
+        if (notification?.Recipients.FirstOrDefault(item => item.Id == recipientId) is not { } recipient) return false;
+
+        var now = DateTime.UtcNow;
+        (recipient.Status, recipient.ErrorMessage, recipient.Email) = (status, error, MaskEmail(recipient.Email));
+        recipient.SentAt = status == RecipientStatusSent ? now : null;
+        var states = notification.Recipients.Select(item => item.Status).ToList();
+        notification.Status = states.All(state => state == RecipientStatusSent) ? StatusSent
+            : states.All(state => state == RecipientStatusFailed) ? StatusFailed
+            : states.Contains(RecipientStatusFailed) ? StatusPartiallyFailed : StatusSending;
+        // Somebody may be waiting again after all others were done.
+        notification.SentAt = states.All(state => state is RecipientStatusSent or RecipientStatusFailed) ? now : null;
+        return true;
     }
 
     // The one rule for who can be reached, for the choice on the page and for the sending. The filter of the context limits the
@@ -264,7 +293,7 @@ public class NotificationService : INotificationService
         return int.TryParse(userId, out var parsed) ? parsed : 0;
     }
 
-    private static string BuildBroadcastHtml(Notification notification, NotificationRecipient recipient)
+    private static string BuildBroadcastHtml(Notification notification, string userName)
     {
         var heading = notification.Type switch
         {
@@ -276,7 +305,7 @@ public class NotificationService : INotificationService
         var body = WebUtility.HtmlEncode(notification.Message).Replace("\n", "<br />");
         return $@"<div style='font-family: Arial, sans-serif; line-height: 1.6; color: #0f172a;'>
   <h2>{WebUtility.HtmlEncode(heading)}</h2>
-  <p>Hallo {WebUtility.HtmlEncode(recipient.DisplayName)},</p>
+  <p>Hallo {WebUtility.HtmlEncode(userName)},</p>
   <p>{body}</p>
   <p style='margin-top: 24px; font-size: 12px; color: #64748b;'>Dies ist eine automatische Nachricht des Bürgerbus-Systems.</p>
 </div>";
@@ -293,8 +322,18 @@ public class NotificationService : INotificationService
 </div>";
     }
 
-    // An account may carry its own address as its name.
-    private static string HideAddress(string name) => name.Contains('@') ? MaskEmail(name) : name;
+    // People know each other by their full name, as in the list of drivers. Two of them can share it, so the user name follows.
+    // An address is left out there, and stands in alone only as far as the history shows addresses.
+    private static string NameOf(string? firstName, string? lastName, string userName)
+    {
+        var fullName = string.Join(' ', new[] { firstName, lastName }.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()));
+        return HideAddress(fullName.Length == 0 ? userName
+            : userName.Contains('@') || fullName.Equals(userName, StringComparison.OrdinalIgnoreCase) ? fullName : $"{fullName} ({userName})");
+    }
+
+    // An account may carry its own address as its name, or have one in the wrong field. Only the address is shortened, and doing
+    // so again changes nothing.
+    private static string HideAddress(string name) => Regex.Replace(name, @"[^\s@]*@[\w.-]*", address => MaskEmail(address.Value));
 
     private static string MaskEmail(string email)
     {

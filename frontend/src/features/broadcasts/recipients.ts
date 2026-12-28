@@ -20,6 +20,17 @@ export const roleNames: Record<NotificationRecipientRole, string> = {
 
 export const allRoles = Object.keys(roleNames) as NotificationRecipientRole[]
 
+export const sortByName = (people: BroadcastRecipient[]) => [...people].sort((left, right) => left.name.localeCompare(right.name, 'de') || left.id - right.id)
+
+/** Whoever has every word of the search in the name, the roles or the initiative, so that "Beispiel, Erika" finds Erika Beispiel. */
+export function findPeople(people: BroadcastRecipient[], search: string, describe: (person: BroadcastRecipient) => string) {
+  const words = search.toLocaleLowerCase('de').split(/[\s,]+/)
+  return people.filter((person) => {
+    const text = `${person.name} ${describe(person)}`.toLocaleLowerCase('de')
+    return words.every((word) => text.includes(word))
+  })
+}
+
 /** Who gets the mail, as the server decides it as well. */
 export function findReached(people: BroadcastRecipient[], { kind, initiativeId, roles, userIds }: RecipientChoice) {
   if (kind === null) return []
