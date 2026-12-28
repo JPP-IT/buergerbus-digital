@@ -5,8 +5,8 @@ export type ProfileFormData = {
   lastName: string
   phone: string
   driverLicense: string
-  lastG2s: string
-  nextG2s: string
+  lastG25: string
+  nextG25: string
   street: string
   postCode: string
   city: string

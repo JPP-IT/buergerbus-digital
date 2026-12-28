@@ -211,7 +211,8 @@ type DayDialogProps = {
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
   // An action was refused after the day had been closed, so it can no longer say so itself.
-  onRefusedAfterClosing: (message: string, rideId: number) => void;
+  // Whether the person wanted to drive the ride, or not any more. Without either it was about its calendar file.
+  onRefusedAfterClosing: (message: string, ride: CalendarRide, wantsToDrive: boolean | null) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   // The initiative does not let its drivers take rides or give them back (F18).
   isAssignedByDisposition: boolean;
@@ -308,13 +309,14 @@ export function DayDialog({
       (target.isConnected ? target : dialogRef.current)?.focus();
     }
   }, [ridePendingDelete, dialogRef]);
-  // The same when a refused action has taken its ride, and with it the pressed button, out of the day, and when
-  // the question about an overlap is answered. At once, or an Escape right after it would go nowhere.
+  // The same when an action has taken its ride, and with it the pressed button, out of the day, when the question about
+  // an overlap is answered, and when the disposition assigns the rides by now. At once, or an Escape right after it
+  // would go nowhere.
   useLayoutEffect(() => {
-    if ((actionError || !overlapQuestion) && document.activeElement === document.body) {
+    if ((actionError || actionNotice || !overlapQuestion || isAssignedByDisposition) && document.activeElement === document.body) {
       dialogRef.current?.focus();
     }
-  }, [actionError, overlapQuestion, dialogRef]);
+  }, [actionError, actionNotice, overlapQuestion, isAssignedByDisposition, dialogRef]);
   const overlapQuestionRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (overlapQuestion) {
@@ -339,7 +341,7 @@ export function DayDialog({
   }
 
   // The question about an overlap stays until the action is through, so that its buttons keep the focus meanwhile.
-  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string) {
+  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string, wantsToDrive: boolean | null = null) {
     if (rideActionRuns.current) {
       return;
     }
@@ -358,7 +360,8 @@ export function DayDialog({
         const message = normalizeErrorMessage(error);
         onRefusedAfterClosing(
           isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`,
-          ride.id,
+          ride,
+          wantsToDrive,
         );
         return;
       }
@@ -377,11 +380,10 @@ export function DayDialog({
     "Die Kalenderdatei ist heruntergeladen. Öffne sie, um den Termin in deinen Kalender zu übernehmen.",
   );
 
-  const changeSelfAssignment = (ride: CalendarRide, options?: WriteOptions) => void runRideAction(
-    ride,
-    () => toggleDriverSelfAssignment(ride, options),
-    describeSelfAssignment(ride, !isRideAssignedToDriver(ride, currentDriverDisplayName)),
-  );
+  const changeSelfAssignment = (ride: CalendarRide, options?: WriteOptions) => {
+    const wantsToDrive = !isRideAssignedToDriver(ride, currentDriverDisplayName);
+    void runRideAction(ride, () => toggleDriverSelfAssignment(ride, options), describeSelfAssignment(ride, wantsToDrive), wantsToDrive);
+  };
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
     if (pendingCheckIds.current.has(passengerId)) {
@@ -616,7 +618,7 @@ export function DayDialog({
               <AbsencesOfDay absences={absencesOfDay} />
               {dayRole === "fahrer" && isAssignedByDisposition
                 && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, currentDriverDisplayName)) ? (
-                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                <p role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                   Die Fahrten teilt in deiner Initiative die Disposition ein. Bitte wende dich an sie, wenn du eine Fahrt übernehmen oder abgeben möchtest.
                 </p>
               ) : null}

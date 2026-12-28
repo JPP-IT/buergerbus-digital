@@ -130,6 +130,7 @@ public sealed class DriverDutyTimeApiTests(SeededApiFixture fixture) : RideApiTe
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task ADriverCanTakeAndGetRidesOutsideTheDutyTimes()
     {
         var driver = await CreateDriverAsync();

@@ -16,7 +16,7 @@ const drivers = [
   driver(4, 'Ina Inaktiv', '2022-03-11', { status: 'Inaktiv', aktiv: false }),
 ]
 
-const absence = (id: number, fahrerId: number, von: string, bis: string): Absence => ({ id, fahrerId, von, bis, art: 'Urlaub' })
+const absence = (id: number, fahrerId: number, von: string, bis: string): Absence => ({ id, fahrerId, von, bis, art: 'Urlaub', version: 'Stand 1' })
 const absences = [
   absence(1, 1, '2027-03-10T00:00:00', '2027-03-10T12:00:00'),
   absence(2, 1, '2027-03-10T12:00:00', '2027-03-11T00:00:00'),

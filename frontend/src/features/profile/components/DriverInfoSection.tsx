@@ -25,27 +25,27 @@ export function DriverInfoSection({ formData, onInputChange }: DriverInfoSection
       </div>
 
       <div>
-        <label htmlFor="lastG2s" className="block text-xs font-semibold text-slate-700">
+        <label htmlFor="lastG25" className="block text-xs font-semibold text-slate-700">
           Letzte G25
         </label>
         <input
-          id="lastG2s"
+          id="lastG25"
           type="date"
-          value={formData.lastG2s}
-          onChange={(e) => onInputChange('lastG2s', e.target.value)}
+          value={formData.lastG25}
+          onChange={(e) => onInputChange('lastG25', e.target.value)}
           className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>
 
       <div>
-        <label htmlFor="nextG2s" className="block text-xs font-semibold text-slate-700">
+        <label htmlFor="nextG25" className="block text-xs font-semibold text-slate-700">
           Nächste G25
         </label>
         <input
-          id="nextG2s"
+          id="nextG25"
           type="date"
-          value={formData.nextG2s}
-          onChange={(e) => onInputChange('nextG2s', e.target.value)}
+          value={formData.nextG25}
+          onChange={(e) => onInputChange('nextG25', e.target.value)}
           className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-700 outline-none sm:text-sm transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
         />
       </div>

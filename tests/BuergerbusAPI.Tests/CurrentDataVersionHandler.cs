@@ -9,8 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace BuergerbusAPI.Tests;
 
 /// <summary>
-/// The same for regular passengers, target addresses, vehicles and drivers as <see cref="CurrentRideVersionHandler"/>
-/// for rides: their forms send the version with the other fields. A test that sends its own, also an empty one, keeps it.
+/// The same for regular passengers, target addresses, vehicles, drivers, accounts and absences as
+/// <see cref="CurrentRideVersionHandler"/> for rides: their forms send the version with the other fields. A test that
+/// sends its own, also an empty one, keeps it.
 /// </summary>
 internal sealed partial class CurrentDataVersionHandler(ApiTestHost host) : DelegatingHandler
 {
@@ -37,10 +38,12 @@ internal sealed partial class CurrentDataVersionHandler(ApiTestHost host) : Dele
             "passengers" => await db.Fahrgaeste.FindAsync(id) is { } passenger ? DataVersion.Of(passenger) : null,
             "target-addresses" => await db.Zieladressen.FindAsync(id) is { } address ? DataVersion.Of(address) : null,
             "vehicles" => await db.Fahrzeuge.FindAsync(id) is { } vehicle ? DataVersion.Of(vehicle) : null,
+            "users" => await db.Benutzer.Include(user => user.Fahrer).FirstOrDefaultAsync(user => user.Id == id) is { } user ? DataVersion.Of(user) : null,
+            "absences" => await db.Abwesenheiten.FindAsync(id) is { } absence ? DataVersion.Of(absence) : null,
             _ => await db.Fahrer.Include(driver => driver.Benutzer).FirstOrDefaultAsync(driver => driver.Id == id) is { } driver ? DataVersion.Of(driver, driver.Benutzer!) : null
         };
     }
 
-    [GeneratedRegex(@"^/api/v1/(?<kind>passengers|target-addresses|vehicles|drivers)/(?<id>\d+)$")]
+    [GeneratedRegex(@"^/api/v1/(?<kind>passengers|target-addresses|vehicles|drivers|users|absences)/(?<id>\d+)$")]
     private static partial Regex Entry();
 }

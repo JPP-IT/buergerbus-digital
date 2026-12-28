@@ -80,8 +80,10 @@ public static class FahrerEndpoints
                 return Results.Forbid();
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            await UserEndpoints.LockAccountRulesAsync(db);
+            // The account before the entry in the log, which needs the initiative: in the same order as whoever saves the
+            // settings of the initiative (F18). Otherwise the two can wait for each other.
+            var accountId = await db.Fahrer.Where(f => f.Id == driverId).Select(f => f.BenutzerId).FirstOrDefaultAsync();
+            await using var transaction = await AbwesenheitEndpoints.LockAsync(db, accountId);
             if (!await UserEndpoints.IsStillLoggedInAsync(db, principal))
             {
                 return Results.Unauthorized();

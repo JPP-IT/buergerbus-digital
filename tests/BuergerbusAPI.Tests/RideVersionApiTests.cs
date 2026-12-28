@@ -99,6 +99,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task OfTwoDriversExactlyOneTakesTheRide()
     {
         for (var round = 0; round < 10; round++)
@@ -123,6 +124,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
 
     // The ride is still free, but it is not the one the driver said yes to.
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task ADriverOnlyTakesTheRideTheySaw()
     {
         var ride = await CreateRideAsync(Passenger("Anna"));

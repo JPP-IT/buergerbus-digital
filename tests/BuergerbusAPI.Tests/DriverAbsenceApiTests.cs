@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using BuergerbusAPI.Services;
@@ -64,7 +65,8 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
 
         using var changed = await sender.PutAsJsonAsync($"/api/v1/absences/{added.Id}", Period(3, 20, AbwesenheitsArt.Urlaub));
         await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
-        Assert.Equal([added with { Von = Tomorrow.AddDays(3), Bis = Tomorrow.AddDays(20), Art = AbwesenheitsArt.Urlaub }], await ReadAsync(driver.Client));
+        var version = (await changed.Content.ReadFromJsonAsync<AbwesenheitDto>())!.Version;
+        Assert.Equal([added with { Von = Tomorrow.AddDays(3), Bis = Tomorrow.AddDays(20), Art = AbwesenheitsArt.Urlaub, Version = version }], await ReadAsync(driver.Client));
 
         using var deleted = await sender.DeleteAsync($"/api/v1/absences/{added.Id}");
         await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
@@ -162,6 +164,102 @@ public sealed class DriverAbsenceApiTests(SeededApiFixture api) : IClassFixture<
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, unknown);
         Assert.Equal([absence], await ReadAsync(driver.Client));
     }
+
+    // The driver and the disposition have the same absence open. See DataVersionApiTests for the other forms.
+    [MariaDbFact]
+    [Trait("Anforderung", "F13")]
+    public async Task AnOlderFormTakesNothingBack()
+    {
+        var driver = await CreateDriverAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var id = (await AddAsync(driver.Client, driver.Id, 1, 15)).Id;
+        var seen = await VersionAsync(driver.Client, id);
+
+        using (var first = await SaveAsync(disposition, id, seen, Period(1, 20)))
+            await ApiAssert.StatusAsync(HttpStatusCode.OK, first);
+        var current = await VersionAsync(driver.Client, id);
+        Assert.NotEqual(seen, current);
+
+        // It is refused because it is outdated, also when nothing in it could be saved.
+        foreach (var form in new[] { Period(1, 10), Period(5, 5) })
+        {
+            using var outdated = await SaveAsync(driver.Client, id, seen, form);
+            await ApiAssert.StatusAsync(HttpStatusCode.Conflict, outdated);
+            var problem = await outdated.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Diese Abwesenheit wurde inzwischen geändert.", problem.GetProperty("detail").GetString());
+            Assert.True(problem.GetProperty("inzwischenGeaendert").GetBoolean());
+        }
+
+        using var unreadable = await SaveAsync(driver.Client, id, "", Period(1, 10));
+        await ApiAssert.StatusAsync(HttpStatusCode.PreconditionRequired, unreadable);
+        Assert.Equal(Tomorrow.AddDays(20), Assert.Single(await ReadAsync(driver.Client)).Bis);
+
+        // The answer has the version of what is stored, so changing it again goes on from there.
+        using var saved = await SaveAsync(driver.Client, id, current, Period(1, 10));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, saved);
+        var next = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetString()!;
+        Assert.Equal(await VersionAsync(driver.Client, id), next);
+        using var again = await SaveAsync(driver.Client, id, next, Period(1, 11));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, again);
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "F13")]
+    public async Task EveryFieldOfAnAbsenceCounts()
+    {
+        var driver = await CreateDriverAsync();
+        var id = (await AddAsync(driver.Client, driver.Id, 2, 5)).Id;
+        var form = Period(2, 5);
+        var changes = new Dictionary<string, SaveAbwesenheitRequest>
+        {
+            [nameof(form.Von)] = form with { Von = form.Von.AddMinutes(1) },
+            [nameof(form.Bis)] = form with { Bis = form.Bis.AddMinutes(1) },
+            [nameof(form.Art)] = form with { Art = AbwesenheitsArt.Krank }
+        };
+        // A new field has to be in DataVersion too, or a change of it would be overwritten unseen.
+        Assert.Equal(changes.Keys, typeof(SaveAbwesenheitRequest).GetProperties().Select(property => property.Name).Except(["Version"]));
+
+        var seen = await VersionAsync(driver.Client, id);
+        foreach (var (field, change) in changes)
+        {
+            using (var changed = await SaveAsync(driver.Client, id, seen, change))
+                await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
+            var version = await VersionAsync(driver.Client, id);
+            Assert.True(seen != version, $"{field} fehlt in DataVersion.");
+
+            using (var back = await SaveAsync(driver.Client, id, version, form))
+                await ApiAssert.StatusAsync(HttpStatusCode.OK, back);
+            Assert.Equal(seen, await VersionAsync(driver.Client, id));
+        }
+    }
+
+    [MariaDbFact]
+    [Trait("Anforderung", "F13")]
+    public async Task OfTwoChangesAtTheSameTimeOnlyOneCounts()
+    {
+        var driver = await CreateDriverAsync();
+        var disposition = await api.ClientAsync(TestAccounts.DisponentA);
+        var id = (await AddAsync(driver.Client, driver.Id, 1, 100)).Id;
+        for (var round = 0; round < 5; round++)
+        {
+            var seen = await VersionAsync(driver.Client, id);
+
+            var answers = await Task.WhenAll(
+                SaveAsync(driver.Client, id, seen, Period(1, 10 + round)),
+                SaveAsync(disposition, id, seen, Period(1, 20 + round)));
+
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], answers.Select(answer => answer.StatusCode).Order());
+            foreach (var answer in answers)
+                answer.Dispose();
+        }
+    }
+
+    private static Task<HttpResponseMessage> SaveAsync(HttpClient client, int id, string version, SaveAbwesenheitRequest form)
+        => client.PutAsJsonAsync($"/api/v1/absences/{id}", new { form.Von, form.Bis, form.Art, Version = version });
+
+    private static async Task<string> VersionAsync(HttpClient client, int id)
+        => (await client.GetFromJsonAsync<JsonElement>("/api/v1/absences")).EnumerateArray()
+            .Single(item => item.GetProperty("id").GetInt32() == id).GetProperty("version").GetString()!;
 
     [MariaDbFact]
     public async Task ListHoldsTheCurrentAndTheComingAbsencesInOrder()

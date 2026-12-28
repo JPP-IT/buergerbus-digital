@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Absence } from '../../types/Absence'
-import { emptyAbsenceForm, findAbsenceFormError, formatAbsencePeriod, isCurrent, toAbsenceForm, toAbsenceInput, type AbsenceForm } from './utils.ts'
+import { mergeEntry } from '../../utils/mergeFields.ts'
+import { absenceFields, emptyAbsenceForm, findAbsenceFormError, formatAbsencePeriod, isCurrent, toAbsenceForm, toAbsenceInput, type AbsenceForm } from './utils.ts'
 
 const now = new Date(2027, 0, 4, 12, 0)
 const holiday: AbsenceForm = { ...emptyAbsenceForm, kind: 'Urlaub', dateFrom: '2027-01-12', dateTo: '2027-01-15' }
 const appointment: AbsenceForm = { kind: 'Sonstiges', dateFrom: '2027-01-12', timeFrom: '09:00', dateTo: '2027-01-12', timeTo: '11:30' }
 
-const absence = (von: string, bis: string): Absence => ({ id: 1, fahrerId: 7, von, bis, art: 'Urlaub' })
+const absence = (von: string, bis: string): Absence => ({ id: 1, fahrerId: 7, von, bis, art: 'Urlaub', version: 'Stand 1' })
 
 test('without times the days are whole, and the last one ends at midnight of the next', () => {
   assert.deepEqual(toAbsenceInput(holiday), { von: '2027-01-12T00:00:00', bis: '2027-01-16T00:00:00', art: 'Urlaub' })
@@ -26,7 +27,7 @@ test('times are sent as entered, also only one of them', () => {
 
 test('the form shows what was entered', () => {
   for (const form of [holiday, appointment, { ...appointment, timeTo: '' }, { ...appointment, timeFrom: '' }, { ...holiday, dateFrom: '2027-03-28', dateTo: '2027-03-28' }]) {
-    assert.deepEqual(toAbsenceForm({ id: 1, fahrerId: 7, ...toAbsenceInput(form) }), form)
+    assert.deepEqual(toAbsenceForm({ ...absence('', ''), ...toAbsenceInput(form) }), form)
   }
 })
 
@@ -68,4 +69,20 @@ test('an absence is current until its end', () => {
   assert.equal(isCurrent(absence('2027-01-04T12:00:00', '2027-01-05T00:00:00'), now), true)
   assert.equal(isCurrent(absence('2027-01-04T00:00:00', '2027-01-04T12:00:00'), now), false)
   assert.equal(isCurrent(absence('2027-01-05T00:00:00', '2027-01-06T00:00:00'), now), false)
+})
+
+// F13: somebody else has saved the absence while it was open in the form.
+test('a day and its time are taken over together, and named together', () => {
+  const longer = { ...holiday, dateTo: '2027-01-18', timeTo: '12:00' }
+  assert.deepEqual(mergeEntry(absenceFields, holiday, { ...holiday, kind: 'Krank' }, longer),
+    { form: { ...longer, kind: 'Krank' }, hasOwnChanges: true, takenOver: ['Ende'], changedByBoth: [] })
+  assert.deepEqual(mergeEntry(absenceFields, holiday, { ...holiday, dateTo: '2027-01-14' }, { ...longer, dateFrom: '2027-01-11' }),
+    { form: { ...holiday, dateFrom: '2027-01-11', dateTo: '2027-01-14' }, hasOwnChanges: true, takenOver: ['Beginn'], changedByBoth: ['Ende: Mo., 18.01.2027, 12:00 Uhr'] })
+  assert.deepEqual(mergeEntry(absenceFields, holiday, { ...holiday, dateFrom: '2027-01-13' }, { ...holiday, dateFrom: '2027-01-14' }).changedByBoth, ['Beginn: Do., 14.01.2027'])
+})
+
+test('midnight is the same as no time', () => {
+  const midnight = { ...holiday, timeFrom: '00:00', dateTo: '2027-01-16', timeTo: '00:00' }
+  assert.deepEqual(mergeEntry(absenceFields, holiday, midnight, { ...holiday, kind: 'Krank' }),
+    { form: { ...holiday, kind: 'Krank' }, hasOwnChanges: false, takenOver: ['Art'], changedByBoth: [] })
 })

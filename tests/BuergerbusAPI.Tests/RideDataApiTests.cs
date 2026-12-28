@@ -278,6 +278,7 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
 
     // A theme ride goes back to being one when its driver leaves.
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task AssigningAndLeavingByOneself()
     {
         var (driver, email) = await DriverAsync();

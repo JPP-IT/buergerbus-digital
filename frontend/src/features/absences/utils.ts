@@ -1,4 +1,5 @@
 import type { Absence, AbsenceInput, AbsenceKind } from '../../types/Absence'
+import { field, type Field } from '../../utils/mergeFields.ts'
 import { addDays, parseDateInputValue, toDateKey } from '../dashboard/utils/dateUtils.ts'
 import { endOf, formatDay, formatPeriod, startOf, type RentalPeriod } from '../rentals/utils.ts'
 
@@ -35,6 +36,15 @@ function toPeriod(form: AbsenceForm) {
 export function toAbsenceInput(form: AbsenceForm): AbsenceInput {
   return { ...toPeriod(form), art: form.kind as AbsenceKind }
 }
+
+const describeMoment = (day: string, time: string) => `${formatDay(day)}${time && `, ${time} Uhr`}`
+
+// What is compared when somebody else has saved the absence meanwhile. A time counts only together with its day.
+export const absenceFields: Field<AbsenceForm>[] = [
+  field('Art', ['kind']),
+  field('Beginn', ['dateFrom', 'timeFrom'], (form) => toPeriod(form).von, ({ dateFrom, timeFrom }) => describeMoment(dateFrom, timeFrom)),
+  field('Ende', ['dateTo', 'timeTo'], (form) => toPeriod(form).bis, ({ dateTo, timeTo }) => describeMoment(dateTo, timeTo)),
+]
 
 /** What is still missing, in the order of the form. The server checks everything again. */
 export function findAbsenceFormError(form: AbsenceForm, now: Date, isChange = false): string | null {

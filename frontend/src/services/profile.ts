@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/apiConfig'
 import { readErrorMessage } from './errorMessage'
+import { readError } from './fahrtApi'
 import { apiFetch } from './httpClient'
 import type { UserProfile } from '../types/UserProfile'
 
@@ -33,6 +34,7 @@ type UpdateUserProfileRequest = {
   bemerkung?: string | null
   aktiv?: boolean | null
   fahrer?: UpdateFahrerProfileRequest | null
+  version?: string
 }
 
 export async function getCurrentUserProfile(): Promise<UserProfile> {
@@ -84,7 +86,7 @@ export async function updateUserProfile(userId: number, request: UpdateUserProfi
       if (response.status === 403) {
         throw new Error('Keine Berechtigung.')
       }
-    throw new Error(await readErrorMessage(response, 'Profil konnte nicht gespeichert werden.'))
+    throw await readError(response, 'Profil konnte nicht gespeichert werden.')
   }
 
   return response.json()

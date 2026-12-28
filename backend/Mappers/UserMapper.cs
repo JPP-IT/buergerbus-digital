@@ -67,7 +67,8 @@ public static class UserMapper
             roles,
             activeRole,
             fahrer,
-            GetAccountStatus(user)
+            GetAccountStatus(user),
+            DataVersion.Of(user)
         );
     }
 }
