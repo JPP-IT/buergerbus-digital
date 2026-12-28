@@ -95,9 +95,9 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         }), Comparable(after));
     }
 
-    // Lists compare by reference in a record. The version follows the other fields, see DataVersionApiTests.
+    // Lists compare by reference in a record. The versions follow the other fields, see DataVersionApiTests.
     private static object Comparable(UserProfileDto profile)
-        => (string.Join(",", profile.Roles), profile with { Roles = null!, Fahrer = profile.Fahrer! with { Version = "" } });
+        => (string.Join(",", profile.Roles), profile with { Roles = null!, Version = "", Fahrer = profile.Fahrer! with { Version = "" } });
 
     [MariaDbFact]
     public async Task DriverChangesTheOwnProfileAndTheDispositionSeesIt()
@@ -121,7 +121,7 @@ public sealed class DriverProfileApiTests(SeededApiFixture api) : IClassFixture<
         Assert.Equal(Comparable(expected), Comparable(await ReadProfileAsync(client)));
         Assert.Equal(("Erika Beispiel", "Beispiel", "0123 4567", "Nur vormittags", true), await ListedAsync());
 
-        // Both change the same data, and the last one counts.
+        // Both change the same data, one after the other.
         using var changed = await dispatcher.PutAsJsonAsync($"/api/v1/drivers/{driver.Id}", Request);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, changed);
         await SaveOwnAsync(own with { Telefonnummer = null, Bemerkung = "Wieder ganztags", Fahrer = new("Wieder ganztags", null) });

@@ -2,35 +2,35 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Menu, Trash2, UserRound } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AnswerInSight } from '../components/AnswerInSight'
+import { ChangedMeanwhileNotice } from '../components/dialogs/ChangedMeanwhileNotice'
+import { useOpenedEntry } from '../components/dialogs/useOpenedEntry'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import UserMenuButton from '../components/UserMenuButton'
 import { INPUT_LIMITS } from '../config/inputLimits'
 import { useAuth } from '../context/AuthContext'
-import { formatDateInput } from '../features/profile/utils'
+import type { ProfileFormData } from '../features/profile/types'
+import { formatDateInput, profileFields, toProfileForm } from '../features/profile/utils'
 import { accountStatusLabels } from '../features/users/utils'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import { deleteUserProfile, updateUserProfile } from '../services/profile'
 import { fetchUserProfile } from '../services/users'
 import type { UserProfile } from '../types/UserProfile'
 import { NO_AUTOFILL } from '../utils/autofill'
+import { field, type Field } from '../utils/mergeFields'
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 
-function createProfileForm(profile?: UserProfile | null) {
-  return {
-    username: profile?.username ?? '',
-    email: profile?.email ?? '',
-    firstName: profile?.vorname ?? '',
-    lastName: profile?.nachname ?? '',
-    phone: profile?.telefonnummer ?? '',
-    driverLicense: profile?.fuehrerscheinklasse ?? '',
-    lastG25: formatDateInput(profile?.letzteG25),
-    nextG25: formatDateInput(profile?.naechsteG25),
-    street: profile?.strasse ?? '',
-    postCode: profile?.postleitzahl ?? '',
-    city: profile?.ort ?? '',
-    remarks: profile?.bemerkung ?? '',
-    accountActive: profile?.aktiv === false ? 'false' : 'true',
-  }
+type AccountForm = ProfileFormData & { accountActive: string }
+
+const toAccountForm = (profile: UserProfile): AccountForm => ({ ...toProfileForm(profile), accountActive: String(profile.aktiv) })
+
+const accountFields: Field<AccountForm>[] = [
+  ...profileFields,
+  field('Status', ['accountActive'], undefined, ({ accountActive }) => accountActive === 'true' ? 'Aktiv' : 'Inaktiv'),
+]
+
+const emptyForm: AccountForm = {
+  username: '', email: '', firstName: '', lastName: '', phone: '', driverLicense: '', lastG25: '', nextG25: '', street: '', postCode: '', city: '',
+  remarks: '', accountActive: 'true',
 }
 
 function buildDisplayName(profile: UserProfile) {
@@ -77,7 +77,7 @@ function UserProfilePage() {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
-  const [formData, setFormData] = useState(createProfileForm())
+  const [formData, setFormData] = useState(emptyForm)
   const [isEditMode, setIsEditMode] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -85,6 +85,7 @@ function UserProfilePage() {
   const [actionError, setActionError] = useState('')
   const [actionSuccess, setActionSuccess] = useState('')
   const [phoneError, setPhoneError] = useState('')
+  const { open, version, goOnFromCurrent, change: changedMeanwhile } = useOpenedEntry(accountFields)
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false)
 
   const userId = useMemo(() => {
@@ -117,7 +118,6 @@ function UserProfilePage() {
           return
         }
         setProfile(loaded)
-        setFormData(createProfileForm(loaded))
         setIsEditMode(false)
       } catch (err) {
         if (!isActive) {
@@ -161,7 +161,9 @@ function UserProfilePage() {
       return
     }
 
-    setFormData(createProfileForm(profile))
+    const form = toAccountForm(profile)
+    open({ form, version: profile.version })
+    setFormData(form)
     setPhoneError('')
     setActionError('')
     setActionSuccess('')
@@ -169,10 +171,15 @@ function UserProfilePage() {
   }
 
   function cancelEditing() {
-    setFormData(createProfileForm(profile))
     setPhoneError('')
     setActionError('')
     setIsEditMode(false)
+  }
+
+  async function loadCurrent(id: number) {
+    const current = await fetchUserProfile(id)
+    setProfile(current)
+    return { form: toAccountForm(current), version: current.version }
   }
 
   async function handleSaveProfile() {
@@ -198,6 +205,7 @@ function UserProfilePage() {
 
     try {
       const updatedProfile = await updateUserProfile(profile.id, {
+        version: version(),
         username: normalizeNullable(formData.username) ?? '',
         vorname: normalizeNullable(formData.firstName),
         nachname: normalizeNullable(formData.lastName),
@@ -215,10 +223,10 @@ function UserProfilePage() {
               bemerkung: normalizeNullable(formData.remarks),
             }
           : null,
-      })
+      }).catch(async (reason: unknown) => setFormData(await goOnFromCurrent(reason, formData, () => loadCurrent(profile.id))))
+      if (!updatedProfile) return
 
       setProfile(updatedProfile)
-      setFormData(createProfileForm(updatedProfile))
       setIsEditMode(false)
       setActionSuccess('Profil wurde gespeichert.')
 
@@ -341,6 +349,7 @@ function UserProfilePage() {
 
               {isEditMode ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <ChangedMeanwhileNotice change={changedMeanwhile} className="scroll-my-3 sm:col-span-2" />
                   <div>
                     <label className="block">
                       <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Benutzername</span>

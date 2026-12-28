@@ -185,14 +185,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [currentUser, handleUserActivity, resetIdleTimeout])
 
   useEffect(() => {
-    function handleUnauthorized() {
-      setCurrentUser(null)
-      setError(SESSION_EXPIRED_MESSAGE)
-    }
+    // Also ends a reload of the profile, whose own message would take the place of this one.
+    const handleUnauthorized = () => endSession(SESSION_EXPIRED_MESSAGE)
 
     window.addEventListener('bb:auth:unauthorized', handleUnauthorized)
     return () => window.removeEventListener('bb:auth:unauthorized', handleUnauthorized)
-  }, [])
+  }, [endSession])
 
   useEffect(() => {
     // Only the other tabs get this event.

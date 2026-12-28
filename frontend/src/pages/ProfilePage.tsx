@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useOpenedEntry } from '../components/dialogs/useOpenedEntry'
 import { AbsenceSection } from '../features/absences/components/AbsenceSection'
 import { DutyTimeSection } from '../features/dutyTimes/components/DutyTimeSection'
 import { MailSelection } from '../features/profile/components/MailSelection'
@@ -9,30 +10,13 @@ import { ProfileHeader } from '../features/profile/components/ProfileHeader'
 import { ProfileInfoCard } from '../features/profile/components/ProfileInfoCard'
 import { ThemeSettings } from '../features/profile/components/ThemeSettings'
 import type { PasswordFormData, ProfileFormData } from '../features/profile/types'
-import { formatDateInput } from '../features/profile/utils'
+import { profileFields, toProfileForm } from '../features/profile/utils'
 import { setStoredToken } from '../services/httpClient'
 import { changePassword, updateUserProfile } from '../services/profile'
 import { isPasswordLongEnough, passwordTooShort } from '../utils/password'
 import { useAuth } from '../context/AuthContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
 import type { UserProfile } from '../types/UserProfile'
-
-function toFormData(user: UserProfile): ProfileFormData {
-  return {
-    username: user.username ?? '',
-    email: user.email ?? '',
-    firstName: user.vorname ?? '',
-    lastName: user.nachname ?? '',
-    phone: user.telefonnummer ?? '',
-    driverLicense: user.fuehrerscheinklasse ?? '',
-    lastG2s: formatDateInput(user.letzteG25),
-    nextG2s: formatDateInput(user.naechsteG25),
-    street: user.strasse ?? '',
-    postCode: user.postleitzahl ?? '',
-    city: user.ort ?? '',
-    remarks: user.bemerkung ?? '',
-  }
-}
 
 function ProfilePage() {
   const navigate = useNavigate()
@@ -56,8 +40,8 @@ function ProfilePage() {
     lastName: '',
     phone: '',
     driverLicense: '',
-    lastG2s: '',
-    nextG2s: '',
+    lastG25: '',
+    nextG25: '',
     street: '',
     postCode: '',
     city: '',
@@ -75,11 +59,17 @@ function ProfilePage() {
   const shownUserId = useRef<number | null>(null)
   // What the form held when the server last answered. A field typed in since then keeps its text.
   const lastFormData = useRef<ProfileFormData>(formData)
+  // While it is being saved, typing goes on. The answer needs what is in the form by then.
+  const currentFormData = useRef<ProfileFormData>(formData)
+  useLayoutEffect(() => { currentFormData.current = formData }, [formData])
+  const { open, version, goOnFromCurrent, change: changedMeanwhile } = useOpenedEntry(profileFields)
+  const [isTakingOver, setIsTakingOver] = useState(false)
 
   const fillForm = useCallback((user: UserProfile) => {
     const before = lastFormData.current
-    const loaded = toFormData(user)
+    const loaded = toProfileForm(user)
     lastFormData.current = loaded
+    open({ form: loaded, version: user.version })
     setFormData((prev) => {
       const next = { ...loaded }
       for (const field of Object.keys(loaded) as Array<keyof ProfileFormData>) {
@@ -87,21 +77,26 @@ function ProfilePage() {
       }
       return next
     })
-  }, [])
+  }, [open])
+
+  // The profile may have been loaded long ago, at the login.
+  useEffect(() => { void refreshProfile() }, [refreshProfile])
 
   useEffect(() => {
-    if (!currentUser) {
-      void refreshProfile()
-      return
-    }
+    if (!currentUser || isTakingOver) return
 
     if (shownUserId.current === currentUser.id) {
-      fillForm(currentUser)
+      // Somebody else has changed the profile. Once something is typed the form stays as it is, and saving says what
+      // has changed (F13).
+      const loaded = lastFormData.current
+      const isTyped = profileFields.some(({ keys }) => keys.some((key) => currentFormData.current[key] !== loaded[key]))
+      if (currentUser.version !== version() && !isTyped) fillForm(currentUser)
       return
     }
 
     shownUserId.current = currentUser.id
-    lastFormData.current = toFormData(currentUser)
+    lastFormData.current = toProfileForm(currentUser)
+    open({ form: lastFormData.current, version: currentUser.version })
     setFormData(lastFormData.current)
     setSaveError(null)
     setSaveSuccess(null)
@@ -112,7 +107,7 @@ function ProfilePage() {
       newPassword: '',
       confirmNewPassword: '',
     })
-  }, [currentUser, fillForm, refreshProfile])
+  }, [currentUser, fillForm, isTakingOver, open, version])
 
   const userRoles = Array.from(new Set((currentUser?.roles ?? []).filter(Boolean)))
   const userId = currentUser ? String(currentUser.id) : '-'
@@ -140,6 +135,15 @@ function ProfilePage() {
     setChangePasswordSuccess(null)
   }
 
+  // Until the current state is in the form, nothing can be typed.
+  async function loadCurrent() {
+    setIsTakingOver(true)
+    const user = await refreshProfile()
+    if (!user) throw new Error('Profil konnte nicht geladen werden.')
+    lastFormData.current = toProfileForm(user)
+    return { form: lastFormData.current, version: user.version }
+  }
+
   async function handleSaveProfile() {
     if (!currentUser) {
       return
@@ -161,7 +165,8 @@ function ProfilePage() {
     setSaveSuccess(null)
 
     try {
-      const updatedProfile = await updateUserProfile(currentUser.id, {
+      const saved = await updateUserProfile(currentUser.id, {
+        version: version(),
         username: normalizeNullable(formData.username) ?? '',
         vorname: normalizeNullable(formData.firstName),
         nachname: normalizeNullable(formData.lastName),
@@ -170,18 +175,19 @@ function ProfilePage() {
         ort: normalizeNullable(formData.city),
         telefonnummer: normalizeNullable(formData.phone),
         fuehrerscheinklasse: normalizeNullable(formData.driverLicense),
-        letzteG25: formData.lastG2s ? formData.lastG2s : null,
-        naechsteG25: formData.nextG2s ? formData.nextG2s : null,
+        letzteG25: formData.lastG25 ? formData.lastG25 : null,
+        naechsteG25: formData.nextG25 ? formData.nextG25 : null,
         bemerkung: normalizeNullable(formData.remarks),
         fahrer: hasFahrerRole
           ? {
               bemerkung: normalizeNullable(formData.remarks),
             }
           : null,
-      })
+      }).catch(async (reason: unknown) => setFormData(await goOnFromCurrent(reason, currentFormData.current, loadCurrent)))
+      if (!saved) return
 
       lastFormData.current = formData
-      fillForm(updatedProfile)
+      fillForm(saved)
 
       setSaveSuccess('Profil wurde gespeichert.')
       void refreshProfile()
@@ -189,6 +195,7 @@ function ProfilePage() {
       setSaveError(err instanceof Error ? err.message : 'Profil konnte nicht gespeichert werden.')
     } finally {
       setIsSaving(false)
+      setIsTakingOver(false)
     }
   }
 
@@ -273,17 +280,20 @@ function ProfilePage() {
         ) : null}
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <ProfileInfoCard
-            error={error}
-            isLoading={isLoading}
-            hasCurrentUser={Boolean(currentUser)}
-            userRoles={userRoles}
-            userId={userId}
-            initiativeName={initiativeName}
-            formData={formData}
-            phoneError={phoneError}
-            onInputChange={handleInputChange}
-          />
+          <fieldset disabled={isTakingOver} className="min-w-0">
+            <ProfileInfoCard
+              error={error}
+              isLoading={isLoading}
+              hasCurrentUser={Boolean(currentUser)}
+              userRoles={userRoles}
+              userId={userId}
+              initiativeName={initiativeName}
+              formData={formData}
+              changedMeanwhile={changedMeanwhile}
+              phoneError={phoneError}
+              onInputChange={handleInputChange}
+            />
+          </fieldset>
 
           <PasswordChangeForm
             passwordForm={passwordForm}

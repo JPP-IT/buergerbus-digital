@@ -31,15 +31,15 @@ public static class AbwesenheitEndpoints
             }
 
             var now = RideTimes.LocalNow();
-            return Results.Ok(await AbsencesFor(principal, db)
+            var absences = await AbsencesFor(principal, db)
                 .AsNoTracking()
                 .Where(item => item.Bis > now
                     && (driverId == null || item.FahrerId == driverId)
                     && (initiativeId == null || item.InitiativeId == initiativeId))
                 .OrderBy(item => item.Von)
                 .ThenBy(item => item.Id)
-                .Select(item => new AbwesenheitDto(item.Id, item.FahrerId, item.Von, item.Bis, item.Art))
-                .ToListAsync());
+                .ToListAsync();
+            return Results.Ok(absences.Select(ToDto).ToList());
         })
         .RequireAuthorization();
 
@@ -89,16 +89,21 @@ public static class AbwesenheitEndpoints
                 return Results.Forbid();
             }
 
-            if (AbsenceRules.Validate(request, RideTimes.LocalNow(), isChange: true) is { } error)
-            {
-                return Results.BadRequest(error);
-            }
-
             var absences = AbsencesFor(principal, db).Where(item => item.Id == id);
             await using var transaction = await LockAsync(db, await absences.Select(item => item.Fahrer!.BenutzerId).FirstOrDefaultAsync());
             if (await absences.FirstOrDefaultAsync() is not { } absence)
             {
                 return Results.NotFound(NotFoundMessage);
+            }
+
+            if (DataVersion.RefuseOutdated(request.Version, DataVersion.Of(absence), "Diese Abwesenheit wurde inzwischen geändert.") is { } outdated)
+            {
+                return outdated;
+            }
+
+            if (AbsenceRules.Validate(request, RideTimes.LocalNow(), isChange: true) is { } error)
+            {
+                return Results.BadRequest(error);
             }
 
             if (await FindOverlapAsync(db, absence.FahrerId, request, ignoreId: id) is { } overlap)
@@ -208,5 +213,5 @@ public static class AbwesenheitEndpoints
                 : new { driverId = absence.FahrerId, from = absence.Von, to = absence.Bis, changes });
 
     private static AbwesenheitDto ToDto(Abwesenheit absence)
-        => new(absence.Id, absence.FahrerId, absence.Von, absence.Bis, absence.Art);
+        => new(absence.Id, absence.FahrerId, absence.Von, absence.Bis, absence.Art, DataVersion.Of(absence));
 }

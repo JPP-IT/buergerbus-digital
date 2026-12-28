@@ -8,6 +8,8 @@ export type Absence = {
   von: string
   bis: string
   art: AbsenceKind
+  // What a change is based on (F13), see useOpenedEntry.
+  version: string
 }
 
 export type AbsenceInput = Pick<Absence, 'von' | 'bis' | 'art'>

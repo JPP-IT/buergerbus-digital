@@ -22,6 +22,7 @@ export function useOpenedEntry<T>(fields: Field<T>[], initial: OpenedEntry<T> | 
     opened.current = entry
     setChange(null)
   }, [])
+  const version = useCallback(() => opened.current?.version, [])
 
   /**
    * After saving was refused: loads the current state and says how the form goes on from there. It has to stay locked
@@ -44,5 +45,5 @@ export function useOpenedEntry<T>(fields: Field<T>[], initial: OpenedEntry<T> | 
     return merged
   }
 
-  return { open, version: () => opened.current?.version, goOnFromCurrent, change }
+  return { open, version, goOnFromCurrent, change }
 }
