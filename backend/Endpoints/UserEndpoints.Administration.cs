@@ -38,6 +38,15 @@ public static partial class UserEndpoints
                 }
             }
 
+            // Locked before anything is read, so that all of it is as it is now. The rules come first, as when deleting.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LockAccountRulesAsync(db);
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE");
+            if (!await IsStillLoggedInAsync(db, principal))
+            {
+                return Results.Unauthorized();
+            }
+
             var user = await db.Benutzer
                 .Include(u => u.Initiative)
                 .Include(u => u.BenutzerRollen)
@@ -49,6 +58,13 @@ public static partial class UserEndpoints
             {
                 return Results.NotFound("Benutzer wurde nicht gefunden.");
             }
+
+            // The disposition may have changed the contact data under "Fahrerinfos", or the person in the own profile (F13).
+            if (DataVersion.RefuseOutdated(request.Version, DataVersion.Of(user), "Diese Angaben wurden inzwischen geändert.") is { } outdated)
+            {
+                return outdated;
+            }
+
             var previousActive = user.Aktiv;
             var previousDriverActive = user.Fahrer?.Aktiv;
             // Benutzername prüfen und sicherstellen, dass er eindeutig ist
@@ -75,13 +91,6 @@ public static partial class UserEndpoints
             }
 
             var username = request.Username.Trim();
-
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            await LockAccountRulesAsync(db);
-            if (!await IsStillLoggedInAsync(db, principal))
-            {
-                return Results.Unauthorized();
-            }
 
             // Only a new name is checked, so accounts with a former name can still be saved.
             if (!string.Equals(username, user.Nutzername, StringComparison.OrdinalIgnoreCase))
@@ -124,15 +133,6 @@ public static partial class UserEndpoints
             {
                 return Results.BadRequest(LastAdminMessage);
             }
-
-            // Somebody may be deleting the account at this moment. The rules are locked before it, as when deleting.
-            if ((await db.Database.SqlQuery<int>($"SELECT Id FROM Benutzer WHERE Id = {id} FOR UPDATE").ToListAsync()).Count == 0)
-            {
-                return Results.NotFound("Benutzer wurde nicht gefunden.");
-            }
-
-            // Somebody else may have blocked the driver while this request was waiting, and has told the disposition then.
-            var wasStillActive = await db.Fahrer.AnyAsync(driver => driver.BenutzerId == id && driver.Aktiv);
 
             // Allgemeine Profilfelder in das Benutzerobjekt übernehmen
             user.Vorname = request.Vorname;
@@ -213,7 +213,7 @@ public static partial class UserEndpoints
                 await refreshSessions.RevokeAllAsync(user.Id, "user_status_changed");
             }
 
-            if (previousDriverActive == true && wasStillActive && user.Fahrer is { Aktiv: false } blocked)
+            if (previousDriverActive == true && user.Fahrer is { Aktiv: false } blocked)
             {
                 await FahrtenEndpoints.TellDriverIsBlockedAsync(httpContext, blocked.Id);
             }

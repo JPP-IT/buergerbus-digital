@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Tests.Seed;
@@ -122,7 +122,7 @@ public sealed class AccountInputApiTests(SeededApiFixture api) : IClassFixture<S
         var (id, _) = await api.CreateExtraAccountAsync();
         using var request = new HttpRequestMessage(new HttpMethod(method), path.Replace("{id}", $"{id}"))
         {
-            Content = new StringContent(body, Encoding.UTF8, "application/json")
+            Content = JsonContent.Create(JsonNode.Parse(body))
         };
 
         using var response = await admin.SendAsync(request);
