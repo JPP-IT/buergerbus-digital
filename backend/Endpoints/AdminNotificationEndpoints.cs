@@ -3,6 +3,8 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Services;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
+using System.Data;
 using System.Security.Claims;
 
 namespace BuergerbusAPI.Endpoints;
@@ -39,6 +41,12 @@ public static class AdminNotificationEndpoints
         {
             if (state is not ("activate" or "deactivate")) return Results.NotFound(); var item=await db.AdminNotifications.FirstOrDefaultAsync(x=>x.Id==id,ct); if(item is null)return Results.NotFound(); if(!int.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier),out var userId))return Results.Forbid(); item.IsActive=state=="activate";item.UpdatedAtUtc=DateTime.UtcNow;item.UpdatedByUserId=userId;await db.SaveChangesAsync(ct);await audit.WriteAsync(item.IsActive?"AdminNotificationActivated":"AdminNotificationDeactivated","AdminNotification","success",userId,item.Id.ToString(),item.InitiativeId,new { item.IsActive });return Results.Ok(ToDto(item));
         }).RequireAuthorization("AdminOnly");
+        app.MapGet("/api/v1/admin/broadcast-emails/recipients", async (HttpContext httpContext, INotificationService notificationService, CancellationToken ct) =>
+            MayBroadcast(httpContext.User, out var onlyInitiativeId)
+                ? Results.Ok(await notificationService.GetBroadcastRecipientsAsync(onlyInitiativeId, ct))
+                : Results.Forbid())
+        .RequireAuthorization();
+
         app.MapPost("/api/v1/admin/broadcast-emails", async (
             SendBroadcastNotificationRequest request,
             HttpContext httpContext,
@@ -47,6 +55,16 @@ public static class AdminNotificationEndpoints
             ILoggerFactory loggerFactory,
             AuditService audit) =>
         {
+            if (!MayBroadcast(httpContext.User, out var onlyInitiativeId) || AuthUtils.GetUserId(httpContext.User) is not { } currentUserId)
+            {
+                return Results.Forbid();
+            }
+
+            if (onlyInitiativeId is not null && request.InitiativeIds?.Any(id => id != onlyInitiativeId) == true)
+            {
+                return Results.Forbid();
+            }
+
             var subject = request.Subject?.Trim();
             var message = request.Message?.Trim();
             var type = request.Type?.Trim();
@@ -74,27 +92,32 @@ public static class AdminNotificationEndpoints
                 return Results.BadRequest(tooLong);
             }
 
-            var currentUserId = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-            if (string.IsNullOrWhiteSpace(currentUserId))
+            if (!NotificationService.BroadcastTypes.Contains(type))
             {
-                return Results.Forbid();
+                return Results.BadRequest("Typ ist ungültig.");
             }
 
+            if (request.Id == Guid.Empty)
+            {
+                return Results.BadRequest("Id ist ungültig.");
+            }
+
+            request = request with { Subject = subject, Message = message, Type = type };
+            // The answer to the first try was lost on its way. Everybody has the mail already or is waiting for it.
+            if (await notificationService.FindRepeatedAsync(request, currentUserId) is { } alreadyQueued)
+            {
+                return Results.Ok(alreadyQueued);
+            }
+
+            request = request with { Id = request.Id ?? Guid.NewGuid() };
             try
             {
                 // All mails and the entry in the log are saved together or not at all, so that sending
                 // again after a failure reaches nobody twice.
                 await using var transaction = await db.Database.BeginTransactionAsync();
-                var result = await notificationService.SendBroadcastAsync(
-                    request with
-                    {
-                        Subject = subject,
-                        Message = message,
-                        Type = type,
-                    },
-                    currentUserId);
+                var result = await notificationService.SendBroadcastAsync(request, currentUserId, onlyInitiativeId);
 
-                await audit.WriteAsync("BroadcastEmailQueued", "EmailDelivery", "success", int.Parse(currentUserId), result.NotificationId.ToString(),
+                await audit.WriteAsync("BroadcastEmailQueued", "EmailDelivery", "success", currentUserId, result.NotificationId.ToString(), onlyInitiativeId,
                     metadata: new { Type = type, result.RecipientCount });
                 await transaction.CommitAsync();
 
@@ -104,19 +127,32 @@ public static class AdminNotificationEndpoints
             {
                 // What could not be saved is still waiting here and would stop the entry about the failure as well.
                 db.ChangeTracker.Clear();
-                await audit.WriteAsync("BroadcastEmailFailed", "EmailDelivery", "failure", int.TryParse(currentUserId, out var userId) ? userId : null, metadata: new { Type = type });
-
                 // Without an inner exception it is a refusal by the service and not a failure of the database.
-                if (ex is InvalidOperationException { InnerException: null })
+                var isRefusal = ex is InvalidOperationException { InnerException: null };
+                if (!isRefusal)
                 {
-                    return Results.BadRequest(ex.Message);
+                    loggerFactory.CreateLogger("AdminNotificationEndpoints").LogError(ex, "Rundmail konnte nicht eingereiht werden.");
+                    // Another try was still under way and has taken the id meanwhile, or only the answer of the database got lost.
+                    if (await notificationService.FindRepeatedAsync(request, currentUserId) is { } queuedMeanwhile)
+                    {
+                        return Results.Ok(queuedMeanwhile);
+                    }
+
+                    // The other try still holds the id. Nobody knows yet whether it will succeed.
+                    if (HadToWaitTooLong(ex))
+                    {
+                        return Results.Conflict("Die Rundmail wird vielleicht noch eingereiht. Bitte sieh in ein paar Minuten unter „Gesendete Rundmails“ nach. Ein neuer Versuch ohne Änderung schickt sie nicht doppelt.");
+                    }
                 }
 
-                loggerFactory.CreateLogger("AdminNotificationEndpoints").LogError(ex, "Rundmail konnte nicht eingereiht werden.");
-                return Results.Problem("Die Rundmail konnte nicht vorbereitet werden. Es wurde keine E-Mail verschickt.");
+                await audit.WriteAsync("BroadcastEmailFailed", "EmailDelivery", "failure", currentUserId, initiativeId: onlyInitiativeId, metadata: new { Type = type });
+
+                return isRefusal
+                    ? Results.BadRequest(ex.Message)
+                    : Results.Problem("Die Rundmail konnte nicht vorbereitet werden. Es wurde keine E-Mail verschickt.");
             }
         })
-        .RequireAuthorization("AdminOnly");
+        .RequireAuthorization();
 
         app.MapGet("/api/v1/admin/email/dashboard", async (AppDbContext db, SystemSettingsService settings, CancellationToken ct) =>
         {
@@ -151,11 +187,14 @@ public static class AdminNotificationEndpoints
             // The stored mail carries the old link; its deadline keeps running from the first attempt.
             if (item.EmailType == "UserCreated") return Results.BadRequest("Bitte unter „Rollenverteilung“ auf „Einladung erneut senden“ klicken.");
             // Without the entry in the change log nobody would know who has sent an unclear mail once more.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // As in the worker, it reads what others have stored while it had to wait for them.
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             // Only once, also if two people click: the second one would send a mail again that is already on its way.
             if (await db.EmailOutbox.Where(x => x.Id == id && x.Status == "Failed").ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "Pending")
                 .SetProperty(x => x.Attempts, 0).SetProperty(x => x.NextAttemptUtc, DateTime.UtcNow).SetProperty(x => x.LastError, (string?)null), ct) == 0)
                 return Results.BadRequest("Nur fehlgeschlagene E-Mails können erneut versendet werden.");
+            // Otherwise the history would go on telling that this person got nothing, and somebody would write to them once more.
+            await NotificationService.RecordAsync(db, item, "Pending");
             var userId = int.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : (int?)null;
             await audit.WriteAsync("EMAIL_RETRY_MANUAL", "EmailOutbox", "success", userId, item.Id.ToString(), await audit.ExistingInitiativeAsync(item.InitiativeId), new { item.EmailType });
             await transaction.CommitAsync(CancellationToken.None);
@@ -163,17 +202,29 @@ public static class AdminNotificationEndpoints
         }).RequireAuthorization("AdminOnly");
 
         app.MapGet("/api/v1/admin/broadcast-emails", async (
-            int? page, int? pageSize, string? status, string? type, DateTime? fromUtc, INotificationService notificationService) =>
+            int? page, int? pageSize, string? status, string? type, DateTime? fromUtc, HttpContext httpContext, INotificationService notificationService) =>
         {
+            // What the disposition finds here is limited by the filter of the context: the broadcasts of its own initiative.
+            if (!MayBroadcast(httpContext.User, out _))
+            {
+                return Results.Forbid();
+            }
+
             var notifications = await notificationService.GetNotificationsAsync(page ?? 1, pageSize ?? 25, status, type, fromUtc);
             return Results.Ok(notifications);
         })
-        .RequireAuthorization("AdminOnly");
+        .RequireAuthorization();
 
         app.MapGet("/api/v1/admin/broadcast-emails/{id:guid}", async (
             Guid id,
+            HttpContext httpContext,
             INotificationService notificationService) =>
         {
+            if (!MayBroadcast(httpContext.User, out _))
+            {
+                return Results.Forbid();
+            }
+
             try
             {
                 var details = await notificationService.GetNotificationDetailsAsync(id);
@@ -184,7 +235,7 @@ public static class AdminNotificationEndpoints
                 return Results.NotFound(ex.Message);
             }
         })
-        .RequireAuthorization("AdminOnly");
+        .RequireAuthorization();
 
         app.MapPost("/api/v1/admin/cleanup/temporary-participants", async (
             HttpContext httpContext,
@@ -202,6 +253,18 @@ public static class AdminNotificationEndpoints
 
         return app;
     }
+
+    /// <param name="onlyInitiativeId">The disposition writes to its own initiative only and sees what was sent there (F17). Missing for admins.</param>
+    private static bool MayBroadcast(ClaimsPrincipal user, out int? onlyInitiativeId)
+    {
+        var isAdmin = AuthUtils.IsAdmin(user);
+        onlyInitiativeId = isAdmin ? null : AuthUtils.GetInitiativeId(user);
+        return isAdmin || (AuthUtils.IsDisponent(user) && onlyInitiativeId is not null);
+    }
+
+    // When the driver stops waiting, its own error is around that of the database. So every link of the chain counts.
+    private static bool HadToWaitTooLong(Exception? ex)
+        => ex is not null && (ex is MySqlException { ErrorCode: MySqlErrorCode.CommandTimeoutExpired or MySqlErrorCode.LockWaitTimeout or MySqlErrorCode.LockDeadlock } || HadToWaitTooLong(ex.InnerException));
 
     private static bool TryValidate(AdminNotificationRequestDto request, out string error)
     { error = string.Empty; if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > InputRules.TitleLength) { error = "Der Titel ist erforderlich und darf höchstens 150 Zeichen lang sein."; return false; } if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > InputRules.MessageLength) { error = "Die Nachricht ist erforderlich und darf höchstens 4000 Zeichen lang sein."; return false; } if (!Enum.IsDefined(request.Audience)) { error = "Die Zielgruppe ist unbekannt."; return false; } if (!Enum.IsDefined(request.Priority)) { error = "Die Priorität ist unbekannt."; return false; } if (request.ValidUntilUtc.HasValue && request.ValidUntilUtc <= request.ValidFromUtc) { error = "Das Gültigkeitsende muss nach dem Beginn liegen."; return false; } return true; }

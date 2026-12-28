@@ -61,9 +61,9 @@ export function RentalDialog({ title, notice, submitLabel, sendingLabel = 'Wird 
 
 export function RentalError({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (
-    <div role="alert" className={`mb-3 flex flex-col items-start gap-3 rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>
-      <p>{children}</p>
-      {onRetry ? <button type="button" onClick={onRetry} className={ui.secondaryButton}>Erneut versuchen</button> : null}
+    <div role="alert" className={`mb-3 flex flex-col items-start gap-3 rounded-xl border px-4 py-3 text-sm narrow:px-2 ${ui.danger}`}>
+      <p className="max-w-full break-words narrow:hyphens-auto">{children}</p>
+      {onRetry ? <button type="button" onClick={onRetry} className={`narrow:px-1 ${ui.secondaryButton}`}>Erneut versuchen</button> : null}
     </div>
   )
 }

@@ -73,6 +73,9 @@ Datenbank. Eine kürzere Frist braucht keine Rückfrage. Jeder Stammgast, der so
   schreibt keinen. Der Nachweis eines Löschlaufs entsteht erst an dessen Ende, siehe [Ablauf](#ablauf).
 - **Konten im Änderungsprotokoll:** Einträge zu einem Konto nennen den Benutzernamen. Er bleibt bis zum Ende der Frist für
   das Änderungsprotokoll, auch wenn das Konto vorher gelöscht wird.
+- **Konten im Verlauf der Rundmails (F17):** Zu jedem Empfänger stehen dort Vor- und Nachname, Benutzername und die
+  verkürzte Adresse. Sie bleiben bis zum Ende der Frist für die Benachrichtigungen, auch wenn das Konto vorher gelöscht
+  wird.
 - **Verkürzen:** Die Einstellungsseite vergleicht vor dem Speichern mit den Werten auf dem Server und fragt nach,
   wenn eine Frist kürzer wird. Gespeichert wird genau das, was die Rückfrage nennt.
 - **Zwischenspeicher:** Einstellungsseite, Nachweis und Löschlauf lesen die Fristen direkt aus der Datenbank,

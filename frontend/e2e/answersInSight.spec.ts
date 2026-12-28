@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 
 import { footerLink, inList, invited, mail, notification, openAsAdmin, passenger, settings, sitePage, template } from './adminPages'
 import { setBrowserFontSize, widenLetters } from './layout'
-import { dayFromToday, driver, initiatives, loginRejected, mockApi, targetAddress } from './mockApi'
+import { broadcast, broadcastRecipients, dayFromToday, driver, initiatives, loginRejected, mockApi, targetAddress } from './mockApi'
 
 // F20: the button may be far down the page, and its answer stands further up or below the screen. Whoever pressed it
 // sees the answer without searching for it, also when the same answer comes once more. Nothing else moves the page.
@@ -84,6 +84,14 @@ const deleteLastOf = (list: string) => async (page: Page) => {
   await press(page.getByRole('list', { name: list }).getByRole('button', { name: /^Löschen/ }).last())
   await page.getByRole('dialog').last().getByRole('button', { name: /löschen$/i }).click()
 }
+const inTurn = (...presses: ((page: Page) => Promise<void>)[]) => {
+  const pressed = new WeakMap<Page, number>()
+  return async (page: Page) => {
+    const count = pressed.get(page) ?? 0
+    pressed.set(page, count + 1)
+    await presses[count](page)
+  }
+}
 // First the last one, then the one above.
 const oneAfterTheOther = (name: string) => {
   const pressed = new WeakMap<Page, number>()
@@ -138,8 +146,24 @@ const openMails = (page: Page) => openAsAdmin(page, '/admin/email', {
   '/api/v1/admin/email/dashboard': { pending: 0, processing: 0, sentToday: 1, failed: 1, activeAutomaticEmails: 2 },
   '/api/v1/admin/email/outbox': { items: many({ ...mail, status: 'Failed', lastError: 'Postfach voll' }, index => ({ id: `m${index}` })), page: 1, pageSize: 25, totalCount: 8 },
   '/api/v1/admin/email/outbox/m8/retry': {},
-  '/api/v1/admin/broadcast-emails': { recipientCount: 3 },
 })
+const openBroadcasts = async (page: Page) => {
+  const api = await openAsAdmin(page, '/rundmail')
+  await expect(page.getByText('Es wurde noch keine Rundmail gesendet.')).toBeVisible()
+  api.broadcasts.push(...Array.from({ length: 30 }, (_, index) => broadcast(index + 1, `Rundmail ${index + 1}`, ['Sent'])))
+  await page.getByRole('button', { name: 'Aktualisieren' }).click()
+  await expect(page.getByRole('heading', { name: 'Rundmail 25' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Alle aktiven Nutzer' }).check()
+}
+const openWithout = (path: string) => async (page: Page) => {
+  await opened(page => openAsAdmin(page, '/rundmail'), 'GET', path)(page)
+  await page.reload()
+}
+const writeToEverybody = async (page: Page) => {
+  await page.getByRole('textbox', { name: 'Betreff' }).fill('Winterfahrplan')
+  await page.getByRole('textbox', { name: 'Nachricht' }).fill('Ab Januar gelten neue Zeiten.')
+  await click('Versand vorbereiten')(page)
+}
 
 const answers: Answer[] = [
   { title: 'settings that are saved', open: openSettings, press: click('Speichern'), answer: text('Einstellungen gespeichert.') },
@@ -149,19 +173,25 @@ const answers: Answer[] = [
   },
   {
     title: 'a mail to everybody without a subject',
-    open: openMails, press: click('Versand vorbereiten'), answer: text('Betreff und Nachricht sind erforderlich.'),
+    open: openBroadcasts, press: click('Versand vorbereiten'), answer: text('Betreff und Nachricht sind erforderlich.'),
   },
   {
     title: 'a mail to everybody that is sent',
-    open: openMails,
+    open: openBroadcasts,
     press: async page => {
-      await page.getByLabel('Betreff').fill('Winterfahrplan')
-      await page.getByLabel('Nachricht').fill('Ab Januar gelten neue Zeiten.')
-      await click('Versand vorbereiten')(page)
+      await page.getByRole('radio', { name: 'Alle aktiven Nutzer' }).check()
+      await writeToEverybody(page)
       await click('Jetzt senden')(page)
     },
-    answer: text('Rundmail an 3 Empfänger zur Zustellung eingereiht.'),
+    answer: text(`Rundmail an ${broadcastRecipients.length} Empfänger zur Zustellung eingereiht.`),
   },
+  { title: 'older broadcasts that cannot be loaded', open: opened(openBroadcasts, 'GET', '/api/v1/admin/broadcast-emails'), press: click('Ältere'), answer: page => page.getByRole('alert').getByText('Benachrichtigungen konnten nicht geladen werden.') },
+  {
+    title: 'broadcasts that cannot be loaded, neither again nor older',
+    open: opened(openBroadcasts, 'GET', '/api/v1/admin/broadcast-emails'), press: inTurn(click('Aktualisieren'), click('Ältere')), answer: page => page.getByRole('alert').getByText('Benachrichtigungen konnten nicht geladen werden.'),
+  },
+  { title: 'broadcasts that still cannot be loaded', open: openWithout('/api/v1/admin/broadcast-emails'), press: click('Erneut versuchen'), answer: page => page.getByRole('alert').getByRole('paragraph') },
+  { title: 'recipients that still cannot be loaded', open: openWithout('/api/v1/admin/broadcast-emails/recipients'), press: click('Erneut versuchen'), answer: page => page.getByRole('alert').getByRole('paragraph') },
   { title: 'a mail that is sent again', open: openMails, press: clickLast('Erneut senden'), answer: text('E-Mail erneut in die Warteschlange eingereiht.') },
   {
     title: 'two mails that cannot be sent again',
@@ -738,13 +768,13 @@ const fill = (label: string) => (page: Page) => page.getByRole('textbox', { name
 // Whoever goes on meanwhile waits for no answer.
 const meanwhile: Meanwhile[] = [
   {
-    title: 'a message is written, and another one is sent again',
-    open: openMails, held: ['POST', '/api/v1/admin/email/outbox/m8/retry', { json: {} }], press: clickLast('Erneut senden'), goOn: fill('Nachricht'), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
+    title: 'a mail is searched, and another one is sent again',
+    open: openMails, held: ['POST', '/api/v1/admin/email/outbox/m8/retry', { json: {} }], press: clickLast('Erneut senden'), goOn: fill('Suche'), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
   },
   {
     title: 'another field is touched, and a mail is sent again',
     open: openMails, held: ['POST', '/api/v1/admin/email/outbox/m8/retry', { json: {} }], press: clickLast('Erneut senden'),
-    goOn: page => page.getByRole('textbox', { name: 'Nachricht' }).click(), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
+    goOn: page => page.getByRole('textbox', { name: 'Suche' }).click(), message: text('E-Mail erneut in die Warteschlange eingereiht.'),
   },
   {
     title: 'a box is ticked for a new link, and another one cannot be deleted',
@@ -763,8 +793,12 @@ const meanwhile: Meanwhile[] = [
     goOn: page => inList(page.getByRole('checkbox', { name: /auswählen$/ })).click(), message: page => page.getByText(/^Gespeichert\. Fahr/),
   },
   {
-    title: 'a message is written, and the mails cannot be loaded',
-    open: openMails, held: ['GET', '/api/v1/admin/email/outbox', { status: 500 }], goOn: fill('Nachricht'), message: text('E-Mail-Daten konnten nicht geladen werden.'),
+    title: 'a mail is searched, and the mails cannot be loaded',
+    open: openMails, held: ['GET', '/api/v1/admin/email/outbox', { status: 500 }], goOn: fill('Suche'), message: text('E-Mail-Daten konnten nicht geladen werden.'),
+  },
+  {
+    title: 'a message is written, and older broadcasts cannot be loaded',
+    open: openBroadcasts, held: ['GET', '/api/v1/admin/broadcast-emails', { status: 500 }], press: click('Ältere'), goOn: fill('Nachricht'), message: page => page.getByRole('alert'),
   },
   {
     title: 'a new link is written, and another one is deleted',
@@ -820,6 +854,7 @@ for (const { percent, width, height } of sizes.slice(0, 2)) {
 
     for (const { title, path, open } of [
       { title: 'mails', path: '/api/v1/admin/email/outbox', open: openMails },
+      { title: 'broadcasts', path: '/api/v1/admin/broadcast-emails', open: openBroadcasts },
       { title: 'settings', path: '/api/v1/admin/settings', open: openSettings },
       { title: 'notices', path: '/api/v1/admin/notifications', open: openNotices },
       { title: 'links of the footer', path: '/api/v1/admin/footer-links', open: openLinks },
@@ -885,7 +920,7 @@ for (const { percent, width, height } of sizes.slice(0, 2)) {
     })
 
     test('the hint about a missing subject goes with the first letter and does not come back by itself', { tag: '@F20' }, async ({ page }) => {
-      await openMails(page)
+      await openBroadcasts(page)
       const missing = page.getByText('Betreff und Nachricht sind erforderlich.')
       for (const name of ['Betreff', 'Nachricht']) {
         await click('Versand vorbereiten')(page)
@@ -927,29 +962,66 @@ test('the hint at a wrong number is in sight when the field is at the lower edge
   await expect(page.getByText(/^Bitte eine ganze Zahl von/)).toBeInViewport({ ratio: 1 })
 })
 
-test('mails that cannot be loaded are not forgotten behind the summary', { tag: '@F20' }, async ({ page }) => {
-  await openMails(page)
-  await page.getByRole('textbox', { name: 'Betreff' }).fill('Winterfahrplan')
-  await page.getByRole('textbox', { name: 'Nachricht' }).fill('Ab Januar gelten neue Zeiten.')
-  const answer = await hold(page, 'GET', '/api/v1/admin/email/outbox', { status: 500 })
-  await page.getByRole('combobox', { name: 'Status' }).selectOption('Failed')
-  await click('Versand vorbereiten')(page)
+test('whoever asks for older broadcasts again is not told the old message meanwhile', { tag: '@F20' }, async ({ page }) => {
+  await openBroadcasts(page)
+  const answerSecond = await hold(page, 'GET', '/api/v1/admin/broadcast-emails', { status: 500 })
+  const answerFirst = await hold(page, 'GET', '/api/v1/admin/broadcast-emails', { status: 500 })
+  answerFirst()
+  await click('Ältere')(page)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await click('Ältere')(page)
+  await settle(page)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  answerSecond()
+  await expect(page.getByRole('alert')).toBeInViewport()
+})
+
+for (const { title, path, focused } of [
+  { title: 'broadcasts', path: '/api/v1/admin/broadcast-emails', focused: (page: Page) => page.getByRole('button', { name: 'Aktualisieren' }) },
+  { title: 'recipients', path: '/api/v1/admin/broadcast-emails/recipients', focused: (page: Page) => page.getByRole('heading', { name: 'Neue Rundmail' }) },
+]) {
+  test(`whoever tries again to load the ${title} with the keyboard does not lose the place`, { tag: '@F20' }, async ({ page }) => {
+    await openWithout(path)(page)
+    const again = page.getByRole('button', { name: 'Erneut versuchen' })
+    await again.press('Enter')
+    await expect(again).toBeVisible()
+    await expect(focused(page)).toBeFocused()
+  })
+}
+
+test('broadcasts that cannot be loaded are not forgotten behind the summary', { tag: '@F20' }, async ({ page }) => {
+  await openBroadcasts(page)
+  const answer = await hold(page, 'GET', '/api/v1/admin/broadcast-emails', { status: 500 })
+  await click('Aktualisieren')(page)
+  await writeToEverybody(page)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   answer()
-  const message = page.getByText('E-Mail-Daten konnten nicht geladen werden.')
+  const message = page.locator('[role="alert"]')
   await expect(message).toHaveCount(1)
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Abbrechen' }).click()
   await expect(message).toBeVisible()
 })
 
+test('a broadcast that is sent stays in sight although the list below cannot be loaded', { tag: '@F20' }, async ({ page }) => {
+  // With small letters both have room on the screen.
+  await page.setViewportSize({ width: 360, height: 740 })
+  await setBrowserFontSize(page, 200)
+  await widenLetters(page)
+  await openBroadcasts(page)
+  await refuse(page, 'GET', '/api/v1/admin/broadcast-emails')
+  await writeToEverybody(page)
+  await click('Jetzt senden')(page)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await settle(page)
+  await expect(page.getByText(/^Rundmail an \d+ Empfänger zur Zustellung eingereiht\.$/)).toBeInViewport({ ratio: 1 })
+})
+
 test('a refused mail to everybody is reported in the summary only, and not any more when that is closed', { tag: '@F20' }, async ({ page }) => {
-  await openMails(page)
+  await openBroadcasts(page)
   await refuse(page, 'POST', '/api/v1/admin/broadcast-emails')
-  await page.getByRole('textbox', { name: 'Betreff' }).fill('Winterfahrplan')
-  await page.getByRole('textbox', { name: 'Nachricht' }).fill('Ab Januar gelten neue Zeiten.')
-  await click('Versand vorbereiten')(page)
+  await writeToEverybody(page)
   await click('Jetzt senden')(page)
   await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
   await expect(page.locator('[role="alert"]')).toHaveCount(1)

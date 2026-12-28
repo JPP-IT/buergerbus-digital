@@ -88,6 +88,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task WhatSomebodyWaitsForIsUrgentAndABroadcastIsNot()
     {
         var (invited, guest, tester) = (await api.InviteAsync(), await api.CreateExtraAccountAsync(AuthUtils.GastRole), $"test-{Guid.NewGuid():N}@example.invalid");
@@ -120,6 +121,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
 
     // The broadcast was there first.
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task AnUrgentMailOvertakesABroadcast()
     {
         var (_, ride) = await OnlyABroadcastWaitsAsync();
@@ -129,6 +131,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task AnUrgentMailDoesNotWaitUntilABroadcastIsThrough()
     {
         var (_, ride) = await OnlyABroadcastWaitsAsync();
@@ -140,6 +143,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
 
     // Whoever gets two mails about a ride believes the last one. So the older one is not overtaken.
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task TheMailsToOnePersonKeepTheirOrder()
     {
         var (driver, _) = await OnlyABroadcastWaitsAsync();
@@ -201,7 +205,7 @@ public sealed class UrgentMailApiTests(SeededApiFixture fixture) : RideApiTests(
 
     private async Task BroadcastAsync(string subject)
         => await OkAsync(await (await api.ClientAsync(TestAccounts.AdminA)).PostAsJsonAsync("/api/v1/admin/broadcast-emails",
-            new { subject, message = "Test", type = "GeneralInfo", initiativeIds = new[] { api.Data.InitiativeA } }));
+            new { subject, message = "Test", type = "GeneralInfo", everybody = true, initiativeIds = new[] { api.Data.InitiativeA } }));
 
     private Task<bool> SetMailsPerMinuteAsync(int count) => api.WithScopeAsync(async services =>
     {

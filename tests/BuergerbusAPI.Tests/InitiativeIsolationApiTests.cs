@@ -528,13 +528,14 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F17")]
     public async Task AMailToOneInitiativeReachesNobodyElse()
     {
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         var subject = $"Testmail {Guid.NewGuid():N}";
 
         using var sent = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails",
-            new SendBroadcastNotificationRequest(subject, "Testtext", "Info", [api.Data.InitiativeA]));
+            new SendBroadcastNotificationRequest(subject, "Testtext", "GeneralInfo", [api.Data.InitiativeA], Everybody: true));
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, sent);
         var recipients = await api.WithDbAsync(db => db.EmailOutbox

@@ -246,6 +246,9 @@ namespace BuergerbusAPI.Data
             modelBuilder.Entity<Notification>()
                 .HasIndex(n => n.CreatedAt);
 
+            modelBuilder.Entity<Notification>()
+                .HasIndex(n => new { n.InitiativeId, n.CreatedAt });
+
             modelBuilder.Entity<NotificationRecipient>()
                 .HasIndex(r => new { r.NotificationId, r.UserId })
                 .IsUnique();

@@ -29,6 +29,7 @@ Im Code wird deshalb zuerst das höchste Recht gefragt (`AuthUtils.CanManageRide
 | Mietanfragen (F16) | alle der Initiative, ändern, annehmen und ablehnen | nur die eigenen, in der Oberfläche nicht angeboten | stellen, nur die eigenen sehen |
 | Wartungen und Schäden | ja | nein (403) | nein (403) |
 | Zieladressen (F03) | ja, die Initiative wählt nur ein Admin | nein (403) | nein (403) |
+| Rundmails (F17) | senden und Verlauf sehen; Disponenten nur an die eigene Initiative und nur die der Disposition dort | nein (403) | nein (403) |
 | Fahrgäste, Benutzer | ja | nein (403), eigenes Profil ja | nein (403), eigenes Profil ja |
 | Telefonnummer, Anschrift und Bemerkung eines Fahrers ändern, `PUT /api/v1/drivers/{id}` (F04) | alle Fahrer der Initiative | nein (403), im eigenen Profil ja | nein (403) |
 | Alle anderen Angaben fremder Profile ändern, Konten löschen | nur Admins | nein (403) | nein (403) |

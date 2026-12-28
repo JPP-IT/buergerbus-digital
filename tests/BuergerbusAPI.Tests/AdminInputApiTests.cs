@@ -90,7 +90,9 @@ public sealed class AdminInputApiTests(SeededApiFixture api) : IClassFixture<See
     [InlineData("message", 4_001, "Das Feld „Nachricht“ darf höchstens 4000 Zeichen lang sein.")]
     [InlineData("type", null, "Typ ist erforderlich.")]
     [InlineData("type", 51, "Das Feld „Typ“ darf höchstens 50 Zeichen lang sein.")]
+    [InlineData("type", 50, "Typ ist ungültig.")]
     [InlineData("roles", null, "Rolle ist ungültig.")]
+    [Trait("Anforderung", "F17")]
     public async Task ABroadcastKeepsToTheLimits(string field, int? length, string message)
     {
         var broadcast = new Dictionary<string, object?> { ["subject"] = "Test", ["message"] = "Test", ["type"] = "GeneralInfo", ["roles"] = new[] { "Admin" } };

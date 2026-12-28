@@ -11,6 +11,7 @@ using BuergerbusAPI.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MySqlConnector;
 using Xunit;
 
 namespace BuergerbusAPI.Tests.Seed;
@@ -65,6 +66,10 @@ public sealed class SeededApiFixture : IAsyncLifetime
             await host.DisposeAsync();
         }
     }
+
+    // A second server for the same data that waits only 3 seconds for the database instead of 30.
+    internal ApiTestHost CreateImpatientHost()
+        => new(connectionString: new MySqlConnectionStringBuilder(connectionString!) { DefaultCommandTimeout = 3 }.ConnectionString);
 
     internal HttpClient CreateAnonymousClient() => Host.CreateApiClient(NextClientAddress());
 
@@ -200,9 +205,13 @@ public sealed class SeededApiFixture : IAsyncLifetime
     internal Task<T> WithoutNewsAsync<T>(Func<Task<T>> run)
         => WithRefusedInsertAsync("WaitingNews", "TRUE", run);
 
-    private async Task<T> WithRefusedInsertAsync<T>(string table, string condition, Func<Task<T>> run)
+    // Another request holds the entry and does not let go of it in time (F17).
+    internal Task<T> WithBlockedBroadcastsAsync<T>(Func<Task<T>> run)
+        => WithRefusedInsertAsync("Notifications", "TRUE", run, "'HY000' SET MYSQL_ERRNO = 1205");
+
+    private async Task<T> WithRefusedInsertAsync<T>(string table, string condition, Func<Task<T>> run, string signal = "'45000'")
     {
-        var trigger = $"CREATE TRIGGER TestRefusesEntry BEFORE INSERT ON {table} FOR EACH ROW IF {condition} THEN SIGNAL SQLSTATE '45000'; END IF";
+        var trigger = $"CREATE TRIGGER TestRefusesEntry BEFORE INSERT ON {table} FOR EACH ROW IF {condition} THEN SIGNAL SQLSTATE {signal}; END IF";
         await WithDbAsync(db => db.Database.ExecuteSqlRawAsync(trigger));
         try
         {

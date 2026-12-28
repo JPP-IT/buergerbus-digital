@@ -3,6 +3,7 @@ using BuergerbusAPI.DTOs;
 using BuergerbusAPI.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Net;
+using System.Text.RegularExpressions;
 
 namespace BuergerbusAPI.Services;
 
@@ -19,13 +20,8 @@ public class NotificationService : INotificationService
     private const string RecipientStatusFailed = "Failed";
     private const string RecipientStatusSkipped = "Skipped";
 
-    private const string GroupAll = "All";
-    private const string GroupAdmins = "Admins";
-    private const string GroupDisponents = "Disponents";
-    private const string GroupDrivers = "Drivers";
-    private const string RoleAdmin = "Admin";
-    private const string RoleDisponent = "Disponent";
-    private const string RoleDriver = "Fahrer";
+    /// <summary>The kinds of a broadcast. The outbox treats others in a special way, for example invitations.</summary>
+    public static readonly string[] BroadcastTypes = ["GeneralInfo", "SystemMaintenance", "VehicleMaintenance"];
 
     private readonly AppDbContext _db;
     private readonly EmailSettings _emailSettings;
@@ -47,33 +43,35 @@ public class NotificationService : INotificationService
         _templates = templates;
     }
 
-    public async Task<NotificationResultDto> SendBroadcastAsync(SendBroadcastNotificationRequest request, string createdByUserId)
-    {
-        if (!int.TryParse(createdByUserId, out var creatorId) || creatorId <= 0)
-        {
-            throw new InvalidOperationException("Ungültiger Benutzer für die Benachrichtigung.");
-        }
+    public async Task<List<BroadcastRecipientDto>> GetBroadcastRecipientsAsync(int? onlyInitiativeId, CancellationToken ct = default)
+        => await Reachable(onlyInitiativeId)
+            .OrderBy(user => user.Id)
+            .Select(user => new BroadcastRecipientDto(user.Id, NameOf(user.Vorname, user.Nachname, user.Nutzername), user.InitiativeId, user.Initiative!.Name,
+                user.BenutzerRollen.Select(role => role.Rolle!.Rollenname).ToList()))
+            .ToListAsync(ct);
 
+    // Another text under the same id is no repetition. It is not queued either, because the id is taken.
+    public async Task<NotificationResultDto?> FindRepeatedAsync(SendBroadcastNotificationRequest request, int creatorId)
+        => request.Id is not { } id ? null : await _db.Notifications
+            .Where(item => item.Id == id && item.CreatedByUserId == creatorId && item.Type == request.Type && item.Subject == request.Subject && item.Message == request.Message)
+            .Select(item => new NotificationResultDto(item.Id, item.Recipients.Count, item.Status))
+            .FirstOrDefaultAsync();
+
+    public async Task<NotificationResultDto> SendBroadcastAsync(SendBroadcastNotificationRequest request, int creatorId, int? onlyInitiativeId)
+    {
         var subject = request.Subject.Trim();
         var message = request.Message.Trim();
         var type = request.Type.Trim();
-        var initiativeIds = NormalizeInitiativeIds(request.InitiativeIds);
-        var roles = NormalizeRoles(request.Roles, request.RecipientGroup);
-        var recipientGroup = await BuildRecipientGroupLabelAsync(initiativeIds, roles, request.RecipientGroup);
-
-        var recipients = await ResolveRecipientsAsync(initiativeIds, roles);
-        if (recipients.Count == 0)
-        {
-            throw new InvalidOperationException("Keine Empfänger gefunden.");
-        }
+        var (recipients, recipientGroup) = await ResolveRecipientsAsync(request, onlyInitiativeId);
 
         var notification = new Notification
         {
-            Id = Guid.NewGuid(),
+            Id = request.Id ?? Guid.NewGuid(),
             Type = type,
             Subject = subject,
             Message = message,
             CreatedByUserId = creatorId,
+            InitiativeId = onlyInitiativeId,
             CreatedAt = DateTime.UtcNow,
             Status = StatusSending,
             RecipientGroup = recipientGroup,
@@ -85,7 +83,7 @@ public class NotificationService : INotificationService
             NotificationId = notification.Id,
             UserId = recipient.Id,
             Email = recipient.Email,
-            DisplayName = recipient.Nutzername,
+            DisplayName = NameOf(recipient.Vorname, recipient.Nachname, recipient.Nutzername),
             Status = RecipientStatusPending,
             CreatedAt = DateTime.UtcNow,
         }).ToList();
@@ -93,11 +91,9 @@ public class NotificationService : INotificationService
         _db.Notifications.Add(notification);
         await _db.SaveChangesAsync();
 
-        foreach (var recipient in notification.Recipients)
-        {
-            // To many people at once. A mail that somebody waits for must not wait until all of them are sent.
-            await _outbox.EnqueueAsync(type, recipient.Email, recipient.DisplayName, subject, BuildBroadcastHtml(notification, recipient), isUrgent: false, notification.Id, recipient.Id);
-        }
+        // The mail itself greets with the user name, as all others do.
+        var userNames = recipients.ToDictionary(recipient => recipient.Id, recipient => recipient.Nutzername);
+        await _outbox.EnqueueBroadcastAsync(notification, recipient => (userNames[recipient.UserId], BuildBroadcastHtml(notification, userNames[recipient.UserId])));
         return new NotificationResultDto(notification.Id, notification.Recipients.Count, notification.Status);
     }
 
@@ -140,13 +136,17 @@ public class NotificationService : INotificationService
     public async Task<PagedNotificationResultDto> GetNotificationsAsync(int page, int pageSize, string? status, string? type, DateTime? fromUtc)
     {
         page = InputRules.PageNumber(page); pageSize = pageSize is 50 or 100 ? pageSize : 25;
-        var query = _db.Notifications.AsNoTracking().Include(notification => notification.Recipients).AsQueryable();
+        var query = _db.Notifications.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(item => item.Status == status);
         if (!string.IsNullOrWhiteSpace(type)) query = query.Where(item => item.Type == type);
         if (fromUtc.HasValue) query = query.Where(item => item.CreatedAt >= fromUtc.Value);
         var total = await query.CountAsync();
-        var notifications = await query.OrderByDescending(notification => notification.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        return new PagedNotificationResultDto(notifications.Select(MapSummary).ToList(), page, pageSize, total);
+        var items = await query.OrderByDescending(item => item.CreatedAt).ThenBy(item => item.Id).Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(item => new NotificationSummaryDto(item.Id, item.Type, item.Subject, item.RecipientGroup, item.Status, item.CreatedAt, item.SentAt,
+                item.Recipients.Count, item.Recipients.Count(recipient => recipient.Status == RecipientStatusSent),
+                item.Recipients.Count(recipient => recipient.Status == RecipientStatusFailed)))
+            .ToListAsync();
+        return new PagedNotificationResultDto(items, page, pageSize, total);
     }
 
     public async Task<NotificationDetailsDto> GetNotificationDetailsAsync(Guid notificationId)
@@ -161,6 +161,10 @@ public class NotificationService : INotificationService
             throw new KeyNotFoundException("Benachrichtigung wurde nicht gefunden.");
         }
 
+        // Missing if the account is gone, or belongs to another initiative by now.
+        var sender = await _db.Benutzer.Where(user => user.Id == notification.CreatedByUserId)
+            .Select(user => NameOf(user.Vorname, user.Nachname, user.Nutzername)).FirstOrDefaultAsync();
+
         return new NotificationDetailsDto(
             notification.Id,
             notification.Type,
@@ -169,6 +173,7 @@ public class NotificationService : INotificationService
             notification.RecipientGroup,
             notification.Status,
             notification.CreatedByUserId,
+            sender,
             notification.CreatedAt,
             notification.SentAt,
             notification.Recipients
@@ -177,7 +182,7 @@ public class NotificationService : INotificationService
                     recipient.Id,
                     recipient.UserId,
                     MaskEmail(recipient.Email),
-                    recipient.DisplayName,
+                    HideAddress(recipient.DisplayName),
                     recipient.Status,
                     recipient.ErrorMessage,
                     recipient.SentAt,
@@ -185,110 +190,83 @@ public class NotificationService : INotificationService
                 .ToList());
     }
 
-    private async Task<List<Benutzer>> ResolveRecipientsAsync(List<int> initiativeIds, List<string> roles)
+    /// <summary>
+    /// Tells the history what became of one mail, and what that makes of the whole message. The caller has locked the mail and
+    /// saves the changes in the same transaction. All callers lock in this order, so none waits for another one forever.
+    /// </summary>
+    /// <returns>Whether the history has the recipient of this mail.</returns>
+    public static async Task<bool> RecordAsync(AppDbContext db, EmailOutbox mail, string status, string? error = null)
     {
-        var users = await _db.Benutzer
-            .AsNoTracking()
-            .Include(user => user.Initiative)
-            .Include(user => user.BenutzerRollen)
-                .ThenInclude(userRole => userRole.Rolle)
-            .Where(user => user.Aktiv)
-            .ToListAsync();
+        if (mail.NotificationId is not { } notificationId || mail.NotificationRecipientId is not { } recipientId) return false;
+        // Two servers that finish the last two mails of a broadcast would each still see the other one waiting.
+        await db.Database.SqlQuery<Guid>($"SELECT Id FROM Notifications WHERE Id = {notificationId} FOR UPDATE").ToListAsync();
+        var notification = await db.Notifications.Include(item => item.Recipients).FirstOrDefaultAsync(item => item.Id == notificationId);
+        if (notification?.Recipients.FirstOrDefault(item => item.Id == recipientId) is not { } recipient) return false;
 
-        var filtered = users.AsEnumerable();
-
-        if (initiativeIds.Count > 0)
-        {
-            filtered = filtered.Where(user => initiativeIds.Contains(user.InitiativeId));
-        }
-
-        if (roles.Count > 0)
-        {
-            filtered = filtered.Where(user => roles.Any(role => HasRole(user, role)));
-        }
-
-        return filtered.ToList();
+        var now = DateTime.UtcNow;
+        (recipient.Status, recipient.ErrorMessage, recipient.Email) = (status, error, MaskEmail(recipient.Email));
+        recipient.SentAt = status == RecipientStatusSent ? now : null;
+        var states = notification.Recipients.Select(item => item.Status).ToList();
+        notification.Status = states.All(state => state == RecipientStatusSent) ? StatusSent
+            : states.All(state => state == RecipientStatusFailed) ? StatusFailed
+            : states.Contains(RecipientStatusFailed) ? StatusPartiallyFailed : StatusSending;
+        // Somebody may be waiting again after all others were done.
+        notification.SentAt = states.All(state => state is RecipientStatusSent or RecipientStatusFailed) ? now : null;
+        return true;
     }
 
-    private static bool HasRole(Benutzer user, string roleName)
-    {
-        return user.BenutzerRollen.Any(userRole =>
-            string.Equals(userRole.Rolle?.Rollenname, roleName, StringComparison.OrdinalIgnoreCase));
-    }
+    // The one rule for who can be reached, for the choice on the page and for the sending. The filter of the context limits the
+    // disposition as well, but whoever is written to must not depend on that alone.
+    private IQueryable<Benutzer> Reachable(int? onlyInitiativeId)
+        => _db.Benutzer.AsNoTracking().Where(user => user.Aktiv && (onlyInitiativeId == null || user.InitiativeId == onlyInitiativeId));
 
-    private static List<int> NormalizeInitiativeIds(List<int>? initiativeIds)
+    // Refuses whatever does not name the recipients clearly. Leaving out a part of the choice could reach people nobody has chosen.
+    private async Task<(List<Benutzer> Recipients, string Label)> ResolveRecipientsAsync(SendBroadcastNotificationRequest request, int? onlyInitiativeId)
     {
-        // An empty list means everybody, so an unusable entry must not just be left out.
-        if (initiativeIds?.Any(id => id <= 0) == true)
-        {
+        if (new[] { request.Everybody, request.Roles is not null, request.UserIds is not null }.Count(isChosen => isChosen) != 1)
+            throw new InvalidOperationException("Bitte wähle aus, wer die Rundmail bekommen soll: alle, bestimmte Rollen oder einzelne Personen.");
+
+        if (request.UserIds is { } userIds)
+            return (await ResolvePeopleAsync(userIds.Distinct().ToList(), request.InitiativeIds, onlyInitiativeId), "Einzelne Personen");
+
+        if (request.InitiativeIds is { } chosen && (chosen.Count == 0 || chosen.Any(id => id <= 0)))
             throw new InvalidOperationException("Initiative ist ungültig.");
-        }
+        if (request.Roles is { Count: 0 })
+            throw new InvalidOperationException("Bitte wähle mindestens eine Rolle aus.");
 
-        return initiativeIds?.Distinct().ToList() ?? new List<int>();
+        var roles = request.Roles?.Select(role => AuthUtils.NormalizeRole(role) ?? throw new InvalidOperationException("Rolle ist ungültig.")).Distinct().ToList();
+        var initiativeIds = onlyInitiativeId is { } own ? [own] : request.InitiativeIds?.Distinct().ToList();
+        if (initiativeIds is not null && await _db.Initiativen.CountAsync(initiative => initiativeIds.Contains(initiative.Id)) != initiativeIds.Count)
+            throw new InvalidOperationException("Initiative ist ungültig.");
+        var users = Reachable(onlyInitiativeId);
+        if (initiativeIds is not null)
+            users = users.Where(user => initiativeIds.Contains(user.InitiativeId));
+        if (roles is not null)
+            users = users.Where(user => user.BenutzerRollen.Any(role => roles.Contains(role.Rolle!.Rollenname)));
+
+        var recipients = await users.ToListAsync();
+        return recipients.Count > 0
+            ? (recipients, await BuildRecipientGroupLabelAsync(initiativeIds, roles))
+            : throw new InvalidOperationException("Keine Empfänger gefunden.");
     }
 
-    private static List<string> NormalizeRoles(List<string>? roles, string? legacyRecipientGroup)
+    private async Task<List<Benutzer>> ResolvePeopleAsync(List<int> userIds, List<int>? initiativeIds, int? onlyInitiativeId)
     {
-        var normalizedRoles = (roles ?? new List<string>())
-            .Select(NormalizeRole)
-            .Where(role => !string.IsNullOrWhiteSpace(role))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        if (userIds.Count == 0)
+            throw new InvalidOperationException("Bitte wähle mindestens eine Person aus.");
+        if (initiativeIds is not null)
+            throw new InvalidOperationException("Bitte wähle entweder einzelne Personen oder eine Initiative aus.");
 
-        if (normalizedRoles.Count > 0)
-        {
-            return normalizedRoles;
-        }
-
-        if (string.IsNullOrWhiteSpace(legacyRecipientGroup))
-        {
-            return normalizedRoles;
-        }
-
-        return NormalizeLegacyGroupToRoles(legacyRecipientGroup);
+        var people = await Reachable(onlyInitiativeId).Where(user => userIds.Contains(user.Id)).ToListAsync();
+        // The same answer whether an account is blocked, deleted or belongs to another initiative, which is nobody else's business.
+        return people.Count == userIds.Count
+            ? people
+            : throw new InvalidOperationException("Mindestens eine ausgewählte Person gibt es nicht mehr oder ihr Konto ist gesperrt. Bitte prüfe die Auswahl.");
     }
 
-    private static string NormalizeRole(string? roleName)
+    private async Task<string> BuildRecipientGroupLabelAsync(List<int>? initiativeIds, List<string>? roles)
     {
-        return roleName?.Trim().ToLowerInvariant() switch
-        {
-            "admin" or "admins" => RoleAdmin,
-            "disponent" or "disponenten" or "disponents" => RoleDisponent,
-            "fahrer" or "drivers" => RoleDriver,
-            _ => throw new InvalidOperationException("Rolle ist ungültig."),
-        };
-    }
-
-    private static List<string> NormalizeLegacyGroupToRoles(string legacyRecipientGroup)
-    {
-        var normalized = legacyRecipientGroup.Trim();
-
-        if (string.Equals(normalized, GroupAll, StringComparison.OrdinalIgnoreCase))
-        {
-            return new List<string>();
-        }
-
-        if (string.Equals(normalized, GroupAdmins, StringComparison.OrdinalIgnoreCase))
-        {
-            return new List<string> { RoleAdmin };
-        }
-
-        if (string.Equals(normalized, GroupDisponents, StringComparison.OrdinalIgnoreCase))
-        {
-            return new List<string> { RoleDisponent };
-        }
-
-        if (string.Equals(normalized, GroupDrivers, StringComparison.OrdinalIgnoreCase))
-        {
-            return new List<string> { RoleDriver };
-        }
-
-        throw new InvalidOperationException("Empfängergruppe ist ungültig.");
-    }
-
-    private async Task<string> BuildRecipientGroupLabelAsync(List<int> initiativeIds, List<string> roles, string? legacyRecipientGroup)
-    {
-        var initiativeLabel = initiativeIds.Count == 0
+        var initiativeLabel = initiativeIds is null
             ? "Alle Initiativen"
             : string.Join(", ", await _db.Initiativen
                 .AsNoTracking()
@@ -297,40 +275,16 @@ public class NotificationService : INotificationService
                 .Select(initiative => initiative.Name)
                 .ToListAsync());
 
-        var roleLabel = roles.Count == 0
-            ? "Alle Rollen"
-            : string.Join(", ", roles.Select(GetRoleLabel));
-
-        if (initiativeIds.Count == 0 && roles.Count == 0 && !string.IsNullOrWhiteSpace(legacyRecipientGroup))
-        {
-            return $"Filter: Initiative {initiativeLabel}, Rolle {GetLegacyGroupLabel(legacyRecipientGroup)}";
-        }
-
-        return $"Filter: Initiative {initiativeLabel}, Rolle {roleLabel}";
+        return $"{(roles is null ? "Alle aktiven Nutzer" : string.Join(", ", roles.Select(GetRoleLabel)))} ({initiativeLabel})";
     }
 
-    private static string GetRoleLabel(string roleName)
+    private static string GetRoleLabel(string roleName) => roleName switch
     {
-        return roleName switch
-        {
-            RoleAdmin => "Admins",
-            RoleDisponent => "Disponenten",
-            RoleDriver => "Fahrer",
-            _ => roleName,
-        };
-    }
-
-    private static string GetLegacyGroupLabel(string recipientGroup)
-    {
-        return recipientGroup.Trim() switch
-        {
-            var value when string.Equals(value, GroupAll, StringComparison.OrdinalIgnoreCase) => "Alle Rollen",
-            var value when string.Equals(value, GroupAdmins, StringComparison.OrdinalIgnoreCase) => "Admins",
-            var value when string.Equals(value, GroupDisponents, StringComparison.OrdinalIgnoreCase) => "Disponenten",
-            var value when string.Equals(value, GroupDrivers, StringComparison.OrdinalIgnoreCase) => "Fahrer",
-            _ => recipientGroup.Trim(),
-        };
-    }
+        AuthUtils.AdminRole => "Administratoren",
+        AuthUtils.DisponentRole => "Disponenten",
+        AuthUtils.GastRole => "Gäste",
+        _ => roleName,
+    };
 
     private int GetCurrentUserId()
     {
@@ -339,7 +293,7 @@ public class NotificationService : INotificationService
         return int.TryParse(userId, out var parsed) ? parsed : 0;
     }
 
-    private static string BuildBroadcastHtml(Notification notification, NotificationRecipient recipient)
+    private static string BuildBroadcastHtml(Notification notification, string userName)
     {
         var heading = notification.Type switch
         {
@@ -351,7 +305,7 @@ public class NotificationService : INotificationService
         var body = WebUtility.HtmlEncode(notification.Message).Replace("\n", "<br />");
         return $@"<div style='font-family: Arial, sans-serif; line-height: 1.6; color: #0f172a;'>
   <h2>{WebUtility.HtmlEncode(heading)}</h2>
-  <p>Hallo {WebUtility.HtmlEncode(recipient.DisplayName)},</p>
+  <p>Hallo {WebUtility.HtmlEncode(userName)},</p>
   <p>{body}</p>
   <p style='margin-top: 24px; font-size: 12px; color: #64748b;'>Dies ist eine automatische Nachricht des Bürgerbus-Systems.</p>
 </div>";
@@ -368,22 +322,18 @@ public class NotificationService : INotificationService
 </div>";
     }
 
-    private static NotificationSummaryDto MapSummary(Notification notification)
+    // People know each other by their full name, as in the list of drivers. Two of them can share it, so the user name follows.
+    // An address is left out there, and stands in alone only as far as the history shows addresses.
+    private static string NameOf(string? firstName, string? lastName, string userName)
     {
-        var sentCount = notification.Recipients.Count(recipient => string.Equals(recipient.Status, RecipientStatusSent, StringComparison.OrdinalIgnoreCase));
-        var failedCount = notification.Recipients.Count(recipient => string.Equals(recipient.Status, RecipientStatusFailed, StringComparison.OrdinalIgnoreCase));
-
-        return new NotificationSummaryDto(
-            notification.Id,
-            notification.Type,
-            notification.Subject,
-            notification.RecipientGroup,
-            notification.Status,
-            notification.CreatedAt,
-            notification.SentAt,
-            sentCount,
-            failedCount);
+        var fullName = string.Join(' ', new[] { firstName, lastName }.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()));
+        return HideAddress(fullName.Length == 0 ? userName
+            : userName.Contains('@') || fullName.Equals(userName, StringComparison.OrdinalIgnoreCase) ? fullName : $"{fullName} ({userName})");
     }
+
+    // An account may carry its own address as its name, or have one in the wrong field. Only the address is shortened, and doing
+    // so again changes nothing.
+    private static string HideAddress(string name) => Regex.Replace(name, @"[^\s@]*@[\w.-]*", address => MaskEmail(address.Value));
 
     private static string MaskEmail(string email)
     {

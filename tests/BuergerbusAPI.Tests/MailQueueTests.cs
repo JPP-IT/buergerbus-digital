@@ -243,6 +243,7 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
     // What the administration reads about a broadcast, and that the addresses do not stay in it.
     [MariaDbFact]
     [Trait("Anforderung", "F12")]
+    [Trait("Anforderung", "F17")]
     public async Task ABroadcastTellsWhoHasGotIt()
     {
         await api.WithDbAsync(db => db.EmailOutbox.ExecuteDeleteAsync());
@@ -261,7 +262,7 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         }
 
         var admin = await api.ClientAsync(TestAccounts.AdminA);
-        using var queued = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Rundmail", message = "Test", type = "GeneralInfo", initiativeIds = new[] { initiative } });
+        using var queued = await admin.PostAsJsonAsync("/api/v1/admin/broadcast-emails", new { subject = "Rundmail", message = "Test", type = "GeneralInfo", everybody = true, initiativeIds = new[] { initiative } });
         await ApiAssert.StatusAsync(HttpStatusCode.OK, queued);
         var broadcast = (await queued.Content.ReadFromJsonAsync<NotificationResultDto>())!.NotificationId;
         // It is refused for the last time, and after the others.
@@ -288,6 +289,8 @@ public sealed class MailQueueTests(SeededApiFixture api) : IClassFixture<SeededA
         var failed = await api.WithDbAsync(db => db.EmailOutbox.Where(mail => mail.Status == "Failed").Select(mail => mail.Id).SingleAsync());
         using (var again = await admin.PostAsync($"/api/v1/admin/email/outbox/{failed}/retry", null))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, again);
+        // The disposition does not see the outbox. Told "not sent", it would write to this person once more.
+        Assert.Equal("Pending: Pending Sent Sent", await StateAsync());
         await RunAsync(new AcceptingMailServer(), db => db.EmailOutbox.AllAsync(mail => mail.Status == "Sent"));
         Assert.Equal("Sent: Sent Sent Sent", await StateAsync());
 

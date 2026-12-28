@@ -18,7 +18,7 @@ Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter 
 | Zieladressen | `/api/v1/target-addresses`, `/api/v1/target-addresses/{id}` | `ZieladresseEndpoints.cs` | Admin/Disponent; die Initiative wählt nur ein Admin |
 | Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
 | Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
-| Rundmails | `/api/v1/admin/broadcast-emails` | `AdminNotificationEndpoints.cs` | AdminOnly |
+| Rundmails (F17) | `/api/v1/admin/broadcast-emails`, `/api/v1/admin/broadcast-emails/{id}`, `/api/v1/admin/broadcast-emails/recipients` | `AdminNotificationEndpoints.cs` | Admin alle, Disponent nur die eigene Initiative |
 | Administration | `/api/v1/admin/audit-logs`, `/api/v1/admin/settings`, `/api/v1/admin/version`, `/api/v1/admin/pages`, `/api/v1/admin/footer-links`, `/api/v1/admin/cleanup/temporary-participants` | jeweilige `Admin*Endpoints.cs` | AdminOnly |
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
@@ -145,14 +145,14 @@ Was fehlt, zu lang ist oder ein unmögliches Datum hat, lehnt der Server mit `40
 | Konto anlegen | Name, E-Mail, Rolle, Initiative | Name 100, E-Mail 254 |
 | Profil ändern | Benutzername | Benutzername 100; Bemerkung 1000; Postleitzahl, Telefonnummer und Führerscheinklasse 50; Vorname, Nachname, Straße und Ort 200 |
 | Mitteilung auf der Startseite | Titel, Nachricht; Zielgruppe und Priorität nur mit bekanntem Wert | Titel 150, Nachricht 4000 |
-| Rundmail | Betreff, Nachricht, Typ | Betreff 150, Nachricht 4000, Typ 50 |
+| Rundmail | Betreff, Nachricht, Typ und genau eine Auswahl der Empfänger | Betreff 150, Nachricht 4000, Typ 50 |
 | Mailvorlage | alles außer dem Abschluss | Betreff 250, jeder andere Text 4000 |
 | Seite | Slug, Titel, Inhalt | Slug und Titel 200, Inhalt 100000 |
 | Footer-Link | Label, Link-Typ, dazu die interne Seite oder die externe URL | Label 200, externe URL 2000 |
 
 Als E-Mail gilt nur die Adresse selbst, ohne Namen davor und ohne spitze Klammern. Eine Testmail nennt ihre Adresse im Anfragetext, nicht in der Aufrufadresse.
 
-Eine Rundmail ohne Initiative geht an alle Initiativen, eine ohne Rollen an alle Rollen. Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
+Eine Rundmail geht an alle (`everybody`), an Rollen (`roles`) oder an einzelne Personen (`userIds`). Fehlt die Auswahl oder ist sie nicht eindeutig, ergibt das `400`, siehe [sammelbenachrichtigung.md](sammelbenachrichtigung.md). Angaben, die die API bei einer Rundmail nicht kennt, lehnt sie mit `400` ab, damit eine gedachte Einschränkung der Empfänger nicht unbemerkt wegfällt.
 
 ## Änderungsprotokoll
 

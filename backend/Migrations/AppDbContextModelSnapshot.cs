@@ -971,6 +971,9 @@ namespace BuergerbusAPI.Migrations
                     b.Property<int>("CreatedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("InitiativeId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Message")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -997,6 +1000,8 @@ namespace BuergerbusAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("InitiativeId", "CreatedAt");
 
                     b.ToTable("Notifications");
                 });
