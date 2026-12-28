@@ -36,14 +36,14 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
   const submitButton = useRef<HTMLButtonElement>(null)
   const isDone = useRef(false)
 
-  const load = useCallback(async () => {
-    try {
-      setAbsences(await getAbsences({ driverId }))
-      setLoadError(null)
-    } catch (caught) {
-      setLoadError(messageOf(caught))
-    }
+  const loadList = useCallback(async () => {
+    const loaded = await getAbsences({ driverId })
+    setAbsences(loaded)
+    setLoadError(null)
+    return loaded
   }, [driverId])
+
+  const load = useCallback(() => loadList().catch((caught: unknown) => { setLoadError(messageOf(caught)) }), [loadList])
 
   useEffect(() => { void load() }, [load])
 
@@ -93,11 +93,10 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
   // Saves the change, or takes over what somebody else has saved meanwhile.
   async function change(id: number, form: AbsenceForm) {
     async function loadCurrent() {
-      const loaded = await getAbsences({ driverId })
-      setAbsences(loaded)
+      const current = (await loadList()).find((absence) => absence.id === id)
       onChanged?.()
-      const current = loaded.find((absence) => absence.id === id)
-      if (!current) throw new NotFoundError('Diese Abwesenheit gibt es nicht mehr.')
+      // The list has only the current and the coming ones.
+      if (!current) throw new NotFoundError('Diese Abwesenheit wurde inzwischen gelöscht oder ist schon vorbei.')
       return { form: toAbsenceForm(current), version: current.version }
     }
 

@@ -245,7 +245,7 @@ for (const kind of kinds) {
     })).toBe(true)
   })
 
-  // In the own profile, typing on is possible, see there.
+  // The two pages for an account and the absences have tests of their own.
   if (!kind.saved) test(`${kind.name}: nothing changes in the form while it is being saved`, { tag: '@F13' }, async ({ page }) => {
     await openPage(page, kind)
     let answer = () => {}
@@ -386,6 +386,20 @@ test('the own profile opens with the current state, also long after the login', 
   expect(sent.map(({ version }) => version)).toEqual(['Stand 2'])
 })
 
+test('whoever opens the own profile after the session has ended reads why', { tag: ['@F13', '@F15'] }, async ({ page }) => {
+  await openPage(page, { ...profile, url: '/dashboard' })
+  await expect(page.getByRole('button', { name: 'Monat', exact: true })).toBeVisible()
+  await page.route(url => /\/api\/v1\/(users|absences|duty-times|auth\/refresh)/.test(url.pathname), route => route.fulfill({ status: 401 }))
+  await page.evaluate(() => {
+    history.pushState({}, '', '/profil')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+
+  await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible()
+  await expect(page.getByText('Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.')).toBeVisible()
+  await expect(page.getByText('Profil konnte nicht geladen werden.')).toHaveCount(0)
+})
+
 // After saving, the profile is loaded again. What it brings is from somebody else, and the person has gone on typing.
 test('a change that arrives while the own profile is being edited is not overwritten unseen', { tag: '@F13' }, async ({ page }) => {
   const { stored, bySomebodyElse } = await openPage(page, profile)
@@ -433,6 +447,26 @@ test('what is typed while the own profile is being refused stays', { tag: '@F13'
   await save(form)
   await expectSaved(form, profile)
   expect(stored).toMatchObject({ bemerkung: 'Von mir', ort: 'Neustadt', strasse: 'Neuer Weg 2' })
+})
+
+// The answer goes on from what was sent.
+test('nothing changes in the account while it is being saved', { tag: '@F13' }, async ({ page }) => {
+  await openPage(page, account)
+  const form = await account.open(page)
+  let answer = () => {}
+  const isAnswered = new Promise<void>(resolve => { answer = resolve })
+  await page.route(url => url.pathname === '/api/v1/users/9', async route => {
+    await isAnswered
+    return route.fallback()
+  })
+  const fields = form.locator('input, textarea, select')
+  await expect(fields).toHaveCount(13)
+  await field(form, account.both).fill('Von mir')
+  await save(form)
+
+  for (const entry of await fields.all()) await expect(entry).toBeDisabled()
+  answer()
+  await expectSaved(form, account)
 })
 
 // Otherwise the account would be open again without anybody wanting it.
@@ -533,6 +567,21 @@ test('absence: without the current state the entries stay, and saving tries agai
   isLoading = true
   await save(form)
   await expect(form.getByRole('alert')).toContainText('Neu im Formular: Ende')
+  // Also next to the list.
+  await expect(page.getByRole('alert')).toHaveCount(1)
+})
+
+// The list has only the current and the coming ones.
+test('an absence that is deleted or over by now does not take the entries with it', { tag: '@F13' }, async ({ page }) => {
+  const { bySomebodyElse } = await openPage(page, absence)
+  const form = await absence.open(page)
+  await form.getByLabel('Art').selectOption('Fortbildung')
+  bySomebodyElse({ art: 'Krank' })
+  await page.route(url => url.pathname === absence.path, route => route.fulfill({ json: [] }))
+  await save(form)
+
+  await expect(form.getByRole('alert')).toHaveText('Diese Abwesenheit wurde inzwischen gelöscht oder ist schon vorbei.')
+  await expect(form.getByLabel('Art')).toHaveValue('Fortbildung')
 })
 
 // Entering another one afterwards starts afresh, without the hint and without the version of the changed one.

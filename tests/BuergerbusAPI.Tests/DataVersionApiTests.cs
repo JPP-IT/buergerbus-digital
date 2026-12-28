@@ -233,6 +233,13 @@ public sealed class DataVersionApiTests(SeededApiFixture api) : IClassFixture<Se
     public async Task TheProfileHasTheSameVersionEverywhere()
     {
         var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        // Without the driver, the version would be another one.
+        await api.WithDbAsync(async db =>
+        {
+            var account = await db.Benutzer.Include(user => user.Fahrer).SingleAsync(user => user.Id == id);
+            (account.LetzteG25, account.Bemerkung, account.Fahrer!.Bemerkung) = (new DateTime(2026, 11, 5, 10, 30, 0), "Konto", "Fahrer");
+            return await db.SaveChangesAsync();
+        });
         var client = await api.LoginAsync(email, SeededApiFixture.Password);
         List<JsonElement> profiles = [await client.GetFromJsonAsync<JsonElement>("/api/v1/users/me"), await client.GetFromJsonAsync<JsonElement>($"/api/v1/users/{id}")];
         // Ends the login from before.
