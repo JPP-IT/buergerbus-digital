@@ -41,9 +41,9 @@ public abstract class MailApiTests(SeededApiFixture fixture) : RideApiTests(fixt
         });
     }
 
-    protected async Task<(int Id, string Email)> AddMemberAsync(int initiative, string role)
+    protected async Task<(int Id, string Email)> AddMemberAsync(int initiative, params string[] roles)
     {
-        var added = await api.CreateExtraAccountAsync(role);
+        var added = await api.CreateExtraAccountAsync(roles);
         await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == added.Id).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, initiative)));
         return added;
     }

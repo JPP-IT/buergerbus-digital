@@ -48,6 +48,19 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
         IsUrgent = isUrgent, CreatedAtUtc = DateTime.UtcNow
     };
 
+    /// <summary>
+    /// The disposition has entered a driver itself. Then nobody has taken these rides any more, not even who had done so before
+    /// (F18). That holds for everybody who was told, whatever else they want to hear of.
+    /// </summary>
+    public static async Task ForgetWhoHasTakenAsync(AppDbContext db, IReadOnlyCollection<int?> rideIds)
+    {
+        // First looked for, so that nothing else is locked. Quotation marks within a text are escaped.
+        var ids = await db.WaitingNews.Where(row => rideIds.Contains(row.RideId) && row.EventJson!.Contains("\"Type\":\"" + RideEvents.Taken + "\""))
+            .Select(row => row.Id).ToListAsync();
+        if (ids.Count > 0)
+            await db.WaitingNews.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync();
+    }
+
     public static string ToldTo(IEnumerable<Benutzer> users) => string.Join(',', users.Select(user => user.Id));
 
     /// <summary>For everybody whose oldest news has waited long enough, and for what is urgent but could not be sent at once.</summary>
@@ -129,7 +142,8 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
     private static async Task<List<WaitingNews>> LockAsync(AppDbContext db, int? userId, CancellationToken ct)
     {
         var locked = (await db.Database.SqlQuery<long>($"SELECT Id FROM WaitingNews WHERE UserId <=> {userId} FOR UPDATE SKIP LOCKED").ToListAsync(ct)).ToHashSet();
-        var rows = await db.WaitingNews.AsNoTracking().Where(row => row.UserId == userId).OrderBy(row => row.Id).ToListAsync(ct);
+        // As it happened. What was handed over is stored later than what came after it.
+        var rows = await db.WaitingNews.AsNoTracking().Where(row => row.UserId == userId).OrderBy(row => row.CreatedAtUtc).ThenBy(row => row.Id).ToListAsync(ct);
         // Somebody else is at it. What they leave is taken by the next run.
         return rows.All(row => locked.Contains(row.Id)) ? rows : [];
     }

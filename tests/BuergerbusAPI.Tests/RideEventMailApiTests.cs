@@ -68,6 +68,7 @@ public sealed class RideEventMailApiTests(SeededApiFixture fixture) : RideApiTes
     }
 
     [MariaDbFact]
+    [Trait("Anforderung", "F18")]
     public async Task ADriverWhoLeavesIsReportedToTheDisposition()
     {
         var (driver, dispatcher, blocked) = (await AddDriverWithMailAsync(), await api.CreateExtraAccountAsync(), await api.CreateExtraAccountAsync());

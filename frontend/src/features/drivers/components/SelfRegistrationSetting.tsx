@@ -25,22 +25,33 @@ export function SelfRegistrationSetting({ initiativeId }: { initiativeId: number
     return () => { isMounted = false }
   }, [initiativeId])
 
+  function showSaved(saved: boolean) {
+    setIsAllowed(saved)
+    setMessage({
+      text: saved
+        ? 'Gespeichert. Fahrer können offene Fahrten jetzt selbst übernehmen.'
+        : 'Gespeichert. Fahrten teilt jetzt nur noch die Disposition ein.',
+      isError: false,
+    })
+  }
+
   async function save(next: boolean) {
     if (saves.current) return
     saves.current = true
     setIsAllowed(next)
     setMessage(null)
     try {
-      const saved = await saveInitiativeSettings(initiativeId, { fahrerDuerfenUebernehmen: next })
-      setIsAllowed(saved.fahrerDuerfenUebernehmen)
-      setMessage({
-        text: saved.fahrerDuerfenUebernehmen
-          ? 'Gespeichert. Fahrer können offene Fahrten jetzt selbst übernehmen.'
-          : 'Gespeichert. Fahrten teilt jetzt nur noch die Disposition ein.',
-        isError: false,
-      })
+      showSaved((await saveInitiativeSettings(initiativeId, { fahrerDuerfenUebernehmen: next })).fahrerDuerfenUebernehmen)
     } catch (caught) {
-      setIsAllowed(!next)
+      // Perhaps only the answer was lost. The box has to show what the server has.
+      const stored = await getInitiativeSettings(initiativeId).catch(() => null)
+      // What was wanted is there. "Try again" would lead to the opposite.
+      if (stored?.fahrerDuerfenUebernehmen === next) {
+        showSaved(next)
+        return
+      }
+
+      setIsAllowed(stored?.fahrerDuerfenUebernehmen ?? !next)
       setMessage({ text: caught instanceof Error ? caught.message : 'Die Einstellung konnte nicht gespeichert werden.', isError: true })
     } finally {
       saves.current = false

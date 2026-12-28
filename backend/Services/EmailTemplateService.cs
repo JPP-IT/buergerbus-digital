@@ -86,8 +86,10 @@ public sealed class EmailTemplateService(AppDbContext db, ILogger<EmailTemplateS
         // The administration can have written the date or the change somewhere else than into the main text, also into the
         // subject. Then that belongs here too. A list of the rides has their dates.
         var texts = new List<string> { template.Body };
+        // Whom the mail greets. If there is a driver besides, the message is about them.
+        var greeted = GetDefinition(type).AllowedPlaceholders.Contains("RecipientName") ? "RecipientName" : "DriverName";
         bool SaysMore(string text) => PlaceholdersIn(text).Except(PlaceholdersIn([template.Heading, .. texts]))
-            .Except(["RecipientName", "DriverName", "InitiativeName"]).Any(name => name != "RideDate" || !texts.Exists(item => PlaceholdersIn(item).Contains("RideList")));
+            .Except([greeted, "InitiativeName"]).Any(name => name != "RideDate" || !texts.Exists(item => PlaceholdersIn(item).Contains("RideList")));
         if (SaysMore(template.Intro))
             texts.Insert(0, template.Intro);
         if (SaysMore(template.Closing))

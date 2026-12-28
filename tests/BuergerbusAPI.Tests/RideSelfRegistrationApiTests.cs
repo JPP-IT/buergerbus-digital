@@ -84,6 +84,10 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
             }
             Assert.Equal((null, driver.DriverId), ((await ReadRideAsync(open.Id)).FahrerId, (await ReadRideAsync(own.Id)).FahrerId));
 
+            // What they have taken before is still their ride, with everything a driver does in it.
+            foreach (var isChecked in new[] { true, false })
+                await AssertDoneAsync(await driver.Client.PatchAsJsonAsync($"/api/v1/participants/{own.Teilnehmer[0].Id}/completion", new FahrtTeilnehmerCheckDto(isChecked)));
+
             // The disposition still assigns the same driver.
             await AssertDoneAsync(await AssignAsync(open.Id, $"driver/{driver.DriverId}"));
         }
@@ -94,6 +98,181 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
 
         await AssertDoneAsync(await GiveBackAsync(driver, own.Id));
         Assert.Null((await ReadRideAsync(own.Id)).FahrerId);
+    }
+
+    // Neither a kind of ride nor another request lets a driver in.
+    [MariaDbFact]
+    public async Task SwitchedOffThereIsNoOtherWayIntoARide()
+    {
+        var driver = await CreateDriverAsync();
+        var (single, theme, tour, series) = (await CreateRideAsync(Passenger("Anna")), await CreateRideAsync(Passenger("Berta")), await CreateRideAsync(Passenger("Carla")), await CreateSeriesAsync(2));
+        await SaveAsync(Edit(theme) with { Fahrt = Edit(theme).Fahrt with { Fahrttyp = "theme" } }, theme.Id);
+        await SaveAsync(Edit(tour) with { Fahrt = Edit(tour).Fahrt with { Tour = "Vormittag" } }, tour.Id);
+        await SwitchAsync(false);
+
+        try
+        {
+            foreach (var ride in new[] { single, theme, tour, series[0], series[1] })
+                await AssertRefusedAsync(HttpStatusCode.Forbidden, "teilt die Disposition die Fahrten ein", await TakeAsync(driver, ride.Id, confirm: true));
+
+            var withDriver = Edit(single) with { Fahrt = Edit(single).Fahrt with { FahrerId = driver.DriverId } };
+            var created = Request(NextStart(), Passenger("Dora"));
+            created = created with { Fahrt = created.Fahrt with { FahrerId = driver.DriverId } };
+            HttpResponseMessage[] answers =
+            [
+                await driver.Client.PatchAsync($"/api/v1/rides/{single.Id}/driver/{driver.DriverId}", null),
+                await driver.Client.PutAsJsonAsync($"/api/v1/rides/{single.Id}", withDriver),
+                await driver.Client.PutAsJsonAsync($"/api/v1/rides/{series[0].Id}/series", Edit(series[0]) with { Fahrt = Edit(series[0]).Fahrt with { FahrerId = driver.DriverId } }),
+                await driver.Client.PostAsJsonAsync("/api/v1/rides", created),
+                await driver.Client.PostAsJsonAsync("/api/v1/ride-series", new CreateFahrtSerieRequest(created.Fahrt, created.Teilnehmer, new SerienRegelDto(SerienRegel.Taeglich, Anzahl: 2))),
+                await driver.Client.PutAsJsonAsync(SettingsOf(api.Data.InitiativeA), new InitiativeEinstellungenDto(true))
+            ];
+            foreach (var answer in answers)
+            {
+                using (answer)
+                    await ApiAssert.StatusAsync(HttpStatusCode.Forbidden, answer);
+            }
+
+            Assert.False(await api.WithDbAsync(db => db.Fahrten.AnyAsync(ride => ride.FahrerId == driver.DriverId)));
+        }
+        finally
+        {
+            await SwitchAsync(true);
+        }
+
+        await AssertDoneAsync(await TakeAsync(driver, theme.Id));
+        await AssertDoneAsync(await TakeAsync(driver, tour.Id));
+        await AssertDoneAsync(await TakeAsync(driver, series[1].Id));
+    }
+
+    // Whoever comes later waits for the disposition to finish and then sees what it has decided.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ItAlreadyCountsWhenItIsSwitchedOffAtTheSameMoment(bool isTaking)
+    {
+        var driver = await CreateDriverAsync();
+        var ride = await CreateRideAsync(Passenger("Anna"));
+        if (!isTaking)
+            await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+
+        try
+        {
+            var codes = await DuringAsync(
+                db => db.Initiativen.Where(initiative => initiative.Id == api.Data.InitiativeA).ExecuteUpdateAsync(set => set.SetProperty(initiative => initiative.FahrerDuerfenUebernehmen, false)),
+                _ => [isTaking ? TakeAsync(driver, ride.Id) : GiveBackAsync(driver, ride.Id)],
+                SeededApiFixture.SomebodyWaitsAsync);
+
+            Assert.Equal([HttpStatusCode.Forbidden], codes);
+            Assert.Equal(isTaking ? null : driver.DriverId, (await ReadRideAsync(ride.Id)).FahrerId);
+        }
+        finally
+        {
+            await SwitchAsync(true);
+        }
+    }
+
+    // Somebody assigns another date of the series, a driver takes this one, and the disposition saves the setting. A driver
+    // who already held the initiative while waiting for the series would let all three wait for each other.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADateOfASeriesAndTheSettingDoNotBlockEachOther(bool isTaking)
+    {
+        var driver = await CreateDriverAsync();
+        var disposition = await DispatcherAsync();
+        var ride = (await CreateSeriesAsync(2))[0];
+        if (!isTaking)
+            await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+
+        await AssertDoneAsync(await api.WithDbAsync(async db =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM FahrtSerien WHERE Id = {ride.SerieId} FOR UPDATE");
+            var change = isTaking ? TakeAsync(driver, ride.Id) : GiveBackAsync(driver, ride.Id);
+            await SeededApiFixture.SomebodyWaitsAsync(db);
+
+            // It does not have to wait for the driver, and neither does the entry in the log.
+            await AssertDoneAsync(await disposition.PutAsJsonAsync(SettingsOf(api.Data.InitiativeA), new InitiativeEinstellungenDto(true)).WaitAsync(TimeSpan.FromSeconds(30)));
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {api.Data.InitiativeA} LOCK IN SHARE MODE");
+            await other.CommitAsync();
+            return await change;
+        }));
+
+        Assert.Equal(isTaking ? driver.DriverId : null, (await ReadRideAsync(ride.Id)).FahrerId);
+    }
+
+    [MariaDbFact]
+    public async Task OfTwoDriversAtTheSameMomentOnlyOneTakesTheRide()
+    {
+        var (first, second) = (await CreateDriverAsync(), await CreateDriverAsync());
+        for (var round = 0; round < 5; round++)
+        {
+            var ride = await CreateRideAsync(Passenger("Anna"));
+
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], await TogetherAsync(TakeAsync(first, ride.Id), TakeAsync(second, ride.Id)));
+
+            Assert.Contains((await ReadRideAsync(ride.Id)).FahrerId, new int?[] { first.DriverId, second.DriverId });
+            Assert.Single(await MailsToDispositionAsync(ride), mail => mail.Recipient == TestAccounts.DisponentA.Email);
+        }
+    }
+
+    // A ride that was given back is open like any other: it stands against nobody, and whoever is first takes it.
+    [MariaDbTheory]
+    [InlineData("standard", "Offen")]
+    [InlineData("theme", "Themenfahrt")]
+    public async Task ARideThatIsGivenBackIsOpenAgain(string type, string status)
+    {
+        var (driver, colleague) = (await CreateDriverAsync(), await CreateDriverAsync());
+        var request = Request(NextStart(), Passenger("Anna"));
+        async Task<FahrtenDto> PlanAsync(string rideType) => await ReadAnswerAsync(await (await DispatcherAsync()).PostAsJsonAsync("/api/v1/rides",
+            request with { Fahrt = request.Fahrt with { Fahrttyp = rideType, FahrzeugId = await AddVehicleAsync(8) } }));
+        var (ride, atTheSameTime) = (await PlanAsync(type), await PlanAsync("standard"));
+        await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+        await ReadOverlapsAsync(await TakeAsync(driver, atTheSameTime.Id), "Du bist in diesem Zeitraum bereits eingeplant.");
+
+        await AssertDoneAsync(await GiveBackAsync(driver, ride.Id));
+
+        var open = await ReadRideAsync(ride.Id);
+        Assert.Equal((null, status), (open.FahrerId, open.Status));
+        await AssertDoneAsync(await TakeAsync(driver, atTheSameTime.Id));
+        await AssertDoneAsync(await TakeAsync(colleague, ride.Id));
+        Assert.Equal((colleague.DriverId, driver.DriverId), ((await ReadRideAsync(ride.Id)).FahrerId, (await ReadRideAsync(atTheSameTime.Id)).FahrerId));
+    }
+
+    // On two devices. The second request finds the ride given back already.
+    [MariaDbFact]
+    public async Task ARideThatIsGivenBackTwiceIsReportedOnce()
+    {
+        var driver = await CreateDriverAsync();
+        for (var round = 0; round < 5; round++)
+        {
+            var ride = await CreateRideAsync(Passenger("Anna"));
+            await AssertDoneAsync(await TakeAsync(driver, ride.Id));
+
+            var codes = await TogetherAsync(GiveBackAsync(driver, ride.Id), GiveBackAsync(driver, ride.Id));
+
+            Assert.Equal(HttpStatusCode.OK, codes[0]);
+            Assert.Contains(codes[1], new[] { HttpStatusCode.Forbidden, HttpStatusCode.Conflict });
+            Assert.Null((await ReadRideAsync(ride.Id)).FahrerId);
+            Assert.Single(await MailsToDispositionAsync(ride), mail => mail.Type == RideEvents.Reopened && mail.Recipient == TestAccounts.DisponentA.Email);
+        }
+    }
+
+    [MariaDbFact]
+    public async Task ANewInitiativeStartsWithItAndKeepsItsChoiceWhenItIsRenamed()
+    {
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var name = $"Testinitiative {Guid.NewGuid():N}";
+        using var created = await admin.PostAsJsonAsync("/api/v1/admin/initiatives", new { name });
+        await ApiAssert.StatusAsync(HttpStatusCode.Created, created);
+        var id = (await created.Content.ReadFromJsonAsync<InitiativeDetailsDto>())!.Id;
+        Assert.True((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(SettingsOf(id)))!.FahrerDuerfenUebernehmen);
+
+        await AssertDoneAsync(await admin.PutAsJsonAsync(SettingsOf(id), new InitiativeEinstellungenDto(false)));
+        await AssertDoneAsync(await admin.PutAsJsonAsync($"/api/v1/admin/initiatives/{id}", new { name = $"{name} neu" }));
+
+        Assert.False((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(SettingsOf(id)))!.FahrerDuerfenUebernehmen);
     }
 
     [MariaDbFact]
@@ -112,11 +291,17 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         Assert.True((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(other))!.FahrerDuerfenUebernehmen);
 
-        // The switch of one initiative does not change the other.
+        // The switch of one initiative does not change the other. Its drivers still take rides and give them back.
+        var request = Request(NextStart(), Passenger("Anna"));
+        var ride = await ReadAnswerAsync(await (await api.ClientAsync(TestAccounts.DisponentB)).PostAsJsonAsync("/api/v1/rides",
+            request with { Fahrt = request.Fahrt with { FahrzeugId = api.Data.VehicleB } }));
         await SwitchAsync(false);
         try
         {
             Assert.True((await admin.GetFromJsonAsync<InitiativeEinstellungenDto>(other))!.FahrerDuerfenUebernehmen);
+            var driver = await api.ClientAsync(TestAccounts.FahrerB);
+            await AssertDoneAsync(await driver.PostAsync($"/api/v1/rides/{ride.Id}/self-registration", null));
+            await AssertDoneAsync(await driver.DeleteAsync($"/api/v1/rides/{ride.Id}/self-registration"));
         }
         finally
         {
@@ -223,6 +408,22 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         await AssertDoneAsync(await AssignAsync(ride.Id, $"driver/{driver.DriverId}"));
 
         Assert.Empty(await MailsToDispositionAsync(ride));
+    }
+
+    // Whoever drives and plans saves the setting while somebody else corrects their phone number. The one has the account
+    // and needs the initiative, the other needs both as well, for the entry in the log.
+    [MariaDbFact]
+    [Trait("Anforderung", "P6")]
+    public async Task ContactDataAndTheSettingAreSavedAtTheSameTime()
+    {
+        var (user, driver) = await AddDriverAsync();
+
+        Assert.Equal([HttpStatusCode.OK], await DuringAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Benutzer WHERE Id = {user} LOCK IN SHARE MODE"),
+            admin => [admin.PutAsJsonAsync($"/api/v1/drivers/{driver}", new UpdateFahrerRequest("+49 000 222", null, null, null, null))],
+            db => db.Database.ExecuteSqlAsync($"SELECT Id FROM Initiativen WHERE Id = {api.Data.InitiativeA} FOR UPDATE")));
+
+        Assert.Equal("+49 000 222", await api.WithDbAsync(db => db.Benutzer.Where(item => item.Id == user).Select(item => item.Telefonnummer).SingleAsync()));
     }
 
     [MariaDbFact]

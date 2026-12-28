@@ -113,9 +113,13 @@ public static class RideOccupancyService
     }
 
     // Whoever plans a driver holds this lock, so the account does not move to another initiative meanwhile. Several
-    // rides can be planned with the same driver at the same time.
-    public static async Task LockDriverAsync(AppDbContext db, int driverId)
+    // rides can be planned with the same driver at the same time, but none while the driver takes one: they are asked
+    // about their other rides (F18), also about one that they take on a second device.
+    public static async Task LockDriverAsync(AppDbContext db, int driverId, bool isTaking = false)
     {
         await db.Database.SqlQuery<int>($"SELECT Id FROM Benutzer WHERE Id = (SELECT BenutzerId FROM Fahrer WHERE Id = {driverId}) LOCK IN SHARE MODE").ToListAsync();
+        await (isTaking
+            ? db.Database.SqlQuery<int>($"SELECT Id FROM Fahrer WHERE Id = {driverId} FOR UPDATE")
+            : db.Database.SqlQuery<int>($"SELECT Id FROM Fahrer WHERE Id = {driverId} LOCK IN SHARE MODE")).ToListAsync();
     }
 }
