@@ -1,3 +1,5 @@
+import { ChangedMeanwhileNotice } from '../../../components/dialogs/ChangedMeanwhileNotice'
+import type { EntryChange } from '../../../components/dialogs/useOpenedEntry'
 import { NO_AUTOFILL } from '../../../utils/autofill'
 import type { ProfileFormData } from '../types'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
@@ -12,6 +14,7 @@ type ProfileInfoCardProps = {
   userId: string
   initiativeName: string
   formData: ProfileFormData
+  changedMeanwhile: EntryChange | null
   phoneError: string
   onInputChange: (field: keyof ProfileFormData, value: string) => void
 }
@@ -24,6 +27,7 @@ export function ProfileInfoCard({
   userId,
   initiativeName,
   formData,
+  changedMeanwhile,
   phoneError,
   onInputChange,
 }: ProfileInfoCardProps) {
@@ -61,6 +65,8 @@ export function ProfileInfoCard({
           )}
         </div>
       </div>
+
+      <ChangedMeanwhileNotice change={changedMeanwhile} className="mb-4 scroll-my-3" />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div>

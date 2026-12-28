@@ -19,7 +19,7 @@ export function createAbsence(driverId: number, absence: AbsenceInput): Promise<
   return sendJson(`${API_BASE_URL}/api/v1/drivers/${driverId}/absences`, 'POST', absence, 'Die Abwesenheit konnte nicht gespeichert werden.')
 }
 
-export function updateAbsence(id: number, absence: AbsenceInput): Promise<Absence> {
+export function updateAbsence(id: number, absence: AbsenceInput & { version?: string }): Promise<Absence> {
   return sendJson(`${url}/${id}`, 'PUT', absence, 'Die Abwesenheit konnte nicht gespeichert werden.')
 }
 

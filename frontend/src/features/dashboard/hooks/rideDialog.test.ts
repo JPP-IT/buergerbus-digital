@@ -858,7 +858,7 @@ assertEqual([day16(checkedOff, { ridePendingDelete: checkedOff }), day16(checked
 
 // F04: a ride whose driver is absent is marked in both views. A driver reads it about the own absence.
 const drivenRide = mapBackendRideToCalendarRide({ ...standardRide, status: 'Zugewiesen', fahrerId: 11, fahrerEingetragen: true, geplantesEnde: `${day}11:00:00` }, drivers)
-const sick: Absence[] = [{ id: 1, fahrerId: 11, von: `${day}10:30:00`, bis: `${next}00:00:00`, art: 'Krank' }]
+const sick: Absence[] = [{ id: 1, fahrerId: 11, von: `${day}10:30:00`, bis: `${next}00:00:00`, art: 'Krank', version: 'Stand 1' }]
 for (const dayRole of ['dispo', 'fahrer'] as const) {
   assertEqual(contains(day16(drivenRide, { dayRole, absences: sick }), ['Fahrer abwesend:', 'Frieda Fahrer, Krank, Mi., 16.12.2026, ab 10:30 Uhr']), [], `${dayRole}: Fahrer abwesend`)
   assertEqual(day16(drivenRide, { dayRole, absences: [{ ...sick[0], fahrerId: 1 }] }).includes('abwesend'), false, `${dayRole}: ein anderer Fahrer ist abwesend`)

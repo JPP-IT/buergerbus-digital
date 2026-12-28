@@ -331,6 +331,12 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   let session = signedIn
   const rides = buildRides()
   const profile = { ...driver, fahrer: { ...driver.fahrer, aktiv: role !== 'gast' }, activeRole: role, roles: [role] }
+  // F13: a change has to name the version it is based on. Here that is the entry itself.
+  const versionOf = (entry: object) => JSON.stringify(entry)
+  const withVersion = <T extends object>(entry: T) => ({ ...entry, version: versionOf(entry) })
+  const refuseOldVersion = (route: Route, version: unknown, entry: object) => typeof version !== 'string'
+    ? json(route, { title: 'Stand fehlt', detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }, 428)
+    : version === versionOf(entry) ? null : json(route, { detail: 'Diese Angaben wurden inzwischen geändert.', inzwischenGeaendert: true }, 409)
   // F12: the mails this role can choose. Guests have no profile.
   const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
     : ['FahrerGesucht', 'UebernommeneFahrten', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
@@ -396,7 +402,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (!session) return json(route, { message: 'Nicht angemeldet.' }, 401)
 
-    if (key === 'GET /api/v1/users/me') return json(route, profile)
+    if (key === 'GET /api/v1/users/me') return json(route, withVersion(profile))
     if (pathname === '/api/v1/users/me/mail-settings') {
       const { arten = {}, tagesuebersicht } = (request.postDataJSON() ?? {}) as { arten?: Record<string, boolean>; tagesuebersicht?: { um: string | null } }
       for (const mail of mails) mail.ausgewaehlt = arten[mail.art] ?? mail.ausgewaehlt
@@ -404,10 +410,12 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, { arten: mails, tagesuebersicht: dailyOverview })
     }
     if (key === `PUT /api/v1/users/${driver.id}`) {
-      const { fahrer, ...fields } = request.postDataJSON() as { fahrer: { bemerkung: string | null } | null }
+      const { fahrer, version, ...fields } = request.postDataJSON() as { fahrer: { bemerkung: string | null } | null; version?: string }
+      const refusal = refuseOldVersion(route, version, profile)
+      if (refusal) return refusal
       Object.assign(profile, fields)
       if (fahrer) Object.assign(profile.fahrer, fahrer)
-      return json(route, profile)
+      return json(route, withVersion(profile))
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
@@ -513,21 +521,23 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (role !== 'gast') {
       const inOrder = () => state.absences.sort((a, b) => a.von.localeCompare(b.von))
       const single = pathname.match(/^\/api\/v1\/absences\/(\d+)$/)
-      if (key === 'GET /api/v1/absences') return json(route, inOrder())
+      if (key === 'GET /api/v1/absences') return json(route, inOrder().map(withVersion))
       if (single && !state.absences.some(({ id }) => id === Number(single[1]))) return json(route, 'Diese Abwesenheit gibt es nicht mehr.', 404)
       if (single && method === 'DELETE') {
         state.absences = state.absences.filter(({ id }) => id !== Number(single[1]))
         return route.fulfill({ status: 204 })
       }
       if (single && method === 'PUT' || key === 'POST /api/v1/drivers/7/absences') {
-        const sent = request.postDataJSON() as Omit<Absence, 'id' | 'fahrerId'>
+        const { version, ...sent } = request.postDataJSON() as Omit<Absence, 'id' | 'fahrerId'> & { version?: string }
         const id = single ? Number(single[1]) : 900 + state.absences.length
+        const refusal = single && refuseOldVersion(route, version, state.absences.find(entry => entry.id === id)!)
+        if (refusal) return refusal
         if (state.absences.some(entry => entry.id !== id && entry.von < sent.bis && entry.bis > sent.von)) {
           return json(route, 'In dieser Zeit ist schon eine Abwesenheit eingetragen.', 409)
         }
         const saved = { id, fahrerId: 7, ...sent }
         state.absences = [...state.absences.filter(entry => entry.id !== id), saved]
-        return json(route, saved)
+        return json(route, withVersion(saved))
       }
     }
 

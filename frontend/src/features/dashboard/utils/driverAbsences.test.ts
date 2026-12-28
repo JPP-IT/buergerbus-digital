@@ -6,7 +6,7 @@ import type { RideFormState } from '../types/rideFormTypes'
 import { countAbsentDrivers, describeAbsentDrivers, findAbsencesForForm, findAbsencesForRide, findAbsencesOnDay, nameAbsences } from './driverAbsences.ts'
 import { createEmptyPassenger, createInitialRideForms } from './rideFormUtils.ts'
 
-const absence = (id: number, von: string, bis: string, fahrerId = 7): Absence => ({ id, fahrerId, von, bis, art: 'Urlaub' })
+const absence = (id: number, von: string, bis: string, fahrerId = 7): Absence => ({ id, fahrerId, von, bis, art: 'Urlaub', version: 'Stand 1' })
 const morning = absence(1, '2027-03-10T10:00:00', '2027-03-10T12:00:00')
 const holiday = absence(2, '2027-03-11T00:00:00', '2027-03-13T00:00:00')
 const colleague = absence(3, '2027-03-01T00:00:00', '2027-04-01T00:00:00', 8)

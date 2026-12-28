@@ -41,6 +41,8 @@ export interface UserProfile {
   initiative?: InitiativeSummary | null
   fahrer?: FahrerProfile | null
   accountStatus: AccountStatus
+  // What a change of the profile is based on (F13), see useOpenedEntry.
+  version: string
 }
 
 export type AccountStatus = 'invited' | 'active' | 'inactive'

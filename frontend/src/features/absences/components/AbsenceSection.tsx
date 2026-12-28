@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnswerInSight } from '../../../components/AnswerInSight'
+import { ChangedMeanwhileNotice } from '../../../components/dialogs/ChangedMeanwhileNotice'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
+import { useOpenedEntry } from '../../../components/dialogs/useOpenedEntry'
 import { ui } from '../../../design/ui'
 import { createAbsence, deleteAbsence, getAbsences, updateAbsence } from '../../../services/absenceApi'
+import { NotFoundError } from '../../../services/fahrtApi'
 import type { Absence } from '../../../types/Absence'
-import { emptyAbsenceForm, findAbsenceFormError, formatAbsencePeriod, toAbsenceForm, toAbsenceInput, type AbsenceForm } from '../utils'
+import { absenceFields, emptyAbsenceForm, findAbsenceFormError, formatAbsencePeriod, toAbsenceForm, toAbsenceInput, type AbsenceForm } from '../utils'
 import { AbsenceFormFields } from './AbsenceFormFields'
 import { AbsenceSummary } from './AbsenceSummary'
 
@@ -28,6 +31,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
   const [isSending, setIsSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState('')
+  const { open: openEntry, version, goOnFromCurrent, change: changedMeanwhile } = useOpenedEntry(absenceFields)
   const addButton = useRef<HTMLButtonElement>(null)
   const submitButton = useRef<HTMLButtonElement>(null)
   const isDone = useRef(false)
@@ -50,8 +54,10 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
     addButton.current?.focus()
   }, [draft, toDelete])
 
-  function open(next: Draft) {
-    setDraft(next)
+  function open(absence: Absence | null) {
+    const form = absence ? toAbsenceForm(absence) : emptyAbsenceForm
+    openEntry(absence && { form, version: absence.version })
+    setDraft({ id: absence?.id ?? null, form })
     setError(null)
     setSuccess('')
   }
@@ -62,24 +68,46 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
     setError(null)
   }
 
+  // The action answers with false when it is not done, and the form says why.
   async function send(action: () => Promise<unknown>, message: string) {
     setIsSending(true)
     setError(null)
     setSuccess('')
     let failure: string | null = null
+    let isSaved = false
     try {
-      await action()
+      isSaved = await action() !== false
     } catch (caught) {
       failure = messageOf(caught)
     }
     // Also after a refusal: somebody else may have entered, changed or deleted something meanwhile.
-    await load()
+    if (isSaved || failure) await load()
     setIsSending(false)
     setError(failure)
-    if (failure) return false
+    if (!isSaved) return false
     setSuccess(message)
     onChanged?.()
     return true
+  }
+
+  // Saves the change, or takes over what somebody else has saved meanwhile.
+  async function change(id: number, form: AbsenceForm) {
+    async function loadCurrent() {
+      const loaded = await getAbsences({ driverId })
+      setAbsences(loaded)
+      onChanged?.()
+      const current = loaded.find((absence) => absence.id === id)
+      if (!current) throw new NotFoundError('Diese Abwesenheit gibt es nicht mehr.')
+      return { form: toAbsenceForm(current), version: current.version }
+    }
+
+    try {
+      await updateAbsence(id, { ...toAbsenceInput(form), version: version() })
+      return true
+    } catch (reason) {
+      setDraft({ id, form: await goOnFromCurrent(reason, form, loadCurrent) })
+      return false
+    }
   }
 
   async function save({ id, form }: Draft) {
@@ -90,10 +118,9 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
     }
     // Sent with Enter from a field, which is locked now and would lose the focus.
     submitButton.current?.focus()
-    const input = toAbsenceInput(form)
     const isSaved = id === null
-      ? await send(() => createAbsence(driverId, input), 'Die Abwesenheit wurde eingetragen.')
-      : await send(() => updateAbsence(id, input), 'Die Abwesenheit wurde geändert.')
+      ? await send(() => createAbsence(driverId, toAbsenceInput(form)), 'Die Abwesenheit wurde eingetragen.')
+      : await send(() => change(id, form), 'Die Abwesenheit wurde geändert.')
     if (isSaved) close()
   }
 
@@ -116,6 +143,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
           onSubmit={(event) => { event.preventDefault(); if (!isSending) void save(draft) }}
           className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
         >
+          <ChangedMeanwhileNotice change={changedMeanwhile} className="scroll-my-3" />
           {/* The answer belongs to what was sent, so nothing changes until it is there. */}
           <fieldset disabled={isSending} className="min-w-0">
             <AbsenceFormFields form={draft.form} onChange={(changes) => setDraft({ ...draft, form: { ...draft.form, ...changes } })} />
@@ -131,7 +159,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
         </form>
       ) : (
         <>
-          <button ref={addButton} type="button" onClick={() => open({ id: null, form: emptyAbsenceForm })} className={`${ui.primaryButton} w-full sm:w-auto`}>
+          <button ref={addButton} type="button" onClick={() => open(null)} className={`${ui.primaryButton} w-full sm:w-auto`}>
             Abwesenheit eintragen
           </button>
           {errorMessage}
@@ -152,7 +180,7 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
               <AbsenceSummary absence={absence} />
               {draft ? null : (
                 <div className="flex flex-wrap gap-2 sm:shrink-0">
-                  <button type="button" onClick={() => open({ id: absence.id, form: toAbsenceForm(absence) })} aria-label={`Bearbeiten: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Bearbeiten</button>
+                  <button type="button" onClick={() => open(absence)} aria-label={`Bearbeiten: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Bearbeiten</button>
                   <button type="button" onClick={() => { setToDelete(absence); setSuccess('') }} aria-label={`Löschen: ${absence.art}, ${formatAbsencePeriod(absence)}`} className={`${ui.secondaryButton} flex-1`}>Löschen</button>
                 </div>
               )}
