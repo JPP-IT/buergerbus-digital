@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, Menu, Plus, Save, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import ProtectedSideMenu from '../../../components/ProtectedSideMenu'
 import { ConfirmationDialog } from '../../../components/dialogs/ConfirmationDialog'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
@@ -129,6 +130,7 @@ function AdminPagesPage() {
 
   async function handleDelete(pageId: string) {
     setError(null)
+    setMessage(null)
     try {
       await deletePage(pageId)
       setPages((current) => current.filter((page) => page.id !== pageId))
@@ -191,9 +193,9 @@ function AdminPagesPage() {
               <p className="mt-1 text-sm text-slate-500">Veröffentlicht, Footer-Anzeige und Reihenfolge sind hier sichtbar.</p>
 
               {isLoading ? <p className="mt-6 text-sm text-slate-500">Lade Seiten...</p> : null}
-              {loadError ? <p className="mt-6 text-sm text-rose-600">{loadError}</p> : null}
-              {message ? <p className="mt-6 text-sm text-emerald-700">{message}</p> : null}
-              {error ? <p className="mt-6 text-sm text-rose-600">{error}</p> : null}
+              {loadError ? <AnswerInSight role="alert" className="mt-6 text-sm text-rose-600">{loadError}</AnswerInSight> : null}
+              <div role="status">{message ? <AnswerInSight className="mt-6 text-sm text-emerald-700">{message}</AnswerInSight> : null}</div>
+              {error ? <AnswerInSight role="alert" className="mt-6 text-sm text-rose-600">{error}</AnswerInSight> : null}
 
               <div className="mt-6 space-y-3">
                 {pages.map((page) => (

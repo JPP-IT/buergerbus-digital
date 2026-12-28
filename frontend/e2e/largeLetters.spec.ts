@@ -38,6 +38,8 @@ async function measure(element: Locator, where: string, { percent }: typeof size
   const page = element.page()
   // At 200 % a long word alone can be wider than a phone.
   const sideways = percent < 200 ? [...await findHorizontalOverflow(page, { exceptTables: true }), ...await findTextBeyondItsBox(page), ...await findOutsideOfCard(page), ...await findClippedText(page)] : []
+  // A field has no long word, so it fits at every size.
+  if (percent >= 200) sideways.push(...(await findHorizontalOverflow(page, { exceptTables: true })).filter(problem => /^<(input|select|textarea)> .* reaches from/.test(problem)))
   for (const problem of [...sideways, ...squeezed ? await findSqueezedText(page, percent < 200 ? 4 : 3) : [], ...await findOutOfReach(page)]) problems.add(`${where}: ${problem}`)
 }
 
@@ -51,8 +53,7 @@ for (const size of sizes) {
   test.describe(`letters at ${size.percent} % on ${size.width}x${size.height}`, () => {
     test.beforeEach(({ page }) => useLargeLetters(page, size))
 
-    // The pages of the mails and of the settings are still open here.
-    for (const { title, visit } of adminPages.filter(({ title }) => !['mails', 'settings'].includes(title))) {
+    for (const { title, visit } of adminPages) {
       test(title, { tag: '@F20' }, async ({ page }) => {
         let step = 0
         await visit(page, { open: async (path, answers) => (api = await openAsAdmin(page, path, answers)), measure: element => measure(element, `step ${++step}`, size) })
@@ -78,8 +79,14 @@ for (const size of sizes) {
       await measure(page.getByRole('dialog'), 'day', size)
       await page.getByRole('button', { name: /^Fahrgäste anzeigen/ }).first().click()
       await measure(page.getByRole('dialog').getByText('Klingel defekt'), 'passengers', size)
+      api.absences.push({ id: 900, fahrerId: 7, art: 'Urlaub', von: `${dayFromToday(20)}T00:00:00`, bis: `${dayFromToday(30)}T00:00:00` })
       await page.goto('/profil')
-      await measure(page.getByLabel('E-Mail-Adresse'), 'profile', size)
+      const absences = page.getByRole('list', { name: 'Eingetragene Abwesenheiten' })
+      await measure(absences, 'profile', size)
+      for (const button of await absences.getByRole('button').all()) {
+        await button.scrollIntoViewIfNeeded()
+        await expect(button).toBeInViewport({ ratio: 1 })
+      }
     })
 
     test('other views of the calendar and a new rental', { tag: '@F20' }, async ({ page }) => {

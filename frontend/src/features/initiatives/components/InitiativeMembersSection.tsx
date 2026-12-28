@@ -1,3 +1,4 @@
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import type { Initiative } from '../../../types/Initiative'
 import { InitiativeTable } from './InitiativeTable'
 
@@ -45,11 +46,13 @@ export function InitiativeMembersSection({
         </div>
 
         <div className="p-4 sm:p-6">
-          {successMessage ? (
-            <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-              {successMessage}
-            </div>
-          ) : null}
+          <div role="status">
+            {successMessage ? (
+              <AnswerInSight className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+                {successMessage}
+              </AnswerInSight>
+            ) : null}
+          </div>
 
           {isLoading ? (
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">

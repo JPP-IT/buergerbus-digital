@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Send } from 'lucide-react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
 import { ui } from '../../../design/ui'
 import { useRoleVisibility } from '../../../hooks/useRoleVisibility'
@@ -39,6 +40,7 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
 
   // The mail of the last try. The same mail keeps its id, so that another try after a lost answer does not send it twice.
   const lastTry = useRef<{ id: string; mail: SendNotificationRequest } | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   // Counts how often the summary was opened or closed, so that an answer for an earlier one is left out.
   const summary = useRef(0)
 
@@ -55,9 +57,9 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
   }, [])
 
   const loadFirst = useCallback(async () => {
+    setLoadError('')
     try {
       await load()
-      setLoadError('')
     } catch (failure) {
       setLoadError(messageOf(failure, 'Die Empfänger konnten nicht geladen werden.'))
     }
@@ -65,8 +67,14 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
 
   useEffect(() => { void loadFirst() }, [loadFirst])
 
+  function tryAgain() {
+    // The pressed button goes with its message, and the focus with it.
+    heading.current?.focus({ preventScroll: true })
+    void loadFirst()
+  }
+
   const reached = useMemo(() => findReached(people ?? [], choice), [people, choice])
-  const change = (changes: Partial<RecipientChoice>) => { setNotice(''); setChoice((current) => ({ ...current, ...changes })) }
+  const change = (changes: Partial<RecipientChoice>) => { setNotice(''); setError(''); setChoice((current) => ({ ...current, ...changes })) }
   const toggleRole = (role: NotificationRecipientRole) => change({ roles: choice.roles.includes(role) ? choice.roles.filter((item) => item !== role) : [...choice.roles, role] })
 
   function prepare() {
@@ -140,10 +148,10 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
 
   return (
     <section aria-labelledby={`${fieldId}-title`} className="rounded-2xl border border-slate-200 p-4 narrow:p-3 sm:p-5">
-      <h2 id={`${fieldId}-title`} className="text-xl font-bold text-slate-800">Neue Rundmail</h2>
+      <h2 ref={heading} id={`${fieldId}-title`} tabIndex={-1} className="text-xl font-bold text-slate-800">Neue Rundmail</h2>
       {people === null ? (
         loadError
-          ? <div className="mt-4"><RentalError onRetry={() => void loadFirst()}>{loadError}</RentalError></div>
+          ? <AnswerInSight className="mt-4"><RentalError onRetry={tryAgain}>{loadError}</RentalError></AnswerInSight>
           : <p className="mt-4 text-sm text-slate-600">Empfänger werden geladen …</p>
       ) : (
         <div className="mt-4 space-y-5">
@@ -200,15 +208,15 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
 
           <label className={ui.label}>
             Betreff
-            <input value={subject} maxLength={INPUT_LIMITS.title} onChange={(event) => { setNotice(''); setSubject(event.target.value) }} className={ui.field} />
+            <input value={subject} maxLength={INPUT_LIMITS.title} onChange={(event) => { setNotice(''); setError(''); setSubject(event.target.value) }} className={ui.field} />
           </label>
           <label className={ui.label}>
             Nachricht
-            <textarea value={message} maxLength={INPUT_LIMITS.message} onChange={(event) => { setNotice(''); setMessage(event.target.value) }} className={`min-h-32 ${ui.field}`} />
+            <textarea value={message} maxLength={INPUT_LIMITS.message} onChange={(event) => { setNotice(''); setError(''); setMessage(event.target.value) }} className={`min-h-32 ${ui.field}`} />
           </label>
 
-          {error && !isConfirming ? <RentalError>{error}</RentalError> : null}
-          {notice ? <p role="status" className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</p> : null}
+          {error && !isConfirming ? <AnswerInSight><RentalError>{error}</RentalError></AnswerInSight> : null}
+          <div role="status">{notice ? <AnswerInSight className={`rounded-xl border px-4 py-3 text-sm ${ui.success}`}>{notice}</AnswerInSight> : null}</div>
           <button type="button" onClick={prepare} className={`inline-flex items-center gap-2 ${ui.primaryButton}`}>
             <Send className="h-4 w-4 shrink-0" aria-hidden="true" />Versand vorbereiten
           </button>
@@ -225,8 +233,8 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
           onSubmit={() => void send()}
           notice={error ? <RentalError>{error}</RentalError> : null}
         >
-          <dl className="space-y-3 text-sm text-slate-800">
-            <Entry label="Empfänger">{recipients}</Entry>
+          <dl className="space-y-3 text-sm text-slate-800 narrow:hyphens-auto">
+            <Entry label="Empfänger" isNames={choice.kind === 'people'}>{recipients}</Entry>
             <Entry label="Anzahl">{counting === 'done' ? countOf(reached.length, 'Person', 'Personen') : counting === 'running' ? 'wird ermittelt …' : 'nicht bekannt'}</Entry>
             {isAdmin && choice.kind !== 'people' ? <Entry label="Initiative">{initiativeName}</Entry> : null}
             <Entry label="Betreff">{subject}</Entry>
@@ -239,11 +247,12 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
   )
 }
 
-function Entry({ label, children }: { label: string; children: string }) {
+// Names stay whole on a narrow screen.
+function Entry({ label, isNames = false, children }: { label: string; isNames?: boolean; children: string }) {
   return (
     <div>
       <dt className="text-xs font-semibold text-slate-600">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-line break-words">{children}</dd>
+      <dd className={`mt-0.5 whitespace-pre-line break-words ${isNames ? 'hyphens-none' : ''}`}>{children}</dd>
     </div>
   )
 }

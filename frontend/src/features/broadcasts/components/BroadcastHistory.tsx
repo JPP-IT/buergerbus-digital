@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import { DialogFrame } from '../../../components/dialogs/DialogFrame'
 import { ui } from '../../../design/ui'
 import { getNotificationDetails, getNotifications } from '../../../services/notifications'
@@ -22,6 +23,9 @@ export function BroadcastHistory() {
   const [result, setResult] = useState<PagedNotifications | null>(null)
   const [error, setError] = useState('')
   const [opened, setOpened] = useState<NotificationSummary | null>(null)
+  // The first load answers no button. After sending, its message would take the page away from the one that the mail is queued.
+  const [isAsked, setIsAsked] = useState(false)
+  const refresh = useRef<HTMLButtonElement>(null)
 
   // The page asked for last. An older answer that arrives after it is left out.
   const wanted = useRef({ page: 1 })
@@ -29,11 +33,12 @@ export function BroadcastHistory() {
   const load = useCallback(async (page: number) => {
     const request = { page }
     wanted.current = request
+    // Otherwise the message of the last try would stay as if it were the answer to this one.
+    setError('')
     try {
       const loaded = await getNotifications(page, 25, '', 'GeneralInfo')
       if (wanted.current !== request) return
       setResult(loaded)
-      setError('')
     } catch (failure) {
       if (wanted.current === request) setError(failure instanceof Error ? failure.message : 'Die gesendeten Rundmails konnten nicht geladen werden.')
     }
@@ -41,14 +46,23 @@ export function BroadcastHistory() {
 
   useEffect(() => { void load(1) }, [load])
 
+  const ask = (page: number) => { setIsAsked(true); void load(page) }
+  function tryAgain() {
+    // The pressed button goes with its message, and the focus with it.
+    refresh.current?.focus({ preventScroll: true })
+    ask(wanted.current.page)
+  }
+
+  const message = error ? <RentalError onRetry={tryAgain}>{error}</RentalError> : null
+
   return (
     <section aria-labelledby="sent-broadcasts" className="rounded-2xl border border-slate-200 p-4 narrow:p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="sent-broadcasts" className="text-xl font-bold text-slate-800">Gesendete Rundmails</h2>
-        <button type="button" onClick={() => void load(result?.page ?? 1)} className={ui.secondaryButton}>Aktualisieren</button>
+        <button ref={refresh} type="button" onClick={() => ask(result?.page ?? 1)} className={ui.secondaryButton}>Aktualisieren</button>
       </div>
       <div className="mt-4 space-y-3">
-        {error ? <RentalError onRetry={() => void load(wanted.current.page)}>{error}</RentalError> : null}
+        {message && isAsked ? <AnswerInSight>{message}</AnswerInSight> : message}
         {result === null && !error ? <p className="text-sm text-slate-600">Rundmails werden geladen …</p> : null}
         {result?.totalCount === 0 ? <p className="text-sm text-slate-600">Es wurde noch keine Rundmail gesendet.</p> : null}
         <ul className="space-y-3">
@@ -71,9 +85,9 @@ export function BroadcastHistory() {
         </ul>
         {result && result.totalCount > result.pageSize ? (
           <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">
-            <button type="button" disabled={result.page === 1} onClick={() => void load(result.page - 1)} className={ui.secondaryButton}>Neuere</button>
+            <button type="button" disabled={result.page === 1} onClick={() => ask(result.page - 1)} className={ui.secondaryButton}>Neuere</button>
             <span>Seite {result.page} von {Math.ceil(result.totalCount / result.pageSize)}</span>
-            <button type="button" disabled={result.page * result.pageSize >= result.totalCount} onClick={() => void load(result.page + 1)} className={ui.secondaryButton}>Ältere</button>
+            <button type="button" disabled={result.page * result.pageSize >= result.totalCount} onClick={() => ask(result.page + 1)} className={ui.secondaryButton}>Ältere</button>
           </div>
         ) : null}
       </div>
