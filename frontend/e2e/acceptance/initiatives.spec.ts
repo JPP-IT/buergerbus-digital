@@ -117,7 +117,9 @@ test('two initiatives see only their own data', { tag: '@F14' }, async ({ page, 
     await expect(planned).toHaveValue(String(initiative.id))
 
     const moving = await initiativeOf(neighbours.fahrer)
+    const saved = office.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/initiative'))
     await moving.selectOption({ label: initiative.name })
+    expect((await saved).ok()).toBe(true)
     await office.reload()
     await expect(await initiativeOf(neighbours.fahrer)).toHaveValue(String(initiative.id))
 

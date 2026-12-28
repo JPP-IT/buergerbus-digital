@@ -104,8 +104,8 @@ test('another role counts at once', { tag: '@F14' }, async ({ page, browser, ini
     await button(phone, 'Navigation schließen').click()
     await expect(button(phone, 'Fahrt')).toHaveCount(isPlanner ? 1 : 0)
     await phone.goto('/fahrgastinfos')
-    await expect(phone).toHaveURL(isPlanner ? /\/fahrgastinfos$/ : /\/dashboard$/)
     await expect(menuButton(phone)).toBeVisible()
+    await expect(phone).toHaveURL(isPlanner ? /\/fahrgastinfos$/ : /\/dashboard$/)
   }
 
   await test.step('a driver does not plan', async () => {
