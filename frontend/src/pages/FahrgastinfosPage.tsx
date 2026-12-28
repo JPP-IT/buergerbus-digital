@@ -387,7 +387,7 @@ function FahrgastinfosPage() {
             </AnswerInSight>
           ) : null}
           <div role="status">
-            {success ? <AnswerInSight className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.success}`}>{success}</AnswerInSight> : null}
+            {success ? <AnswerInSight key={success} className={`break-words border-y px-5 py-3 text-sm sm:px-6 ${ui.success}`}>{success}</AnswerInSight> : null}
           </div>
 
           {!isCrudRestricted ? (

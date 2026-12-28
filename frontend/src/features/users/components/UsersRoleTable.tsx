@@ -189,7 +189,7 @@ function UsersRoleTable({
       {/* Stays in view, because the button that caused the message may be far down the list. */}
       <div role="status" className="sticky top-3 z-20">
         {saveSuccess ? (
-          <AnswerInSight className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-md">
+          <AnswerInSight className="mb-4 break-words rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-md">
             {saveSuccess}
           </AnswerInSight>
         ) : null}

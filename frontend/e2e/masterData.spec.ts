@@ -734,6 +734,52 @@ test('the list of users says once that a profile was deleted, and long enough to
   await expect(deleted).toHaveCount(0)
 })
 
+test('the list of users no longer shows profiles that are deleted while it is open, and stays as it is otherwise', { tag: '@F20' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  let users = ['anna', 'bert', 'clara'].map((name, index) => ({ ...driver, id: 9 + index, isActive: true, vorname: name, username: `${name}.test`, email: `${name}@example.invalid` }))
+  const [anna, bert, clara] = users
+  const deletions = new Map([anna, bert].map(({ id }) => [id, hold()]))
+  for (const user of users) {
+    await page.route(url => url.pathname === `/api/v1/users/${user.id}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.fulfill({ json: user })
+      await deletions.get(user.id)!.allowed
+      users = users.filter(({ id }) => id !== user.id)
+      await route.fulfill({ status: 204 })
+    })
+  }
+  for (const [path, json] of Object.entries({ '/api/v1/initiatives/options': initiatives, '/api/v1/roles': [{ id: 3, name: 'fahrer' }] })) {
+    await page.route(url => url.pathname === path, route => route.fulfill({ json }))
+  }
+  await page.route(url => url.pathname === '/api/v1/users', route => route.fulfill({ json: { items: users, page: 1, pageSize: 25, totalItems: users.length, totalPages: 1 } }))
+  const shown = ({ email }: { email: string }) => page.getByText(email).filter({ visible: true })
+  const deleteProfile = async () => {
+    await page.getByRole('button', { name: 'Profil löschen' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Profil löschen' }).click()
+  }
+
+  await page.goto(`/users/${anna.id}/profile`)
+  await deleteProfile()
+  await page.getByRole('button', { name: 'Zurück zur Rollenverteilung' }).click()
+  await expect(shown(clara)).toBeVisible()
+  await expect(shown(anna)).toBeVisible()
+  await page.getByRole('button', { name: 'Profil anzeigen' }).filter({ visible: true }).nth(1).click()
+  await expect(page).toHaveURL(new RegExp(`/users/${bert.id}/profile$`))
+  await deleteProfile()
+
+  // The first answer leads to the list, the second one finds it open.
+  deletions.get(anna.id)!.goOn()
+  await expect(page.getByText(/^Das Profil von anna .* wurde gelöscht\.$/)).toBeVisible()
+  await expect(shown(anna)).toHaveCount(0)
+  await expect(shown(bert)).toBeVisible()
+  const kept = await shown(clara).elementHandle()
+  deletions.get(bert.id)!.goOn()
+  await expect(page.getByText(/^Das Profil von bert .* wurde gelöscht\.$/)).toBeVisible()
+  await expect(shown(bert)).toHaveCount(0)
+  await expect(page.getByText('Treffer: 1')).toBeVisible()
+  // Not loaded anew: whoever has scrolled down or opened a selection stays there.
+  expect(await kept!.evaluate(element => element.isConnected)).toBe(true)
+})
+
 test('a new passenger belongs to the initiative the list shows, and is in sight afterwards', { tag: '@F02' }, async ({ page }) => {
   const all = [people[0], { ...people[1], initiativeId: 2, initiativeName: initiatives[1].name }]
   await openPassengers(page, async route => {

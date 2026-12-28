@@ -31,7 +31,7 @@ import type { InitiativeSummary, RoleSummary, UserSummary } from '../types/UserP
 function RollenverteilungPage() {
   const navigate = useNavigate()
   // The page of a profile leads here once the profile is deleted.
-  const { deletedProfile } = (useLocation().state ?? {}) as { deletedProfile?: string }
+  const { deletedProfile } = (useLocation().state ?? {}) as { deletedProfile?: { id: number; name: string } }
   const { currentUser, refreshProfile } = useAuth()
   const { canManageRoleAssignments, canManageUsers, isAdmin, isDisponent } = useRoleVisibility()
   const currentInitiativeId = currentUser?.initiative?.id ?? null
@@ -43,6 +43,9 @@ function RollenverteilungPage() {
   const [totalItems, setTotalItems] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [users, setUsers] = useState<UserSummary[]>([])
+  // Loaded before a profile was deleted, the list still has it.
+  const [deletedIds, setDeletedIds] = useState<number[]>([])
+  const remainingUsers = users.filter(({ id }) => !deletedIds.includes(id))
   const [roles, setRoles] = useState<RoleSummary[]>([])
   const [initiatives, setInitiatives] = useState<InitiativeSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -85,14 +88,16 @@ function RollenverteilungPage() {
     }, 6000)
   }, [])
 
-  // Told once, not again after a reload. The empty page comes first: screen readers only tell what changes in it.
+  // Told once, not again after a reload. The empty page comes first, for long enough that screen readers know it: they
+  // only tell what changes in it.
   useEffect(() => {
     if (!deletedProfile) return
 
     const timer = window.setTimeout(() => {
-      showSuccess(`Das Profil von ${deletedProfile} wurde gelöscht.`)
+      showSuccess(`Das Profil von ${deletedProfile.name} wurde gelöscht.`)
+      setDeletedIds((current) => [...current, deletedProfile.id])
       navigate('.', { replace: true, state: null })
-    })
+    }, 500)
     return () => window.clearTimeout(timer)
   }, [deletedProfile, navigate, showSuccess])
 
@@ -554,9 +559,9 @@ function RollenverteilungPage() {
           saveError={saveError}
           saveSuccess={saveSuccess}
           toggleRole={toggleRole}
-          totalItems={totalItems}
+          totalItems={totalItems - (users.length - remainingUsers.length)}
           totalPages={totalPages}
-          users={users}
+          users={remainingUsers}
         />
       </div>
 

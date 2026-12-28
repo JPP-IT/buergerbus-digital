@@ -253,7 +253,7 @@ function UserProfilePage() {
     try {
       await deleteUserProfile(profile.id)
       answerOnPage('/rollenverteilung')
-      navigate('/rollenverteilung', { replace: true, state: { deletedProfile: buildDisplayName(profile) } })
+      navigate('/rollenverteilung', { replace: true, state: { deletedProfile: { id: profile.id, name: buildDisplayName(profile) } } })
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Profil konnte nicht gelöscht werden.')
     } finally {

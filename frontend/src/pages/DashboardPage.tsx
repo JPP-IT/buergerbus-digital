@@ -242,7 +242,8 @@ function DashboardPage() {
   useEffect(() => {
     if (hasUnseenRefusal.current && !isRideOrDayOpen) {
       hasUnseenRefusal.current = false;
-      refusalsRef.current?.scrollIntoView({ block: "nearest" });
+      // Whoever has taken the ride meanwhile has nothing left to see there.
+      if (refusals.length > 0) refusalsRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [refusals, isRideOrDayOpen]);
 
