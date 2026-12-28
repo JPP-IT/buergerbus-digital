@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 
 import { expect } from '@playwright/test'
 
@@ -43,7 +43,7 @@ export async function waitForMail(email: string, part = '') {
   return text
 }
 
-export async function createAccount(role: 'Disponent' | 'Fahrer' | 'Gast', initiativeId: number, name: string): Promise<Account> {
+export async function createAccount(role: 'Admin' | 'Disponent' | 'Fahrer' | 'Gast', initiativeId: number, name: string): Promise<Account> {
   const account = { name, email: `${name.toLowerCase().replaceAll(' ', '.')}@example.invalid`, password: 'Synthetic-password-1!' }
   const roles = await asAdmin<Array<{ id: number; name: string }>>('GET', '/api/v1/roles')
   const roleId = roles.find(entry => entry.name === role)?.id
@@ -58,7 +58,13 @@ export async function acceptInvitation(account: Account) {
   if (!link) throw new Error(`Die Einladung an ${account.email} enthält keinen Link.`)
   const response = await fetch(`${backendUrl}/api/v1/auth/reset-password`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: frontendUrl },
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: frontendUrl,
+      // Everybody accepts the invitation at home. From one address the server takes only 60 passwords in 15 minutes.
+      'X-Forwarded-For': `198.51.100.${randomInt(1, 255)}`,
+      'X-Forwarded-Proto': 'http',
+    },
     body: JSON.stringify({ token: decodeURIComponent(link[1]), newPassword: account.password }),
   })
   if (!response.ok) throw new Error(`Konto ${account.email}: ${response.status} ${await response.text()}`)

@@ -51,6 +51,8 @@ export default defineConfig({
         ConnectionStrings__Default: databaseConnection(),
         CORS_ALLOWED_ORIGINS: frontendUrl,
         FRONTEND_URL: frontendUrl,
+        // The tests may name the address somebody comes from, as the reverse proxy does, see acceptInvitation.
+        ReverseProxy__KnownProxy: '127.0.0.1',
         SEED_ADMIN_EMAIL: admin.email,
         SEED_ADMIN_PASSWORD: admin.password,
         SEED_INITIATIVE_NAME: 'Default',
