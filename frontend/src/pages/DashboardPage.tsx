@@ -242,7 +242,8 @@ function DashboardPage() {
   useEffect(() => {
     if (hasUnseenRefusal.current && !isRideOrDayOpen) {
       hasUnseenRefusal.current = false;
-      refusalsRef.current?.scrollIntoView({ block: "nearest" });
+      // Whoever has taken the ride meanwhile has nothing left to see there.
+      if (refusals.length > 0) refusalsRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [refusals, isRideOrDayOpen]);
 
@@ -697,16 +698,17 @@ function DashboardPage() {
             exportOwnRides={hasFahrerRole ? () => void exportOwnRides() : undefined}
             isExportingOwnRides={isExportingOwnRides}
           />
-          {rideNotice ? (
-            <CalendarNotice ref={rideNoticeRef} message={rideNotice} onClose={() => setRideNotice(null)} />
-          ) : null}
-          {refusals.length > 0 ? (
-            <div ref={refusalsRef}>
-              {refusals.map(({ ride, text, wantsToDrive }) => (
-                <CalendarNotice key={`${ride.id} ${wantsToDrive === null}`} message={text} onClose={() => forgetRefusal(ride.id, wantsToDrive === null)} />
-              ))}
-            </div>
-          ) : null}
+          <div role="status">
+            {rideNotice ? (
+              <CalendarNotice ref={rideNoticeRef} message={rideNotice} onClose={() => setRideNotice(null)} />
+            ) : null}
+          </div>
+          {/* Only the new one is told, not all of them once more. */}
+          <div ref={refusalsRef} role="status" aria-atomic="false">
+            {refusals.map(({ ride, text, wantsToDrive }) => (
+              <CalendarNotice key={`${ride.id} ${wantsToDrive === null}`} message={text} onClose={() => forgetRefusal(ride.id, wantsToDrive === null)} />
+            ))}
+          </div>
           {ridesError ? (
             <p
               role="alert"

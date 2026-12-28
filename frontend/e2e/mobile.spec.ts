@@ -1335,7 +1335,7 @@ test.describe('F15 availability', () => {
       await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
 
       const [text, button] = [notice.locator('p'), notice.getByRole('button', { name: 'Hinweis schließen' })]
-      const room = await notice.evaluate(element => element.clientWidth - 2 * parseFloat(getComputedStyle(element).paddingLeft))
+      const room = await notice.locator('> div').evaluate(element => element.clientWidth - 2 * parseFloat(getComputedStyle(element).paddingLeft))
       const [textBox, buttonBox] = [(await text.boundingBox())!, (await button.boundingBox())!]
       expect(textBox.width).toBeGreaterThan(room * 0.7)
       expect(await text.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
@@ -1374,7 +1374,7 @@ test.describe('F15 availability', () => {
     await expect.poll(() => reloads).toBe(2)
     await page.keyboard.press('Escape')
 
-    const notices = page.getByRole('status').filter({ hasText: 'noch nicht angemeldet' })
+    const notices = page.getByRole('status').filter({ hasText: 'noch nicht angemeldet' }).locator('> div')
     await expect(notices).toHaveCount(2)
     for (const title of titles) await expect(notices.filter({ hasText: title })).toBeInViewport()
     expect(await notices.locator('p').evaluateAll(texts => texts.map(text => text.scrollWidth - text.clientWidth))).toEqual([0, 0])

@@ -578,22 +578,21 @@ export function DayDialog({
           </div>
         ) : null}
 
-        {actionNotice ? (
-          <div
-            role="status"
-            className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-1 text-sm font-medium text-emerald-800 sm:px-8"
-          >
-            <span className="min-w-0 break-words">{actionNotice}</span>
-            <button
-              type="button"
-              onClick={() => setActionNotice(null)}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition hover:bg-emerald-100"
-              aria-label="Hinweis schließen"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-        ) : null}
+        <div role="status" className="shrink-0">
+          {actionNotice ? (
+            <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-1 text-sm font-medium text-emerald-800 sm:px-8">
+              <span className="min-w-0 break-words">{actionNotice}</span>
+              <button
+                type="button"
+                onClick={() => setActionNotice(null)}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition hover:bg-emerald-100"
+                aria-label="Hinweis schließen"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         <div
           className={`relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8 ${overlapQuestion

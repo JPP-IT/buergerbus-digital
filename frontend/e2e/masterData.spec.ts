@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Response, type Route } from '@playwright/test'
 
 import { findSqueezedText } from './layout'
-import { dayFromToday, driver, initiatives, mockApi, type MockApi } from './mockApi'
+import { dayFromToday, driver, initiatives, mockApi, targetAddress, type MockApi } from './mockApi'
 
 // The pages of the vehicles, the passengers and the initiatives: whatever is saved, deleted or loaded
 // belongs to the entry it was meant for, also when the answer takes long.
@@ -660,6 +660,124 @@ test('the form of a passenger that is gone says so', { tag: '@F13' }, async ({ p
 
   await expect(dialog.getByRole('alert')).toHaveText('Diesen Fahrgast gibt es nicht mehr.')
   expect(sent).toEqual(['DELETE'])
+})
+
+// That it is in sight and told is in answersInSight.spec.ts.
+test('what happened to a passenger is said until the next form opens', { tag: '@F20' }, async ({ page }) => {
+  await openPassengers(page, (route, method) => route.fulfill(method === 'DELETE' ? { status: 204 } : { json: people[0] }))
+  const saved = page.getByText('Die Angaben zu Anna Musterfrau wurden gespeichert.')
+  const save = async () => {
+    await page.getByRole('dialog').getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(saved).toBeVisible()
+  }
+  await editPassenger(page, 'Musterfrau')
+  await save()
+  for (const next of ['Fahrgast hinzufügen', 'Fahrgast löschen', 'Bearbeiten']) {
+    await page.getByRole('button', { name: next }).click()
+    await expect(saved).toHaveCount(0)
+    await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(saved).toHaveCount(0)
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await save()
+  }
+})
+
+test('what happened to a target address is said until the next form opens, also when the form was closed early', { tag: '@F20' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'disponent' })
+  api.targetAddresses.push(targetAddress(501, 'Ärztehaus am Markt'))
+  const { goOn, allowed } = hold()
+  await page.route('**/api/v1/target-addresses/501', async route => { await allowed; await route.fallback() })
+  await page.goto('/zieladressen')
+  await page.getByRole('button', { name: 'Ärztehaus am Markt auswählen' }).click()
+  await page.getByRole('button', { name: 'Bearbeiten' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Änderungen speichern' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  goOn()
+  const saved = page.getByText('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.')
+  await expect(saved).toBeVisible()
+  for (const next of ['Zieladresse hinzufügen', 'Zieladresse löschen', 'Bearbeiten']) {
+    await page.getByRole('button', { name: next }).click()
+    await expect(saved).toHaveCount(0)
+    await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(saved).toHaveCount(0)
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(saved).toBeVisible()
+  }
+})
+
+test('the list of users says once that a profile was deleted, and long enough to read it', { tag: '@F20' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const user = { ...driver, id: 9, isActive: true }
+  const remaining = { ...user, id: 10, username: 'bleibt.test', email: 'bleibt@example.invalid' }
+  for (const [path, json] of Object.entries({
+    '/api/v1/users/9': user, '/api/v1/initiatives/options': initiatives, '/api/v1/roles': [{ id: 3, name: 'fahrer' }],
+    '/api/v1/users': { items: [remaining], page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+  })) await page.route(url => url.pathname === path, route => route.fulfill({ json }))
+  await page.clock.install()
+  await page.goto('/users/9/profile')
+  await page.getByRole('button', { name: 'Profil löschen' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Profil löschen' }).click()
+
+  const deleted = page.getByText('Das Profil von Erika Beispiel wurde gelöscht.')
+  await expect(deleted).toBeVisible()
+  await page.clock.fastForward(4_000)
+  await expect(deleted).toBeVisible()
+  await page.clock.fastForward(4_000)
+  await expect(deleted).toHaveCount(0)
+
+  await page.reload()
+  await expect(page.getByText(remaining.email).filter({ visible: true })).toBeVisible()
+  await expect(deleted).toHaveCount(0)
+})
+
+test('the list of users no longer shows profiles that are deleted while it is open, and stays as it is otherwise', { tag: '@F20' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  let users = ['anna', 'bert', 'clara'].map((name, index) => ({ ...driver, id: 9 + index, isActive: true, vorname: name, username: `${name}.test`, email: `${name}@example.invalid` }))
+  const [anna, bert, clara] = users
+  const deletions = new Map([anna, bert].map(({ id }) => [id, hold()]))
+  for (const user of users) {
+    await page.route(url => url.pathname === `/api/v1/users/${user.id}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.fulfill({ json: user })
+      await deletions.get(user.id)!.allowed
+      users = users.filter(({ id }) => id !== user.id)
+      await route.fulfill({ status: 204 })
+    })
+  }
+  for (const [path, json] of Object.entries({ '/api/v1/initiatives/options': initiatives, '/api/v1/roles': [{ id: 3, name: 'fahrer' }] })) {
+    await page.route(url => url.pathname === path, route => route.fulfill({ json }))
+  }
+  await page.route(url => url.pathname === '/api/v1/users', route => route.fulfill({ json: { items: users, page: 1, pageSize: 25, totalItems: users.length, totalPages: 1 } }))
+  const shown = ({ email }: { email: string }) => page.getByText(email).filter({ visible: true })
+  const deleteProfile = async () => {
+    await page.getByRole('button', { name: 'Profil löschen' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Profil löschen' }).click()
+  }
+
+  await page.goto(`/users/${anna.id}/profile`)
+  await deleteProfile()
+  await page.getByRole('button', { name: 'Zurück zur Rollenverteilung' }).click()
+  await expect(shown(clara)).toBeVisible()
+  await expect(shown(anna)).toBeVisible()
+  await page.getByRole('button', { name: 'Profil anzeigen' }).filter({ visible: true }).nth(1).click()
+  await expect(page).toHaveURL(new RegExp(`/users/${bert.id}/profile$`))
+  await deleteProfile()
+
+  // The first answer leads to the list, the second one finds it open.
+  deletions.get(anna.id)!.goOn()
+  await expect(page.getByText(/^Das Profil von anna .* wurde gelöscht\.$/)).toBeVisible()
+  await expect(shown(anna)).toHaveCount(0)
+  await expect(shown(bert)).toBeVisible()
+  const kept = await shown(clara).elementHandle()
+  deletions.get(bert.id)!.goOn()
+  await expect(page.getByText(/^Das Profil von bert .* wurde gelöscht\.$/)).toBeVisible()
+  await expect(shown(bert)).toHaveCount(0)
+  await expect(page.getByText('Treffer: 1')).toBeVisible()
+  // Not loaded anew: whoever has scrolled down or opened a selection stays there.
+  expect(await kept!.evaluate(element => element.isConnected)).toBe(true)
 })
 
 test('a new passenger belongs to the initiative the list shows, and is in sight afterwards', { tag: '@F02' }, async ({ page }) => {

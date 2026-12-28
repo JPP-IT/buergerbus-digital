@@ -4,6 +4,11 @@ let pressed: { control: Element; page: string } | null = null
 
 export const pressedButton = () => (pressed?.page === window.location.pathname ? pressed.control : null)
 
+// The answer comes on another page, which the application opens by itself.
+export function answerOnPage(page: string) {
+  if (pressed) pressed = { ...pressed, page }
+}
+
 const isBox = (control: Element) => control.matches('input[type="checkbox"], input[type="radio"]')
 
 document.addEventListener('click', ({ target }) => {

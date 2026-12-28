@@ -34,6 +34,8 @@ import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog'
 import { useOpenedEntry } from '../components/dialogs/useOpenedEntry'
 import { ui } from '../design/ui'
 
+const nameOf = ({ vorname, nachname }: Fahrgast) => [vorname, nachname].filter(Boolean).join(' ')
+
 function FahrgastinfosPage() {
   const navigate = useNavigate()
   const { currentUser } = useAuth()
@@ -48,6 +50,7 @@ function FahrgastinfosPage() {
   const [editError, setEditError] = useState('')
   const [createError, setCreateError] = useState('')
   const [deleteError, setDeleteError] = useState('')
+  const [success, setSuccess] = useState('')
   const [selectedGuestId, setSelectedGuestId] = useState<number | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<PassengerStatusFilter>('all')
@@ -155,6 +158,7 @@ function FahrgastinfosPage() {
     openedGuest.open({ form, version: selectedGuest.version })
     setEditError('')
     setDeleteError('')
+    setSuccess('')
     setIsEditModalOpen(true)
   }
 
@@ -213,6 +217,7 @@ function FahrgastinfosPage() {
       if (!savedGuest) return
       setGuests((prev) => prev.map((entry) => (entry.id === selectedGuest.id ? savedGuest : entry)))
       setIsEditModalOpen(false)
+      setSuccess(`Die Angaben zu ${nameOf(savedGuest)} wurden gespeichert.`)
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Fahrgast konnte nicht gespeichert werden.')
     } finally {
@@ -239,6 +244,7 @@ function FahrgastinfosPage() {
       console.info('Deleting passenger', { passengerId: selectedGuest.id, route: '/api/v1/passengers/:id' })
       await deletePassenger(selectedGuest.id)
       remove()
+      setSuccess(`Die Angaben zu ${nameOf(selectedGuest)} wurden gelöscht.`)
     } catch (err) {
       // Somebody else was faster.
       if (err instanceof NotFoundError) remove()
@@ -253,6 +259,7 @@ function FahrgastinfosPage() {
 
   function requestDeleteGuest() {
     if (selectedGuest) {
+      setSuccess('')
       setIsDeleteConfirmationOpen(true)
     }
   }
@@ -268,6 +275,7 @@ function FahrgastinfosPage() {
     })
     setCreateError('')
     setDeleteError('')
+    setSuccess('')
     setIsCreateModalOpen(true)
   }
 
@@ -294,6 +302,7 @@ function FahrgastinfosPage() {
       setGuests((prev) => [...prev, savedGuest])
       setSelectedGuestId(savedGuest.id)
       setIsCreateModalOpen(false)
+      setSuccess(`${nameOf(savedGuest)} wurde als Fahrgast angelegt.`)
       // Whoever was just added is always in sight.
       if (applyFilters([savedGuest]).length === 0) {
         setSearchQuery('')
@@ -377,6 +386,9 @@ function FahrgastinfosPage() {
               {deleteError}
             </AnswerInSight>
           ) : null}
+          <div role="status">
+            {success ? <AnswerInSight key={success} className={`break-words border-y px-5 py-3 text-sm sm:px-6 ${ui.success}`}>{success}</AnswerInSight> : null}
+          </div>
 
           {!isCrudRestricted ? (
             <div className="flex w-full flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-end">
@@ -460,7 +472,7 @@ function FahrgastinfosPage() {
       <ConfirmationDialog
         isOpen={isDeleteConfirmationOpen}
         title="Fahrgast löschen"
-        description={`Möchtest du ${selectedGuest ? `${selectedGuest.vorname ?? ''} ${selectedGuest.nachname ?? ''}`.trim() : 'diesen Fahrgast'} wirklich löschen?`}
+        description={`Möchtest du ${selectedGuest ? nameOf(selectedGuest) : 'diesen Fahrgast'} wirklich löschen?`}
         confirmLabel="Fahrgast löschen"
         onCancel={() => setIsDeleteConfirmationOpen(false)}
         onConfirm={() => { setIsDeleteConfirmationOpen(false); void handleDeleteGuest() }}

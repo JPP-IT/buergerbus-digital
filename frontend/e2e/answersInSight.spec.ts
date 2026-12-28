@@ -114,6 +114,24 @@ const openVehicle = async (page: Page, tab: string) => {
   await page.getByRole('dialog').getByRole('button', { name: tab, exact: true }).click()
 }
 
+const inDialog = (page: Page, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true }).click()
+const openPassengers = async (page: Page) => {
+  await openAsAdmin(page, '/fahrgastinfos', { '/api/v1/passengers': [passenger], '/api/v1/passengers/1': passenger, '/api/v1/admin/initiatives': initiatives })
+  let count = 1
+  await page.route(url => url.pathname === '/api/v1/passengers', route =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 201, json: { ...passenger, id: ++count, vorname: 'Clara' } }) : route.fallback())
+  await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' }))).click()
+}
+const openTargetAddresses = async (page: Page) => {
+  const api = await openAsAdmin(page, '/zieladressen')
+  api.targetAddresses.push(targetAddress(501, 'Ärztehaus am Markt'))
+  await page.reload()
+  await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Ärztehaus am Markt auswählen' }))).click()
+}
+const openInitiatives = (page: Page) => openAsAdmin(page, '/initiativen', {
+  '/api/v1/admin/initiatives': many(initiatives[0], index => ({ id: index, name: `Testinitiative ${index}` })), '/api/v1/admin/initiatives/8': initiatives[0],
+})
+
 const openMails = (page: Page) => openAsAdmin(page, '/admin/email', {
   '/api/v1/admin/settings': settings,
   '/api/v1/admin/email/templates': [],
@@ -223,35 +241,96 @@ const answers: Answer[] = [
     answer: page => page.getByRole('alert'),
   },
   {
-    title: 'a passenger who cannot be deleted',
-    open: opened(async page => {
-      await openAsAdmin(page, '/fahrgastinfos', { '/api/v1/passengers': [passenger] })
-      await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Details' }))).click()
-    }, 'DELETE', '/api/v1/passengers/1'),
+    title: 'a passenger who is added',
+    open: openPassengers,
+    press: async page => {
+      await click('Fahrgast hinzufügen')(page)
+      await page.getByRole('dialog').getByLabel('Vorname').fill('Clara')
+      await page.getByRole('dialog').getByLabel('Nachname').fill('Musterfrau')
+      await page.getByRole('dialog').getByLabel('Initiative').selectOption('1')
+      await inDialog(page, 'Fahrgast anlegen')
+    },
+    answer: text('Clara Musterfrau wurde als Fahrgast angelegt.'),
+  },
+  {
+    title: 'a passenger who is saved',
+    open: openPassengers,
+    press: async page => {
+      await click('Bearbeiten')(page)
+      await inDialog(page, 'Änderungen speichern')
+    },
+    answer: text('Die Angaben zu Anna Musterfrau wurden gespeichert.'),
+  },
+  {
+    title: 'a passenger who is deleted',
+    open: openPassengers,
     press: async page => {
       await click('Fahrgast löschen')(page)
-      await page.getByRole('dialog').getByRole('button', { name: 'Fahrgast löschen' }).click()
+      await inDialog(page, 'Fahrgast löschen')
+    },
+    answer: text('Die Angaben zu Anna Musterfrau wurden gelöscht.'), once: true,
+  },
+  {
+    title: 'a passenger who cannot be deleted',
+    open: opened(openPassengers, 'DELETE', '/api/v1/passengers/1'),
+    press: async page => {
+      await click('Fahrgast löschen')(page)
+      await inDialog(page, 'Fahrgast löschen')
     },
     answer: page => page.getByRole('alert'),
+  },
+  {
+    title: 'a target address that is added',
+    open: openTargetAddresses,
+    press: async page => {
+      await click('Zieladresse hinzufügen')(page)
+      await page.getByRole('dialog').getByLabel('Bezeichnung').fill('Rathaus')
+      await page.getByRole('dialog').getByLabel('Adresse').fill('Testplatz 1')
+      await page.getByRole('dialog').getByLabel('Initiative').selectOption('1')
+      await inDialog(page, 'Zieladresse anlegen')
+    },
+    answer: text('Zieladresse „Rathaus“ wurde angelegt.'),
+  },
+  {
+    title: 'a target address that is saved',
+    open: openTargetAddresses,
+    press: async page => {
+      await click('Bearbeiten')(page)
+      await inDialog(page, 'Änderungen speichern')
+    },
+    answer: text('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.'),
+  },
+  {
+    title: 'a target address that is deleted',
+    open: openTargetAddresses,
+    press: async page => {
+      await click('Zieladresse löschen')(page)
+      await inDialog(page, 'Zieladresse löschen')
+    },
+    answer: text('Zieladresse „Ärztehaus am Markt“ wurde gelöscht.'), once: true,
   },
   {
     title: 'a target address that cannot be deleted',
-    open: opened(async page => {
-      const api = await openAsAdmin(page, '/zieladressen')
-      api.targetAddresses.push(targetAddress(601, 'Ärztehaus am Markt'))
-      await page.reload()
-      await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Ärztehaus am Markt auswählen' }))).click()
-    }, 'DELETE', '/api/v1/target-addresses/601'),
+    open: opened(openTargetAddresses, 'DELETE', '/api/v1/target-addresses/501'),
     press: async page => {
       await click('Zieladresse löschen')(page)
-      await page.getByRole('dialog').getByRole('button', { name: 'Zieladresse löschen' }).click()
+      await inDialog(page, 'Zieladresse löschen')
     },
     answer: page => page.getByRole('alert'),
   },
   {
+    title: 'an initiative that is added',
+    open: openInitiatives,
+    press: async page => {
+      await click('+ Initiative hinzufügen')(page)
+      await page.getByRole('dialog').getByLabel('Name').fill('Neue Initiative')
+      await inDialog(page, 'Speichern')
+    },
+    answer: text('Initiative wurde angelegt.'),
+  },
+  {
     title: 'an initiative that is changed',
-    open: page => openAsAdmin(page, '/initiativen', { '/api/v1/admin/initiatives': many(initiatives[0], index => ({ id: index, name: `Testinitiative ${index}` })), '/api/v1/admin/initiatives/8': initiatives[0] }),
-    press: editLast(/speichern/i), answer: text('Initiative wurde erfolgreich aktualisiert.'),
+    open: openInitiatives, press: editLast(/speichern/i), answer: text('Initiative wurde erfolgreich aktualisiert.'),
   },
   {
     title: 'the profile of a user',
@@ -261,6 +340,27 @@ const answers: Answer[] = [
       await click('Profil speichern')(page)
     },
     answer: text('Profil wurde gespeichert.'),
+  },
+  {
+    title: 'the profile of a user that is deleted',
+    open: async page => {
+      await openUser(page)
+      await page.route(url => url.pathname === '/api/v1/users', route => route.fulfill({ json: { items: many({ ...invited, isActive: true }, index => ({ id: 20 + index })), page: 1, pageSize: 25, totalItems: 8, totalPages: 1 } }))
+    },
+    press: async page => {
+      await click('Profil löschen')(page)
+      await inDialog(page, 'Profil löschen')
+    },
+    answer: text('Das Profil von Erika Beispiel wurde gelöscht.'), once: true,
+  },
+  {
+    title: 'the profile of a user that cannot be deleted',
+    open: opened(openUser, 'DELETE', `/api/v1/users/${invited.id}`),
+    press: async page => {
+      await click('Profil löschen')(page)
+      await inDialog(page, 'Profil löschen')
+    },
+    answer: page => page.getByRole('alert'),
   },
   {
     title: 'the profile of a user with a wrong phone number',
@@ -426,15 +526,19 @@ const answers: Answer[] = [
   },
 ]
 
-// Screen readers tell what changes in a region they know already, not a region that comes with its text. An alert they
-// always tell. Whatever they tell is marked here.
+// Screen readers tell what changes in a region they know already, not a region that comes with its text or right before
+// it. An alert they always tell. Whatever they tell is marked here.
 const markWhatIsTold = (page: Page) => page.addInitScript(() => {
+  const known = new WeakSet<Element>()
   new MutationObserver(changes => {
     const added = changes.flatMap(({ addedNodes }) => [...addedNodes]).filter(node => node instanceof Element)
     for (const region of added.flatMap(element => [element, ...element.querySelectorAll('*')])) {
-      if (region.getAttribute('role') === 'status' && region.textContent) region.setAttribute('data-late', '')
+      if (region.getAttribute('role') === 'status') requestAnimationFrame(() => requestAnimationFrame(() => known.add(region)))
     }
-    for (const { target } of changes) (target instanceof Element ? target : target.parentElement)?.closest('[role="status"]:not([data-late])')?.setAttribute('data-told', '')
+    for (const { target } of changes) {
+      const region = (target instanceof Element ? target : target.parentElement)?.closest('[role="status"]')
+      if (region && known.has(region)) region.setAttribute('data-told', '')
+    }
     for (const alert of added.flatMap(element => [element, ...element.querySelectorAll('*')])) alert.closest('[role="alert"]')?.setAttribute('data-told', '')
   }).observe(document, { childList: true, characterData: true, subtree: true })
 })
@@ -470,6 +574,56 @@ for (const { percent, width, height } of sizes) {
       })
     }
 
+    test('a long name is told to its end', { tag: '@F20' }, async ({ page }) => {
+      const api = await openAsAdmin(page, '/zieladressen')
+      api.targetAddresses.push(targetAddress(501, 'Seniorentagespflegeeinrichtung'))
+      await page.reload()
+      await inList(page.getByRole('checkbox').or(page.getByRole('button', { name: 'Seniorentagespflegeeinrichtung auswählen' }))).click()
+      await click('Bearbeiten')(page)
+      await inDialog(page, 'Änderungen speichern')
+      const answer = page.getByText('Zieladresse „Seniorentagespflegeeinrichtung“ wurde gespeichert.')
+      await expect(answer).toBeVisible()
+      expect(await answer.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+    })
+
+    // The first one arrives behind the form for the next, where nobody sees it.
+    test('the second answer is in sight although the first one still stands there', { tag: '@F20' }, async ({ page }) => {
+      await openTargetAddresses(page)
+      const save = await hold(page, 'PUT', '/api/v1/target-addresses/501', { json: targetAddress(501, 'Ärztehaus am Markt') })
+      await click('Bearbeiten')(page)
+      await inDialog(page, 'Änderungen speichern')
+      await inDialog(page, 'Abbrechen')
+      await click('Zieladresse hinzufügen')(page)
+      save()
+      await expect(page.getByText('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.')).toHaveCount(1)
+      await page.getByRole('dialog').getByLabel('Bezeichnung').fill('Rathaus')
+      await page.getByRole('dialog').getByLabel('Adresse').fill('Testplatz 1')
+      await page.getByRole('dialog').getByLabel('Initiative').selectOption('1')
+      await inDialog(page, 'Zieladresse anlegen')
+      const second = page.getByText('Zieladresse „Rathaus“ wurde angelegt.')
+      await expect(second).toBeVisible()
+      await settle(page)
+      await expect(second).toBeInViewport({ ratio: 1 })
+    })
+
+    test('the second answer is in sight and told although it says the same as the first one', { tag: '@F20' }, async ({ page }) => {
+      await openTargetAddresses(page)
+      const save = await hold(page, 'PUT', '/api/v1/target-addresses/501', { json: targetAddress(501, 'Ärztehaus am Markt') })
+      await click('Bearbeiten')(page)
+      await inDialog(page, 'Änderungen speichern')
+      await inDialog(page, 'Abbrechen')
+      await click('Bearbeiten')(page)
+      save()
+      const saved = page.getByText('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.')
+      await expect(saved).toHaveCount(1)
+      await forgetWhatWasTold(page)
+      await inDialog(page, 'Änderungen speichern')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await settle(page)
+      await expect(saved).toBeInViewport({ ratio: 1 })
+      expect(await isTold(saved)).toBe(true)
+    })
+
     test('a number that is not one is explained where it stands', { tag: '@F20' }, async ({ page }) => {
       await openAsAdmin(page, '/admin/einstellungen', { '/api/v1/admin/settings': settings })
       for (const label of ['Standardfahrtdauer (Minuten)', 'Änderungsprotokoll (Tage)']) {
@@ -486,6 +640,64 @@ for (const { percent, width, height } of sizes) {
     })
   })
 }
+
+const openToday = (page: Page) => page.getByRole('button', {
+  name: new RegExp(new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(dayFromToday(0)))),
+}).first().click()
+const takeRide = (page: Page) =>
+  page.getByRole('dialog').getByRole('article').filter({ hasText: 'Fahrt zur Tagespflege' }).getByRole('button', { name: 'Anmelden' }).click()
+const closeDay = async (page: Page) => {
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+// The answers in the calendar and in the open day come into view by themselves, see mobile.spec.ts.
+test('a screen reader tells what the calendar answers', { tag: ['@F18', '@F20'] }, async ({ page }) => {
+  await markWhatIsTold(page)
+  await mockApi(page, { signedIn: true })
+  await page.goto('/dashboard')
+  const expectToBeTold = async (answer: Locator) => {
+    await expect(answer).toBeVisible()
+    expect(await isTold(answer)).toBe(true)
+  }
+
+  await page.getByRole('button', { name: 'Meine Fahrten in den Kalender' }).click()
+  await expectToBeTold(page.getByText('Die Kalenderdatei mit deinen Fahrten ab heute ist heruntergeladen.'))
+
+  // Refused after the day was closed.
+  const refuseLate = await hold(page, 'POST', '/api/v1/rides/3/self-registration', { status: 500 })
+  await openToday(page)
+  await takeRide(page)
+  await closeDay(page)
+  refuseLate()
+  await expectToBeTold(page.getByText(/^Fahrt zur Tagespflege: /))
+
+  await openToday(page)
+  await takeRide(page)
+  await expectToBeTold(page.getByRole('dialog').getByText(/^Du fährst am/))
+})
+
+test('closing the day moves nothing when the refused ride is taken by then', { tag: ['@F18', '@F20'] }, async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 })
+  await mockApi(page, { signedIn: true })
+  await page.goto('/dashboard')
+  const refuseLate = await hold(page, 'POST', '/api/v1/rides/3/self-registration', { status: 500 })
+  await openToday(page)
+  await takeRide(page)
+  await closeDay(page)
+  await openToday(page)
+  refuseLate()
+  const refusal = page.getByText(/^Fahrt zur Tagespflege: /)
+  await expect(refusal).toHaveCount(1)
+  await takeRide(page)
+  await expect(page.getByRole('dialog').getByText(/^Du fährst am/)).toBeVisible()
+  await expect(refusal).toHaveCount(0)
+
+  const before = await page.evaluate(() => scrollY)
+  await closeDay(page)
+  await settle(page)
+  expect(await page.evaluate(() => scrollY)).toBe(before)
+})
 
 test('an empty history says so where the screen shows it', { tag: '@F20' }, async ({ page }) => {
   await openMails(page)
