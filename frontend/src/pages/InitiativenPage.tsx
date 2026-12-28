@@ -309,6 +309,7 @@ function InitiativenPage() {
       await loadInitiatives()
       setIsCreateModalOpen(false)
       setCreateForm(createEmptyForm())
+      setSuccessMessage('Initiative wurde angelegt.')
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Initiative konnte nicht erstellt werden.')
     } finally {

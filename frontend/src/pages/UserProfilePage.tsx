@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AnswerInSight } from '../components/AnswerInSight'
 import { ChangedMeanwhileNotice } from '../components/dialogs/ChangedMeanwhileNotice'
 import { useOpenedEntry } from '../components/dialogs/useOpenedEntry'
+import { answerOnPage } from '../components/pressedButton'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import UserMenuButton from '../components/UserMenuButton'
 import { INPUT_LIMITS } from '../config/inputLimits'
@@ -251,7 +252,8 @@ function UserProfilePage() {
 
     try {
       await deleteUserProfile(profile.id)
-      navigate('/rollenverteilung', { replace: true })
+      answerOnPage('/rollenverteilung')
+      navigate('/rollenverteilung', { replace: true, state: { deletedProfile: buildDisplayName(profile) } })
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Profil konnte nicht gelöscht werden.')
     } finally {

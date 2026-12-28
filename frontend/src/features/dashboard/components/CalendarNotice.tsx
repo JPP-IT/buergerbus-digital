@@ -6,12 +6,12 @@ type CalendarNoticeProps = {
   ref?: Ref<HTMLDivElement>;
 };
 
+// Stands in a region with the role "status" that is on the page before: screen readers only tell what changes in it.
 // With large letters "OK" goes below the text. Beside it only a few letters would fit in a line.
 export function CalendarNotice({ message, onClose, ref }: CalendarNoticeProps) {
   return (
     <div
       ref={ref}
-      role="status"
       className="mt-4 flex flex-wrap items-start justify-end gap-x-3 gap-y-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950"
     >
       <p className="min-w-0 flex-[1_1_10rem] break-words">{message}</p>

@@ -1,3 +1,4 @@
+import { AnswerInSight } from '../../../components/AnswerInSight'
 import type { AccountStatus, InitiativeSummary, RoleSummary, UserSummary } from '../../../types/UserProfile'
 import type { InvitationProgress } from '../types'
 import { accountStatusLabels, getRoleInactiveClass, getRoleSelectedClass } from '../utils'
@@ -186,11 +187,11 @@ function UsersRoleTable({
       </div>
 
       {/* Stays in view, because the button that caused the message may be far down the list. */}
-      <div aria-live="polite" className="sticky top-3 z-20">
+      <div role="status" className="sticky top-3 z-20">
         {saveSuccess ? (
-          <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-md">
+          <AnswerInSight className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 shadow-md">
             {saveSuccess}
-          </p>
+          </AnswerInSight>
         ) : null}
 
         {loadError ? (
@@ -200,9 +201,9 @@ function UsersRoleTable({
         ) : null}
 
         {saveError ? (
-          <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 shadow-md">
+          <AnswerInSight className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 shadow-md">
             {saveError}
-          </p>
+          </AnswerInSight>
         ) : null}
       </div>
 

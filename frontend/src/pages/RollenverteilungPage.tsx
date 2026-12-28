@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import ProtectedSideMenu from '../components/ProtectedSideMenu'
 import AdminRoleConfirmationDialog from '../features/users/components/AdminRoleConfirmationDialog'
@@ -30,6 +30,8 @@ import type { InitiativeSummary, RoleSummary, UserSummary } from '../types/UserP
 
 function RollenverteilungPage() {
   const navigate = useNavigate()
+  // The page of a profile leads here once the profile is deleted.
+  const { deletedProfile } = (useLocation().state ?? {}) as { deletedProfile?: string }
   const { currentUser, refreshProfile } = useAuth()
   const { canManageRoleAssignments, canManageUsers, isAdmin, isDisponent } = useRoleVisibility()
   const currentInitiativeId = currentUser?.initiative?.id ?? null
@@ -71,6 +73,28 @@ function RollenverteilungPage() {
       }
     }
   }, [])
+
+  const showSuccess = useCallback((message: string) => {
+    setSaveSuccess(message)
+    if (successTimerRef.current) {
+      window.clearTimeout(successTimerRef.current)
+    }
+    successTimerRef.current = window.setTimeout(() => {
+      setSaveSuccess('')
+      successTimerRef.current = null
+    }, 6000)
+  }, [])
+
+  // Told once, not again after a reload. The empty page comes first: screen readers only tell what changes in it.
+  useEffect(() => {
+    if (!deletedProfile) return
+
+    const timer = window.setTimeout(() => {
+      showSuccess(`Das Profil von ${deletedProfile} wurde gelöscht.`)
+      navigate('.', { replace: true, state: null })
+    })
+    return () => window.clearTimeout(timer)
+  }, [deletedProfile, navigate, showSuccess])
 
   useEffect(() => {
     let isActive = true
@@ -423,17 +447,6 @@ function RollenverteilungPage() {
     setUsers(response.items)
     setTotalItems(response.totalItems)
     setTotalPages(response.totalPages)
-  }
-
-  function showSuccess(message: string) {
-    setSaveSuccess(message)
-    if (successTimerRef.current) {
-      window.clearTimeout(successTimerRef.current)
-    }
-    successTimerRef.current = window.setTimeout(() => {
-      setSaveSuccess('')
-      successTimerRef.current = null
-    }, 2500)
   }
 
   async function handleCreateUserSubmit() {

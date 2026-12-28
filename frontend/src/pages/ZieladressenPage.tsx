@@ -27,6 +27,7 @@ function ZieladressenPage() {
   const [loadError, setLoadError] = useState('')
   const [initiativesError, setInitiativesError] = useState('')
   const [deleteError, setDeleteError] = useState('')
+  const [success, setSuccess] = useState('')
   const [search, setSearch] = useState('')
   const [sortOrder, setSortOrder] = useState<TargetAddressSortOrder>('az')
   const [initiativeId, setInitiativeId] = useState<number | null>(null)
@@ -56,7 +57,14 @@ function ZieladressenPage() {
     return () => { isActive = false }
   }, [isAdmin])
 
+  function open(dialog: 'add' | 'edit' | 'delete') {
+    setSuccess('')
+    setOpenDialog(dialog)
+  }
+
   function handleSaved(saved: Zieladresse, isOpen: boolean) {
+    const isNew = !addresses?.some(({ id }) => id === saved.id)
+    setSuccess(`Zieladresse „${saved.bezeichnung}“ wurde ${isNew ? 'angelegt' : 'gespeichert'}.`)
     setAddresses((current) => [...(current ?? []).filter((item) => item.id !== saved.id), saved])
     setDeleteError('')
     // Closed while it was still being saved. By now another form may be open, which stays as it is.
@@ -70,13 +78,14 @@ function ZieladressenPage() {
     }
   }
 
-  async function handleDelete({ id }: Zieladresse) {
+  async function handleDelete({ id, bezeichnung }: Zieladresse) {
     const remove = () => setAddresses((current) => (current ?? []).filter((item) => item.id !== id))
     setDeleteError('')
     setIsDeleting(true)
     try {
       await deleteZieladresse(id)
       remove()
+      setSuccess(`Zieladresse „${bezeichnung}“ wurde gelöscht.`)
     } catch (reason) {
       // Somebody else was faster.
       if (reason instanceof NotFoundError) remove()
@@ -132,12 +141,15 @@ function ZieladressenPage() {
 
           {/* Next to the buttons, so that it is in sight when one of them was just pressed. */}
           {deleteError ? <AnswerInSight role="alert" className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.danger}`}>{deleteError}</AnswerInSight> : null}
+          <div role="status">
+            {success ? <AnswerInSight className={`border-y px-5 py-3 text-sm sm:px-6 ${ui.success}`}>{success}</AnswerInSight> : null}
+          </div>
           <div className="flex w-full flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-end">
-            <button type="button" onClick={() => setOpenDialog('add')} disabled={addresses === null} className="min-h-11 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" onClick={() => open('add')} disabled={addresses === null} className="min-h-11 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
               Zieladresse hinzufügen
             </button>
-            <button type="button" onClick={() => setOpenDialog('edit')} disabled={!selected} className={ui.secondaryButton}>Bearbeiten</button>
-            <button type="button" onClick={() => setOpenDialog('delete')} disabled={!selected} className={ui.dangerButton}>Zieladresse löschen</button>
+            <button type="button" onClick={() => open('edit')} disabled={!selected} className={ui.secondaryButton}>Bearbeiten</button>
+            <button type="button" onClick={() => open('delete')} disabled={!selected} className={ui.dangerButton}>Zieladresse löschen</button>
           </div>
         </section>
       </div>
