@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 import { expectMobileLayout, findHorizontalOverflow, MIN_TARGET_PX } from './layout'
 import {
@@ -1143,6 +1143,209 @@ test.describe('F15 availability', () => {
     await expect(dialog).toHaveCount(0)
     await expect(notice).toHaveCount(0)
   })
+
+  // Somebody who plans and drives. The day shows a ride either for the one or for the other.
+  async function openAsPlannerWhoDrives(page: Page) {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    // The server sends the disposition every ride in full.
+    api.changeRide(3, { startzeit: `${today()}T09:00:00`, geplantesEnde: `${today()}T10:00:00`, nurUebersicht: false }, [])
+    await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: { ...driver, roles: ['disponent', 'fahrer'], activeRole: 'disponent' } }))
+    const dialog = page.getByRole('dialog')
+    return {
+      dialog,
+      openRideAs: async (role: 'Dispo' | 'Fahrer', title = OPEN_RIDE) => {
+        const day = await openToday(page)
+        await day.getByRole('button', { name: role, exact: true }).click()
+        return day.getByRole('article').filter({ hasText: title })
+      },
+      // The answer only comes after the day was closed.
+      clickAndClose: async (button: Locator, path: string, respond: (route: Route) => Promise<void> = route => route.fallback()) => {
+        let answer = () => {}
+        const closed = new Promise<void>(resolve => { answer = resolve })
+        await page.route(path, async route => {
+          await closed
+          await respond(route)
+        }, { times: 1 })
+        const asked = page.waitForRequest(path)
+        await button.click()
+        await asked
+        await page.keyboard.press('Escape')
+        await expect(dialog).toHaveCount(0)
+        answer()
+      },
+    }
+  }
+
+  async function refuseAfterClosing(page: Page, title = OPEN_RIDE) {
+    const planner = await openAsPlannerWhoDrives(page)
+    api.changeRide(3, { titel: title }, [])
+    await page.goto('/dashboard')
+    await planner.clickAndClose((await planner.openRideAs('Fahrer', title)).getByRole('button', { name: 'Anmelden' }), '**/self-registration*')
+    const notice = page.getByRole('status').filter({ hasText: 'Du bist noch nicht angemeldet' })
+    await expect(notice).toContainText(title)
+    return { ...planner, notice }
+  }
+
+  test('the refusal leaves the calendar once the driver is entered in the form', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    const { openRideAs, notice } = await refuseAfterClosing(page)
+    const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+
+    // Only looked at: still true.
+    await (await openRideAs('Dispo')).getByRole('button', { name: 'Bearbeiten' }).click()
+    await form.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(notice).toContainText(OPEN_RIDE)
+
+    await (await openRideAs('Dispo')).getByRole('button', { name: 'Bearbeiten' }).click()
+    await form.getByLabel('Fahrer (max. 1)').fill('Erika')
+    await form.getByRole('option', { name: /^Erika Beispiel/ }).click()
+    await form.getByRole('button', { name: 'Änderungen übernehmen' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  test('the refusal leaves the calendar once it shows the ride as the own one, also if it is over', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    const { openRideAs, notice } = await refuseAfterClosing(page)
+
+    api.changeRide(3, { fahrerId: 7, fahrerEingetragen: true, status: 'Abgeschlossen' }, [])
+    await (await openRideAs('Dispo')).getByRole('button', { name: 'Bearbeiten' }).click()
+    await page.getByRole('dialog', { name: 'Fahrt bearbeiten' }).getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  test('the refusal leaves the calendar although the rides could not be loaded again', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    const { dialog, openRideAs, notice } = await refuseAfterClosing(page)
+
+    await (await openRideAs('Fahrer')).getByRole('button', { name: 'Anmelden' }).click()
+    await page.route(url => url.pathname === '/api/v1/rides', route => route.fulfill({ status: 500 }))
+    await dialog.getByRole('alert').getByRole('button', { name: 'Trotzdem anmelden' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Gespeichert, aber die Ansicht ist nicht aktuell.')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  for (const deletedBy of ['the planner', 'somebody else', 'somebody else during the question', 'somebody else before saving the file']) {
+    test(`the refusal leaves the calendar with the ride, deleted by ${deletedBy}`, { tag: ['@F18', '@F13'] }, async ({ page }) => {
+      const { dialog, openRideAs, notice } = await refuseAfterClosing(page)
+      const openRide = await openRideAs('Dispo')
+      const confirm = dialog.getByRole('button', { name: 'Endgültig löschen' })
+
+      if (deletedBy === 'somebody else' || deletedBy.endsWith('file')) api.deleteRide(3)
+      await openRide.getByRole('button', { name: deletedBy.endsWith('file') ? 'In den Kalender' : 'Löschen' }).click()
+      if (deletedBy === 'the planner' || deletedBy.endsWith('question')) {
+        await expect(confirm).toBeVisible()
+        if (deletedBy !== 'the planner') api.deleteRide(3)
+        await confirm.click()
+      }
+      if (deletedBy !== 'the planner') await expect(dialog.getByRole('alert')).toContainText(/wurde (inzwischen gelöscht|nicht gefunden)/)
+      await expect(openRide).toHaveCount(0)
+      // Until then Escape does nothing.
+      await expect(confirm).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(notice).toHaveCount(0)
+    })
+  }
+
+  test('a refused "Abmelden" stands in the calendar as long as the ride is the own one', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    const { openRideAs, clickAndClose } = await openAsPlannerWhoDrives(page)
+    await page.goto('/dashboard')
+    await clickAndClose((await openRideAs('Fahrer', OWN_RIDE)).getByRole('button', { name: 'Abmelden' }), '**/self-registration*', route => {
+      api.changeRide(1, { bemerkung: 'Neu' }, [])
+      return route.fallback()
+    })
+    const notice = page.getByRole('status').filter({ hasText: `${OWN_RIDE}: Diese Fahrt wurde inzwischen geändert.` })
+    await expect(notice).toBeVisible()
+
+    await (await openRideAs('Dispo', OWN_RIDE)).getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+    await form.getByLabel('Fahrer (max. 1)').fill('')
+    await form.getByRole('button', { name: 'Änderungen übernehmen' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
+  // The server has stored it, only its answer got lost. The calendar shows that.
+  test('a lost answer to "Abmelden" is no refusal', { tag: ['@F18', '@F13'] }, async ({ page }) => {
+    const { openRideAs, clickAndClose } = await openAsPlannerWhoDrives(page)
+    await page.goto('/dashboard')
+    const button = (await openRideAs('Fahrer', OWN_RIDE)).getByRole('button', { name: 'Abmelden' })
+    const reloaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides')
+    await clickAndClose(button, '**/self-registration*', route => {
+      api.changeRide(1, { fahrerId: null, fahrerEingetragen: false, status: 'Offen' }, [])
+      return route.abort('connectionreset')
+    })
+    await settled(page, reloaded)
+    await expect(page.getByRole('status').filter({ hasText: OWN_RIDE })).toHaveCount(0)
+  })
+
+  // Whoever wanted the file has to know that there is none, whatever has happened to the ride meanwhile.
+  test('a failed calendar file has a notice of its own until there is one', { tag: ['@F18', '@F11'] }, async ({ page }) => {
+    const { dialog, openRideAs, clickAndClose, notice } = await refuseAfterClosing(page)
+    const fileButton = async () => (await openRideAs('Dispo')).getByRole('button', { name: `In den Kalender: ${OPEN_RIDE}` })
+    const fileNotice = page.getByRole('status').filter({ hasText: `${OPEN_RIDE}: Die Kalenderdatei` })
+
+    await clickAndClose(await fileButton(), '**/rides/3/calendar', route => route.fulfill({ status: 500 }))
+    await expect(fileNotice).toBeVisible()
+    await expect(notice).toBeVisible()
+
+    // A colleague has entered them. That is what the one notice was about, but not the other.
+    await clickAndClose(await fileButton(), '**/rides/3/calendar', route => {
+      api.changeRide(3, { fahrerId: 7, fahrerEingetragen: true, status: 'Zugewiesen' }, [])
+      return route.fulfill({ status: 500 })
+    })
+    await expect(notice).toHaveCount(0)
+    await expect(fileNotice).toBeVisible()
+
+    const downloaded = page.waitForEvent('download')
+    await (await fileButton()).click()
+    await downloaded
+    await expect(dialog.getByRole('status').filter({ hasText: 'Die Kalenderdatei ist heruntergeladen.' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(fileNotice).toHaveCount(0)
+  })
+
+  // Today's date has begun or somebody is ticked off: then the server keeps it, and the refusal is still true.
+  for (const isKept of [false, true]) {
+    test(`the refusal ${isKept ? 'stays with a date that stays' : 'leaves the calendar with the date'} when the series is deleted`, { tag: ['@F18', '@F09'] }, async ({ page }) => {
+      const { dialog, openRideAs, notice } = await refuseAfterClosing(page)
+      api.changeRide(3, { serieId: 5, serie: { regel: 'Woechentlich', intervall: 1, wochentage: [1], ende: null, anzahl: 3 } }, [])
+      await page.route(url => url.pathname === '/api/v1/rides/3/series', route => {
+        if (!isKept) api.deleteRide(3)
+        return route.fulfill({ json: { geloescht: isKept ? 0 : 1, behalten: isKept ? 1 : 0 } })
+      })
+
+      await (await openRideAs('Dispo')).getByRole('button', { name: 'Löschen' }).click()
+      const wholeSeries = dialog.getByRole('button', { name: 'Ganze Serie' })
+      await wholeSeries.click()
+      await expect(wholeSeries).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(notice).toHaveCount(isKept ? 1 : 0)
+    })
+  }
+
+  // With large letters "OK" goes below the text, which would only have room for one or two letters beside it.
+  for (const percent of [100, 200, 300]) {
+    test(`a notice above the calendar can be read with letters at ${percent} %`, { tag: ['@F18', '@F20'] }, async ({ page }) => {
+      const { notice } = await refuseAfterClosing(page, 'Weihnachtsmarktbesichtigungsfahrtgemeinschaft')
+      await page.addStyleTag({ content: `html { font-size: ${percent}% }` })
+
+      const [text, button] = [notice.locator('p'), notice.getByRole('button', { name: 'Hinweis schließen' })]
+      const room = await notice.evaluate(element => element.clientWidth - 2 * parseFloat(getComputedStyle(element).paddingLeft))
+      const [textBox, buttonBox] = [(await text.boundingBox())!, (await button.boundingBox())!]
+      expect(textBox.width).toBeGreaterThan(room * 0.7)
+      expect(await text.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+      expect(textBox.x + textBox.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+      // Beside or below, but not on top of the text.
+      expect(buttonBox.x >= textBox.x + textBox.width - 1 || buttonBox.y >= textBox.y + textBox.height - 1).toBe(true)
+      await button.click()
+      await expect(notice).toHaveCount(0)
+    })
+  }
 
   // Neither answer may hide the other one.
   test('a driver who goes on quickly hears about every overlap', { tag: '@F18' }, async ({ page }) => {

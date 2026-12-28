@@ -4,6 +4,7 @@ import {
   describeSeriesResult,
   describeSeriesRule,
   getSeriesDates,
+  isDeletedWith,
   isoWeekdayOf,
   toSeriesRuleDto,
   validateSeriesRule,
@@ -72,3 +73,11 @@ assertEqual(describeSeriesDeletion(4, 0, true), null, 'alle Termine gelöscht')
 assertEqual(describeSeriesDeletion(0, 4, true), 'Es wurde kein Termin gelöscht. 4 Termine bleiben erhalten, weil sie vergangen, abgeschlossen oder abgehakt sind.', 'alle Termine vergangen')
 assertEqual(describeSeriesDeletion(2, 1, false), '2 Termine wurden gelöscht. 1 Termin bleibt erhalten, weil er abgeschlossen oder abgehakt ist.', 'ab diesem Termin, einer abgehakt')
 assertEqual(describeSeriesDeletion(1, 2, true), '1 Termin wurde gelöscht. 2 Termine bleiben erhalten, weil sie vergangen, abgeschlossen oder abgehakt sind.', 'ganze Serie, zwei vergangen')
+
+// F18: what the calendar still says about a ride goes with it, also if it is another date of the same series.
+const dateOf = (id: number, day: number, series: number | null) => ({ id, date: new Date(2027, 0, day), series: series === null ? null : { id: series } })
+const deletedDate = dateOf(2, 11, 5)
+const remaining = (scope: 'single' | 'following' | 'all') => [dateOf(1, 4, 5), deletedDate, dateOf(3, 18, 5), dateOf(4, 18, 6), dateOf(5, 18, null)]
+  .filter((ride) => !isDeletedWith(ride, deletedDate, scope)).map(({ id }) => id)
+assertEqual([remaining('single'), remaining('following'), remaining('all')], [[1, 3, 4, 5], [1, 4, 5], [4, 5]], 'mit einem Termin gelöscht')
+assertEqual(isDeletedWith(dateOf(5, 18, null), dateOf(6, 18, null), 'all'), false, 'zwei Fahrten ohne Serie')

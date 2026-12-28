@@ -115,7 +115,10 @@ type UseDashboardRideActionsParams = {
   setRideNotice?: (message: string | null) => void;
   // With the message of a series, if there is one: the calendar can then say both.
   onRideSaved?: (ride: CalendarRide, seriesMessage?: string | null) => void;
-  onRideDeleted?: () => void;
+  // Also if somebody else has deleted it and this is how the page finds out.
+  onRideDeleted?: (ride: CalendarRide, scope: DeleteScope) => void;
+  // As soon as the server has stored it, also if the rides cannot be loaded again afterwards.
+  onSelfAssignmentSaved?: (rideId: number) => void;
 };
 
 export function normalizeErrorMessage(error: unknown) {
@@ -178,6 +181,7 @@ export function useDashboardRideActions({
   setRideNotice,
   onRideSaved,
   onRideDeleted,
+  onSelfAssignmentSaved,
 }: UseDashboardRideActionsParams) {
   // Loads the rides again after every action, also after a refusal, because then the ride
   // has changed in the meantime. A failed reload must not hide the result of the action.
@@ -206,13 +210,21 @@ export function useDashboardRideActions({
       }
 
       // Also if drivers may not any more, for example while a question is open: the server refuses it and says why.
-      await runAndReload(() =>
-        isRideAssignedToDriver(ride, currentDriverIdentity)
-          ? meldeFahrerAb(ride.id, ride.version)
-          : meldeFahrerAn(ride.id, ride.version, options),
-      );
+      await runAndReload(async () => {
+        try {
+          await (isRideAssignedToDriver(ride, currentDriverIdentity)
+            ? meldeFahrerAb(ride.id, ride.version)
+            : meldeFahrerAn(ride.id, ride.version, options));
+        } catch (error) {
+          if (error instanceof NotFoundError) {
+            onRideDeleted?.(ride, "single");
+          }
+          throw error;
+        }
+        onSelfAssignmentSaved?.(ride.id);
+      });
     },
-    [currentDriverIdentity, runAndReload],
+    [currentDriverIdentity, runAndReload, onRideDeleted, onSelfAssignmentSaved],
   );
 
   const canToggleDriverAssignment = useCallback(
@@ -275,13 +287,16 @@ export function useDashboardRideActions({
           notice = describeSeriesDeletion(result.geloescht, result.behalten, scope === "all");
         }
         isDone = true;
-        onRideDeleted?.();
+        onRideDeleted?.(ridePendingDelete, scope);
       });
     } catch (error) {
       const isGone = error instanceof NotFoundError;
       // The question was about a ride that is gone or has changed. Asked again, it is about the current one.
       if (isDone || isGone || error instanceof RideChangedError) {
         setRidePendingDelete(null);
+      }
+      if (isGone) {
+        onRideDeleted?.(ridePendingDelete, "single");
       }
       throw isGone ? new Error(RIDE_DELETED_MESSAGE, { cause: error }) : error;
     }
@@ -320,6 +335,9 @@ export function useDashboardRideActions({
 
       // Other than the ride, a vehicle or a passenger that is gone can be replaced in the form.
       const isDeleted = rideInEdit && error instanceof NotFoundError && await isRideDeleted(rideInEdit.id);
+      if (isDeleted) {
+        onRideDeleted?.(rideInEdit, "single");
+      }
       if (isStillOpen()) {
         if (isDeleted) {
           setRideChangeNotice({ kind: "deleted", ride: rideInEdit });
@@ -329,7 +347,7 @@ export function useDashboardRideActions({
       }
       await reloadFahrten().catch(() => undefined);
     },
-    [reloadFahrten, rideInEdit, setRideChangeNotice, setRideSaveError],
+    [onRideDeleted, reloadFahrten, rideInEdit, setRideChangeNotice, setRideSaveError],
   );
 
   // After a refusal: the form gets the current state of the ride and keeps the own entries. It is only saved with
@@ -350,6 +368,7 @@ export function useDashboardRideActions({
 
       if (error instanceof NotFoundError) {
         setRideChangeNotice({ kind: "deleted", ride: rideInEdit });
+        onRideDeleted?.(rideInEdit, "single");
         await reloadFahrten().catch(() => undefined);
       } else {
         setRideChangeNotice((notice) =>
@@ -432,10 +451,11 @@ export function useDashboardRideActions({
         return ride;
       }
 
+      onRideDeleted?.(ride, "single");
       await reloadFahrten().catch(() => undefined);
       throw new Error(RIDE_DELETED_MESSAGE, { cause: error });
     }
-  }, [fahrerListe, reloadFahrten, setCalendarRides]);
+  }, [fahrerListe, onRideDeleted, reloadFahrten, setCalendarRides]);
 
   const saveRide = useCallback(
     async (statusOverride?: RideStatus, options?: WriteOptions) => {

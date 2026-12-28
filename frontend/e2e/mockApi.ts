@@ -598,7 +598,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
 
       // The passengers stay as they are, apart from the number to call and their order (F07).
       const { fahrt, teilnehmer } = request.postDataJSON() as { fahrt: Partial<Ride>; teilnehmer: Array<{ id: number | null; telefonnummer: string; reihenfolge: number | null }> }
-      Object.assign(target, { ...fahrt, datum: `${fahrt.datum}T00:00:00` })
+      Object.assign(target, { ...fahrt, datum: `${fahrt.datum}T00:00:00`, fahrerEingetragen: Boolean(fahrt.fahrerId) })
       for (const item of target.teilnehmer) {
         const changed = teilnehmer.find(({ id }) => id === item.id)
         Object.assign(item, { telefonnummer: changed?.telefonnummer })

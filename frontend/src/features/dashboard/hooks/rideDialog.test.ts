@@ -83,7 +83,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
   const messages: Array<string | null> = []
   // Another ride is in the calendar too, and has to stay there as it is.
   let calendar = [{ ...mapBackendRideToCalendarRide(otherRide) }, ...(ride ? [{ ...mapBackendRideToCalendarRide(ride), title: 'vor dem Speichern', version: 'aus dem Kalender' }] : [])]
-  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null, notice: null as string | null, change: null as RideChange | null, pendingDelete, merged: [] as string[] }
+  const result = { sent: null as BackendFahrtWriteDto | null, message: null as string | null, reloads: 0, isOpen: true, warning: null as RideOverlapWarning | null, notice: null as string | null, change: null as RideChange | null, pendingDelete, merged: [] as string[], deleted: [] as string[], assigned: [] as number[] }
   const start: Step = (dialog) => ride ? dialog.loadRideIntoDialog(mapBackendRideToCalendarRide(ride, [])) : dialog.openRideDialog('2026-12-16', 3)
   const waiting = [start, ...steps]
   let actions = {} as ReturnType<typeof useDashboardRideActions>
@@ -105,6 +105,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
       setRideNotice: (message) => { result.notice = message },
       setRideChangeNotice: (value) => { result.change = typeof value === 'function' ? value(result.change) : value },
       mergeCurrentRide: (current) => { result.merged.push(current.version); return dialog.mergeCurrentRide(current) },
+      onRideDeleted: ({ id }, scope) => { result.deleted.push(`${id} ${scope}`) }, onSelfAssignmentSaved: (id) => { result.assigned.push(id) },
     })
     waiting.shift()?.(dialog)
     return createElement(RideDialog, {
@@ -687,18 +688,18 @@ const leftOver = async (from: BackendFahrtDto, status?: RideStatus) => {
 assertEqual([await leftOver(standardRide), await leftOver(standardRide, 'saved'), await leftOver({ ...standardRide, status: 'Gespeichert' }), await leftOver({ ...standardRide, status: 'Gespeichert' }, 'saved')],
   [false, true, true, false], 'nichts Eigenes übrig, außer Entwurf oder Veröffentlichung')
 const gone = await reload(standardRide, [], () => problem(404, 'Fahrt wurde nicht gefunden.'))
-assertEqual([describe(gone.change), gone.isOpen, gone.reloads, gone.merged], [['deleted', '3.0.7+', null, null], true, 2, []], 'beim Laden gelöscht')
+assertEqual([describe(gone.change), gone.isOpen, gone.reloads, gone.merged, gone.deleted], [['deleted', '3.0.7+', null, null], true, 2, [], ['1 single']], 'beim Laden gelöscht')
 const offline = await reload(standardRide, [], () => { throw new TypeError('Failed to fetch') })
 assertEqual([describe(offline.change), offline.change?.kind === 'conflict' && offline.change.error], [['conflict', '3.0.7+', changedMessage, 1], 'Keine Verbindung zum Server. Bitte prüfe die Internetverbindung und versuche es noch einmal.'], 'ohne Verbindung bleibt der Hinweis')
 
 // The server also misses a vehicle or a passenger with 404.
 const deletedMeanwhile = await save(standardRide, [], undefined, () => problem(404, 'Fahrt wurde nicht gefunden.'))
-assertEqual([describe(deletedMeanwhile.change), deletedMeanwhile.message, deletedMeanwhile.isOpen, deletedMeanwhile.reloads], [['deleted', '3.0.7+', null, null], null, true, 1], 'beim Speichern gelöscht')
+assertEqual([describe(deletedMeanwhile.change), deletedMeanwhile.message, deletedMeanwhile.isOpen, deletedMeanwhile.reloads, deletedMeanwhile.deleted], [['deleted', '3.0.7+', null, null], null, true, 1, ['1 single']], 'beim Speichern gelöscht')
 const withoutVehicle = await save(standardRide, [], undefined, (sentRequest) => isWrite(sentRequest) ? problem(404, 'Fahrzeug wurde nicht gefunden.') : new Response(JSON.stringify(standardRide)))
-assertEqual([withoutVehicle.change, withoutVehicle.message, withoutVehicle.reloads], [null, 'Fahrzeug wurde nicht gefunden.', 1], 'nur das Fahrzeug fehlt')
+assertEqual([withoutVehicle.change, withoutVehicle.message, withoutVehicle.reloads, withoutVehicle.deleted], [null, 'Fahrzeug wurde nicht gefunden.', 1, []], 'nur das Fahrzeug fehlt')
 answer = () => problem(404, 'Fahrt wurde nicht gefunden.')
 const failure = (action: () => Promise<unknown>) => action().then(() => null, (error: Error) => error.message)
-assertEqual([await failure(() => withoutVehicle.loadCurrentRide(mapBackendRideToCalendarRide(standardRide))), withoutVehicle.now().reloads], [deletedMessage, 2], 'gelöschte Fahrt lässt sich nicht bearbeiten')
+assertEqual([await failure(() => withoutVehicle.loadCurrentRide(mapBackendRideToCalendarRide(standardRide))), withoutVehicle.now().reloads, withoutVehicle.now().deleted], [deletedMessage, 2, ['1 single']], 'gelöschte Fahrt lässt sich nicht bearbeiten')
 
 // Deleting: the version of the question, and the calendar as it is afterwards.
 async function remains(scope: 'single' | 'following' | 'all', response: (sentRequest: string) => Response) {
@@ -707,18 +708,18 @@ async function remains(scope: 'single' | 'following' | 'all', response: (sentReq
   requests = []
   answer = response
   const message = await failure(() => deletion.actions.confirmDeleteRide(scope))
-  const { reloads, pendingDelete } = deletion.now()
-  return [requests, message, reloads - deletion.reloads, pendingDelete === null, deletion.calendar().length]
+  const { reloads, pendingDelete, deleted } = deletion.now()
+  return [requests, message, reloads - deletion.reloads, pendingDelete === null, deletion.calendar().length, deleted.join()]
 }
 const version = 'version=3.0.7+R%C3%BCckfrage'
 const deletedAnswer = json200({ geloescht: 2, behalten: 0 })
-assertEqual(await remains('single', deletedAnswer), [[`DELETE /api/v1/rides/1?${version}`], null, 1, true, 1], 'einzeln gelöscht und neu geladen')
-assertEqual(await remains('following', deletedAnswer), [[`DELETE /api/v1/rides/1/series?${version}`], null, 1, true, 2], 'ab diesem Termin gelöscht')
-assertEqual(await remains('all', deletedAnswer), [[`DELETE /api/v1/rides/1/series?${version}&all=true`], null, 1, true, 2], 'ganze Serie gelöscht')
+assertEqual(await remains('single', deletedAnswer), [[`DELETE /api/v1/rides/1?${version}`], null, 1, true, 1, '1 single'], 'einzeln gelöscht und neu geladen')
+assertEqual(await remains('following', deletedAnswer), [[`DELETE /api/v1/rides/1/series?${version}`], null, 1, true, 2, '1 following'], 'ab diesem Termin gelöscht')
+assertEqual(await remains('all', deletedAnswer), [[`DELETE /api/v1/rides/1/series?${version}&all=true`], null, 1, true, 2, '1 all'], 'ganze Serie gelöscht')
 for (const scope of ['single', 'all'] as const) {
-  assertEqual((await remains(scope, () => changedAnswer())).slice(1), [changedMessage, 1, true, 2], `Löschen (${scope}): inzwischen geändert`)
-  assertEqual((await remains(scope, () => problem(404, 'Fahrt wurde nicht gefunden.'))).slice(1), [deletedMessage, 1, true, 2], `Löschen (${scope}): schon gelöscht`)
-  assertEqual((await remains(scope, () => problem(400, 'Geht nicht.'))).slice(1), ['Geht nicht.', 1, false, 2], `Löschen (${scope}): abgelehnt, Rückfrage bleibt`)
+  assertEqual((await remains(scope, () => changedAnswer())).slice(1), [changedMessage, 1, true, 2, ''], `Löschen (${scope}): inzwischen geändert`)
+  assertEqual((await remains(scope, () => problem(404, 'Fahrt wurde nicht gefunden.'))).slice(1), [deletedMessage, 1, true, 2, '1 single'], `Löschen (${scope}): schon gelöscht`)
+  assertEqual((await remains(scope, () => problem(400, 'Geht nicht.'))).slice(1), ['Geht nicht.', 1, false, 2, ''], `Löschen (${scope}): abgelehnt, Rückfrage bleibt`)
 }
 
 // Drivers enter themselves and take themselves out for the ride they see.
@@ -740,6 +741,10 @@ assertEqual(requests, ['POST /api/v1/rides/1/self-registration?version=5', 'POST
 answer = () => problem(409, { detail: 'Diese Fahrt hat schon jemand anderes übernommen.', inzwischenGeaendert: true, vonDir: false })
 const reloadsBefore = driverNow().reloads
 assertEqual([await failure(() => driverActions.toggleDriverSelfAssignment(shownRide)), driverNow().reloads - reloadsBefore], ['Diese Fahrt hat schon jemand anderes übernommen.', 1], 'schon von jemand anderem übernommen')
+// Taken, given back and taken after the question. What was refused does not count.
+assertEqual([driverNow().assigned, driverNow().deleted], [[1, 1, 1], ['1 single']], 'Übernehmen: gespeichert')
+answer = () => problem(404, 'Fahrt wurde nicht gefunden.')
+assertEqual([await failure(() => driverActions.toggleDriverSelfAssignment(shownRide)), driverNow().assigned.length, driverNow().deleted], ['Fahrt wurde nicht gefunden.', 3, ['1 single', '1 single']], 'Übernehmen: inzwischen gelöscht')
 
 /** Ticks Anna off. The ride has changed meanwhile, so the server refuses the first try, or all of them. */
 async function tick(current: BackendFahrtDto | null, checked = true, refusesAll = false) {

@@ -211,7 +211,8 @@ type DayDialogProps = {
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
   // An action was refused after the day had been closed, so it can no longer say so itself.
-  onRefusedAfterClosing: (message: string, rideId: number) => void;
+  // Whether the person wanted to drive the ride, or not any more. Without either it was about its calendar file.
+  onRefusedAfterClosing: (message: string, ride: CalendarRide, wantsToDrive: boolean | null) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   // The initiative does not let its drivers take rides or give them back (F18).
   isAssignedByDisposition: boolean;
@@ -340,7 +341,7 @@ export function DayDialog({
   }
 
   // The question about an overlap stays until the action is through, so that its buttons keep the focus meanwhile.
-  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string) {
+  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string, wantsToDrive: boolean | null = null) {
     if (rideActionRuns.current) {
       return;
     }
@@ -359,7 +360,8 @@ export function DayDialog({
         const message = normalizeErrorMessage(error);
         onRefusedAfterClosing(
           isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`,
-          ride.id,
+          ride,
+          wantsToDrive,
         );
         return;
       }
@@ -378,11 +380,10 @@ export function DayDialog({
     "Die Kalenderdatei ist heruntergeladen. Öffne sie, um den Termin in deinen Kalender zu übernehmen.",
   );
 
-  const changeSelfAssignment = (ride: CalendarRide, options?: WriteOptions) => void runRideAction(
-    ride,
-    () => toggleDriverSelfAssignment(ride, options),
-    describeSelfAssignment(ride, !isRideAssignedToDriver(ride, currentDriverDisplayName)),
-  );
+  const changeSelfAssignment = (ride: CalendarRide, options?: WriteOptions) => {
+    const wantsToDrive = !isRideAssignedToDriver(ride, currentDriverDisplayName);
+    void runRideAction(ride, () => toggleDriverSelfAssignment(ride, options), describeSelfAssignment(ride, wantsToDrive), wantsToDrive);
+  };
 
   async function toggleCheck(ride: CalendarRide, passengerId: number, checked: boolean) {
     if (pendingCheckIds.current.has(passengerId)) {

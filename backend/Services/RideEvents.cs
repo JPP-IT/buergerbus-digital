@@ -108,10 +108,8 @@ public static class RideEvents
         if (waiting.LastOrDefault(item => item.Type == Reopened) is { } open && current?.NeedsADriver(now) == true && !hasActiveDriver)
             yield return open with { Ride = current, Text = current.DriverId is not null ? DriverBlocked : open.Text == DriverBlocked ? DriverTakenOut : open.Text };
 
-        // Only while it is still true that this driver takes care of it. If the ride was open again after that, the disposition
-        // has entered them.
-        var lastOpen = waiting.ToList().FindLastIndex(item => item is { Type: Reopened, Ride.DriverId: null });
-        if (waiting.Skip(lastOpen + 1).LastOrDefault(item => item.Type == Taken) is { } taken && hasActiveDriver && current?.IsAhead(now) == true && current.DriverId == taken.Ride.DriverId)
+        // Only while it is still true that this driver takes care of it.
+        if (waiting.LastOrDefault(item => item.Type == Taken) is { } taken && hasActiveDriver && current?.IsAhead(now) == true && current.DriverId == taken.Ride.DriverId)
             yield return taken with { Ride = current };
 
         var own = waiting.Where(item => item.DriverId is not null).ToList();

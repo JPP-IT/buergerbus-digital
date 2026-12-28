@@ -1,5 +1,5 @@
 import type { CalendarRide } from '../../../types/DashboardRide'
-import { canManagePassengerChecksForRide, canToggleDriverAssignmentForRide, describeSelfAssignment, isRideAssignedToDriver } from './driverAssignmentUtils.ts'
+import { canManagePassengerChecksForRide, canToggleDriverAssignmentForRide, describeSelfAssignment, isDriverOfRide, isRideAssignedToDriver } from './driverAssignmentUtils.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
   if (actual !== expected) {
@@ -65,6 +65,9 @@ assertEqual(buttonFor({ ...openRide, type: 'theme', status: 'saved' }), 'none', 
 assertEqual(buttonFor({ ...openRide, type: 'theme', status: 'completed' }), 'none', 'abgeschlossene Themenfahrt ohne Fahrer')
 assertEqual(buttonFor({ ...ownRide, status: 'completed' }), 'none', 'eigene abgeschlossene Fahrt')
 assertEqual(buttonFor({ ...openRide, type: 'rental', status: 'rental' }), 'none', 'Vermietung')
+// Whose ride it is does not depend on whether it is over.
+assertEqual([ownRide, { ...ownRide, status: 'completed' as const }, openRide, { ...otherRide, driverName: 'Bert Test' }].map((ride) => isDriverOfRide(ride, 'Anna Test')).join(), 'true,true,false,false', 'wer fährt')
+assertEqual(isDriverOfRide(openRide, ''), false, 'wer fährt, Name nicht geladen')
 
 // F15: after "Anmelden" the driver is told which ride is now theirs, because in the filter "Offene Fahrten" it
 // leaves the list at once.

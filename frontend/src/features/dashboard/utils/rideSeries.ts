@@ -24,6 +24,8 @@ export type SeriesRuleDto = {
   anzahl?: number | null
 }
 
+type RideOfSeries = { id: number; date: Date; series?: { id: number } | null }
+
 // A year of daily rides. More would be a typing error rather than a plan.
 export const MAX_SERIES_RIDES = 366
 
@@ -195,6 +197,12 @@ export function describeSeriesResult(unchanged: number, keptDriver: number): str
   ].filter((part): part is string => part !== null)
 
   return parts.length > 0 ? `Die Serie wurde gespeichert. ${parts.join(' ')}` : null
+}
+
+/** Whether a ride may have been deleted: the ride itself, or its series from that date on or as a whole. Some dates can stay. */
+export function isDeletedWith(ride: RideOfSeries, deleted: RideOfSeries, scope: 'single' | 'following' | 'all'): boolean {
+  return ride.id === deleted.id
+    || scope !== 'single' && Boolean(deleted.series) && ride.series?.id === deleted.series?.id && (scope === 'all' || ride.date >= deleted.date)
 }
 
 /**

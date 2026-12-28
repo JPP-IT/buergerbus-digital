@@ -323,9 +323,7 @@ public sealed class SettledNewsTests
         AssertOnly(RideEvents.Taken, Later, "Hinweis", ToTheDisposition(Later, true, taken));
         AssertOnly(RideEvents.Taken, Ride, "Hinweis", ToTheDisposition(Ride, true, open, taken));
         AssertOnly(RideEvents.Reopened, Open, open.Text, ToTheDisposition(Open, false, taken, open));
-        // Then the disposition has entered them, who took it before.
-        Assert.Empty(ToTheDisposition(Ride, true, taken, open));
-        // Being blocked for a while is something else: the ride has always been theirs.
+        // Being blocked for a while changes nothing: the ride has always been theirs.
         var blocked = new RideEvent(RideEvents.Reopened, Ride, null, RideEvents.DriverBlocked);
         AssertOnly(RideEvents.Taken, Ride, taken.Text, ToTheDisposition(Ride, true, taken, blocked));
         AssertOnly(RideEvents.Reopened, Ride, RideEvents.DriverBlocked, ToTheDisposition(Ride, false, taken, blocked));

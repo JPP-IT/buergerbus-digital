@@ -1,14 +1,21 @@
 import type { CalendarRide } from "../../../types/DashboardRide";
 import { normalizeName } from "./nameUtils.ts";
 
+// Also of a ride that is over.
+export function isDriverOfRide(ride: CalendarRide, driverIdentity: string) {
+  return (
+    Boolean(driverIdentity.trim()) &&
+    normalizeName(ride.driverName) === normalizeName(driverIdentity)
+  );
+}
+
 export function isRideAssignedToDriver(
   ride: CalendarRide,
   driverIdentity: string,
 ) {
   return (
-    Boolean(driverIdentity.trim()) &&
     (ride.status === "assigned" || ride.status === "theme") &&
-    normalizeName(ride.driverName) === normalizeName(driverIdentity)
+    isDriverOfRide(ride, driverIdentity)
   );
 }
 

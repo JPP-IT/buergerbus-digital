@@ -21,6 +21,7 @@ public sealed class TripEmailNotificationService(
         var urgent = new HashSet<int>();
         await db.AcrossInitiativesAsync(async () =>
         {
+            await ForgetWhoHasTakenAsync(events);
             var now = RideTimes.LocalNow();
             var settings = await settingsService.GetAsync();
             // The rides of a series share one mail, so they are urgent together.
@@ -63,6 +64,23 @@ public sealed class TripEmailNotificationService(
         });
 
         await bundles.SendUrgentAsync(urgent);
+    }
+
+    private async Task ForgetWhoHasTakenAsync(IReadOnlyCollection<RideEvent> events)
+    {
+        var rides = events.Where(item => item.Type == RideEvents.DriverAssigned).Select(item => (int?)item.Ride.RideId).ToList();
+        if (rides.Count == 0)
+            return;
+
+        try
+        {
+            await MailBundleService.ForgetWhoHasTakenAsync(db, rides);
+        }
+        catch (Exception exception)
+        {
+            // What has happened now is more important.
+            logger.LogError(exception, "Fahrt {RideId}: Eine überholte Vormerkung dazu konnte nicht gelöscht werden.", rides[0]);
+        }
     }
 
     /// <summary>To everybody who plans for the initiative. Who asks and for what stands in the application only.</summary>
