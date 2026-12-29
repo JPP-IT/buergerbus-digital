@@ -291,7 +291,8 @@ function DashboardPage() {
   if (refusals.some(isOver)) {
     setRefusals(refusals.filter((refusal) => !isOver(refusal)));
   }
-  // The own initiative decides, also for admins who are looking at another one.
+  // Only admins see the rides of another initiative. The server lets nobody take them or give them back.
+  const isOwnInitiative = !canManageInitiatives || selectedInitiativeId === currentUser?.initiative?.id;
   const { driversMayTakeRides, reloadDriversMayTakeRides } = useDriversMayTakeRides(hasFahrerRole ? currentUser?.initiative?.id ?? null : null);
 
   // Eine Fahrt, die nach dem Speichern nicht zu sehen ist, soll nicht verloren wirken. Zu einer Vermietung springt
@@ -376,7 +377,7 @@ function DashboardPage() {
     reloadFahrten,
 
     canManageAsStaff: isAdmin || isDisponent,
-    canSelfRegisterAsDriver: hasFahrerRole && driversMayTakeRides,
+    canSelfRegisterAsDriver: hasFahrerRole && isOwnInitiative && driversMayTakeRides,
     setRideNotice,
     onRideSaved: tellWhereSavedRideIs,
     onRideDeleted: forgetDeletedRide,
@@ -644,18 +645,13 @@ function DashboardPage() {
     }
   }, [canViewRides, hasOwnRides, selectedFilter]);
 
-  // Tagesdialog automatisch zwischen Dispo- und Fahreransicht synchronisieren. Beim Laden ist ein Tag kurz leer,
-  // die gewählte Ansicht bleibt.
+  // Wer disponiert und fährt, beginnt nach einem Tag ohne Fahrten wieder mit der Dispoansicht. Beim Laden ist ein Tag
+  // kurz leer, die gewählte Ansicht bleibt.
   useEffect(() => {
     if (!hasDriverDayView && !isLoadingRides && dayRole === "fahrer") {
       setDayRole("dispo");
-      return;
     }
-
-    if (isFahrer && hasDriverDayView && dayRole !== "fahrer") {
-      setDayRole("fahrer");
-    }
-  }, [dayRole, hasDriverDayView, isFahrer, isLoadingRides]);
+  }, [dayRole, hasDriverDayView, isLoadingRides]);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-slate-100 text-slate-900">
@@ -803,7 +799,8 @@ function DashboardPage() {
           ridesNotice={ridesNotice}
           initialRideId={dayDialogRideId}
           hasDriverDayView={hasDriverDayView}
-          dayRole={dayRole}
+          // Never the other view for a driver, not even at first: its buttons change rides, which the server refuses.
+          dayRole={isFahrer ? "fahrer" : dayRole}
           setDayRole={setDayRole}
           isFahrer={isFahrer}
           isRideCrudRestricted={isRideCrudRestricted}
@@ -833,7 +830,7 @@ function DashboardPage() {
             setRefusals((shown) => [...shown, { ride, text, wantsToDrive }]);
           }}
           canToggleDriverAssignment={canToggleDriverAssignment}
-          isAssignedByDisposition={!driversMayTakeRides}
+          isAssignedByDisposition={isOwnInitiative && !driversMayTakeRides}
           canManagePassengerChecks={canManagePassengerChecks}
           togglePassengerCompleted={togglePassengerCompleted}
         />

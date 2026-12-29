@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import type {
   FahrzeugFieldConfig,
@@ -112,6 +112,8 @@ function VehicleFormDialog({
   })
 
   const submitRef = useRef<HTMLButtonElement>(null)
+  const [isBlockedPeriodBusy, setIsBlockedPeriodBusy] = useState(false)
+  const isBusy = isSaving || isBlockedPeriodBusy
   const isCreateMode = mode === 'create'
 
   // Sent with Enter from a field, which is locked now and would lose the focus.
@@ -133,7 +135,7 @@ function VehicleFormDialog({
           ? 'bg-[#0053a0] text-white'
           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
       } ${isCreateMode && tab !== 'stammdaten' ? 'cursor-not-allowed opacity-60' : ''}`}
-      disabled={isSaving || (isCreateMode && tab !== 'stammdaten')}
+      disabled={isBusy || (isCreateMode && tab !== 'stammdaten')}
     >
       {label}
     </button>
@@ -156,7 +158,7 @@ function VehicleFormDialog({
           <button
             type="button"
             onClick={onClose}
-            disabled={isSaving}
+            disabled={isBusy}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
             aria-label="Dialog schließen"
           >
@@ -338,7 +340,7 @@ function VehicleFormDialog({
             {/* The tab of a new vehicle cannot be opened. Only hidden, so that a look at another tab leaves the entries. */}
             {vehicleId !== null ? (
               <div hidden={activeTab !== 'sperrzeiten'}>
-                <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} onBegun={onBlockedPeriodBegun} />
+                <BlockedPeriodSection key={vehicleId} vehicleId={vehicleId} onBegun={onBlockedPeriodBegun} onBusy={setIsBlockedPeriodBusy} />
               </div>
             ) : null}
           </div>

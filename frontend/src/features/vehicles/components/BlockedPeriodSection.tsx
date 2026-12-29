@@ -21,10 +21,11 @@ type BlockedPeriodSectionProps = {
   vehicleId: number
   // Whether the form has something that is not saved.
   onBegun: (isBegun: boolean) => void
+  onBusy: (isBusy: boolean) => void
 }
 
 /** When a vehicle is not available, for example because it is in the workshop (F19). */
-function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps) {
+function BlockedPeriodSection({ vehicleId, onBegun, onBusy }: BlockedPeriodSectionProps) {
   const [blocks, setBlocks] = useState<BlockedPeriod[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -69,6 +70,12 @@ function BlockedPeriodSection({ vehicleId, onBegun }: BlockedPeriodSectionProps)
     onBegun(isBegun)
     return () => onBegun(false)
   }, [isBegun, onBegun])
+
+  // Reported as well, so that the dialog around it stays open until the answer is there.
+  useEffect(() => {
+    onBusy(isBusy)
+    return () => onBusy(false)
+  }, [isBusy, onBusy])
 
   // The answer to saving stands above the button, which it moves down.
   useEffect(() => {

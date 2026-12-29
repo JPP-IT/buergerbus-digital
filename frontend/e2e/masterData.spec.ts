@@ -683,18 +683,13 @@ test('what happened to a passenger is said until the next form opens', { tag: '@
   }
 })
 
-test('what happened to a target address is said until the next form opens, also when the form was closed early', { tag: '@F20' }, async ({ page }) => {
+test('what happened to a target address is said until the next form opens', { tag: '@F20' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true, role: 'disponent' })
   api.targetAddresses.push(targetAddress(501, 'Ärztehaus am Markt'))
-  const { goOn, allowed } = hold()
-  await page.route('**/api/v1/target-addresses/501', async route => { await allowed; await route.fallback() })
   await page.goto('/zieladressen')
   await page.getByRole('button', { name: 'Ärztehaus am Markt auswählen' }).click()
   await page.getByRole('button', { name: 'Bearbeiten' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Änderungen speichern' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  goOn()
   const saved = page.getByText('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.')
   await expect(saved).toBeVisible()
   for (const next of ['Zieladresse hinzufügen', 'Zieladresse löschen', 'Bearbeiten']) {

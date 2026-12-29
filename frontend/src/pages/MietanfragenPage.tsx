@@ -130,8 +130,7 @@ function MietanfragenPage() {
           onClose={() => setPending(null)}
           onFailed={() => void load()}
           onDecided={(request) => {
-            // The dialog of another request may be open by now.
-            setPending((current) => current?.request.id === request.id ? null : current)
+            setPending(null)
             setNotice(request.status === 'Angenommen'
               ? `Die Anfrage von ${request.mieter} ist angenommen. Die Vermietung steht im Kalender.`
               : `Die Anfrage von ${request.mieter} ist abgelehnt.`)

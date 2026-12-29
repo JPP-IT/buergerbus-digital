@@ -238,7 +238,7 @@ export function BroadcastForm({ onTried }: BroadcastFormProps) {
           submitLabel="Jetzt senden"
           isSending={isSending}
           isSubmitDisabled={counting !== 'done' || reached.length === 0}
-          onClose={() => { if (!isSending) close() }}
+          onClose={close}
           onSubmit={() => void send()}
           notice={error ? <RentalError>{error}</RentalError> : null}
         >
