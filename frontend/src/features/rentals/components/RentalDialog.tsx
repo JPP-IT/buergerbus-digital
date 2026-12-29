@@ -31,7 +31,7 @@ export function RentalDialog({ title, notice, submitLabel, sendingLabel = 'Wird 
   }
 
   return (
-    <DialogFrame title={title} onClose={onClose}>
+    <DialogFrame title={title} isBusy={isSending} onClose={onClose}>
       {/* The own messages name what is missing. Those of the browser follow its language. */}
       <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
@@ -41,7 +41,7 @@ export function RentalDialog({ title, notice, submitLabel, sendingLabel = 'Wird 
         <div className="max-h-[60dvh] low-screen:max-h-none shrink-0 overflow-y-auto border-t border-slate-200 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:px-6">
           {notice}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>
+            <button type="button" onClick={onClose} disabled={isSending} className={ui.secondaryButton}>Abbrechen</button>
             {/* While sending only marked, so that the focus stays on it. */}
             <button
               ref={submitRef}

@@ -75,7 +75,7 @@ export function NotificationFormDialog({ notification, initiatives, onClose, onS
       submitLabel={notification ? 'Änderungen speichern' : 'Mitteilung erstellen'}
       sendingLabel="Wird gespeichert …"
       isSending={isSaving}
-      onClose={() => { if (!isSaving) onClose() }}
+      onClose={onClose}
       onSubmit={() => void save()}
       notice={error ? <RentalError>{error}</RentalError> : null}
     >

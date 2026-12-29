@@ -662,8 +662,12 @@ test.describe('F19 blocked vehicles', () => {
     await expect(dialog.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
     await expect(dialog.getByRole('button', { name: 'Löschen' })).toBeDisabled()
     await expect(dialog.getByRole('button', { name: 'Sperrzeit eintragen' })).toBeFocused()
+    // Closed before the answer, nobody would see the question.
+    const around = [dialog.getByRole('button', { name: 'Dialog schließen' }), dialog.getByRole('button', { name: 'Stammdaten' })]
+    for (const button of around) await expect(button).toBeDisabled()
     answer()
     await expect(dialog.getByRole('button', { name: 'Trotzdem speichern' })).toBeFocused()
+    for (const button of around) await expect(button).toBeEnabled()
     await expect(dialog.getByLabel('Letzter Tag')).toBeEnabled()
     await expect(dialog.getByRole('button', { name: 'Bearbeiten' })).toBeEnabled()
   })
@@ -877,6 +881,45 @@ test.describe('F15 availability', () => {
     await expect(question).toHaveCount(0)
     await expect(dialog.getByRole('status').filter({ hasText: 'Du fährst am' })).toContainText(OPEN_RIDE)
   })
+
+  // Everything the page shows from now on, also what is gone at once.
+  async function recordTexts(page: Page) {
+    await page.evaluate(() => {
+      const recorded = window as unknown as { shownTexts: string }
+      recorded.shownTexts = ''
+      new MutationObserver(changes => {
+        for (const { addedNodes, removedNodes, oldValue, target } of changes) {
+          recorded.shownTexts += [...addedNodes, ...removedNodes, target].map(node => node.textContent).join('\n') + (oldValue ?? '')
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true, characterDataOldValue: true })
+    })
+    return () => page.evaluate(() => (window as unknown as { shownTexts: string }).shownTexts)
+  }
+
+  for (const isLate of [false, true]) {
+    test(`a driver never sees the buttons of the disposition, not even for a moment${isLate ? ', when the rides come late' : ''}`, { tag: ['@F15', '@F18'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true })
+      let answer = () => {}
+      const isAnswered = new Promise<void>(resolve => { answer = resolve })
+      if (isLate) await page.route(url => url.pathname === '/api/v1/rides', async route => { await isAnswered; await route.fallback() })
+      await page.goto('/dashboard')
+      if (!isLate) {
+        // After a day without rides the next one starts anew. A day of the same month, so that the calendar shows it.
+        await expect(page.getByRole('button', { name: new RegExp(`${dayLabel(today())}, \\d+ Fahrten`) })).toBeVisible()
+        await page.getByRole('button', { name: new RegExp(dayLabel(dayFromToday(today().endsWith('-01') ? 1 : -1))) }).first().click()
+        await expect(page.getByRole('dialog')).toContainText('Keine Fahrten an diesem Tag')
+        await page.keyboard.press('Escape')
+      }
+      const getShownTexts = await recordTexts(page)
+      const dialog = await openToday(page)
+      answer()
+
+      await expect(dialog.getByRole('article').filter({ hasText: OPEN_RIDE }).getByRole('button', { name: 'Anmelden' })).toBeVisible()
+      const shown = await getShownTexts()
+      expect(shown).toContain('Anmelden')
+      expect(shown).not.toMatch(/Löschen|Bearbeiten/)
+    })
+  }
 
   // F18: where the disposition assigns the rides, a driver is offered nothing that the server would refuse.
   test('a driver is told that the disposition assigns the rides', { tag: '@F18' }, async ({ page }) => {
@@ -1175,6 +1218,59 @@ test.describe('F15 availability', () => {
       },
     }
   }
+
+  test('after a day without rides the disposition comes first again', { tag: '@F18' }, async ({ page }) => {
+    const { dialog, openRideAs } = await openAsPlannerWhoDrives(page)
+    await page.goto('/dashboard')
+    const ownRide = await openRideAs('Fahrer')
+    await expect(ownRide.getByRole('button', { name: 'Anmelden' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // A day of the same month, so that the calendar shows it.
+    await page.getByRole('button', { name: new RegExp(dayLabel(dayFromToday(today().endsWith('-01') ? 1 : -1))) }).first().click()
+    await expect(dialog).toContainText('Keine Fahrten an diesem Tag')
+    await page.keyboard.press('Escape')
+    await openToday(page)
+    await expect(ownRide.getByRole('button', { name: 'Bearbeiten' })).toBeVisible()
+    await expect(ownRide.getByRole('button', { name: 'Anmelden' })).toHaveCount(0)
+  })
+
+  // The server lets nobody take a ride of another initiative or give it back. There, a driver of the same name has the ride.
+  test('an admin who drives takes rides of the own initiative only', { tag: '@F18' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    api.changeRide(3, { nurUebersicht: false }, [])
+    await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: { ...driver, roles: ['admin', 'fahrer'], activeRole: 'admin' } }))
+    await page.goto('/dashboard')
+    const dialog = page.getByRole('dialog')
+    const [take, giveBack] = ['Anmelden', 'Abmelden'].map(name => dialog.getByRole('button', { name, exact: true }))
+    const assigned = dialog.getByText('Die Fahrten teilt in deiner Initiative die Disposition ein.')
+    const openAsDriver = async () => {
+      await openToday(page)
+      await dialog.getByRole('button', { name: 'Fahrer', exact: true }).click()
+      await expect(dialog.getByRole('article').filter({ hasText: OPEN_RIDE })).toBeVisible()
+    }
+    await openAsDriver()
+    await expect(take).not.toHaveCount(0)
+    await expect(giveBack).not.toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    const initiative = page.getByRole('combobox', { name: /^Initiative/ })
+    await initiative.selectOption('Nachbarinitiative Oberdorf')
+    await openAsDriver()
+    await expect(take).toHaveCount(0)
+    await expect(giveBack).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    // Who assigns the rides in the own initiative says nothing about the other one.
+    api.driversMayTakeRides = false
+    const settings = page.waitForResponse('**/initiatives/1/settings')
+    await openAsDriver()
+    await (await settings).finished()
+    await expect(assigned).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await initiative.selectOption('Testinitiative')
+    await openAsDriver()
+    await expect(assigned).toBeVisible()
+  })
 
   async function refuseAfterClosing(page: Page, title = OPEN_RIDE) {
     const planner = await openAsPlannerWhoDrives(page)
@@ -2818,32 +2914,6 @@ test.describe('F04 absences', () => {
     await expect(page.getByText('0 von 1 angezeigt')).toBeFocused()
   })
 
-  test('a late answer about a driver does not close the dialog of the next one', { tag: '@F04' }, async ({ page }) => {
-    api = await mockApi(page, { signedIn: true, role: 'disponent' })
-    api.drivers.push(...furtherDrivers)
-    await page.route(url => url.pathname === '/api/v1/users/4', route => route.fulfill({ json: driver }))
-    let answer = () => {}
-    const isAnswered = new Promise<void>(resolve => { answer = resolve })
-    await page.route(url => url.pathname === '/api/v1/drivers/7', async route => { await isAnswered; await route.fallback() })
-    await page.goto('/fahrerinfos')
-    const open = page.getByRole('button', { name: 'Bearbeiten', exact: true })
-    await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
-    await open.click()
-    const first = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
-    await first.getByLabel('Telefonnummer').fill('0987 654321')
-    await first.getByRole('button', { name: 'Speichern', exact: true }).click()
-    await first.getByRole('button', { name: 'Abbrechen' }).click()
-
-    await page.getByRole('checkbox', { name: 'Max Albrecht auswählen' }).check()
-    await open.click()
-    const next = page.getByRole('dialog', { name: 'Profil von Max Albrecht bearbeiten' })
-    await next.getByLabel('Ort').fill('Neustadt')
-    answer()
-    // It was saved all the same, so the list shows it.
-    await expect(page.getByText('0987 654321').filter({ visible: true })).toBeVisible()
-    await expect(next.getByLabel('Ort')).toHaveValue('Neustadt')
-  })
-
   for (const { kind, save, path } of [
     { kind: 'Abwesenheit', save: 'Abwesenheit speichern', path: '/api/v1/drivers/7/absences' },
     { kind: 'Dienstzeit', save: 'Dienstzeit speichern', path: '/api/v1/drivers/7/duty-times' },
@@ -2875,6 +2945,39 @@ test.describe('F04 absences', () => {
       await expect(kind === 'Abwesenheit' ? form.getByLabel('Art') : form.getByLabel('Uhrzeit von: Stunde')).toBeDisabled()
       answer()
       await expect(page.getByRole('button', { name: `${kind} eintragen` })).toBeFocused()
+    })
+
+    test(`the window of a driver stays until the answer is there, ${kind}`, { tag: ['@F04', '@F20'] }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      let answer = () => {}
+      const isAnswered = new Promise<void>(resolve => { answer = resolve })
+      await page.route(url => url.pathname === path, async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        await isAnswered
+        return route.fulfill({ status: 409, json: 'Das überschneidet sich mit einem anderen Eintrag.' })
+      })
+      await page.goto('/fahrerinfos')
+      await page.getByRole('checkbox', { name: 'Erika Beispiel auswählen' }).check()
+      await page.getByRole('button', { name: `${kind}en`, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: `${kind}en von Erika Beispiel` })
+      const close = dialog.getByRole('button', { name: 'Dialog schließen' })
+      await dialog.getByRole('button', { name: `${kind} eintragen` }).click()
+      if (kind === 'Abwesenheit') {
+        await dialog.getByLabel('Art').selectOption('Urlaub')
+        await dialog.getByLabel('Datum von').fill(dayFromToday(3))
+      } else {
+        await dialog.getByRole('button', { name: 'Samstag' }).click()
+        await dialog.getByLabel('Uhrzeit von: Stunde').selectOption('09')
+        await dialog.getByLabel('Uhrzeit bis: Stunde').selectOption('17')
+      }
+      await dialog.getByRole('button', { name: save }).click()
+
+      // Closed now, the refusal would be told to nobody.
+      await expect(close).toBeDisabled()
+      answer()
+      await expect(dialog.getByRole('alert')).toHaveText('Das überschneidet sich mit einem anderen Eintrag.')
+      await close.click()
+      await expect(dialog).toHaveCount(0)
     })
   }
 
@@ -3309,6 +3412,8 @@ test.describe('F16 rental requests', () => {
 
     await expect(hour).toBeDisabled()
     await expect(dialog.getByRole('button', { name: 'Wird gesendet …' })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: 'Abbrechen' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Dialog schließen' })).toBeDisabled()
     answer()
     await expect(dialog.getByRole('button', { name: 'Trotzdem annehmen' })).toBeFocused()
     await expect(hour).toBeEnabled()
@@ -3486,33 +3591,6 @@ test.describe('F03 target addresses', () => {
     await page.getByRole('button', { name: 'Änderungen speichern' }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(page.getByRole('alert')).toHaveCount(0)
-  })
-
-  test('an answer after closing the form leaves the next form alone', { tag: '@F03' }, async ({ page }) => {
-    api = await mockApi(page, { signedIn: true, role: 'disponent' })
-    let answer = () => {}
-    const answered = new Promise<void>(resolve => { answer = resolve })
-    await page.route(url => url.pathname === '/api/v1/target-addresses', async route => {
-      if (route.request().method() === 'POST') await answered
-      return route.fallback()
-    })
-    await page.goto('/zieladressen')
-    const add = page.getByRole('dialog', { name: 'Zieladresse hinzufügen' })
-    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
-    await add.getByLabel('Bezeichnung').fill('Bahnhof')
-    await add.getByLabel('Adresse').fill('Bahnhofstraße 45, 12345 Musterstadt')
-    await add.getByRole('button', { name: 'Zieladresse anlegen' }).click()
-    await expect(add.getByRole('button', { name: 'Wird gespeichert …' })).toBeVisible()
-    await add.getByRole('button', { name: 'Abbrechen' }).click()
-
-    await page.getByRole('button', { name: 'Zieladresse hinzufügen' }).click()
-    await add.getByLabel('Bezeichnung').fill('Rathaus')
-    answer()
-    // It was saved nevertheless, so it is in the list.
-    await expect.poll(() => names(page)).toEqual(['Bahnhof'])
-    await expect(add.getByLabel('Bezeichnung')).toHaveValue('Rathaus')
-    await add.getByRole('button', { name: 'Abbrechen' }).click()
-    await expect(page.getByRole('button', { name: 'Bearbeiten' })).toBeDisabled()
   })
 
   test('a driver has no target addresses', { tag: '@F03' }, async ({ page }) => {

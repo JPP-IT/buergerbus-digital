@@ -12,12 +12,13 @@ type DutyTimeSectionProps = {
   // Who else sees the entries.
   hint: string
   onChanged?: (times: DutyTime[]) => void
+  onBusy?: (isBusy: boolean) => void
 }
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
 
 /** The weekly duty times of a driver (F04), to be entered by the driver or by the disposition. */
-export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionProps) {
+export function DutyTimeSection({ driverId, hint, onChanged, onBusy }: DutyTimeSectionProps) {
   const [times, setTimes] = useState<DutyTime[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [form, setForm] = useState<DutyTimeInput | null>(null)
@@ -42,6 +43,12 @@ export function DutyTimeSection({ driverId, hint, onChanged }: DutyTimeSectionPr
   }, [driverId])
 
   useEffect(() => { void load() }, [load])
+
+  // Reported as well, so that the dialog around it stays open until the answer is there.
+  useEffect(() => {
+    onBusy?.(isSending)
+    return () => onBusy?.(false)
+  }, [isSending, onBusy])
 
   // The button that was just pressed is gone together with the form or the entry.
   useEffect(() => {

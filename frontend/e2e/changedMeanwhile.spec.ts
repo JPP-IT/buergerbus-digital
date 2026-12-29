@@ -308,6 +308,34 @@ test('the list of drivers has the current number, also when nothing is saved in 
   await expect(page.getByRole('link', { name: '0222 222' }).filter({ visible: true })).toBeVisible()
 })
 
+// Closed before the answer, the refusal would be told to nobody, and the entries would be gone.
+for (const kind of [passenger, targetAddress, vehicle, driver]) {
+  test(`${kind.name}: the form stays until the answer is there`, { tag: ['@F13', '@F20'] }, async ({ page }) => {
+    const { bySomebodyElse } = await openPage(page, kind)
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname.startsWith(`${kind.path}/`), async route => {
+      if (route.request().method() === 'PUT') await isAnswered
+      return route.fallback()
+    })
+    const dialog = await kind.open(page)
+    const [cancel, close] = [dialog.getByRole('button', { name: 'Abbrechen' }), dialog.getByRole('button', { name: /schließen/i })]
+    await field(dialog, kind.both).fill('Von mir')
+    bySomebodyElse({ [kind.both.key]: 'Von jemand anderem' })
+    await save(dialog)
+
+    await expect(cancel).toBeDisabled()
+    await expect(close).toBeDisabled()
+    await page.keyboard.press('Escape')
+    answer()
+    await expect(dialog.getByRole('alert')).toContainText(kind.changed)
+    await expect(field(dialog, kind.both)).toHaveValue('Von mir')
+
+    await cancel.click()
+    await expect(dialog).toBeHidden()
+  })
+}
+
 test('a target address that is deleted at the same moment does not take the form with it', { tag: '@F13' }, async ({ page }) => {
   const { bySomebodyElse } = await openPage(page, targetAddress)
   const dialog = await targetAddress.open(page)

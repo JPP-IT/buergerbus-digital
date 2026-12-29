@@ -7,6 +7,8 @@ type DialogFrameProps = {
   title: string
   // Class of the greatest width.
   width?: string
+  // Being saved: a refusal could not be told any more once the dialog is closed. Its own "Abbrechen" waits as well.
+  isBusy?: boolean
   onClose: () => void
   children: ReactNode
 }
@@ -18,7 +20,7 @@ type DialogFrameProps = {
  * would stay in that part.
  * Escape does not close it, because all entries would be gone.
  */
-export function DialogFrame({ title, width = 'max-w-2xl', onClose, children }: DialogFrameProps) {
+export function DialogFrame({ title, width = 'max-w-2xl', isBusy = false, onClose, children }: DialogFrameProps) {
   const titleId = useId()
   const { dialogRef, handleKeyDown } = useDialogAccessibility<HTMLElement>(onClose, true, { closeOnEscape: false })
 
@@ -45,7 +47,8 @@ export function DialogFrame({ title, width = 'max-w-2xl', onClose, children }: D
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100"
+            disabled={isBusy}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 disabled:opacity-50"
             aria-label="Dialog schließen"
           >
             <X className="h-5 w-5" aria-hidden="true" />

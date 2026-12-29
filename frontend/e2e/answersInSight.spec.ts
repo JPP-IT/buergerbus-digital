@@ -616,44 +616,6 @@ for (const { percent, width, height } of sizes) {
       expect(await answer.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
     })
 
-    // The first one arrives behind the form for the next, where nobody sees it.
-    test('the second answer is in sight although the first one still stands there', { tag: '@F20' }, async ({ page }) => {
-      await openTargetAddresses(page)
-      const save = await hold(page, 'PUT', '/api/v1/target-addresses/501', { json: targetAddress(501, 'Ärztehaus am Markt') })
-      await click('Bearbeiten')(page)
-      await inDialog(page, 'Änderungen speichern')
-      await inDialog(page, 'Abbrechen')
-      await click('Zieladresse hinzufügen')(page)
-      save()
-      await expect(page.getByText('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.')).toHaveCount(1)
-      await page.getByRole('dialog').getByLabel('Bezeichnung').fill('Rathaus')
-      await page.getByRole('dialog').getByLabel('Adresse').fill('Testplatz 1')
-      await page.getByRole('dialog').getByLabel('Initiative').selectOption('1')
-      await inDialog(page, 'Zieladresse anlegen')
-      const second = page.getByText('Zieladresse „Rathaus“ wurde angelegt.')
-      await expect(second).toBeVisible()
-      await settle(page)
-      await expect(second).toBeInViewport({ ratio: 1 })
-    })
-
-    test('the second answer is in sight and told although it says the same as the first one', { tag: '@F20' }, async ({ page }) => {
-      await openTargetAddresses(page)
-      const save = await hold(page, 'PUT', '/api/v1/target-addresses/501', { json: targetAddress(501, 'Ärztehaus am Markt') })
-      await click('Bearbeiten')(page)
-      await inDialog(page, 'Änderungen speichern')
-      await inDialog(page, 'Abbrechen')
-      await click('Bearbeiten')(page)
-      save()
-      const saved = page.getByText('Zieladresse „Ärztehaus am Markt“ wurde gespeichert.')
-      await expect(saved).toHaveCount(1)
-      await forgetWhatWasTold(page)
-      await inDialog(page, 'Änderungen speichern')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-      await settle(page)
-      await expect(saved).toBeInViewport({ ratio: 1 })
-      expect(await isTold(saved)).toBe(true)
-    })
-
     test('a number that is not one is explained where it stands', { tag: '@F20' }, async ({ page }) => {
       await openAsAdmin(page, '/admin/einstellungen', { '/api/v1/admin/settings': settings })
       for (const label of ['Standardfahrtdauer (Minuten)', 'Änderungsprotokoll (Tage)']) {

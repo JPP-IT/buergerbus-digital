@@ -52,6 +52,8 @@ function FahrerinfosPage() {
   const [absenceError, setAbsenceError] = useState<string | null>(null)
   const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null)
   const [openDialog, setOpenDialog] = useState<DriverDialog | null>(null)
+  // Something is being saved in the dialog of the absences or the duty times.
+  const [isBusy, setIsBusy] = useState(false)
   const [success, setSuccess] = useState('')
   const resultRef = useRef<HTMLParagraphElement>(null)
 
@@ -118,12 +120,10 @@ function FahrerinfosPage() {
     setDrivers((current) => current.map((driver) => driver.fahrerId === changed.fahrerId ? changed : driver))
   }
 
-  function handleSaved(saved: FahrerListItem, isOpen: boolean) {
+  function handleSaved(saved: FahrerListItem) {
     showDriver(saved)
     // A planner who drives as well: the own profile would still show the old data and write them back.
     if (saved.benutzerId === currentUser?.id) void refreshProfile()
-    // Closed while it was still being saved. By now the dialog of another driver may be open, which stays as it is.
-    if (!isOpen) return
     setOpenDialog(null)
     setSuccess(`Die Angaben zu ${saved.name} wurden gespeichert.`)
   }
@@ -404,24 +404,26 @@ function FahrerinfosPage() {
       </div>
 
       {openDialog === 'absences' && selectedDriver ? (
-        <DialogFrame title={`Abwesenheiten von ${selectedDriver.name}`} onClose={() => setOpenDialog(null)}>
+        <DialogFrame title={`Abwesenheiten von ${selectedDriver.name}`} isBusy={isBusy} onClose={() => setOpenDialog(null)}>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
             <AbsenceSection
               driverId={selectedDriver.fahrerId}
               hint={`${selectedDriver.name} sieht diese Einträge im eigenen Profil und kann sie ändern.`}
               onChanged={() => void loadAbsences()}
+              onBusy={setIsBusy}
             />
           </div>
         </DialogFrame>
       ) : null}
 
       {openDialog === 'dutyTimes' && selectedDriver ? (
-        <DialogFrame title={`Dienstzeiten von ${selectedDriver.name}`} onClose={() => setOpenDialog(null)}>
+        <DialogFrame title={`Dienstzeiten von ${selectedDriver.name}`} isBusy={isBusy} onClose={() => setOpenDialog(null)}>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
             <DutyTimeSection
               driverId={selectedDriver.fahrerId}
               hint={`Trage ein, wann ${selectedDriver.name} üblicherweise fährt. Die Einträge stehen auch im eigenen Profil und lassen sich dort ändern.`}
               onChanged={(times) => handleDutyTimesChanged(selectedDriver.fahrerId, times)}
+              onBusy={setIsBusy}
             />
           </div>
         </DialogFrame>

@@ -16,6 +16,7 @@ type AbsenceSectionProps = {
   // Who else sees the entries.
   hint: string
   onChanged?: () => void
+  onBusy?: (isBusy: boolean) => void
 }
 
 type Draft = { id: number | null; form: AbsenceForm }
@@ -23,7 +24,7 @@ type Draft = { id: number | null; form: AbsenceForm }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
 
 /** The current and the coming absences of a driver (F04), to be entered by the driver or by the disposition. */
-export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProps) {
+export function AbsenceSection({ driverId, hint, onChanged, onBusy }: AbsenceSectionProps) {
   const [absences, setAbsences] = useState<Absence[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -46,6 +47,12 @@ export function AbsenceSection({ driverId, hint, onChanged }: AbsenceSectionProp
   const load = useCallback(() => loadList().catch((caught: unknown) => { setLoadError(messageOf(caught)) }), [loadList])
 
   useEffect(() => { void load() }, [load])
+
+  // Reported as well, so that the dialog around it stays open until the answer is there.
+  useEffect(() => {
+    onBusy?.(isSending)
+    return () => onBusy?.(false)
+  }, [isSending, onBusy])
 
   // The button that was just pressed is gone together with the form or the entry.
   useEffect(() => {

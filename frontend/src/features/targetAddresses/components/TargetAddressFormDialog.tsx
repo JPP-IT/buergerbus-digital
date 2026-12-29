@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { ChangedMeanwhileNotice } from '../../../components/dialogs/ChangedMeanwhileNotice'
 import { useOpenedEntry } from '../../../components/dialogs/useOpenedEntry'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
@@ -20,8 +20,7 @@ type TargetAddressFormDialogProps = {
   initiatives: Initiative[]
   isAdmin: boolean
   onClose: () => void
-  // isOpen: whether the form was still open when the answer came.
-  onSaved: (address: Zieladresse, isOpen: boolean) => void
+  onSaved: (address: Zieladresse) => void
   // They were loaded again, because somebody else has changed the address.
   onReloaded: (addresses: Zieladresse[]) => void
 }
@@ -31,12 +30,6 @@ export function TargetAddressFormDialog({ address, initiativeId, initiatives, is
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const opened = useOpenedEntry(targetAddressFields(initiatives), address && { form, version: address.version })
-  const isOpen = useRef(true)
-
-  useEffect(() => {
-    isOpen.current = true
-    return () => { isOpen.current = false }
-  }, [])
 
   function change(changes: Partial<TargetAddressForm>) {
     setError('')
@@ -63,7 +56,7 @@ export function TargetAddressFormDialog({ address, initiativeId, initiatives, is
         ? await updateZieladresse(address.id, { ...input, version: opened.version() })
           .catch(async (reason: unknown) => setForm(await opened.goOnFromCurrent(reason, form, () => loadCurrent(address.id))))
         : await createZieladresse(input)
-      if (saved) return onSaved(saved, isOpen.current)
+      if (saved) return onSaved(saved)
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Die Zieladresse konnte nicht gespeichert werden.')
     }

@@ -15,7 +15,7 @@ import { Field } from '../../rentals/components/PeriodFields'
 type DriverEditDialogProps = {
   driver: FahrerListItem
   onClose: () => void
-  onSaved: (driver: FahrerListItem, isOpen: boolean) => void
+  onSaved: (driver: FahrerListItem) => void
   // Loaded again, because somebody else has changed the driver.
   onReloaded: (driver: FahrerListItem) => void
 }
@@ -49,13 +49,7 @@ export function DriverEditDialog({ driver, onClose, onSaved, onReloaded }: Drive
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { open, version, goOnFromCurrent, change: changedMeanwhile } = useOpenedEntry(fields)
-  const isOpen = useRef(true)
   const submitRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    isOpen.current = true
-    return () => { isOpen.current = false }
-  }, [])
 
   // Sent with Enter from a field, which is locked now and would lose the focus.
   useLayoutEffect(() => {
@@ -96,7 +90,7 @@ export function DriverEditDialog({ driver, onClose, onSaved, onReloaded }: Drive
     try {
       const saved = await updateDriver(driver.fahrerId, { ...form, version: version() })
         .catch(async (reason: unknown) => setForm(await goOnFromCurrent(reason, form, loadCurrent)))
-      if (saved) return onSaved(saved, isOpen.current)
+      if (saved) return onSaved(saved)
     } catch (problem) {
       setError(messageOf(problem))
     }
@@ -106,7 +100,7 @@ export function DriverEditDialog({ driver, onClose, onSaved, onReloaded }: Drive
   const errorMessage = error ? <p role="alert" className={`rounded-xl border px-4 py-3 text-sm ${ui.danger}`}>{error}</p> : null
 
   return (
-    <DialogFrame title={`Profil von ${driver.name} bearbeiten`} onClose={onClose}>
+    <DialogFrame title={`Profil von ${driver.name} bearbeiten`} isBusy={isSaving} onClose={onClose}>
       {form ? (
         <form noValidate onSubmit={(event) => void handleSubmit(event)} className="flex min-h-0 flex-1 flex-col">
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 py-4 sm:grid-cols-2 sm:px-6">
@@ -141,7 +135,7 @@ export function DriverEditDialog({ driver, onClose, onSaved, onReloaded }: Drive
           <div className="max-h-[60dvh] low-screen:max-h-none shrink-0 space-y-3 overflow-y-auto border-t border-slate-200 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-6">
             {errorMessage}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-              <button type="button" onClick={onClose} className={ui.secondaryButton}>Abbrechen</button>
+              <button type="button" onClick={onClose} disabled={isSaving} className={ui.secondaryButton}>Abbrechen</button>
               {/* While saving only marked, so that the focus stays on it. */}
               <button ref={submitRef} type="submit" aria-disabled={isSaving || undefined} className={`${ui.primaryButton} aria-disabled:opacity-60`}>
                 {isSaving ? 'Wird gespeichert …' : 'Speichern'}
