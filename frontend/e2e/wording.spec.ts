@@ -40,7 +40,7 @@ test('what goes with an initiative is counted in the singular', { tag: '@F20' },
 })
 
 test('mails are counted in the singular', { tag: '@F20' }, async ({ page }) => {
-  const sent = { id: 'm1', emailType: 'UserCreated', recipient: 'gast@example.test', subject: 'Einladung', status: 'Sent', attempts: 1, createdAtUtc: `${today()}T08:00:00Z`, sentAtUtc: `${today()}T08:01:00Z`, nextAttemptUtc: null, lastError: null }
+  const sent = { id: 'm1', emailType: 'UserCreated', recipient: 'gast@example.invalid', subject: 'Einladung', status: 'Sent', attempts: 1, createdAtUtc: `${today()}T08:00:00Z`, sentAtUtc: `${today()}T08:01:00Z`, nextAttemptUtc: null, lastError: null }
   api = await openAsAdmin(page, '/admin/email', {
     '/api/v1/admin/settings': { enableDriverAssignmentEmails: true, enableSelfRegistrationEmails: true },
     '/api/v1/admin/email/templates': [{ id: 1, templateType: 'UserCreated', displayName: 'Einladung' }],

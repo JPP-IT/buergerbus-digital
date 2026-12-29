@@ -44,6 +44,17 @@ function markTopDialog(page: Page, on: boolean) {
   return page.evaluate(marked => [...document.querySelectorAll('[aria-modal="true"]')].at(-1)?.toggleAttribute('data-top-dialog', marked), on)
 }
 
+// Whether something else lies over a part of the field right now.
+function isPartlyCovered(field: Locator) {
+  return field.evaluate(element => {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    return [left + 1, (left + right) / 2, right - 1].some(x => [top + 1, (top + bottom) / 2, bottom - 1].some(y => {
+      const upper = document.elementFromPoint(x, y)
+      return upper !== null && !upper.contains(element)
+    }))
+  })
+}
+
 // Every violation as one line with the element and what axe found, so that the test output says what to fix.
 export async function findAccessibilityProblems(page: Page) {
   await waitForTransitions(page)
@@ -65,7 +76,10 @@ export async function findAccessibilityProblems(page: Page) {
   const covered = ['bgOverlap', 'elmPartiallyObscured', 'elmPartiallyObscuring']
   for (const item of results.incomplete.filter(entry => entry.id === 'color-contrast')) {
     for (const node of item.nodes) {
-      if (node.any.some(check => covered.includes((check.data as { messageKey?: string } | null)?.messageKey ?? ''))) continue
+      const found = node.any.map(check => check.data as { messageKey?: string; bgColor?: string } | null)
+      if (found.some(data => covered.includes(data?.messageKey ?? ''))) continue
+      // For an empty field axe only says that it is empty. With a known background its contrast is too low.
+      if (found.some(data => data?.messageKey === 'emptyValue' && !data.bgColor) && await isPartlyCovered(page.locator(String(node.target[0])))) continue
       problems.push(`color-contrast (not decidable): ${node.target.join(' ')}: ${node.any.map(check => check.message).join(' ')}`)
     }
   }

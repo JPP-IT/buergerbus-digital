@@ -113,6 +113,7 @@ Nach jeder Lieferung, zuerst auf der Testumgebung:
 | Vor dem Update gesichert, Liste der Änderungen gelesen | Datei liegt in `backups/` und außerhalb des Servers |
 | `https://<Domain>/health/ready` | HTTP 200 |
 | Anmelden als Admin, Disposition, Fahrer und Gast | Jede Rolle landet auf ihrer Startseite |
+| Auf der Anmeldeseite Impressum, Datenschutz und Kontakt öffnen | Dort stehen die eigenen Texte, kein Platzhalter. Ändern: als Admin unter „Einstellungen“ › „Öffentliche Inhalte“ › „Seiten“ |
 | Als Disposition eine Fahrt mit einem Fahrgast anlegen, danach löschen | Sie erscheint im Kalender und verschwindet wieder |
 | Als Admin unter „E-Mail“ eine Vorlage öffnen und eine Testmail schicken | Sie kommt an, in Staging mit Mailpit im Testpostfach |
 | Einstellungen, ganz unten | Dort steht die neue Version. Notiere sie mit Datum |

@@ -21,7 +21,7 @@ assertEqual(formatDateInput('kein Datum'), '', 'no valid date gives an empty fie
 // F13: every field that the form saves is compared when somebody else has saved the profile meanwhile. Nobody can
 // change the e-mail address here.
 const profile = {
-  id: 3, username: 'fahrer.test', email: 'fahrer@example.test', aktiv: true, roles: ['fahrer'], accountStatus: 'active', version: 'Stand 1',
+  id: 3, username: 'fahrer.test', email: 'fahrer@example.invalid', aktiv: true, roles: ['fahrer'], accountStatus: 'active', version: 'Stand 1',
   letzteG25: '2026-11-05T00:00:00', bemerkung: null,
 } satisfies UserProfile
 const opened = toProfileForm(profile)
