@@ -189,6 +189,91 @@ test('changed links and pages are in the menu without loading the application ag
   await linksInMenu(['Impressum und Kontakt /pages/anbieter', 'Datenschutz /pages/datenschutz'])
 })
 
+// Otherwise the next click saves the same once more.
+for (const { what, path, start, stored, fill, answer, empty } of [
+  {
+    what: 'link', start: 'Neuer Link', stored: { links: [{ id: 'alt', label: 'Vorhanden', linkType: 'ExternalUrl', url: 'https://alt.example.test/', openInNewTab: false, sortOrder: 1, isActive: true }] }, path: '/admin/footer-links', answer: 'Footer-Link wurde erstellt.',
+    fill: async (page: Page) => {
+      await page.getByLabel('Label').fill('Kontakt')
+      await page.getByLabel('Link-Typ').selectOption('ExternalUrl')
+      await page.getByLabel('Externe URL').fill('https://verein.example.test/')
+      await page.getByRole('checkbox', { name: 'Im neuen Tab öffnen' }).check()
+    },
+    empty: async (page: Page) => {
+      await expect(page.getByLabel('Label')).toHaveValue('')
+      await expect(page.getByLabel('Link-Typ')).toHaveValue('InternalPage')
+      await expect(page.getByRole('checkbox', { name: 'Im neuen Tab öffnen' })).not.toBeChecked()
+    },
+  },
+  {
+    what: 'page', start: 'Neue Seite', stored: { pages: [{ id: 'alt', title: 'Vorhanden', slug: 'vorhanden', content: 'Alt', isPublished: false }] }, path: '/admin/seiten', answer: 'Seite wurde erstellt.',
+    fill: async (page: Page) => {
+      await page.getByLabel('Titel').fill('Kontakt')
+      await page.getByLabel('Slug').fill('kontakt')
+      await page.getByLabel('Inhalt').fill('Testtext')
+      await page.getByRole('checkbox', { name: 'Veröffentlicht' }).check()
+    },
+    empty: async (page: Page) => {
+      for (const label of ['Titel', 'Slug', 'Inhalt']) await expect(page.getByLabel(label)).toHaveValue('')
+      await expect(page.getByRole('checkbox', { name: 'Veröffentlicht' })).not.toBeChecked()
+    },
+  },
+]) {
+  test(`the form for a new ${what} is empty again after it was saved, and not after it was refused`, { tag: '@F14' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    let isRefused = true
+    await page.route(url => /^\/api\/v1\/admin\/(pages|footer-links)$/.test(url.pathname), route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { pages: [], links: [] } })
+      return isRefused ? route.fulfill({ status: 400, json: 'Das geht so nicht.' }) : route.fulfill({ status: 201, json: { ...route.request().postDataJSON() as object, id: 'neu' } })
+    })
+    await page.goto(path)
+    await fill(page)
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText('Das geht so nicht.')
+    await expect(page.getByRole('textbox').first()).toHaveValue('Kontakt')
+
+    isRefused = false
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(page.getByText(answer)).toBeVisible()
+    await empty(page)
+  })
+
+  // What is typed until then would be gone with the answer.
+  test(`the form for a new ${what} waits for the answer`, { tag: '@F14' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    let answerNow = () => {}
+    await page.route(url => /^\/api\/v1\/admin\/(pages|footer-links)$/.test(url.pathname), async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { pages: [], links: [], ...stored } })
+      await new Promise<void>(resolve => { answerNow = resolve })
+      return route.fulfill({ status: 201, json: { ...route.request().postDataJSON() as object, id: 'neu' } })
+    })
+    await page.goto(path)
+    await fill(page)
+    const sent = page.waitForRequest(request => request.method() === 'POST')
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await sent
+    for (const field of await page.getByRole('textbox').all()) await expect(field).toBeDisabled()
+    await expect(page.getByRole('checkbox').first()).toBeDisabled()
+    // These put something else into the form.
+    for (const name of ['Formular leeren', start, 'Bearbeiten']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+
+    answerNow()
+    await expect(page.getByText(answer)).toBeVisible()
+    await empty(page)
+    await expect(page.getByRole('textbox').first()).toBeEnabled()
+  })
+}
+
+// As PublicPage shows it.
+test('the form of a page says how its text is shown', { tag: '@F14' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  await page.route(url => url.pathname === '/api/v1/admin/pages', route => route.fulfill({ json: { pages: [] } }))
+  await page.goto('/admin/seiten')
+
+  await expect(page.getByText('Reiner Text, Zeilenumbrüche bleiben erhalten.')).toBeVisible()
+  await expect(page.getByText(/Markdown/)).toHaveCount(0)
+})
+
 const external = [
   { label: 'Trägerverein', url: 'https://verein.example.test/', isExternal: true, openInNewTab: false, sortOrder: 2 },
   { label: 'Hilfe', url: 'https://hilfe.example.test/', isExternal: true, openInNewTab: true, sortOrder: 1 },

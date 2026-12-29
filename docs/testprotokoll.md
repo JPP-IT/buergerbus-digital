@@ -144,6 +144,7 @@ SHOW INDEX FROM NotificationRecipients;
 | Rundmail an Einzelne, nach Namen gesucht | Unter „Einzelne Personen“ nach Vor- oder Nachname suchen, auch „Nachname, Vorname“, und mehr als 30 Personen wählen: Gefunden wird, wer so heißt, dahinter steht der Benutzername, nirgends eine ganze E-Mail-Adresse; die Zusammenfassung nennt alle Gewählten | ⬜ | F17, automatisiert getestet |
 | Rundmail am Handy doppelt angetippt | Am Handy zweimal schnell auf „Versand vorbereiten“ tippen: Die Zusammenfassung geht auf, gesendet wird erst nach einem weiteren Tippen auf „Jetzt senden“ | ⬜ | F17, automatisiert getestet |
 | Rundmail an eine Person erneut senden | Als Admin unter „E-Mail“ bei einer gescheiterten Mail einer Rundmail auf „Erneut senden“ klicken und unter „Rundmail“ die Einzelheiten öffnen: Die Person wartet wieder, bis die Mail hinaus ist | ⬜ | F17, automatisiert getestet |
+| Mail an ein inzwischen gesperrtes Konto | Den Mailserver abschalten, einem Fahrer eine Fahrt von morgen geben, sein Konto sperren und den Mailserver wieder einschalten: Der Fahrer bekommt nichts, unter „E-Mail“ steht die Mail auf „Fehler“ mit „Das Konto ist gesperrt oder gelöscht“; „Erneut senden“ nennt denselben Grund, nach dem Entsperren geht sie hinaus | ⬜ | F12, automatisiert getestet |
 | Rundmail ohne klare Auswahl | „Versand vorbereiten“ ohne Auswahl, ohne Rolle oder ohne Person: Es steht da, was fehlt, und es geht keine Mail hinaus; wird eine gewählte Person vor dem Senden gesperrt, bekommt niemand die Mail, und die Person fehlt danach in der Auswahl | ⬜ | F17.2, automatisiert getestet |
 | Rundmail im Funkloch | „Jetzt senden“, während die Verbindung abbricht, und es danach noch einmal versuchen: Jede Person bekommt die Mail einmal | ⬜ | F17.2, automatisiert getestet |
 | Rundmail an viele | Eine Rundmail an alle senden, am besten an mehr als 1.000 Empfänger: Nach höchstens 5 Sekunden steht da, an wie viele sie eingereiht ist; das Änderungsprotokoll hat dazu einen Eintrag; unter „Gesendete Rundmails“ steigt die Zahl der gesendeten Mails, wenn man auf „Aktualisieren“ klickt | ⬜ | F17.4, automatisiert getestet |
@@ -312,6 +313,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Wartung anlegen     | Wartung wird gespeichert                          | ⬜       |           |
 | Kosten einer Wartung | „1.250“ wird als 1.250 € gespeichert, „1.250,50“ und „12,50“ mit Cent; bei „1,250“ sagt das Formular, wie der Betrag einzugeben ist | ⬜ | F20.3, automatisiert getestet |
 | Schaden anlegen     | Schaden wird gespeichert                          | ⬜       |           |
+| Wartung, Schaden oder Sperrzeit anfangen und einen anderen Eintrag öffnen | Eine Rückfrage kommt, bevor die Eingaben verloren gehen; „Abbrechen“ behält sie | ⬜ | F13, automatisiert getestet |
 | Status ändern       | Status wird korrekt übernommen                    | ⬜       |           |
 | Initiativenfilter   | Fahrzeuge werden passend zur Initiative angezeigt | ⬜       |           |
 
@@ -341,6 +343,7 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Fahrten außerhalb der Dienstzeit | Ein Fahrer kann sich auch außerhalb seiner Dienstzeiten in eine Fahrt eintragen, und die Disposition kann ihn eintragen, beides ohne Rückfrage | ⬜ | F04.6, automatisiert getestet |
 | Fahrerliste filtern und sortieren | Unter „Fahrerinfos“ filtert die Disposition nach Name, Status, Verfügbarkeit an einem Tag, Dienstzeit (Wochentag, auf Wunsch mit Uhrzeit) und „Fahrer seit“ und sortiert nach Nachname, Dienstzeit, nächster Abwesenheit und „Fahrer seit“; über der Liste steht, wie viele Fahrer angezeigt werden | ⬜ | F04.6, automatisiert getestet |
 | Inaktive Fahrer | Die Disposition sieht inaktive Fahrer ihrer Initiative rot hinterlegt in der Liste und kann sie dort nicht bearbeiten; in der Fahrerauswahl einer Fahrt stehen sie nicht, Fahrer sehen sie nicht | ⬜ | F04.6, automatisiert getestet |
+| Daten der G25 im Profil | Ein halb gelöschtes Datum und ein Jahr vor 2020 oder nach 2100 werden nicht gespeichert, die Meldung steht am Feld; das gilt auch in der Benutzerverwaltung | ⬜ | F13, automatisiert getestet |
 | Fremdes Profil anzeigen | Admin kann Profile öffnen              | ⬜       |           |
 | Fremdes Profil löschen  | Admin kann fremdes Profil löschen      | ⬜       |           |
 | Eigenes Profil löschen  | Wird verhindert oder nicht angeboten   | ⬜       |           |
@@ -374,7 +377,9 @@ cd frontend; npx playwright install chromium; npm run test:readability
 | Bei „Jetzt senden“ (Rundmail) oder „Mitteilung erstellen“ doppelt klicken | Es wird nur einmal verschickt oder angelegt. Lehnt der Server ab, steht der Grund im Fenster | ⬜ | F13, automatisiert getestet |
 | Mailversand Dev                 | Mail erscheint in Mailpit          | ⬜       |           |
 | Mailversand Staging mit Mailpit | Passwort-Reset-Mail erscheint im Postfach auf localhost:8026 | ⬜ | |
+| Mail in der Versandhistorie suchen | Die Suche nach Betreff, Art oder ganzer Adresse findet auch Mails auf späteren Seiten, die Zahl der Einträge passt dazu | ⬜ | F12, automatisiert getestet |
 | Footer-/Seitenverwaltung        | Inhalte werden gespeichert         | ⬜       |           |
+| Seite zurückziehen, auf die ein Footer-Link führt | Der Link steht nicht mehr auf der Anmeldeseite und im Menü, bis die Seite wieder veröffentlicht ist | ⬜ | F14, automatisiert getestet |
 | Öffentliche Seiten              | Seiten sind ohne Login erreichbar  | ⬜       |           |
 | Löschfrist verkürzen            | Rückfrage nennt alten und neuen Wert, gespeichert wird erst nach dem Bestätigen | ⬜ | |
 | Stammgast, Zieladresse, Wartung oder Schaden ändern | Im Änderungsprotokoll stehen Konto, Zeitpunkt und die geänderten Felder, aber nicht ihr Inhalt | ⬜ | |

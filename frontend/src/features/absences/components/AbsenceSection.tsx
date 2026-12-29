@@ -88,12 +88,12 @@ export function AbsenceSection({ driverId, hint, onChanged, onBusy }: AbsenceSec
       failure = messageOf(caught)
     }
     // Also after a refusal: somebody else may have entered, changed or deleted something meanwhile.
-    if (isSaved || failure) await load()
+    const isReloaded = (isSaved || failure) && Boolean(await load())
     setIsSending(false)
     setError(failure)
+    if (isSaved || isReloaded) onChanged?.()
     if (!isSaved) return false
     setSuccess(message)
-    onChanged?.()
     return true
   }
 

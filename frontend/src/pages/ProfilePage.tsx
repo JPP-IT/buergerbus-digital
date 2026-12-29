@@ -10,6 +10,7 @@ import { ProfileHeader } from '../features/profile/components/ProfileHeader'
 import { ProfileInfoCard } from '../features/profile/components/ProfileInfoCard'
 import { ThemeSettings } from '../features/profile/components/ThemeSettings'
 import type { PasswordFormData, ProfileFormData } from '../features/profile/types'
+import { useG25Check } from '../features/profile/useG25Check'
 import { profileFields, toProfileForm } from '../features/profile/utils'
 import { setStoredToken } from '../services/httpClient'
 import { changePassword, updateUserProfile } from '../services/profile'
@@ -55,6 +56,7 @@ function ProfilePage() {
   })
 
   const [phoneError, setPhoneError] = useState('')
+  const g25 = useG25Check()
   // After saving, the profile is loaded again: the messages stay, they are only for another user gone.
   const shownUserId = useRef<number | null>(null)
   // What the form held when the server last answered. A field typed in since then keeps its text.
@@ -127,6 +129,7 @@ function ProfilePage() {
       const phoneRegex = /^[\d\s+()/-]*$/
       setPhoneError(value && !phoneRegex.test(value) ? 'Ungültige Telefonnummer' : '')
     }
+    if (field === 'lastG25' || field === 'nextG25') g25.clear(field)
   }
 
   function handlePasswordInputChange(field: keyof PasswordFormData, value: string) {
@@ -155,14 +158,16 @@ function ProfilePage() {
       return
     }
 
+    setSaveError(null)
+    setSaveSuccess(null)
+    if (!g25.check(formData, lastFormData.current)) return
+
     const normalizeNullable = (value: string) => {
       const trimmed = value.trim()
       return trimmed.length === 0 ? null : trimmed
     }
 
     setIsSaving(true)
-    setSaveError(null)
-    setSaveSuccess(null)
 
     try {
       const saved = await updateUserProfile(currentUser.id, {
@@ -291,6 +296,7 @@ function ProfilePage() {
               formData={formData}
               changedMeanwhile={changedMeanwhile}
               phoneError={phoneError}
+              g25Errors={g25.errors}
               onInputChange={handleInputChange}
             />
           </fieldset>

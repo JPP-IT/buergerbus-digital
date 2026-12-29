@@ -202,6 +202,36 @@ public sealed class RideSelfRegistrationApiTests(SeededApiFixture fixture) : Rid
         Assert.Equal(isTaking ? driver.DriverId : null, (await ReadRideAsync(ride.Id)).FahrerId);
     }
 
+    // The same when a date of the series is saved with a new regular passenger, who belongs to the initiative as well.
+    [MariaDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Anforderung", "F02")]
+    public async Task ANewRegularPassengerInASeriesAndTheSettingDoNotBlockEachOther(bool isWholeSeries)
+    {
+        var disposition = await DispatcherAsync();
+        var ride = (await CreateSeriesAsync(2))[0];
+        var edit = Edit(ride);
+        edit = edit with { Teilnehmer = [edit.Teilnehmer[0] with { AlsStammgastSpeichern = true, Adresse = "Testweg 1, 00000 Testort" }] };
+
+        await api.WithDbAsync(async db =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM FahrtSerien WHERE Id = {ride.SerieId} FOR UPDATE");
+            var change = isWholeSeries
+                ? disposition.PutAsJsonAsync($"/api/v1/rides/{ride.Id}/series", new UpdateFahrtSerieRequest(edit.Fahrt, edit.Teilnehmer, false))
+                : PutAsync(edit, ride.Id);
+            await SeededApiFixture.SomebodyWaitsAsync(db);
+
+            await AssertDoneAsync(await disposition.PutAsJsonAsync(SettingsOf(api.Data.InitiativeA), new InitiativeEinstellungenDto(true)).WaitAsync(TimeSpan.FromSeconds(30)));
+            await other.CommitAsync();
+            await AssertDoneAsync(await change);
+            return true;
+        });
+
+        Assert.NotNull((await ReadRideAsync(ride.Id)).Teilnehmer[0].FahrgastId);
+    }
+
     [MariaDbFact]
     public async Task OfTwoDriversAtTheSameMomentOnlyOneTakesTheRide()
     {

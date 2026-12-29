@@ -547,6 +547,140 @@ for (const kind of kinds) {
     }
     expect(sent).toEqual([])
   })
+
+  // By the second click the question is gone, and what lies under it then can be another entry.
+  test(`so does a double click on the answer that gives up what was begun: ${path}`, { tag: '@F13' }, async ({ page }) => {
+    const { edit, form, own } = await openTable(page)
+    const field = form.getByLabel(path === 'maintenance' ? 'Ort' : 'Beschreibung', { exact: true })
+    for (const [height, clickCount] of [[720, 2], [900, 2], [720, 3]]) {
+      await page.setViewportSize({ width: 1280, height })
+      for (let row = 0; row < 9; row++) {
+        await field.fill('Angefangen')
+        await edit.nth(row).click()
+        await question(page).getByRole('button', { name: 'Eingaben verwerfen' }).click({ clickCount })
+        await expect(field, `row ${row} at ${height} after ${clickCount} clicks`).toHaveValue(own[row][kind.text] as string)
+      }
+    }
+  })
+}
+
+const question = (page: Page) => page.getByRole('dialog', { name: 'Eingaben verwerfen' })
+
+for (const kind of kinds) {
+  const { path, tab } = kind
+  const [day, text] = path === 'maintenance' ? ['Letzter Termin', 'Ort'] : ['Entstanden am', 'Beschreibung']
+
+  test.describe(`what was begun in the form is not lost without a question: ${path}`, () => {
+    // A second entry, and something begun for a new one.
+    const begin = async (page: Page) => {
+      const { entries, sent } = await openVehicles(page)
+      entries.push({ ...kind.entry, path, id: 21, [kind.text]: 'Eintrag 21' })
+      const dialog = await editVehicle(page, 1, tab)
+      const form = dialog.locator('form').filter({ visible: true })
+      await form.getByLabel(day, { exact: true }).fill(dayFromToday(-1))
+      await form.getByLabel(text, { exact: true }).fill('Angefangen')
+      return { dialog, sent, field: form.getByLabel(text, { exact: true }), date: form.getByLabel(day, { exact: true }) }
+    }
+
+    test('on a phone', { tag: '@F13' }, async ({ page }) => {
+      const { dialog, sent, field, date } = await begin(page)
+      const edit = dialog.getByRole('article').filter({ hasText: 'Eintrag 21' }).getByRole('button', { name: /^Bearbeiten: / })
+      await edit.click()
+      await expect(question(page)).toBeVisible()
+      await question(page).getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(question(page)).toHaveCount(0)
+      await expect(edit).toBeFocused()
+      await expect(field).toHaveValue('Angefangen')
+      await expect(date).toHaveValue(dayFromToday(-1))
+
+      // With the keyboard, editing goes on in the form. Escape only closes the question.
+      await page.keyboard.press('Enter')
+      await expect(question(page)).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(question(page)).toHaveCount(0)
+      await expect(field).toHaveValue('Angefangen')
+      await page.keyboard.press('Enter')
+      await question(page).getByRole('button', { name: 'Eingaben verwerfen' }).focus()
+      await page.keyboard.press('Enter')
+      await expect(question(page)).toHaveCount(0)
+      await expect(field).toHaveValue('Eintrag 21')
+      await expect(dialog.locator('form').filter({ visible: true }).getByLabel(names[path][0], { exact: true })).toBeFocused()
+      expect(sent).toEqual([])
+    })
+
+    test('with a click on a row', { tag: '@F13' }, async ({ page }) => {
+      const { dialog, field } = await begin(page)
+      await page.setViewportSize({ width: 1280, height: 720 })
+      const row = dialog.getByRole('row').filter({ hasText: 'Eintrag 21' })
+      // The second click of a double click does not answer the question.
+      await row.getByRole('cell').first().dblclick()
+      await expect(question(page)).toBeVisible()
+      await expect(field).toHaveValue('Angefangen')
+      await question(page).getByRole('button', { name: 'Eingaben verwerfen' }).click()
+      await expect(question(page)).toHaveCount(0)
+      await expect(field).toHaveValue('Eintrag 21')
+
+      // Nothing was changed since then.
+      await dialog.getByRole('row').nth(2).click()
+      await expect(question(page)).toHaveCount(0)
+      await row.click()
+      await expect(field).toHaveValue('Eintrag 21')
+      // Something was, and it would be gone with a click on the same row, too.
+      await field.fill('Geändert')
+      await row.click()
+      await question(page).getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(field).toHaveValue('Geändert')
+    })
+  })
+}
+
+test('a blocked period that was begun is not lost without a question', { tag: ['@F13', '@F19'] }, async ({ page }) => {
+  await openVehicles(page)
+  api.blockedPeriods.push({ id: 900, fahrzeugId: 1, von: `${dayFromToday(5)}T00:00:00`, bis: `${dayFromToday(6)}T00:00:00`, grund: 'Hauptuntersuchung' })
+  const dialog = await editVehicle(page, 1, 'Sperrzeiten')
+  const edit = dialog.getByRole('button', { name: /^Bearbeiten: / })
+  const reason = dialog.getByRole('textbox', { name: 'Grund' })
+  await reason.fill('Angefangen')
+
+  await edit.click()
+  await expect(question(page)).toBeVisible()
+  await question(page).getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(reason).toHaveValue('Angefangen')
+  await edit.click()
+  await question(page).getByRole('button', { name: 'Eingaben verwerfen' }).click()
+  await expect(reason).toHaveValue('Hauptuntersuchung')
+  await expect(dialog.getByLabel('Gesperrt von')).toBeFocused()
+
+  await edit.click()
+  await expect(question(page)).toHaveCount(0)
+})
+
+// The field is free text. What is no single number would call somebody else, or nobody.
+for (const { list, path, open } of [
+  {
+    list: 'passengers', path: '/fahrgastinfos',
+    open: (page: Page, phones: string[]) => page.route(url => url.pathname === '/api/v1/passengers', route =>
+      route.fulfill({ json: phones.map((telefonnummer, index) => ({ ...people[0], id: index + 1, telefonnummer })) })),
+  },
+  {
+    list: 'drivers', path: '/fahrerinfos',
+    open: async (_: Page, phones: string[]) => {
+      api.drivers = phones.map((telefonnummer, index) => ({ ...api.drivers[0], fahrerId: 7 + index, telefonnummer }))
+    },
+  },
+]) {
+  test(`a phone number in the list dials what is meant: ${list}`, { tag: ['@F13', '@F15'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    await open(page, ['+49 (0)170 1234567', 'Tel. 06151 / 123456', '06151 123456 / 0170 7654321', 'nur abends'])
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(path)
+      const links = page.locator('a[href^="tel:"]').filter({ visible: true })
+      await expect(links).toHaveText(['+49 (0)170 1234567', 'Tel. 06151 / 123456'])
+      expect(await links.evaluateAll(all => all.map(link => link.getAttribute('href')))).toEqual(['tel:+491701234567', 'tel:06151123456'])
+      for (const text of ['06151 123456 / 0170 7654321', 'nur abends']) await expect(page.getByText(text).filter({ visible: true })).toBeVisible()
+    }
+  })
 }
 
 test('the costs of a maintenance are saved as they are meant', { tag: '@F20' }, async ({ page }) => {
@@ -994,6 +1128,40 @@ test('admins who move themselves go on with their new initiative', { tag: '@F14'
   await goTo(page, 'Fahrzeuginfos')
   await page.getByRole('button', { name: 'Fahrzeug hinzufügen' }).first().click()
   await expect(page.getByRole('dialog', { name: 'Fahrzeug hinzufügen' }).getByLabel('Initiative')).toHaveValue('2')
+})
+
+// The server reads the initiative of a driver from the login. With the one from before nobody could take over a ride there.
+test('admins who move themselves get a login for their new initiative, and stay signed in if that fails', { tag: '@F18' }, async ({ page }) => {
+  api = await mockApi(page, { signedIn: true, role: 'admin' })
+  const me = { ...driver, activeRole: 'admin', roles: ['admin', 'fahrer'] }
+  const askedWith: (string | undefined)[] = []
+  let [logins, isDown] = [0, false]
+  await page.route(url => url.pathname === '/api/v1/auth/refresh', route =>
+    isDown ? route.fulfill({ status: 500 }) : route.fulfill({ json: { token: `login-${++logins}` } }))
+  await page.route(url => url.pathname === '/api/v1/users/me', route => {
+    askedWith.push(route.request().headers().authorization)
+    return route.fulfill({ json: me })
+  })
+  for (const [path, json] of Object.entries({ '/api/v1/initiatives/options': initiatives, '/api/v1/roles': [{ id: 1, name: 'Admin' }], '/api/v1/users': { items: [me], page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } })) {
+    await page.route(url => url.pathname === path, route => route.fulfill({ json }))
+  }
+  await page.route(url => url.pathname === `/api/v1/users/${driver.id}/initiative`, route => {
+    me.initiative = initiatives.find(({ id }) => id === route.request().postDataJSON().initiativeId)!
+    return route.fulfill({ json: me.initiative })
+  })
+  await page.goto('/rollenverteilung')
+  const own = page.getByLabel(`Initiative von ${driver.username}`).filter({ visible: true })
+  await expect(own).toBeEnabled()
+  askedWith.length = 0
+
+  await own.selectOption('2')
+  await expect.poll(() => askedWith).toEqual(['Bearer login-2'])
+
+  isDown = true
+  await own.selectOption('1')
+  await expect.poll(() => askedWith).toEqual(['Bearer login-2', 'Bearer login-2'])
+  await goTo(page, 'Dashboard')
+  await expect(page.getByRole('combobox', { name: /^Initiative(?! von)/ })).toHaveValue('1')
 })
 
 test('the change log can be narrowed to each kind of master data', { tag: '@F14' }, async ({ page }) => {

@@ -25,6 +25,16 @@ export const mail = {
   id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', emailType: 'UserCreated', recipient: 'eingeladen@example.test', subject: 'Einladung', status: 'Sent', attempts: 1,
   createdAtUtc: '2026-12-01T00:00:00Z', sentAtUtc: '2026-12-01T00:01:00Z', nextAttemptUtc: null, lastError: null,
 }
+// Searches the whole history as the server does: the subject and the address, and the kinds and states the page names.
+export function findMails<T extends Pick<typeof mail, 'emailType' | 'recipient' | 'subject' | 'status'>>(url: string, mails: T[]) {
+  const query = new URL(url).searchParams
+  const text = (query.get('search') ?? '').trim().toLowerCase()
+  const codes = query.getAll('code')
+  const found = mails.filter(({ emailType, recipient, subject, status }) =>
+    `${subject}\n${recipient}`.toLowerCase().includes(text) || codes.includes(emailType) || codes.includes(status))
+  const [page, pageSize] = [Number(query.get('page') ?? 1), Number(query.get('pageSize') ?? 25)]
+  return { items: found.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalCount: found.length }
+}
 export const template = {
   id: 1, templateType: 'UserCreated', displayName: 'Einladung', description: 'Geht an neue Konten.', allowedPlaceholders: ['Name', 'Link', 'ExpirationMinutes', 'ChangedFieldsSummary'], requiredPlaceholders: ['Link'],
   subject: 'Einladung', heading: 'Willkommen', intro: 'Hallo', body: 'Bitte öffne den Link.', closing: 'Viele Grüße', signature: 'Testinitiative', footer: '', updatedAtUtc: '2026-12-01T00:00:00Z',

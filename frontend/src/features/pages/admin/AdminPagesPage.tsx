@@ -117,6 +117,7 @@ function AdminPagesPage() {
       } else {
         const created = await createPage(payload)
         setPages((current) => [...current, created].sort((left, right) => left.title.localeCompare(right.title, 'de')))
+        setForm(emptyForm())
         setMessage('Seite wurde erstellt.')
       }
 
@@ -174,6 +175,7 @@ function AdminPagesPage() {
                 </Link>
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => {
                     setSelectedPageId(null)
                     setForm(emptyForm())
@@ -224,6 +226,7 @@ function AdminPagesPage() {
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button
                         type="button"
+                        disabled={isSaving}
                         onClick={() => setSelectedPageId(page.id)}
                         className="min-h-11 rounded-full border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                       >
@@ -256,11 +259,12 @@ function AdminPagesPage() {
                 </div>
                 <div>
                   <h2 className="text-xl font-semibold text-slate-900">{selectedPage ? 'Seite bearbeiten' : 'Neue Seite'}</h2>
-                  <p className="text-sm text-slate-500">Einfacher Text oder Markdown. Kein HTML-Rendering.</p>
+                  <p className="text-sm text-slate-500">Reiner Text, Zeilenumbrüche bleiben erhalten.</p>
                 </div>
               </div>
 
-              <div className="mt-6 space-y-4">
+              {/* What is typed until the answer is there would be gone with it. */}
+              <fieldset disabled={isSaving} className="mt-6 min-w-0 space-y-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-slate-700" htmlFor="page-title">Titel</label>
                   <input
@@ -336,7 +340,6 @@ function AdminPagesPage() {
                   <button
                     type="button"
                     onClick={handleSave}
-                    disabled={isSaving}
                     className="inline-flex items-center gap-2 rounded-full bg-[#0053a0] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-105 disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" aria-hidden="true" />
@@ -353,7 +356,7 @@ function AdminPagesPage() {
                     Formular leeren
                   </button>
                 </div>
-              </div>
+              </fieldset>
             </section>
           </div>
         </section>

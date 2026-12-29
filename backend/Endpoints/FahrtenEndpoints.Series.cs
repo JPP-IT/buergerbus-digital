@@ -267,7 +267,7 @@ public static partial class FahrtenEndpoints
                     ApplyStatus(ride);
                     if (ride == anchor)
                     {
-                        await SaveWithNewRegularsAsync(db, audit, userId);
+                        await SaveWithNewRegularsAsync(db, audit, userId, series.Id);
                         regulars.Remember(passengers, applied);
                     }
                 }

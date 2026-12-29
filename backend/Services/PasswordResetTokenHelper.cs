@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using BuergerbusAPI.Models;
 
 namespace BuergerbusAPI.Services;
@@ -31,6 +32,10 @@ public static class PasswordResetTokenHelper
     public static string BuildInvitationLink(string frontendUrl, string token) => BuildLink(frontendUrl, "konto-aktivieren", token);
 
     public static string BuildResetLink(string frontendUrl, string token) => BuildLink(frontendUrl, "reset-password", token);
+
+    /// <summary>The token of the link in the text of a mail, or null if there is none.</summary>
+    public static string? FindToken(string text)
+        => Regex.Match(text, "#token=([A-Za-z0-9_-]+)") is { Success: true } link ? link.Groups[1].Value : null;
 
     /// <summary>Nennt den Grund, warum ein Link nicht mehr gilt, oder null für einen gültigen Link.</summary>
     public static string? GetRejection(PasswordResetToken? link, DateTime now) => link switch

@@ -1,6 +1,6 @@
 import type { UserProfile } from '../../types/UserProfile'
 import { mergeEntry } from '../../utils/mergeFields.ts'
-import { formatDateInput, profileFields, toProfileForm } from './utils.ts'
+import { findG25Errors, formatDateInput, profileFields, toProfileForm } from './utils.ts'
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
   if (actual !== expected) {
@@ -26,6 +26,18 @@ const profile = {
 } satisfies UserProfile
 const opened = toProfileForm(profile)
 assertEqual(profileFields.flatMap(({ keys }) => keys).concat('email').sort().join(), Object.keys(opened).sort().join(), 'no field is left out')
+
+// F13: a date of the G25 has to be one, of the years that the server takes.
+const errorsOf = (changes: Partial<typeof opened>, saved = opened, incomplete = '') =>
+  Object.keys(findG25Errors({ ...opened, ...changes }, saved, (field) => field === incomplete)).join()
+assertEqual(errorsOf({ nextG25: '2020-01-01' }), '', 'the first day')
+assertEqual(errorsOf({ nextG25: '2100-12-31' }), '', 'the last day')
+assertEqual(errorsOf({ nextG25: '2019-12-31' }), 'nextG25', 'the day before the first one')
+assertEqual(errorsOf({ nextG25: '20200-01-01' }), 'nextG25', 'a digit too many')
+assertEqual(errorsOf({ lastG25: '0027-03-15', nextG25: '0027-03-15' }), 'lastG25,nextG25', 'a year of two digits')
+assertEqual(errorsOf({ lastG25: '0027-03-15' }, { ...opened, lastG25: '0027-03-15' }), '', 'a former date stays')
+assertEqual(errorsOf({ lastG25: '' }), '', 'a date can be left out')
+assertEqual(errorsOf({ lastG25: '' }, opened, 'lastG25'), 'lastG25', 'only half of a date is not left out')
 
 const merged = mergeEntry(profileFields, opened, { ...opened, lastG25: '2026-12-01', remarks: 'Von mir' }, toProfileForm({ ...profile, letzteG25: '2026-11-30T00:00:00', ort: 'Neustadt' }))
 assertEqual(merged.changedByBoth.join(), 'Letzte G25: 30.11.2026', 'a date is named as people read it')

@@ -20,6 +20,8 @@ import { ui } from '../../../design/ui'
 
 interface VehicleFormDialogProps {
   activeTab: FahrzeugTab
+  // With something in their form that is not saved.
+  begunTabs: FahrzeugTab[]
   change: EntryChange | null
   detailsError: string
   detailsLoading: boolean
@@ -64,6 +66,7 @@ interface VehicleFormDialogProps {
 
 function VehicleFormDialog({
   activeTab,
+  begunTabs,
   change,
   detailsError,
   detailsLoading,
@@ -297,6 +300,7 @@ function VehicleFormDialog({
                     editingWartungId={editingWartungId}
                     formData={wartungFormData}
                     formError={wartungFormError}
+                    isBegun={begunTabs.includes('wartungen')}
                     isCrudRestricted={isCrudRestricted}
                     isSaving={isSaving}
                     successMessage={wartungSuccessMessage}
@@ -323,6 +327,7 @@ function VehicleFormDialog({
                     editingSchadenId={editingSchadenId}
                     formData={schadenFormData}
                     formError={schadenFormError}
+                    isBegun={begunTabs.includes('schaeden')}
                     isCrudRestricted={isCrudRestricted}
                     isSaving={isSaving}
                     schaeden={schaeden}

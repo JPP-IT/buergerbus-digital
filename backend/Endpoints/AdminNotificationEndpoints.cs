@@ -166,7 +166,9 @@ public static class AdminNotificationEndpoints
                 (active.EnableDriverAssignmentEmails ? 1 : 0) + (active.EnableSelfRegistrationEmails ? 1 : 0)));
         }).RequireAuthorization("AdminOnly");
 
-        app.MapGet("/api/v1/admin/email/outbox", async (int? page, int? pageSize, string? status, string? type, DateTime? fromUtc, DateTime? toUtc, AppDbContext db, CancellationToken ct) =>
+        app.MapGet("/api/v1/admin/email/outbox", async (int? page, int? pageSize, string? status, string? type, DateTime? fromUtc, DateTime? toUtc,
+            // The page names the kinds and the states, so it sends those whose names contain the search as well.
+            string? search, string[]? code, AppDbContext db, CancellationToken ct) =>
         {
             var currentPage = InputRules.PageNumber(page ?? 1); var size = pageSize is 50 or 100 ? pageSize.Value : 25;
             var query = db.EmailOutbox.AsNoTracking().AsQueryable();
@@ -174,8 +176,17 @@ public static class AdminNotificationEndpoints
             if (!string.IsNullOrWhiteSpace(type)) query = query.Where(x => x.EmailType == type);
             if (fromUtc.HasValue) query = query.Where(x => x.CreatedAtUtc >= fromUtc.Value);
             if (toUtc.HasValue) query = query.Where(x => x.CreatedAtUtc <= toUtc.Value);
+            if (search?.Trim() is { Length: > 0 } text)
+            {
+                // The address of a mail that has left is stored shortened, so a whole address is shortened here as well. With a
+                // single letter before the @ nothing of it is stored, and the search would find everybody like that.
+                var address = text.IndexOf('@') > 1 ? MaskEmail(text) : null;
+                var codes = code ?? [];
+                query = query.Where(x => x.Subject.Contains(text) || x.Recipient.Contains(text) || (address != null && x.Recipient.StartsWith(address))
+                    || codes.Contains(x.EmailType) || codes.Contains(x.Status));
+            }
             var total = await query.CountAsync(ct);
-            var items = await query.OrderByDescending(x => x.CreatedAtUtc).Skip((currentPage - 1) * size).Take(size).Select(x => new EmailOutboxItemDto(x.Id, x.EmailType, MaskEmail(x.Recipient), x.Subject, x.Status, x.Attempts, x.CreatedAtUtc, x.SentAtUtc, x.NextAttemptUtc, x.LastError)).ToListAsync(ct);
+            var items = await query.OrderByDescending(x => x.CreatedAtUtc).ThenBy(x => x.Id).Skip((currentPage - 1) * size).Take(size).Select(x => new EmailOutboxItemDto(x.Id, x.EmailType, MaskEmail(x.Recipient), x.Subject, x.Status, x.Attempts, x.CreatedAtUtc, x.SentAtUtc, x.NextAttemptUtc, x.LastError)).ToListAsync(ct);
             return Results.Ok(new PagedEmailOutboxDto(items, currentPage, size, total));
         }).RequireAuthorization("AdminOnly");
 
@@ -184,6 +195,7 @@ public static class AdminNotificationEndpoints
             var item = await db.EmailOutbox.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
             if (item is null) return Results.NotFound();
             if (item.Status != "Failed") return Results.BadRequest("Nur fehlgeschlagene E-Mails können erneut versendet werden.");
+            if (await OutboxRules.RejectAsync(db, item, DateTime.UtcNow, ct) is { } rejection) return Results.BadRequest(rejection);
             // The stored mail carries the old link; its deadline keeps running from the first attempt.
             if (item.EmailType == "UserCreated") return Results.BadRequest("Bitte unter „Rollenverteilung“ auf „Einladung erneut senden“ klicken.");
             // Without the entry in the change log nobody would know who has sent an unclear mail once more.

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
-import { footerLink, inList, invited, mail, notification, openAsAdmin, passenger, settings, sitePage, template } from './adminPages'
+import { findMails, footerLink, inList, invited, mail, notification, openAsAdmin, passenger, settings, sitePage, template } from './adminPages'
 import { setBrowserFontSize, widenLetters } from './layout'
 import { broadcast, broadcastRecipients, dayFromToday, driver, initiatives, loginRejected, mockApi, targetAddress } from './mockApi'
 
@@ -669,6 +669,26 @@ test('a screen reader tells what the calendar answers', { tag: ['@F18', '@F20'] 
   await expectToBeTold(page.getByRole('dialog').getByText(/^Du fährst am/))
 })
 
+// The buttons of a second user know nothing of the message that is there already.
+test('the same refusal is told again for another user', { tag: '@F20' }, async ({ page }) => {
+  await markWhatIsTold(page)
+  await openAsAdmin(page, '/rollenverteilung', {
+    '/api/v1/initiatives/options': initiatives,
+    '/api/v1/roles': ['Admin', 'Disponent', 'Fahrer', 'Gast'].map((name, index) => ({ id: index + 1, name })),
+    '/api/v1/users': { items: many({ ...driver, isActive: true, accountStatus: 'active' }, index => ({ id: 20 + index, username: `Testperson ${index}` })), page: 1, pageSize: 25, totalItems: 8, totalPages: 1 },
+  })
+  const refusal = page.getByText('Benutzer müssen mindestens eine Rolle haben.')
+  const own = page.getByRole('button', { name: /^Fahrer/ }).filter({ visible: true })
+  await expect(own).toHaveCount(8)
+  for (const number of [0, 1, 2]) {
+    await forgetWhatWasTold(page)
+    await own.nth(number).click()
+    await expect(refusal).toBeVisible()
+    await settle(page)
+    expect(await isTold(refusal), `a screen reader tells the refusal for user ${number + 1}`).toBe(true)
+  }
+})
+
 test('closing the day moves nothing when the refused ride is taken by then', { tag: ['@F18', '@F20'] }, async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 })
   await mockApi(page, { signedIn: true })
@@ -693,6 +713,7 @@ test('closing the day moves nothing when the refused ride is taken by then', { t
 
 test('an empty history says so where the screen shows it', { tag: '@F20' }, async ({ page }) => {
   await openMails(page)
+  await page.route(url => url.pathname === '/api/v1/admin/email/outbox', route => route.fulfill({ json: findMails(route.request().url(), [mail]) }))
   await page.getByLabel('Suche', { exact: true }).fill('nichts davon')
   // The cell is as wide as the table, which scrolls sideways in its box.
   const beyondTheBox = await page.getByRole('cell', { name: 'Keine Versandereignisse gefunden.' }).evaluate(cell => {
@@ -755,8 +776,12 @@ const meanwhile: Meanwhile[] = [
     goOn: page => inList(page.getByRole('checkbox', { name: /auswählen$/ })).click(), message: page => page.getByText(/^Gespeichert\. Fahr/),
   },
   {
-    title: 'a mail is searched, and the mails cannot be loaded',
-    open: openMails, held: ['GET', '/api/v1/admin/email/outbox', { status: 500 }], goOn: fill('Suche'), message: text('E-Mail-Daten konnten nicht geladen werden.'),
+    title: 'a mail is searched, and what the search finds cannot be loaded',
+    open: async page => {
+      await openMails(page)
+      await expect(page.getByRole('button', { name: 'Erneut senden' })).toHaveCount(8)
+    },
+    held: ['GET', '/api/v1/admin/email/outbox', { status: 500 }], press: fill('Suche'), goOn: page => page.keyboard.press('Tab'), message: text('E-Mail-Daten konnten nicht geladen werden.'),
   },
   {
     title: 'a message is written, and older broadcasts cannot be loaded',

@@ -127,6 +127,13 @@ public static partial class UserEndpoints
                 return Results.BadRequest(tooLong);
             }
 
+            var farAway = InputRules.RejectDate("Letzte G25", request.LetzteG25, user.LetzteG25)
+                ?? InputRules.RejectDate("Nächste G25", request.NaechsteG25, user.NaechsteG25);
+            if (farAway is not null)
+            {
+                return Results.BadRequest(farAway);
+            }
+
             if (user.Aktiv && request.Aktiv == false
                 && user.BenutzerRollen.Any(br => string.Equals(br.Rolle?.Rollenname, AuthUtils.AdminRole, StringComparison.OrdinalIgnoreCase))
                 && !await HasOtherAdminAsync(db, id))
@@ -237,7 +244,8 @@ public static partial class UserEndpoints
             int id,
             HttpContext httpContext,
             AppDbContext db,
-            AuditService audit
+            AuditService audit,
+            EmailOutboxService mails
         ) =>
         {
             var principal = httpContext.User;
@@ -311,6 +319,8 @@ public static partial class UserEndpoints
 
             db.Benutzer.Remove(user);
             await db.SaveChangesAsync();
+            // Only now: a mail to them that was just being made is stored by then, and whoever makes one takes the locks in this order.
+            await mails.ForgetRecipientAsync(user.Email);
             await audit.WriteAsync("Deleted", "User", "Success", requesterUserId, id.ToString(), auditInitiativeId, new { username = auditUsername });
             await db.Database.CommitTransactionAsync();
 

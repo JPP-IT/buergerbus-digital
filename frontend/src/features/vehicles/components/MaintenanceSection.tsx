@@ -1,10 +1,11 @@
-import { useRef, type FormEvent, type MouseEvent } from 'react'
+import { useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Pencil } from 'lucide-react'
 import { AnswerInSight } from '../../../components/AnswerInSight'
 import { scrollsAsWhole } from '../../../components/dialogs/useAnswerInSight'
 import type { Wartung, WartungFormData } from '../../../types/Wartung'
 import { NO_AUTOFILL } from '../../../utils/autofill'
 import { formatCurrency, formatDisplayDate } from '../utils'
+import { DiscardQuestion } from './DiscardQuestion'
 
 // The margin keeps a field clear of the bar with the buttons, also with a message in it.
 const fieldClass = 'mt-1 min-h-11 w-full scroll-mb-48 low-screen-long:scroll-mb-4 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
@@ -15,6 +16,8 @@ interface MaintenanceSectionProps {
   editingWartungId: number | null
   formData: WartungFormData
   formError: string
+  // Whether the form has something that is not saved.
+  isBegun: boolean
   isCrudRestricted: boolean
   isSaving: boolean
   successMessage: string
@@ -31,6 +34,7 @@ function MaintenanceSection({
   editingWartungId,
   formData,
   formError,
+  isBegun,
   isCrudRestricted,
   isSaving,
   successMessage,
@@ -41,6 +45,8 @@ function MaintenanceSection({
   onStartEdit,
 }: MaintenanceSectionProps) {
   const firstField = useRef<HTMLInputElement>(null)
+  // Goes on to the other entry, once it is clear that what is in the form may go.
+  const [discarding, setDiscarding] = useState<(() => void) | null>(null)
 
   const goToForm = () => {
     firstField.current?.focus()
@@ -50,9 +56,13 @@ function MaintenanceSection({
 
   const edit = (wartung: Wartung, event: MouseEvent) => {
     if (isCrudRestricted || isSaving) return
-    onStartEdit(wartung)
-    // Only with the keyboard: a click must not move anything, the second one of a double click would hit something else.
-    if (event.detail === 0) goToForm()
+    const goOn = () => {
+      onStartEdit(wartung)
+      // Only with the keyboard: a click must not move anything, the second one of a double click would hit something else.
+      if (event.detail === 0) goToForm()
+    }
+    if (isBegun) setDiscarding(() => goOn)
+    else goOn()
   }
 
   return (
@@ -297,6 +307,8 @@ function MaintenanceSection({
           </button>
         </div>
       </form>
+
+      {discarding ? <DiscardQuestion onCancel={() => setDiscarding(null)} onDiscard={discarding} /> : null}
     </>
   )
 }

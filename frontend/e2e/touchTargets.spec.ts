@@ -47,9 +47,14 @@ for (const { title, visit } of adminPages) {
   })
 }
 
-test('a long phone number of a passenger wraps', { tag: '@F15' }, async ({ page }) => {
-  const long = { ...passenger, telefonnummer: '01234/567890,0170/1234567(Tochter)abends' }
-  api = await openAsAdmin(page, '/fahrgastinfos', { '/api/v1/passengers': [long] })
-  await measure(inList(page.getByRole('link', { name: long.telefonnummer })))
-  expect(await findClippedText(page), 'no text cut off by its box').toEqual([])
-})
+// Two numbers are no link.
+for (const { what, telefonnummer, role } of [
+  { what: 'a long phone number', telefonnummer: '01234/567890(Tochter)bittenurabendsanrufen', role: 'link' },
+  { what: 'a field with two phone numbers', telefonnummer: '01234/567890,0170/1234567(Tochter)abends', role: null },
+] as const) {
+  test(`${what} of a passenger wraps`, { tag: '@F15' }, async ({ page }) => {
+    api = await openAsAdmin(page, '/fahrgastinfos', { '/api/v1/passengers': [{ ...passenger, telefonnummer }] })
+    await measure(inList(role ? page.getByRole(role, { name: telefonnummer }) : page.getByText(telefonnummer, { exact: true })))
+    expect(await findClippedText(page), 'no text cut off by its box').toEqual([])
+  })
+}

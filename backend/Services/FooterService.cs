@@ -52,7 +52,7 @@ public class FooterService
             return (false, tooLong, null);
         }
 
-        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.ExternalUrl, null, cancellationToken);
+        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.IsActive, request.ExternalUrl, null, cancellationToken);
         if (error is not null)
         {
             return (false, error, null);
@@ -98,7 +98,7 @@ public class FooterService
             return (false, tooLong, null);
         }
 
-        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.ExternalUrl, entity.ExternalUrl, cancellationToken);
+        var (sitePage, externalUrl, error) = await ValidateTargetAsync(request.LinkType, request.SitePageId, request.IsActive, request.ExternalUrl, entity.ExternalUrl, cancellationToken);
         if (error is not null)
         {
             return (false, error, null);
@@ -142,7 +142,7 @@ public class FooterService
         var explicitLinks = await db.FooterLinks
             .AsNoTracking()
             .Include(link => link.SitePage)
-            .Where(link => link.IsActive)
+            .Where(link => link.IsActive && (link.LinkType != FooterLinkType.InternalPage || link.SitePage!.IsPublished))
             .OrderBy(link => link.SortOrder)
             .ThenBy(link => link.Label)
             .ToListAsync(cancellationToken);
@@ -180,6 +180,7 @@ public class FooterService
     private async Task<(SitePage? SitePage, string? ExternalUrl, string? Error)> ValidateTargetAsync(
         FooterLinkType linkType,
         Guid? sitePageId,
+        bool isActive,
         string? externalUrl,
         string? storedExternalUrl,
         CancellationToken cancellationToken)
@@ -197,7 +198,8 @@ public class FooterService
                 return (null, null, "Ausgewählte Seite wurde nicht gefunden.");
             }
 
-            if (!sitePage.IsPublished)
+            // A link that nobody sees can keep a page that was withdrawn.
+            if (isActive && !sitePage.IsPublished)
             {
                 return (null, null, "Interne Footer-Links müssen auf veröffentlichte Seiten zeigen.");
             }

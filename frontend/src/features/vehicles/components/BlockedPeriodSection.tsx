@@ -14,6 +14,7 @@ import {
   toBlockedPeriodInput, type BlockedPeriodForm,
 } from '../blockedPeriods'
 import { hasSameValues } from '../utils'
+import { DiscardQuestion } from './DiscardQuestion'
 
 const messageOf = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback)
 
@@ -32,6 +33,8 @@ function BlockedPeriodSection({ vehicleId, onBegun, onBusy }: BlockedPeriodSecti
   const [form, setForm] = useState(createBlockedPeriodForm)
   const [editing, setEditing] = useState<BlockedPeriod | null>(null)
   const [deleting, setDeleting] = useState<BlockedPeriod | null>(null)
+  // To be edited once it is clear that the entries in the form may go.
+  const [next, setNext] = useState<BlockedPeriod | null>(null)
   const [overlap, setOverlap] = useState<RideOverlapError | null>(null)
   const [error, setError] = useState('')
   // About the list: what was done, or could not be deleted.
@@ -204,7 +207,7 @@ function BlockedPeriodSection({ vehicleId, onBegun, onBusy }: BlockedPeriodSecti
                     <p className="text-slate-600">{block.grund}{isBlockOver(block, now) ? ' (vorbei)' : ''}</p>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
-                    <button type="button" disabled={isBusy} onClick={() => showForm(block)} aria-label={`Bearbeiten: ${period}`} className={ui.secondaryButton}>Bearbeiten</button>
+                    <button type="button" disabled={isBusy} onClick={() => (isBegun ? setNext(block) : showForm(block))} aria-label={`Bearbeiten: ${period}`} className={ui.secondaryButton}>Bearbeiten</button>
                     <button type="button" disabled={isBusy} onClick={() => setDeleting(block)} aria-label={`Löschen: ${period}`} className={ui.secondaryButton}>Löschen</button>
                   </div>
                 </li>
@@ -294,6 +297,7 @@ function BlockedPeriodSection({ vehicleId, onBegun, onBusy }: BlockedPeriodSecti
           onConfirm={confirmDelete}
         />
       </div>
+      {next ? <DiscardQuestion onCancel={() => setNext(null)} onDiscard={() => showForm(next)} /> : null}
     </div>
   )
 }

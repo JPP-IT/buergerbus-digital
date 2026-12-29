@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { findMails } from './adminPages'
 import { mockApi, type MockApi } from './mockApi'
 
 // F12: the administration sees what became of each mail, and why one has failed.
@@ -66,6 +67,133 @@ test('a mail that was sent or is still waiting shows no reason', { tag: '@F12' }
 
   await expect(status(page, 'Rundmail angekommen')).toHaveText('Gesendet')
   await expect(status(page, 'Rundmail wartet')).toHaveText('Wartend')
+})
+
+test('the details say that failed attempts are counted', { tag: '@F12' }, async ({ page }) => {
+  await openMails(page)
+  await row(page, 'Rundmail angekommen').getByRole('button', { name: 'Details öffnen' }).click()
+
+  const attempts = page.getByRole('dialog', { name: 'Versandinformationen' }).getByRole('term').filter({ hasText: 'ersuche' })
+  await expect(attempts).toHaveText('Fehlversuche')
+  await expect(attempts.locator('xpath=following-sibling::dd[1]')).toHaveText('0 von höchstens 5')
+})
+
+test.describe('the search', () => {
+  // More than a page of each, the ones about the winter behind all the others.
+  const history = Array.from({ length: 60 }, (_, index) => ({
+    ...mails[2], id: `m${index + 1}`, subject: `${index < 30 ? 'Sommerfahrplan' : 'Winterfahrplan'} ${index + 1}`,
+  }))
+
+  // before is asked first and may wait. Each request is kept with its search and its page.
+  async function openHistory(page: Page, before: (search: string) => Promise<void> = async () => {}, entries: typeof mails = history) {
+    await openMails(page)
+    const asked: string[] = []
+    await page.route(url => url.pathname === '/api/v1/admin/email/outbox', async route => {
+      const query = new URL(route.request().url()).searchParams
+      const search = query.get('search') ?? ''
+      asked.push(`${search} ${query.get('page')}`)
+      const json = findMails(route.request().url(), entries)
+      await before(search)
+      return route.fulfill({ json })
+    })
+    await page.getByRole('button', { name: 'Aktualisieren' }).click()
+    await expect(page.getByText(`${entries.length} Einträge`, { exact: true })).toBeVisible()
+    return { asked, search: page.getByLabel('Suche', { exact: true }), subjects: page.getByRole('row').getByRole('cell', { name: /fahrplan/ }) }
+  }
+
+  const settle = (page: Page) => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+
+  function hold() {
+    let goOn = () => {}
+    const allowed = new Promise<void>(resolve => { goOn = resolve })
+    return { goOn, allowed }
+  }
+
+  test('covers the whole history, starts on its first page and counts what it finds', { tag: '@F12' }, async ({ page }) => {
+    const { asked, search, subjects } = await openHistory(page)
+    await page.getByRole('button', { name: 'Weiter' }).click()
+    await expect(page.getByText('Seite 2', { exact: true })).toBeVisible()
+
+    await search.fill('winter')
+    await expect(page.getByText('30 Einträge', { exact: true })).toBeVisible()
+    await expect(page.getByText('Seite 1', { exact: true })).toBeVisible()
+    await expect(subjects).toHaveCount(25)
+    await page.getByRole('button', { name: 'Weiter' }).click()
+    await expect(subjects).toHaveCount(5)
+    await expect(subjects.last()).toHaveText('Winterfahrplan 60')
+    await expect(page.getByRole('button', { name: 'Weiter' })).toBeDisabled()
+    expect(asked.slice(-2)).toEqual(['winter 1', 'winter 2'])
+  })
+
+  // The server reads the whole history for every search.
+  test('does not ask for every single letter', { tag: '@F12' }, async ({ page }) => {
+    await page.clock.install()
+    const { asked, search } = await openHistory(page)
+    await page.clock.pauseAt(Date.now() + 60_000)
+    const before = asked.length
+
+    await search.pressSequentially('Winter')
+    await page.clock.runFor(300)
+    await expect(page.getByText('30 Einträge', { exact: true })).toBeVisible()
+    expect(asked.slice(before)).toEqual(['Winter 1'])
+  })
+
+  test('an answer that comes late does not take the place of a newer one', { tag: '@F12' }, async ({ page }) => {
+    const { goOn, allowed } = hold()
+    const { asked, search } = await openHistory(page, async text => { if (text) await allowed })
+    await search.fill('winter')
+    await expect.poll(() => asked.at(-1)).toBe('winter 1')
+    await search.fill('')
+    await expect.poll(() => asked.at(-1)).toBe(' 1')
+    await expect(page.getByText('60 Einträge', { exact: true })).toBeVisible()
+
+    const answered = page.waitForResponse(response => response.url().includes('search=winter'))
+    goOn()
+    await (await answered).finished()
+    await settle(page)
+    await expect(page.getByText('60 Einträge', { exact: true })).toBeVisible()
+  })
+
+  test('stays when a mail is on its way again only after it was typed', { tag: '@F12' }, async ({ page }) => {
+    const { goOn, allowed } = hold()
+    const { search } = await openHistory(page, undefined, [...history, mails[1]])
+    await page.route(url => url.pathname.endsWith('/retry'), async route => {
+      await allowed
+      return route.fulfill({ json: {} })
+    })
+    await search.fill('abgelehnt')
+    await expect(page.getByText('1 Eintrag', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Erneut senden' }).click()
+    await search.fill('winter')
+    await expect(page.getByText('30 Einträge', { exact: true })).toBeVisible()
+
+    goOn()
+    await expect(page.getByText('E-Mail erneut in die Warteschlange eingereiht.')).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await settle(page)
+    await expect(page.getByText('30 Einträge', { exact: true })).toBeVisible()
+  })
+
+  // Its address is stored shortened, and a part of it would find nothing without a word about the reason.
+  test('says how to find a mail that was sent', { tag: '@F12' }, async ({ page }) => {
+    await openHistory(page)
+    // Nor would it say that the mail in the list may have gone to somebody else.
+    await expect(page.getByText(/Adressen gesendeter E-Mails sind gekürzt.*ganzen Adresse.*auch Mails an andere Adressen mit demselben Anfangsbuchstaben/)).toBeVisible()
+  })
+
+  // The result of another search would look like that of this one, and on a phone the message above the list is out of sight.
+  test('a search that cannot be loaded does not show what was found before', { tag: ['@F12', '@F20'] }, async ({ page }) => {
+    const { search, subjects } = await openHistory(page)
+    await page.route(url => url.searchParams.get('search') === 'winter', route => route.fulfill({ status: 503, json: {} }))
+    await search.fill('winter')
+    await expect(page.getByRole('cell', { name: 'Die Liste konnte nicht geladen werden.' })).toBeVisible()
+    await expect(subjects).toHaveCount(0)
+    await expect(page.getByText(/^\d+ Einträge$/)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Weiter' })).toBeDisabled()
+
+    await page.unrouteAll({ behavior: 'wait' })
+    await search.fill('')
+  })
 })
 
 test('on a phone only the list scrolls sideways and not the page', { tag: '@F12' }, async ({ page }) => {

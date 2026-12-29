@@ -65,7 +65,7 @@ Auswahl, Zusammenfassung und Verlauf nennen Vor- und Nachname und dahinter den B
 - Geht die Antwort verloren, zum Beispiel im Funkloch, darf man es noch einmal versuchen: Die Oberfläche gibt jeder Rundmail eine eigene `id` mit. Kennt der Server sie schon, reiht er nichts ein und antwortet wie beim ersten Mal. Ein anderer Text oder andere Empfänger ergeben eine neue Rundmail. Ist unklar, ob sie eingereiht ist, sagt die Seite das und verweist auf „Gesendete Rundmails“.
 - Zwischen „Versand vorbereiten“ und „Jetzt senden“ liegen mindestens 0,7 Sekunden, damit ein doppeltes Tippen nichts sendet. Die Zusammenfassung nennt alle einzeln gewählten Personen.
 - Eingereiht heißt noch nicht gesendet. Bei 100 Mails in der Minute dauert eine Rundmail an 1.700 Personen etwa 17 Minuten. Dringende Mails gehen dazwischen hinaus.
-- Der Verlauf nennt zu jeder Person, ob die Mail wartet, gesendet ist, nicht gesendet werden konnte oder ob unklar ist, ob sie angekommen ist. Im Änderungsprotokoll steht jede Rundmail einmal, mit Absender, Art und Zahl der Empfänger, ohne Adressen. Dazu kommt nur, was beim Senden schiefgeht (`EMAIL_RETRY`, `EMAIL_FAILED`), und wer eine gescheiterte oder unklare Mail unter „E-Mail“ erneut sendet (`EMAIL_RETRY_MANUAL`). Die Person steht im Verlauf dann wieder auf „wartet“ und die Rundmail auf „Wird versendet“, damit ihr niemand noch einmal schreibt.
+- Der Verlauf nennt zu jeder Person, ob die Mail wartet, gesendet ist, nicht gesendet werden konnte oder ob unklar ist, ob sie angekommen ist. Wird ein Konto gesperrt oder gelöscht, solange die Mail noch wartet, geht sie nicht mehr hinaus; der Grund steht im Verlauf. Im Änderungsprotokoll steht jede Rundmail einmal, mit Absender, Art und Zahl der Empfänger, ohne Adressen. Dazu kommt nur, was beim Senden schiefgeht (`EMAIL_RETRY`, `EMAIL_FAILED`), und wer eine gescheiterte oder unklare Mail unter „E-Mail“ erneut sendet (`EMAIL_RETRY_MANUAL`). Die Person steht im Verlauf dann wieder auf „wartet“ und die Rundmail auf „Wird versendet“, damit ihr niemand noch einmal schreibt.
 
 ### Viele Empfänger (F17.4)
 
@@ -92,6 +92,7 @@ Gemessen am 26.12.2026 auf einem Entwickler-PC, mit MariaDB 11.4 in Docker und 1
 | Wer die Wege überhaupt aufrufen darf | `EndpointRulesApiTests` |
 | Versand bis ins Testpostfach, auch mit zwei Servern | `MailDeliveryTests` |
 | Minutenlimit, abgelehnte Mails, Abbruch beim Senden, Stand nach „Erneut senden“ | `MailQueueTests`, `MailInterruptionTests` |
+| Wer inzwischen gesperrt oder gelöscht ist, bekommt nichts mehr | `HeldBackMailApiTests` |
 | Dringende Mails gehen vor, eine Rundmail lässt sich nicht abwählen | `UrgentMailApiTests`, `MailSelectionDeliveryApiTests` |
 | Bedienung im Browser | `frontend/e2e/broadcast.spec.ts` |
 

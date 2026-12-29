@@ -26,6 +26,30 @@ function accountOf(token: string): string | null {
   }
 }
 
+// A new access token for the account of this one, or null if its login has ended. Whoever asks at the same time gets the
+// same answer.
+async function renew(token: string): Promise<string | null> {
+  refreshInFlight ??= withNetworkErrorMessage(fetch(`${API_BASE_URL}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' }))
+    .then(async refreshResponse => {
+      if (refreshResponse.ok) return (await refreshResponse.json() as { token?: string }).token ?? null
+      // Only this answer ends the login. During a short outage the cookie still counts.
+      if (refreshResponse.status === 401) return null
+      throw new Error(await readErrorMessage(refreshResponse, 'Die Anmeldung konnte nicht verlängert werden.'))
+    })
+    .finally(() => { refreshInFlight = null })
+  const refreshedToken = await refreshInFlight
+  // All tabs share the cookie. If somebody else has signed in since, this request must not be sent in their name.
+  return refreshedToken && accountOf(token) === accountOf(refreshedToken) ? refreshedToken : null
+}
+
+/** After a change of the own account that the token has to tell. If it cannot be renewed, the old one is kept. */
+export async function renewStoredToken(): Promise<void> {
+  const token = getStoredToken()
+  const refreshedToken = token ? await renew(token).catch(() => null) : null
+  // Somebody may have signed out in the meantime.
+  if (refreshedToken && getStoredToken()) setStoredToken(refreshedToken)
+}
+
 export async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit & { auth?: boolean } = {},
@@ -51,17 +75,8 @@ export async function apiFetch(
 
   // Without a token there is no login to renew. The cookie may already belong to somebody else.
   if (response.status === 401 && token) {
-    refreshInFlight ??= withNetworkErrorMessage(fetch(`${API_BASE_URL}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' }))
-      .then(async refreshResponse => {
-        if (refreshResponse.ok) return (await refreshResponse.json() as { token?: string }).token ?? null
-        // Only this answer ends the login. During a short outage the cookie still counts.
-        if (refreshResponse.status === 401) return null
-        throw new Error(await readErrorMessage(refreshResponse, 'Die Anmeldung konnte nicht verlängert werden.'))
-      })
-      .finally(() => { refreshInFlight = null })
-    const refreshedToken = await refreshInFlight
-    // All tabs share the cookie. If somebody else has signed in since, this request must not be sent in their name.
-    if (refreshedToken && accountOf(token) === accountOf(refreshedToken)) {
+    const refreshedToken = await renew(token)
+    if (refreshedToken) {
       setStoredToken(refreshedToken)
       headers.set('Authorization', `Bearer ${refreshedToken}`)
       response = await withNetworkErrorMessage(fetch(request, { ...init, headers, credentials: 'include' }))

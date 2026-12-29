@@ -255,6 +255,19 @@ public sealed class RideEventMailApiTests(SeededApiFixture fixture) : RideApiTes
         Assert.Equal([api.Data.InitiativeA], initiatives);
     }
 
+    // Older data: today the profile is switched off together with the role.
+    [MariaDbFact]
+    public async Task WhoeverIsNoDriverAnyMoreHearsNothingAboutChanges()
+    {
+        var driver = await AddDriverWithMailAsync();
+        var (ride, vehicle) = (await PlanAsync(NextStart(), driver.Id), await AddVehicleAsync(8));
+        await api.WithDbAsync(db => db.BenutzerRollen.Where(role => role.BenutzerId == driver.User).ExecuteDeleteAsync());
+
+        await OkAsync(await AssignAsync(ride.Id, $"vehicle/{vehicle}"));
+
+        Assert.Equal(["TripDriverAssigned"], await TypesAsync(driver.Email));
+    }
+
     // A vehicle can have years of rides. Nobody wants to hear of them when it is sold.
     [MariaDbFact]
     public async Task TheFormerRidesOfADeletedVehicleAreNoNews()
@@ -393,14 +406,14 @@ public sealed class RideEventMailApiTests(SeededApiFixture fixture) : RideApiTes
         var (driver, dispatcher) = (await AddDriverWithMailAsync(), await api.CreateExtraAccountAsync());
         var (first, second) = (await PlanAsync(NextStart(), driver.Id), await PlanAsync(NextStart(), driver.Id));
         await PlanAsync(Tomorrow().AddDays(-3), driver.Id, await AddVehicleAsync(8));
-        var before = (await MailsAsync(driver.Email)).Length;
 
         await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await (await api.ClientAsync(TestAccounts.AdminA)).DeleteAsync($"/api/v1/users/{driver.User}"));
 
         var open = Assert.Single(await MailsAsync(dispatcher.Email));
         Assert.Equal(("TripReopened", $"Fahrer gesucht: {first.Datum:dd.MM.yyyy} und {second.Datum:dd.MM.yyyy}"), (open.Type, open.Subject));
         Assert.Contains("Das Konto des bisherigen Fahrers wurde gelöscht.", open.Text);
-        Assert.Equal(before, (await MailsAsync(driver.Email)).Length);
+        // Those from before no longer have the address.
+        Assert.Empty(await MailsAsync(driver.Email));
     }
 
     [MariaDbTheory]

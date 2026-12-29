@@ -15,7 +15,7 @@ import type {
 } from '../features/users/types'
 import { getCreateRoleOptions } from '../features/users/utils'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
-import { setStoredToken } from '../services/httpClient'
+import { renewStoredToken, setStoredToken } from '../services/httpClient'
 import {
   createBenutzer,
   fetchInitiatives,
@@ -50,7 +50,9 @@ function RollenverteilungPage() {
   const [initiatives, setInitiatives] = useState<InitiativeSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [saveError, setSaveError] = useState('')
+  // Drawn anew each time, so that the same refusal for another user is told again.
+  const [saveError, setSaveErrorNotice] = useState({ id: 0, text: '' })
+  const setSaveError = (text: string) => setSaveErrorNotice(({ id }) => ({ id: id + 1, text }))
   const [saveSuccess, setSaveSuccess] = useState('')
   const successTimerRef = useRef<number | null>(null)
   const [savingUserId, setSavingUserId] = useState<number | null>(null)
@@ -437,8 +439,8 @@ function RollenverteilungPage() {
 
       changes.delete(userId)
       setUsers((prev) => prev.map((entry) => (entry.id === userId ? { ...entry, initiative } : entry)))
-      // The calendar and the forms start with the own initiative.
-      if (userId === currentUser?.id) void refreshProfile()
+      // The calendar and the forms start with the own initiative, and the server reads it from the token.
+      if (userId === currentUser?.id) void renewStoredToken().then(refreshProfile)
     })
   }
 

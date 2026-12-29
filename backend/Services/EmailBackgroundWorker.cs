@@ -29,7 +29,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
     // MaxEmailsPerMinute counts for this period and not for each run, whether a mail was accepted or not.
     public TimeSpan LimitPeriod { get; init; } = TimeSpan.FromMinutes(1);
 
-    private enum Outcome { Sent, Failed, Unknown, NotTried }
+    private enum Outcome { Sent, Failed, Unknown, NotTried, HeldBack }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -63,13 +63,16 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
 
         // One at a time: an urgent mail that is queued while a broadcast is being sent is the next one (F12.5). From time to
         // time the news above get their turn as well, however long the broadcast is.
-        for (var watch = Stopwatch.StartNew(); watch.Elapsed < LimitPeriod && await ClaimNextAsync(settings.MaxEmailsPerMinute, ct) is { } email;)
-            await StoreAsync(email, await SendAsync(email, ct), settings.MaxEmailAttempts, ct);
+        for (var watch = Stopwatch.StartNew(); watch.Elapsed < LimitPeriod && await ClaimNextAsync(settings.MaxEmailsPerMinute, ct) is var (email, rejection);)
+            await StoreAsync(email, rejection is null ? await SendAsync(email, ct) : Outcome.HeldBack, settings.MaxEmailAttempts, ct, rejection);
         // The mail history is deleted by the daily retention cleanup.
     }
 
-    /// <summary>The next mail, which belongs to this server from now on. None if nothing is waiting or the limit is reached.</summary>
-    private async Task<EmailOutbox?> ClaimNextAsync(int limit, CancellationToken ct)
+    /// <summary>
+    /// The next mail, which belongs to this server from now on, and why it must not be sent, if so. None if nothing is waiting
+    /// or the limit is reached.
+    /// </summary>
+    private async Task<(EmailOutbox Email, string? Rejection)?> ClaimNextAsync(int limit, CancellationToken ct)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -85,14 +88,19 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
 
         var next = await db.EmailOutbox.AsNoTracking().Where(item => item.Status == "Pending" && item.NextAttemptUtc <= now)
             .OrderByDescending(item => item.IsUrgent).ThenBy(item => item.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        if (next is null)
+            return null;
+
+        // Nobody can change an account while the lock is held. If the database fails here, the mail is still waiting.
+        var rejection = await OutboxRules.RejectAsync(db, next, now, ct);
         // From here on it is not stopped any more, so that no mail is left behind that nobody has sent.
-        if (next is null || await db.EmailOutbox.Where(item => item.Id == next.Id && item.Status == "Pending").ExecuteUpdateAsync(set => set
+        if (await db.EmailOutbox.Where(item => item.Id == next.Id && item.Status == "Pending").ExecuteUpdateAsync(set => set
             .SetProperty(item => item.Status, "Processing").SetProperty(item => item.ProcessingStartedAtUtc, now), CancellationToken.None) == 0)
             return null;
 
         await transaction.CommitAsync(CancellationToken.None);
         next.ProcessingStartedAtUtc = now;
-        return next;
+        return (next, rejection);
     }
 
     private async Task<Outcome> SendAsync(EmailOutbox email, CancellationToken ct)
@@ -123,13 +131,13 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
     }
 
     // The mail server has decided. If the database is away just now, that must not be forgotten: the mail would be unclear.
-    private async Task StoreAsync(EmailOutbox claimed, Outcome outcome, int maxAttempts, CancellationToken ct)
+    private async Task StoreAsync(EmailOutbox claimed, Outcome outcome, int maxAttempts, CancellationToken ct, string? rejection)
     {
         for (var tries = 1; ; tries++)
         {
             try
             {
-                await StoreOnceAsync(claimed, outcome, maxAttempts);
+                await StoreOnceAsync(claimed, outcome, maxAttempts, rejection);
                 return;
             }
             catch (Exception ex) when (tries < TriesToStore)
@@ -144,7 +152,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
     private void LogNotStored(Exception ex, Guid id)
         => logger.LogError(ex, "E-Mail-Outbox-Eintrag {EmailId}: Das Ergebnis des Versands konnte nicht gespeichert werden.", id);
 
-    private async Task StoreOnceAsync(EmailOutbox claimed, Outcome outcome, int maxAttempts)
+    private async Task StoreOnceAsync(EmailOutbox claimed, Outcome outcome, int maxAttempts, string? rejection = null)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -159,7 +167,7 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         switch (outcome)
         {
             case Outcome.Sent:
-                email.Status = "Sent"; email.SentAtUtc = DateTime.UtcNow; email.LastError = null; email.TemplateDataJson = null; email.Recipient = MaskEmail(email.Recipient);
+                email.Status = "Sent"; email.SentAtUtc = DateTime.UtcNow; email.LastError = null; Forget();
                 var isInHistory = await NotificationService.RecordAsync(db, email, "Sent");
                 // A broadcast has one entry for all its mails (F17), because its history tells when each of them has left. The
                 // history can be deleted before a mail that is sent once more.
@@ -168,17 +176,17 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
             case Outcome.NotTried:
                 email.Status = "Pending";
                 break;
+            case Outcome.HeldBack:
+                // No attempt. The text stays, because somebody who is unblocked may get it after all, but not if the account is gone.
+                email.LastError = rejection;
+                await GiveUpAsync(rejection);
+                if (!await db.Benutzer.AcrossInitiatives().AnyAsync(user => user.Email == email.Recipient)) Forget();
+                break;
             default:
                 email.Attempts++;
                 email.LastError = outcome == Outcome.Unknown ? Unclear : "SMTP-Versand fehlgeschlagen.";
                 if (outcome == Outcome.Unknown || email.Attempts >= Math.Clamp(maxAttempts, 1, 5))
-                {
-                    email.Status = "Failed";
-                    // Invitations are only sent again with a new link, so the old one is not kept.
-                    if (email.EmailType == "UserCreated") email.TemplateDataJson = null;
-                    await NotificationService.RecordAsync(db, email, "Failed", outcome == Outcome.Unknown ? Unclear : "E-Mail konnte nicht versendet werden.");
-                    Audit("EMAIL_FAILED", "failure");
-                }
+                    await GiveUpAsync(outcome == Outcome.Unknown ? Unclear : "E-Mail konnte nicht versendet werden.");
                 else
                 {
                     email.Status = "Pending"; email.NextAttemptUtc = DateTime.UtcNow.Add(RetryDelays[Math.Min(email.Attempts, RetryDelays.Length - 1)]);
@@ -189,6 +197,18 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
 
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        async Task GiveUpAsync(string? reason)
+        {
+            email.Status = "Failed";
+            // Invitations are only sent again with a new link, so the old one is not kept.
+            if (email.EmailType == "UserCreated") email.TemplateDataJson = null;
+            await NotificationService.RecordAsync(db, email, "Failed", reason);
+            Audit("EMAIL_FAILED", "failure");
+        }
+
+        // The name can be the address, as with the first account.
+        void Forget() => (email.TemplateDataJson, email.RecipientName, email.Recipient) = (null, null, MaskEmail(email.Recipient));
 
         void Audit(string action, string result)
             => audit.Add(action, "EmailOutbox", result, entityId: email.Id.ToString(), initiativeId: initiative, metadata: new { email.EmailType, email.Attempts });
@@ -202,5 +222,5 @@ public sealed class EmailBackgroundWorker(IServiceScopeFactory scopeFactory, ILo
         _ => ex.GetType().Name
     };
 
-    private static string MaskEmail(string email) { var at = email.IndexOf('@'); return at <= 1 ? "***" : $"{email[0]}***{email[at..]}"; }
+    internal static string MaskEmail(string email) { var at = email.IndexOf('@'); return at <= 1 ? "***" : $"{email[0]}***{email[at..]}"; }
 }

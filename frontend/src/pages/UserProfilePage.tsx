@@ -10,6 +10,7 @@ import UserMenuButton from '../components/UserMenuButton'
 import { INPUT_LIMITS } from '../config/inputLimits'
 import { useAuth } from '../context/AuthContext'
 import type { ProfileFormData } from '../features/profile/types'
+import { useG25Check } from '../features/profile/useG25Check'
 import { formatDateInput, profileFields, toProfileForm } from '../features/profile/utils'
 import { accountStatusLabels } from '../features/users/utils'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
@@ -86,6 +87,7 @@ function UserProfilePage() {
   const [actionError, setActionError] = useState('')
   const [actionSuccess, setActionSuccess] = useState('')
   const [phoneError, setPhoneError] = useState('')
+  const g25 = useG25Check()
   const { open, version, goOnFromCurrent, change: changedMeanwhile } = useOpenedEntry(accountFields)
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false)
 
@@ -155,6 +157,7 @@ function UserProfilePage() {
       const phoneRegex = /^[\d\s+()/-]*$/
       setPhoneError(value && !phoneRegex.test(value) ? 'Ungültige Telefonnummer' : '')
     }
+    if (field === 'lastG25' || field === 'nextG25') g25.clear(field)
   }
 
   function startEditing() {
@@ -166,6 +169,7 @@ function UserProfilePage() {
     open({ form, version: profile.version })
     setFormData(form)
     setPhoneError('')
+    g25.clearAll()
     setActionError('')
     setActionSuccess('')
     setIsEditMode(true)
@@ -193,6 +197,10 @@ function UserProfilePage() {
       return
     }
 
+    setActionError('')
+    setActionSuccess('')
+    if (!g25.check(formData, toAccountForm(profile))) return
+
     const normalizeNullable = (value: string) => {
       const trimmed = value.trim()
       return trimmed.length === 0 ? null : trimmed
@@ -201,8 +209,6 @@ function UserProfilePage() {
     const hasFahrerRole = profile.roles.some((role) => role.toLowerCase() === 'fahrer')
 
     setIsSaving(true)
-    setActionError('')
-    setActionSuccess('')
 
     try {
       const updatedProfile = await updateUserProfile(profile.id, {
@@ -436,25 +442,37 @@ function UserProfilePage() {
                     <label className="block">
                       <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Letzte G25</span>
                       <input
+                        id="lastG25"
                         type="date"
                         value={formData.lastG25}
                         onChange={(event) => handleInputChange('lastG25', event.target.value)}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        aria-invalid={Boolean(g25.errors.lastG25)}
+                        aria-describedby={g25.errors.lastG25 ? 'lastG25-error' : undefined}
+                        className={`mt-1 min-h-11 w-full rounded-xl border px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15 ${
+                          g25.errors.lastG25 ? 'border-rose-400' : 'border-slate-300'
+                        }`}
                         disabled={isSaving || isDeleting}
                       />
                     </label>
+                    {g25.errors.lastG25 ? <p id="lastG25-error" role="alert" className="mt-1 text-xs text-rose-600">{g25.errors.lastG25}</p> : null}
                   </div>
                   <div>
                     <label className="block">
                       <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Nächste G25</span>
                       <input
+                        id="nextG25"
                         type="date"
                         value={formData.nextG25}
                         onChange={(event) => handleInputChange('nextG25', event.target.value)}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15"
+                        aria-invalid={Boolean(g25.errors.nextG25)}
+                        aria-describedby={g25.errors.nextG25 ? 'nextG25-error' : undefined}
+                        className={`mt-1 min-h-11 w-full rounded-xl border px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-[#0053a0] focus:ring-2 focus:ring-[#0053a0]/15 ${
+                          g25.errors.nextG25 ? 'border-rose-400' : 'border-slate-300'
+                        }`}
                         disabled={isSaving || isDeleting}
                       />
                     </label>
+                    {g25.errors.nextG25 ? <p id="nextG25-error" role="alert" className="mt-1 text-xs text-rose-600">{g25.errors.nextG25}</p> : null}
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block">

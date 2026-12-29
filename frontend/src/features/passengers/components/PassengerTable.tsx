@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Fahrgast } from '../../../types/Fahrgast'
+import { toTelHref } from '../../dashboard/utils/phoneLink'
 
 type PassengerTableProps = {
   filteredGuests: Fahrgast[]
@@ -17,12 +18,13 @@ export function PassengerTable({
   onSelectedGuestIdChange,
 }: PassengerTableProps) {
   function renderPhoneLink(phoneNumber: string): ReactNode {
-    if (!phoneNumber) {
-      return '-'
+    const href = toTelHref(phoneNumber)
+    if (!href) {
+      return phoneNumber || '-'
     }
 
     return (
-      <a className="inline-block max-w-full py-2.5 font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
+      <a className="inline-block max-w-full py-2.5 font-medium text-[#0053a0] underline-offset-2 hover:underline" href={href}>
         {phoneNumber}
       </a>
     )

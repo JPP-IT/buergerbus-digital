@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { findMails } from './adminPages'
 import { mockApi } from './mockApi'
 
 const settings = {
@@ -82,7 +83,7 @@ test.describe('the history of the mails', { tag: '@F12' }, () => {
   }
 
   // Collects what the history is asked for.
-  async function openMails(page: Page, items: object[]) {
+  async function openMails(page: Page, items: (typeof mail)[]) {
     const asked: URLSearchParams[] = []
     await mockApi(page, { signedIn: true, role: 'admin' })
     await page.route(url => url.pathname.startsWith('/api/v1/admin/') && /\/(settings|templates|dashboard)$/.test(url.pathname), route => {
@@ -93,7 +94,7 @@ test.describe('the history of the mails', { tag: '@F12' }, () => {
     })
     await page.route(url => url.pathname === '/api/v1/admin/email/outbox', route => {
       asked.push(new URL(route.request().url()).searchParams)
-      return route.fulfill({ json: { items, page: 1, pageSize: 25, totalCount: items.length } })
+      return route.fulfill({ json: findMails(route.request().url(), items) })
     })
     await page.goto('/admin/email')
     await expect(page.getByRole('row')).toHaveCount(items.length + 1)
@@ -115,13 +116,12 @@ test.describe('the history of the mails', { tag: '@F12' }, () => {
 
   test('is searched for what it shows', async ({ page }) => {
     await openMails(page, [{ ...mail, emailType: 'Test:TripUpdated' }, { ...mail, id: 'm2', emailType: 'PasswordReset', status: 'Pending' }])
-    for (const [text, kind] of [['fahrt geändert', 'Testmail: Fahrt geändert'], ['wartend', 'Passwort zurücksetzen']]) {
+    for (const [text, kind] of [['fahrt geändert', 'Testmail: Fahrt geändert'], ['wartend', 'Passwort zurücksetzen'], ['testmail', 'Testmail: Fahrt geändert']]) {
       await page.getByPlaceholder('Suche').fill(text)
-      await expect(page.getByRole('row')).toHaveCount(2)
       await expect(page.getByRole('row').nth(1).getByRole('cell').first()).toHaveText(kind)
+      await expect(page.getByRole('row')).toHaveCount(2)
     }
 
-    await page.getByPlaceholder('Suche').fill('testmail')
     await page.getByRole('button', { name: 'Details öffnen' }).click()
     await expect(page.getByText('TypTestmail: Fahrt geändert')).toBeVisible()
   })

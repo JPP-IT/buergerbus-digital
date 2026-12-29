@@ -37,7 +37,7 @@ type UsersRoleTableProps = {
   roles: RoleSummary[]
   savingUserId: number | null
   searchQuery: string
-  saveError: string
+  saveError: { id: number; text: string }
   saveSuccess: string
   toggleRole: (userId: number, role: string) => void
   totalItems: number
@@ -200,9 +200,9 @@ function UsersRoleTable({
           </p>
         ) : null}
 
-        {saveError ? (
-          <AnswerInSight className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 shadow-md">
-            {saveError}
+        {saveError.text ? (
+          <AnswerInSight key={saveError.id} className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 shadow-md">
+            {saveError.text}
           </AnswerInSight>
         ) : null}
       </div>
