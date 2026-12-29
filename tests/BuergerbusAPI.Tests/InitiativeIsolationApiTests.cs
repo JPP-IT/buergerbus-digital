@@ -352,7 +352,7 @@ public sealed class InitiativeIsolationApiTests(SeededApiFixture api) : IClassFi
         await api.WithDbAsync(db => db.Fahrgaeste.Where(item => item.Id == passengerId)
             .ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)));
 
-        using var response = await dispatcherB.DeleteAsync($"/api/v1/passengers/{passengerId}");
+        using var response = await dispatcherB.DeleteAsync($"/api/v1/passengers/{passengerId}?confirmPlannedRides=true");
 
         await ApiAssert.StatusAsync(HttpStatusCode.OK, response);
         var participant = await api.WithDbAsync(db => db.FahrtTeilnehmer.AsNoTracking()

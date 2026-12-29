@@ -855,6 +855,89 @@ for (const [page_, path, button, open] of [
   }
 }
 
+// Rides or rentals are planned with it: the server names them, and only the second question deletes.
+const planned = {
+  vehicles: { button: 'Fahrzeug löschen', first: 'Bürgerbus 1', named: 'XX-BB 101: ', deleted: 'Fahrzeug wurde gelöscht.',
+    detail: 'Das Fahrzeug ist noch für 3 Fahrten eingeplant. Dort ist danach kein Fahrzeug mehr eingetragen.' },
+  passengers: { button: 'Fahrgast löschen', first: 'Musterfrau', named: 'Anna Musterfrau: ', deleted: 'Die Angaben zu Anna Musterfrau wurden gelöscht.',
+    detail: 'Der Fahrgast ist noch für 3 Fahrten eingeplant. Dort steht danach „Gelöschter Fahrgast“ ohne Adressen und Telefonnummern.' },
+}
+
+async function askToDelete(page: Page, kind: keyof typeof planned, before: () => Promise<void> = async () => {}) {
+  const { button, first, detail } = planned[kind]
+  const sent: string[] = []
+  // The answer to a deletion, or none if it is confirmed.
+  const question = async (route: Route) => {
+    const { pathname, searchParams } = new URL(route.request().url())
+    const isConfirmed = searchParams.get('confirmPlannedRides') === 'true'
+    sent.push(`${pathname.split('/').slice(3).join('/')}${isConfirmed ? ' confirmed' : ''}`)
+    if (isConfirmed) return false
+    await before()
+    await route.fulfill({ status: 409, json: { title: 'Noch eingeplant', status: 409, detail, geplanteFahrten: 3 } })
+    return true
+  }
+  if (kind === 'vehicles') await openVehicles(page, async (route, key) => key.startsWith('DELETE') ? question(route) : false)
+  else await openPassengers(page, async route => { if (!await question(route)) await route.fulfill({ json: 'Fahrgast wurde deaktiviert und anonymisiert.' }) })
+  const entry = page.getByRole('article', { includeHidden: true }).filter({ hasText: first })
+  await entry.getByRole('checkbox').or(entry.getByRole('button', { name: 'Details' })).click()
+  const ask = async () => {
+    await page.getByRole('button', { name: button }).click()
+    await page.getByRole('dialog', { name: button }).getByRole('button', { name: button }).click()
+  }
+  return { sent, entry, ask, question: page.getByRole('dialog', { name: 'Noch eingeplant' }) }
+}
+
+for (const kind of ['vehicles', 'passengers'] as const) {
+  test(`${kind}: whoever deletes what is still planned is asked again`, { tag: '@F13' }, async ({ page }) => {
+    const { sent, entry, ask, question } = await askToDelete(page, kind)
+    const { named, detail, deleted } = planned[kind]
+    await ask()
+    await expect(question).toHaveAccessibleDescription(named + detail)
+    await expect(question.getByRole('button', { name: 'Abbrechen' })).toBeFocused()
+    await page.keyboard.press('Escape')
+
+    await expect(question).toBeHidden()
+    await expect(entry).toHaveCount(1)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(sent).toEqual([`${kind}/1`])
+
+    await ask()
+    await question.getByRole('button', { name: 'Trotzdem löschen' }).click()
+    await expect(page.getByText(deleted)).toBeInViewport({ ratio: 1 })
+    await expect(entry).toHaveCount(0)
+    await expect(question).toBeHidden()
+    expect(sent).toEqual([`${kind}/1`, `${kind}/1`, `${kind}/1 confirmed`])
+  })
+}
+
+test('the question about planned rides is not answered by a double click on the button before', { tag: '@F13' }, async ({ page }) => {
+  const { sent, entry, ask, question } = await askToDelete(page, 'vehicles')
+  await ask()
+  const { x, y, width, height } = (await question.getByRole('button', { name: 'Trotzdem löschen' }).boundingBox())!
+  await page.mouse.move(x + width / 2, y + height / 2)
+  // The second click of a double click, which the browser counts wherever it goes.
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+
+  await expect(question).toBeVisible()
+  await expect(entry).toHaveCount(1)
+  expect(sent).toEqual(['vehicles/1'])
+})
+
+test('a late question about planned rides belongs to the vehicle that was to be deleted', { tag: '@F13' }, async ({ page }) => {
+  const { goOn, allowed } = hold()
+  const { sent, entry, ask, question } = await askToDelete(page, 'vehicles', () => allowed)
+  await ask()
+  await card(page, 'Bürgerbus 2').getByRole('checkbox').check()
+  goOn()
+  await expect(question).toContainText('XX-BB 101')
+  await question.getByRole('button', { name: 'Trotzdem löschen' }).click()
+
+  await expect(entry).toHaveCount(0)
+  await expect(card(page, 'Bürgerbus 2').getByRole('checkbox')).toBeChecked()
+  expect(sent).toEqual(['vehicles/1', 'vehicles/1 confirmed'])
+})
+
 test('what is deleted with an initiative is never shown for another one', { tag: '@F14' }, async ({ page }) => {
   const { goOn, allowed } = hold()
   const preview = (id: number, name: string, rides: number) => ({

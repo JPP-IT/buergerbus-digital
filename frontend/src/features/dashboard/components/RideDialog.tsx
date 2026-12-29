@@ -30,7 +30,7 @@ type RideDialogProps = {
   dialogHeading: string;
 
   rideType: RideType;
-  setRideType: Dispatch<SetStateAction<RideType>>;
+  setRideType: (rideType: RideType) => void;
   activeRideForm: RideFormState | null;
 
   rideSaveError: string | null;
@@ -249,7 +249,7 @@ function OpenRideDialog({
             <RideReloadedNotice notice={rideChangeNotice} isLoading={isLoadingCurrent} followingDates={changesFollowingDates} />
           ) : null}
 
-          {/* Another type starts with an empty form. Saving that would delete the passengers of the ride. */}
+          {/* Another type starts with an empty form, apart from the date. Saving that would delete the passengers of the ride. */}
           {rideInEditId === null ? (
             <RideTypeTabs rideType={rideType} onRideTypeChange={setRideType} />
           ) : null}

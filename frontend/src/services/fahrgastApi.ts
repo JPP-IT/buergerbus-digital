@@ -2,7 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import { mapDtoToFahrgast, type Fahrgast, type FahrgastBackendDto } from '../types/Fahrgast'
 import { readErrorMessage } from './errorMessage'
-import { NotFoundError, readError } from './fahrtApi'
+import { readError, withQuery, type DeleteOptions } from './fahrtApi'
 
 export type FahrgastUpsertRequest = {
   vorname: string
@@ -88,8 +88,9 @@ export async function updateFahrgast(fahrgastId: number, payload: FahrgastUpsert
   return mapDtoToFahrgast(data)
 }
 
-export async function deletePassenger(fahrgastId: number): Promise<void> {
-  const response = await apiFetch(`${API_BASE_URL}/api/v1/passengers/${fahrgastId}`, {
+/** Asks first when rides are planned with the passenger (PlannedRidesError). */
+export async function deletePassenger(fahrgastId: number, options?: DeleteOptions): Promise<void> {
+  const response = await apiFetch(withQuery(`${API_BASE_URL}/api/v1/passengers/${fahrgastId}`, { ...options }), {
     method: 'DELETE',
   })
 
@@ -97,8 +98,7 @@ export async function deletePassenger(fahrgastId: number): Promise<void> {
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const message = await readErrorMessage(response, 'Der Fahrgast konnte nicht gelöscht werden.')
-    throw response.status === 404 ? new NotFoundError(message) : new Error(message)
+    throw await readError(response, 'Der Fahrgast konnte nicht gelöscht werden.')
   }
 }
 

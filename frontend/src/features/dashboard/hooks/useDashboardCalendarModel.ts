@@ -8,37 +8,37 @@ import {
   formatMonthHeading,
   type CalendarView,
 } from "../utils/calendarViewUtils";
-import { normalizeName } from "../utils/nameUtils";
+import { isDriverOfRide } from "../utils/driverAssignmentUtils";
 import { compareRidesOnDay, getLastDay } from "../utils/rideDisplayUtils";
 
 type UseDashboardCalendarModelParams = {
   calendarRides: CalendarRide[];
   selectedFilter: string;
-  currentDriverNames: string[];
+  ownDriverId: number | null;
   currentMonth: Date;
   selectedDate: Date;
   selectedView: CalendarView;
 };
 
-export function isShownByFilter(ride: CalendarRide, selectedFilter: string, currentDriverNames: string[]) {
+export function isShownByFilter(ride: CalendarRide, selectedFilter: string, ownDriverId: number | null) {
   if (selectedFilter === "Offene Fahrten") {
     return ride.status === "open";
   }
 
-  return selectedFilter !== "Meine Fahrten" || currentDriverNames.includes(normalizeName(ride.driverName));
+  return selectedFilter !== "Meine Fahrten" || isDriverOfRide(ride, ownDriverId);
 }
 
 export function useDashboardCalendarModel({
   calendarRides,
   selectedFilter,
-  currentDriverNames,
+  ownDriverId,
   currentMonth,
   selectedDate,
   selectedView,
 }: UseDashboardCalendarModelParams) {
   const filteredCalendarRides = useMemo(
-    () => calendarRides.filter((ride) => isShownByFilter(ride, selectedFilter, currentDriverNames)),
-    [calendarRides, currentDriverNames, selectedFilter],
+    () => calendarRides.filter((ride) => isShownByFilter(ride, selectedFilter, ownDriverId)),
+    [calendarRides, ownDriverId, selectedFilter],
   );
 
   const ridesByDay = useMemo(() => {

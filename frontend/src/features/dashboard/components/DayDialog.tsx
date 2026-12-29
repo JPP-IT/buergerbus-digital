@@ -9,7 +9,8 @@ import type { CalendarRide } from "../../../types/DashboardRide";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import { hasBlockedVehicle, type BlockOfDay } from "../../vehicles/blockedPeriods";
 import { BlockedVehiclesOfDay } from "../../vehicles/components/BlockedVehiclesOfDay";
-import { getRideTimeSummary } from "../utils/rideDisplayUtils";
+import { nameRide } from "../utils/calendarViewUtils";
+import { getRideDriver, getRideTimeSummary } from "../utils/rideDisplayUtils";
 import {
   formatReturnTrip,
   formatRideClockTime,
@@ -20,13 +21,14 @@ import {
   hasReturnTrips,
   RIDE_TIME_LABELS,
 } from "../utils/rideTimeLabels";
-import { canToggleDriverAssignmentForRide, describeSelfAssignment, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
+import { canToggleDriverAssignmentForRide, describeSelfAssignment, isDriverOfRide, isRideAssignedToDriver } from "../utils/driverAssignmentUtils";
 import { findAbsencesForRide, type NamedAbsence } from "../utils/driverAbsences";
 import { getPassengerPhones } from "../utils/passengerPhones";
 import { toTelHref } from "../utils/phoneLink";
 import { RideOverlapError, type WriteOptions } from "../../../services/fahrtApi";
 import { normalizeErrorMessage } from "../hooks/useDashboardRideActions";
 import { AbsencesOfDay } from "./CalendarAbsences";
+import type { RefusedAction } from "./CalendarNotice";
 import { AbsencesNotLoaded, DriverAbsenceNotice } from "./DriverAbsenceNotice";
 import { RideOccupancyOverview } from "./RideOccupancyOverview";
 import { RidePlanBadges } from "./RidePlanBadges";
@@ -187,7 +189,7 @@ type DayDialogProps = {
   ridePendingDelete: CalendarRide | null;
   expandedRideIds: number[];
   collapsedDriverRideIds: number[];
-  currentDriverDisplayName: string;
+  ownDriverId: number | null;
   // To tell the driver which bus the ride takes.
   fahrzeugListe: Fahrzeug[];
   // To mark the rides whose driver is absent. A driver gets only the own ones.
@@ -211,8 +213,8 @@ type DayDialogProps = {
   toggleDriverRideCollapsed: (rideId: number) => void;
   toggleDriverSelfAssignment: (ride: CalendarRide, options?: WriteOptions) => void | Promise<void>;
   // An action was refused after the day had been closed, so it can no longer say so itself.
-  // Whether the person wanted to drive the ride, or not any more. Without either it was about its calendar file.
-  onRefusedAfterClosing: (message: string, ride: CalendarRide, wantsToDrive: boolean | null) => void;
+  // "isDone" tells whether the ride meanwhile is as the person wanted it.
+  onRefusedAfterClosing: (action: RefusedAction, ride: CalendarRide, message: string, isDone?: (current: CalendarRide) => boolean) => void;
   canToggleDriverAssignment: (ride: CalendarRide) => boolean;
   // The initiative does not let its drivers take rides or give them back (F18).
   isAssignedByDisposition: boolean;
@@ -237,7 +239,7 @@ export function DayDialog({
   ridePendingDelete,
   expandedRideIds,
   collapsedDriverRideIds,
-  currentDriverDisplayName,
+  ownDriverId,
   fahrzeugListe,
   absences,
   absencesOfDay,
@@ -341,7 +343,7 @@ export function DayDialog({
   }
 
   // The question about an overlap stays until the action is through, so that its buttons keep the focus meanwhile.
-  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string, wantsToDrive: boolean | null = null) {
+  async function runRideAction(ride: CalendarRide, action: () => void | Promise<void>, notice: string, wantsToDrive?: boolean) {
     if (rideActionRuns.current) {
       return;
     }
@@ -359,9 +361,10 @@ export function DayDialog({
       if (!isOpen.current) {
         const message = normalizeErrorMessage(error);
         onRefusedAfterClosing(
-          isOverlap ? `Du bist noch nicht angemeldet: ${ride.title}. ${message}` : `${ride.title}: ${message}`,
+          wantsToDrive === undefined ? `file ${ride.id}` : `drive ${ride.id}`,
           ride,
-          wantsToDrive,
+          isOverlap ? `Du bist noch nicht angemeldet: ${nameRide(ride)}. ${message}` : `${nameRide(ride)}: ${message}`,
+          (current) => isDriverOfRide(current, ownDriverId) === wantsToDrive,
         );
         return;
       }
@@ -381,7 +384,7 @@ export function DayDialog({
   );
 
   const changeSelfAssignment = (ride: CalendarRide, options?: WriteOptions) => {
-    const wantsToDrive = !isRideAssignedToDriver(ride, currentDriverDisplayName);
+    const wantsToDrive = !isRideAssignedToDriver(ride, ownDriverId);
     void runRideAction(ride, () => toggleDriverSelfAssignment(ride, options), describeSelfAssignment(ride, wantsToDrive), wantsToDrive);
   };
 
@@ -393,7 +396,23 @@ export function DayDialog({
     pendingCheckIds.current.add(passengerId);
     setPendingChecks([...pendingCheckIds.current]);
     try {
-      await runAction(() => togglePassengerCompleted(ride, passengerId, checked));
+      await runAction(async () => {
+        try {
+          await togglePassengerCompleted(ride, passengerId, checked);
+        } catch (error) {
+          if (isOpen.current) {
+            throw error;
+          }
+
+          const index = ride.passengers.findIndex(({ id }) => id === passengerId);
+          onRefusedAfterClosing(
+            `check ${passengerId}`,
+            ride,
+            `${nameRide(ride)}, Haken bei ${ride.passengers[index]?.name || `Fahrgast ${index + 1}`}: ${normalizeErrorMessage(error)}`,
+            (current) => current.passengers.some(({ id, istAbgehakt }) => id === passengerId && Boolean(istAbgehakt) === checked),
+          );
+        }
+      });
     } finally {
       pendingCheckIds.current.delete(passengerId);
       setPendingChecks([...pendingCheckIds.current]);
@@ -616,7 +635,7 @@ export function DayDialog({
               ) : null}
               <AbsencesOfDay absences={absencesOfDay} />
               {dayRole === "fahrer" && isAssignedByDisposition
-                && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, currentDriverDisplayName)) ? (
+                && selectedDayRides.some((ride) => canToggleDriverAssignmentForRide(ride, ownDriverId)) ? (
                 <p role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                   Die Fahrten teilt in deiner Initiative die Disposition ein. Bitte wende dich an sie, wenn du eine Fahrt übernehmen oder abgeben möchtest.
                 </p>
@@ -652,6 +671,12 @@ export function DayDialog({
                                 </span>
                               </>
                             ) : null}
+                            {ride.hasInactiveDriver ? (
+                              <>
+                                <span className="text-slate-300">•</span>
+                                <span className="font-semibold text-amber-800">Fahrer nicht mehr aktiv</span>
+                              </>
+                            ) : null}
                             {ride.createdByName ? (
                               <>
                                 <span className="text-slate-300">•</span>
@@ -677,12 +702,12 @@ export function DayDialog({
                               aria-disabled={isRideActionRunning || undefined}
                               onClick={() => changeSelfAssignment(ride)}
                               className={`min-h-11 rounded-xl px-3 py-2 text-sm font-semibold transition aria-disabled:opacity-60 ${
-                                isRideAssignedToDriver(ride, currentDriverDisplayName)
+                                isRideAssignedToDriver(ride, ownDriverId)
                                   ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
                                   : "bg-[#0053a0] text-white hover:brightness-105"
                               }`}
                             >
-                              {isRideAssignedToDriver(ride, currentDriverDisplayName)
+                              {isRideAssignedToDriver(ride, ownDriverId)
                                 ? "Abmelden"
                                 : "Anmelden"}
                             </button>
@@ -906,8 +931,11 @@ export function DayDialog({
                               <span className="font-semibold text-slate-700">
                                 Fahrer:
                               </span>{" "}
-                              {ride.driverName ||
-                                (ride.hasDriver ? "Fahrer eingetragen" : "-")}
+                              {ride.hasInactiveDriver ? (
+                                <span className="font-semibold text-amber-800">{getRideDriver(ride)}</span>
+                              ) : (
+                                ride.driverName || (ride.hasDriver ? "Fahrer eingetragen" : "-")
+                              )}
                             </div>
                             {getRideTimeLabels(ride).map((entry) => (
                               <div key={entry.label} className="min-w-0 break-words">

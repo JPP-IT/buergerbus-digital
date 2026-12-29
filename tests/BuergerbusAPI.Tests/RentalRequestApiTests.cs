@@ -415,7 +415,7 @@ public sealed class RentalRequestApiTests(SeededApiFixture api) : IClassFixture<
         using var assigned = await disposition.PatchAsync($"/api/v1/rides/{ride}/vehicle/{other}", null);
         await ApiAssert.StatusAsync(HttpStatusCode.OK, assigned);
         // The rental stays in the calendar and needs another vehicle.
-        using var vehicleDeleted = await disposition.DeleteAsync($"/api/v1/vehicles/{other}");
+        using var vehicleDeleted = await disposition.DeleteAsync($"/api/v1/vehicles/{other}?confirmPlannedRides=true");
         await ApiAssert.StatusAsync(HttpStatusCode.NoContent, vehicleDeleted);
         var own = Assert.Single(await MineAsync(guest));
         Assert.Equal((MietanfrageStatus.Angenommen, null, next.AddHours(10)), (own.Status, own.FahrzeugId, own.Von));

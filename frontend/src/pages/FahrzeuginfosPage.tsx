@@ -8,7 +8,7 @@ import {
   getFahrzeuge,
   updateFahrzeug,
 } from '../services/fahrzeugApi'
-import { NotFoundError } from '../services/fahrtApi'
+import { NotFoundError, PlannedRidesError } from '../services/fahrtApi'
 import { fetchInitiatives } from '../services/users'
 import {
   createSchaden,
@@ -124,6 +124,8 @@ function FahrzeuginfosPage() {
   const [editingWartungId, setEditingWartungId] = useState<number | null>(null)
   const [editingSchadenId, setEditingSchadenId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
+  // The vehicle of the question: until the answer of the server, another one may have been selected.
+  const [plannedQuestion, setPlannedQuestion] = useState<{ vehicle: Fahrzeug; message: string } | null>(null)
   const [hasBegunBlockedPeriod, setHasBegunBlockedPeriod] = useState(false)
   // The vehicle is saved, and the dialog is still open for what was begun in its other tabs.
   const [isVehicleSaved, setIsVehicleSaved] = useState(false)
@@ -413,12 +415,12 @@ function FahrzeuginfosPage() {
     }
   }
 
-  async function handleDeleteVehicle() {
+  async function handleDeleteVehicle(vehicle: Fahrzeug | null, confirmPlannedRides = false) {
     if (isCrudRestricted) {
       return
     }
 
-    if (!selectedVehicle) {
+    if (!vehicle) {
       setDeleteError('Bitte wähle ein Fahrzeug aus, um es zu löschen.')
       return
     }
@@ -428,7 +430,7 @@ function FahrzeuginfosPage() {
       return
     }
 
-    const { id } = selectedVehicle
+    const { id } = vehicle
     const remove = () => {
       setVehicles((previous) => previous.filter((item) => item.id !== id))
       setSelectedVehicleId((current) => (current === id ? null : current))
@@ -438,10 +440,14 @@ function FahrzeuginfosPage() {
     setDeleteError('')
 
     try {
-      await deleteFahrzeug(id, currentUser.id)
+      await deleteFahrzeug(id, currentUser.id, { confirmPlannedRides })
       remove()
       setSuccessMessage('Fahrzeug wurde gelöscht.')
     } catch (err) {
+      if (err instanceof PlannedRidesError) {
+        setPlannedQuestion({ vehicle, message: err.message })
+        return
+      }
       // Somebody else was faster.
       if (err instanceof NotFoundError) remove()
       setDeleteError(err instanceof Error ? err.message : 'Das Fahrzeug konnte nicht gelöscht werden.')
@@ -808,7 +814,15 @@ function FahrzeuginfosPage() {
         description={`Möchtest du das Fahrzeug ${selectedVehicle?.kennzeichen ?? ''} wirklich löschen?`}
         confirmLabel="Fahrzeug löschen"
         onCancel={() => setIsDeleteConfirmationOpen(false)}
-        onConfirm={() => { setIsDeleteConfirmationOpen(false); void handleDeleteVehicle() }}
+        onConfirm={() => { setIsDeleteConfirmationOpen(false); void handleDeleteVehicle(selectedVehicle) }}
+      />
+      <ConfirmationDialog
+        isOpen={plannedQuestion !== null}
+        title="Noch eingeplant"
+        description={plannedQuestion ? `${plannedQuestion.vehicle.kennzeichen}: ${plannedQuestion.message}` : ''}
+        confirmLabel="Trotzdem löschen"
+        onCancel={() => setPlannedQuestion(null)}
+        onConfirm={() => { setPlannedQuestion(null); void handleDeleteVehicle(plannedQuestion?.vehicle ?? null, true) }}
       />
     </main>
   )

@@ -51,7 +51,8 @@ export function ConfirmationDialog({
           <button type="button" onClick={onCancel} disabled={isConfirming} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             Abbrechen
           </button>
-          <button type="button" onClick={onConfirm} disabled={isConfirming} className={`min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${confirmClassName}`}>
+          {/* A question can open under the mouse. The second click of a double click was meant for what was there before. */}
+          <button type="button" onClick={(event) => { if (event.detail < 2) onConfirm() }} disabled={isConfirming} className={`min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${confirmClassName}`}>
             {isConfirming ? 'Wird verarbeitet …' : confirmLabel}
           </button>
         </div>

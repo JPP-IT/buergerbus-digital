@@ -247,7 +247,7 @@ public sealed class RideEventMailApiTests(SeededApiFixture fixture) : RideApiTes
         // The vehicle belongs to somebody else by now. The ride and its driver are still those of the first initiative.
         await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(set => set.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)));
         var other = await api.ClientAsync(TestAccounts.DisponentB);
-        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await other.DeleteAsync($"/api/v1/vehicles/{vehicle}"));
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await other.DeleteAsync($"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true"));
 
         Assert.Equal(["TripDriverAssigned", "TripUpdated", "TripUpdated"], await TypesAsync(driver.Email));
         Assert.Contains("zurzeit ist keines eingetragen", (await MailsAsync(driver.Email))[^1].Text);
@@ -266,7 +266,7 @@ public sealed class RideEventMailApiTests(SeededApiFixture fixture) : RideApiTes
         await OkAsync(await AssignAsync(over.Id, $"vehicle/{vehicle}"));
         Assert.Equal(3, (await MailsAsync(driver.Email)).Length);
 
-        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await (await DispatcherAsync()).DeleteAsync($"/api/v1/vehicles/{vehicle}"));
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await (await DispatcherAsync()).DeleteAsync($"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true"));
 
         var news = Assert.Single((await MailsAsync(driver.Email))[3..]);
         Assert.Equal(("TripUpdated", $"Geändert: deine Fahrt am {planned.Datum:dd.MM.yyyy}"), (news.Type, news.Subject));

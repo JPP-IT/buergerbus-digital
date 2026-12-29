@@ -1,5 +1,8 @@
 import type { Ref } from "react";
 
+// What was refused after its window was closed: something about a ride, the tick of a passenger or the form of a new ride.
+export type RefusedAction = `${"drive" | "file" | "form" | "check" | "new"} ${number}`;
+
 type CalendarNoticeProps = {
   message: string;
   onClose: () => void;

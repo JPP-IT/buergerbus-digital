@@ -2,8 +2,7 @@ import { API_BASE_URL } from '../config/apiConfig'
 import { apiFetch } from './httpClient'
 import type { Fahrzeug } from '../types/Fahrzeug'
 import type { FahrzeugBelegung } from '../types/FahrzeugBelegung'
-import { readErrorMessage } from './errorMessage'
-import { NotFoundError, readError } from './fahrtApi'
+import { readError, withQuery, type DeleteOptions } from './fahrtApi'
 
 export type CreateFahrzeugRequest = {
   kennzeichen: string
@@ -86,9 +85,10 @@ export async function updateFahrzeug(
   return parseResponse<Fahrzeug>(response, 'Das Fahrzeug konnte nicht gespeichert werden.')
 }
 
-export async function deleteFahrzeug(vehicleId: number, userId?: number): Promise<void> {
+/** Asks first when rides are planned with the vehicle (PlannedRidesError). */
+export async function deleteFahrzeug(vehicleId: number, userId?: number, options?: DeleteOptions): Promise<void> {
   const response = await apiFetch(
-    `${API_BASE_URL}/api/v1/vehicles/${vehicleId}${buildUserQuery(userId)}`,
+    withQuery(`${API_BASE_URL}/api/v1/vehicles/${vehicleId}`, { userId, ...options }),
     {
       method: 'DELETE',
     },
@@ -98,7 +98,6 @@ export async function deleteFahrzeug(vehicleId: number, userId?: number): Promis
     if (response.status === 403) {
       throw new Error('Keine Berechtigung.')
     }
-    const message = await readErrorMessage(response, 'Das Fahrzeug konnte nicht gelöscht werden.')
-    throw response.status === 404 ? new NotFoundError(message) : new Error(message)
+    throw await readError(response, 'Das Fahrzeug konnte nicht gelöscht werden.')
   }
 }

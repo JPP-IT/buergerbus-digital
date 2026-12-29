@@ -98,7 +98,7 @@ async function save(ride: BackendFahrtDto | null, steps: Step[], status?: RideSt
     actions = useDashboardRideActions({
       ...dialog, isRideCrudRestricted: false, calendarRides: calendar, setCalendarRides: (change) => { calendar = typeof change === 'function' ? change(calendar) : change }, selectedDate: new Date(2026, 11, 14), setSelectedDate: nothing,
       setCurrentMonth: nothing, selectedInitiativeId: 1, nextRideId: 99, setNextRideId: nothing, ridePendingDelete: pendingDelete, setRidePendingDelete: (value) => { result.pendingDelete = value as CalendarRide | null },
-      setExpandedRideIds: nothing, currentDriverIdentity: 'Frieda Fahrer', currentCreatorDisplayName: '', fahrerListe: drivers, canManageAsStaff, canSelfRegisterAsDriver: true,
+      setExpandedRideIds: nothing, ownDriverId: 11, currentCreatorDisplayName: '', fahrerListe: drivers, canManageAsStaff, canSelfRegisterAsDriver: true,
       setRideInEditId: nothing, setIsRideDialogOpen: (value) => { result.isOpen = Boolean(value) },
       setRideSaveError: (message) => { messages.push(message as string | null) }, reloadFahrten: async () => { result.reloads += 1 },
       setRideOverlapWarning: (warning) => { result.warning = warning as RideOverlapWarning | null },
@@ -284,6 +284,14 @@ await check('Ausstieg bei zwei Teilstrecken', nightRide, [change(21, 'endTime', 
 assertEqual(mapBackendRideToCalendarRide(nightRide).passengers[0].endTime, '23:40', 'Ausstieg der ersten Teilstrecke')
 // Deleting a driver used to leave the status of the ride behind. Without a driver it is open, so that somebody can take it.
 assertEqual([null, 11].map(fahrerId => mapBackendRideToCalendarRide({ ...nightRide, status: 'Zugewiesen', fahrerId, fahrerEingetragen: fahrerId !== null }).status), ['open', 'assigned'], 'zugewiesen nur mit Fahrer')
+// The same for a driver who cannot drive any more, although the ride keeps them. Servers before that do not say so.
+for (const [fahrttyp, taken] of [['standard', 'assigned'], ['Themenfahrt', 'theme']]) {
+  const withDriver = { ...nightRide, fahrttyp, status: 'Zugewiesen', fahrerId: 11, fahrerEingetragen: true }
+  assertEqual([true, false, undefined].map(fahrerNichtMehrVerfuegbar => {
+    const ride = mapBackendRideToCalendarRide({ ...withDriver, fahrerNichtMehrVerfuegbar })
+    return [ride.status, ride.hasDriver, ride.hasInactiveDriver, ride.fahrerId]
+  }), [['open', false, true, 11], [taken, true, false, 11], [taken, true, false, 11]], `${fahrttyp}: Fahrer nicht mehr aktiv`)
+}
 assertEqual(mapBackendRideToCalendarRide({ ...rental, status: 'Zugewiesen' }).status, 'rental', 'Vermietung bleibt Vermietung')
 await check('ohne Ausstieg', nightRide, [change(22, 'endTime', '')], { teilnehmer: { 22: { endzeit: null } } })
 await check('Begleitperson', nightRide, [(dialog) => dialog.updatePassengerField(22, 'hatBegleitperson', true)], { teilnehmer: { 22: { hatBegleitperson: true } } })
@@ -838,7 +846,7 @@ const later = async () => undefined
 function day16(item: CalendarRide, view: Partial<ComponentProps<typeof DayDialog>> = {}) {
   return renderToStaticMarkup(createElement(DayDialog, {
     dialogHeading: '', selectedDayRides: [item], hasDriverDayView: true, dayRole: 'dispo', setDayRole: nothing, isFahrer: false, isRideCrudRestricted: false, ridePendingDelete: null, expandedRideIds: [],
-    collapsedDriverRideIds: [], currentDriverDisplayName: '', fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
+    collapsedDriverRideIds: [], ownDriverId: null, fahrzeugListe: [], absences: [], absencesOfDay: [], hasAbsenceError: false, blockedPeriods, dayBlocks: [], closeDayDialog: nothing, openRideDialogForSelection: nothing, openEditRideDialog: nothing, requestDeleteRide: later, cancelDeleteRide: nothing,
     confirmDeleteRide: async () => null, exportRide: later, toggleRideExpanded: nothing, toggleDriverRideCollapsed: nothing, toggleDriverSelfAssignment: nothing, onRefusedAfterClosing: nothing, canToggleDriverAssignment: () => false, isAssignedByDisposition: false, canManagePassengerChecks: () => false,
     togglePassengerCompleted: nothing, ...view,
   }))
@@ -887,7 +895,7 @@ for (const [view, shown] of [
 ] as const) {
   assertEqual(day16(openRide, view).includes(assignedHint), shown, `Hinweis zur Disposition: ${JSON.stringify(view)}`)
 }
-assertEqual([day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, currentDriverDisplayName: 'Frieda Fahrer' }), day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, currentDriverDisplayName: 'Erik Test' })]
+assertEqual([day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, ownDriverId: 11 }), day16(drivenRide, { dayRole: 'fahrer', isAssignedByDisposition: true, ownDriverId: 1 })]
   .map((html) => html.includes(assignedHint)), [true, false], 'Hinweis zur Disposition: nur bei der eigenen Fahrt')
 
 // F19: a blocked vehicle is marked in the form and at the rides planned with it, only while it is blocked.

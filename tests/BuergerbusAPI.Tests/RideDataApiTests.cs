@@ -186,7 +186,7 @@ public sealed class RideDataApiTests(SeededApiFixture fixture) : RideApiTests(fi
         await DeactivateAsync(driver, vehicle);
         await api.WithDbAsync(db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Endzeit, new DateTime(2025, 3, 4, 0, 30, 0))));
 
-        AssertSameContent(ride, await SaveAsync(Edit(ride), ride.Id));
+        AssertSameContent(ride with { FahrerNichtMehrVerfuegbar = true }, await SaveAsync(Edit(ride), ride.Id));
     }
 
     [MariaDbTheory]

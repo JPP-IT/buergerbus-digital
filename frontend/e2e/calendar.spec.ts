@@ -326,6 +326,44 @@ test.describe('F10 month and week', () => {
     await expect(plan(page).getByText('noch keiner', { exact: true })).toHaveCount(5)
   })
 
+  // The account is blocked or has lost the role. The ride keeps the driver, but somebody else has to be found.
+  test('a ride whose driver is not active any more is an open task', { tag: ['@F10', '@F18'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.changeRide(1, { fahrerId: 99, fahrerNichtMehrVerfuegbar: true }, [])
+    await page.goto('/dashboard')
+    await show(page, 'Woche')
+    await expect(week(page)).toHaveAccessibleName(new RegExp(`${OWN_RIDE}, Fahrer: nicht mehr aktiv`))
+    await expect(week(page).getByText(isList(page) ? 'Fahrer: nicht mehr aktiv' : 'Fahrer nicht mehr aktiv', { exact: true })).toBeVisible()
+    await expectMobileLayout(page)
+
+    await show(page, 'Tag')
+    await page.getByRole('button', { name: 'Offene Fahrten' }).click()
+    const planned = plan(page).getByRole('article', { name: OWN_RIDE })
+    await expect(planned.getByText('nicht mehr aktiv', { exact: true })).toBeVisible()
+    await expect(planned.getByText('Offene Fahrten', { exact: true })).toBeVisible()
+
+    await planned.getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    const dialog = page.getByRole('dialog')
+    const opened = dialog.getByRole('article').filter({ has: page.getByRole('heading', { name: OWN_RIDE }) })
+    await expect(opened).toContainText('Fahrer: nicht mehr aktiv')
+    await expect(opened.getByText('Offene Fahrten', { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Fahrer', exact: true }).click()
+    await expect(opened).toContainText('Fahrer nicht mehr aktiv')
+    await expect(opened).not.toContainText('Fahrer eingetragen')
+    await expectMobileLayout(page)
+
+    // Whoever opens the form to find somebody else is not told there that all is well.
+    await dialog.getByRole('button', { name: 'Dispo', exact: true }).click()
+    await opened.getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+    await expect(form.getByText('Fahrer nicht mehr aktiv', { exact: true })).toBeVisible()
+    await expect(form.getByText('Fahrer zugewiesen', { exact: true })).toHaveCount(0)
+    await form.getByLabel(/^Fahrer \(max\. 1\)/).fill('Erika')
+    await form.getByRole('option', { name: /Erika Beispiel/ }).click()
+    await expect(form.getByText('Fahrer zugewiesen', { exact: true })).toBeVisible()
+    await expect(form.getByText('Fahrer nicht mehr aktiv', { exact: true })).toHaveCount(0)
+  })
+
   test('a driver sees in the week only whether the rides of others have a driver', { tag: ['@F10', '@F14'] }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true, role: 'fahrer' })
     api.changeRide(4, { status: 'Zugewiesen', fahrerEingetragen: true }, [])
@@ -536,6 +574,26 @@ test.describe('F10 plan of the day', () => {
       await expect(bar).toContainText(`${start} – 24:00 Uhr`)
       expect((await bar.boundingBox())!.height).toBeCloseTo(hours * 48, 0)
     }
+  })
+
+  test('looking into the form of a rental leaves the chosen day', { tag: ['@F09', '@F10'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const rental = ride(30, dayFromToday(-1), '18:00', {
+      titel: 'Vermietung über zwei Tage', fahrttyp: 'Vermietung', status: 'Vermietung', nurUebersicht: false,
+      datumBis: `${today()}T00:00:00`, endzeit: `${today()}T12:00:00`, geplantesEnde: `${today()}T12:00:00`,
+    })
+    await page.route(isRides, route => route.fulfill({ json: [rental] }))
+    await page.route(url => url.pathname === '/api/v1/rides/30', route => route.fulfill({ json: rental }))
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await card(page, rental.titel).getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Bearbeiten' }).click()
+    const form = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+    await expect(form.getByLabel('Datum von')).toHaveValue(dayFromToday(-1))
+    await form.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await page.getByRole('button', { name: 'Fahrt', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Neue Fahrt erstellen' }).getByLabel('Datum der Fahrt')).toHaveValue(today())
   })
 
   for (const theme of ['light', 'dark'] as const) {
@@ -766,6 +824,257 @@ test.describe('F07 order of the passengers', () => {
     await expect(form(page)).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: 'Die Serie wurde gespeichert.' }))
       .toContainText('abgehakt sind. Unter „Offene Fahrten“ ist die Fahrt nicht zu sehen.')
+  })
+
+  // Without a word it would look as if nothing had been saved.
+  for (const { name, unveraendert, days, text } of [
+    { name: 'a new series', unveraendert: 0, days: 0, text: 'Die Serie wurde gespeichert. Die Ansicht ist nicht aktuell. Bitte lade die Seite neu.' },
+    { name: 'a new series that begins on another day', unveraendert: 0, days: 3, text: 'Die Ansicht ist nicht aktuell. Bitte lade die Seite neu. Die Fahrt steht am ' },
+    { name: 'a changed series with dates left out', unveraendert: 2, days: 0, text: '2 Termine blieben unverändert, weil sie einzeln geändert, abgeschlossen oder abgehakt sind. Die Ansicht ist nicht aktuell. Bitte lade die Seite neu.' },
+  ]) {
+    test(`${name} is said to be saved when the calendar cannot be loaded again`, { tag: '@F09' }, async ({ page }) => {
+      api = await mockApi(page, { signedIn: true, role: 'disponent' })
+      api.changeRide(3, SERIES, [])
+      let isDown = false
+      const saved = [days, days + 1].map((day, index) => ride(50 + index, dayFromToday(day), '18:00', { nurUebersicht: false }))
+      await page.route(url => /^\/api\/v1\/(ride-series|rides\/3\/series)$/.test(url.pathname), route => {
+        isDown = true
+        return route.fulfill({ json: { id: 5, initiativeId: 1, regel: {}, fahrten: saved, unveraendert } })
+      })
+      await page.route(isRides, route => isDown ? route.abort('internetdisconnected') : route.fallback())
+      await page.goto('/dashboard')
+      await show(page, 'Tag')
+      if (unveraendert > 0) {
+        await editFromPlan(page, OPEN_RIDE)
+        await changeFollowing(page)
+      } else {
+        await openNewForm(page)
+        await newForm(page).getByLabel('Datum der Fahrt').fill(dayFromToday(days))
+        await newForm(page).getByLabel('Wiederholung', { exact: true }).selectOption('daily')
+        await newForm(page).getByRole('button', { name: 'Entwurf speichern' }).click()
+      }
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const notice = page.getByRole('status').filter({ hasText: 'Die Serie wurde gespeichert.' })
+      await expect(notice).toContainText(text)
+      await expect(notice).toBeInViewport()
+    })
+  }
+
+  // Closed while it was being saved, the form can no longer say that the server refused it.
+  const refused = (page: Page) => page.getByRole('status').filter({ hasText: 'Nicht gespeichert' }).locator('> div')
+  const longDay = (days: number) => standsOn(days).match(/am (.*) im/)![1]
+
+  test('a new ride that is refused after its form was closed is not gone without a word', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const answers: Array<() => void> = []
+    await page.route(isRides, async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const isRental = route.request().postData()!.includes('rental')
+      await new Promise<void>(resolve => { answers.push(resolve) })
+      return isRental
+        ? route.fulfill({ status: 409, json: { title: 'Mögliche Überschneidung', detail: 'Das Fahrzeug ist in diesem Zeitraum bereits belegt.', ueberschneidungen: [] } })
+        : route.fulfill({ status: 400, json: 'Ein Fahrzeug muss ausgewählt werden.' })
+    })
+    await page.goto('/dashboard')
+    for (const [days, type] of [[0, 'Standardfahrt'], [2, 'Vermietung']] as const) {
+      await openNewForm(page)
+      await newForm(page).getByLabel('Datum der Fahrt').fill(dayFromToday(days))
+      await newForm(page).getByRole('button', { name: type }).click()
+      await newForm(page).getByRole('button', { name: 'Entwurf speichern' }).click()
+      await expect.poll(() => answers.length).toBe(days === 0 ? 1 : 2)
+      await newForm(page).getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(newForm(page)).toHaveCount(0)
+    }
+
+    // The one arrives with nothing open, the other one behind the next form. Neither takes the place of the other.
+    answers[0]()
+    await expect(refused(page)).toHaveText([`Nicht gespeichert: Standardfahrt am ${longDay(0)}. Ein Fahrzeug muss ausgewählt werden.OK`])
+    await expect(refused(page)).toBeInViewport()
+    await openNewForm(page)
+    answers[1]()
+    await expect(refused(page)).toHaveCount(2)
+    await expect(newForm(page).getByRole('alert')).toHaveCount(0)
+    await newForm(page).getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(refused(page).last()).toContainText(`Nicht gespeichert: Vermietung am ${longDay(2)}. Das Fahrzeug ist in diesem Zeitraum bereits belegt.`)
+    await expect(refused(page).last()).toBeInViewport()
+    await expectMobileLayout(page)
+    await refused(page).first().getByRole('button', { name: 'Hinweis schließen' }).click()
+    await expect(refused(page)).toHaveCount(1)
+  })
+
+  test('a change that is refused after the form was closed is told until the form is opened again', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer = () => {}
+    await page.route(url => url.pathname === '/api/v1/rides/3', async route => {
+      if (route.request().method() === 'PUT') await new Promise<void>(resolve => { answer = resolve })
+      return route.fallback()
+    })
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    const saveAndClose = async (meanwhile: () => void) => {
+      await editFromPlan(page, OPEN_RIDE)
+      const asked = page.waitForRequest(request => request.method() === 'PUT')
+      await form(page).getByRole('button', { name: 'Änderungen übernehmen' }).click()
+      await asked
+      await form(page).getByRole('button', { name: 'Abbrechen' }).click()
+      await expect(form(page)).toHaveCount(0)
+      meanwhile()
+      answer()
+    }
+
+    await saveAndClose(() => api.changeRide(3, { bemerkung: 'Neu' }, [{ feld: 'Bemerkungen', alt: null, neu: null, fahrgast: null }]))
+    await expect(refused(page)).toContainText(new RegExp(`Nicht gespeichert: ${OPEN_RIDE} am ${longDay(0)}, \\d\\d:\\d\\d Uhr\\. Diese Fahrt wurde inzwischen geändert\\.`))
+    // The calendar shows the change of the other person.
+    await expect(card(page, OPEN_RIDE)).toContainText('Neu')
+
+    await saveAndClose(() => api.deleteRide(3))
+    await expect(refused(page)).toHaveCount(1)
+    await expect(refused(page)).toContainText('Diese Fahrt wurde inzwischen gelöscht.')
+    await expect(card(page, OPEN_RIDE)).toHaveCount(0)
+  })
+
+  // The form was opened again before the answer to the first attempt arrived.
+  test('a refused change is no longer told once the ride has been saved after all', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let refuse: (() => void) | null = null
+    await page.route(url => url.pathname === '/api/v1/rides/3', async route => {
+      if (route.request().method() !== 'PUT' || refuse) return route.fallback()
+      await new Promise<void>(resolve => { refuse = resolve })
+      return route.fulfill({ status: 400, json: 'Das Fahrzeug ist zu klein.' })
+    })
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await editFromPlan(page, OPEN_RIDE)
+    await form(page).getByRole('button', { name: 'Änderungen übernehmen' }).click()
+    await expect.poll(() => refuse).not.toBeNull()
+    await form(page).getByRole('button', { name: 'Abbrechen' }).click()
+    await editFromPlan(page, OPEN_RIDE)
+    refuse!()
+    await expect(refused(page)).toContainText('Das Fahrzeug ist zu klein.')
+
+    await form(page).getByRole('button', { name: 'Änderungen übernehmen' }).click()
+    await expect(form(page)).toHaveCount(0)
+    await expect(refused(page)).toHaveCount(0)
+  })
+
+  // Saves the open ride twice. The first attempt is refused while the form is open for the second one.
+  async function saveTwice(page: Page, first: string, second: string, meanwhile?: () => void) {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    const answers: Array<() => void> = []
+    await page.route(url => url.pathname === '/api/v1/rides/3', async route => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      const isFirst = answers.length === 0
+      await new Promise<void>(resolve => { answers.push(resolve) })
+      // What somebody else has changed meanwhile is refused by the mock itself.
+      return isFirst && !meanwhile ? route.fulfill({ status: 400, json: 'Das Fahrzeug ist zu klein.' }) : route.fallback()
+    })
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    const save = async (remark: string, count: number) => {
+      await form(page).getByRole('textbox', { name: 'Bemerkungen' }).fill(remark)
+      await form(page).getByRole('button', { name: 'Änderungen übernehmen' }).click()
+      await expect.poll(() => answers.length).toBe(count)
+    }
+    await editFromPlan(page, OPEN_RIDE)
+    await save(first, 1)
+    await form(page).getByRole('button', { name: 'Abbrechen' }).click()
+    meanwhile?.()
+    await editFromPlan(page, OPEN_RIDE)
+    answers[0]()
+    await expect(refused(page)).toHaveCount(1)
+    await save(second, 2)
+    return answers[1]
+  }
+
+  test('a refused change is still told after another change of the ride has been saved', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    const answer = await saveTwice(page, 'Rollstuhl mitnehmen', 'Bitte klingeln')
+    answer()
+    await expect(form(page)).toHaveCount(0)
+    await expect(card(page, OPEN_RIDE)).toContainText('Bitte klingeln')
+    await expect(refused(page)).toContainText('Das Fahrzeug ist zu klein.')
+    await expect(refused(page)).toBeInViewport()
+  })
+
+  test('a refused change is over once it is saved, also if that form is closed too early as well', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    const answer = await saveTwice(page, 'Rollstuhl mitnehmen', 'Rollstuhl mitnehmen')
+    await form(page).getByRole('button', { name: 'Abbrechen' }).click()
+    answer()
+    await expect(card(page, OPEN_RIDE)).toContainText('Rollstuhl mitnehmen')
+    await expect(refused(page)).toHaveCount(0)
+  })
+
+  // The form for the second attempt then starts with their driver.
+  test('a refused change is over once it is saved, also if somebody else has changed the ride in between', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    const answer = await saveTwice(page, 'Rollstuhl mitnehmen', 'Rollstuhl mitnehmen', () => {
+      api.drivers.push({ ...api.drivers[0], fahrerId: 8, benutzerId: 4 })
+      api.changeRide(3, { fahrerId: 8, fahrerEingetragen: true, status: 'Zugewiesen' }, [])
+    })
+    await expect(refused(page)).toContainText('Diese Fahrt wurde inzwischen geändert.')
+    answer()
+    await expect(form(page)).toHaveCount(0)
+    await expect(card(page, OPEN_RIDE)).toContainText('Rollstuhl mitnehmen')
+    await expect(refused(page)).toHaveCount(0)
+  })
+
+  // Two rides of the day have the same title.
+  test('a refused new time names the ride as it still stands in the calendar', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer!: () => void
+    const held = new Promise<void>(resolve => { answer = resolve })
+    await page.route(url => url.pathname === '/api/v1/rides/3', async route => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      await held
+      return route.fulfill({ status: 400, json: 'Das Fahrzeug ist zu klein.' })
+    })
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await editFromPlan(page, OPEN_RIDE)
+    const time = `${await form(page).getByLabel('Abfahrt: Stunde').inputValue()}:${await form(page).getByLabel('Abfahrt: Minute').inputValue()}`
+    expect(time).toMatch(/^1[56]:\d\d$/)
+    await form(page).getByLabel('Abfahrt: Stunde').selectOption('14')
+    await form(page).getByLabel('Datum der Fahrt').fill(dayFromToday(1))
+    const asked = page.waitForRequest(request => request.method() === 'PUT')
+    await form(page).getByRole('button', { name: 'Änderungen übernehmen' }).click()
+    await asked
+    await form(page).getByRole('button', { name: 'Abbrechen' }).click()
+    answer()
+    await expect(refused(page)).toContainText(`Nicht gespeichert: ${OPEN_RIDE} am ${longDay(0)}, ${time} Uhr. Das Fahrzeug ist zu klein.`)
+  })
+
+  // The server may have stored it.
+  test('without a connection nobody says that the ride was not saved', { tag: '@F09' }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    let answer!: () => void
+    const held = new Promise<void>(resolve => { answer = resolve })
+    await page.route(isRides, async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await held
+      return route.abort('connectionreset')
+    })
+    await page.goto('/dashboard')
+    await openNewForm(page)
+    await newForm(page).getByRole('button', { name: 'Entwurf speichern' }).click()
+    await newForm(page).getByRole('button', { name: 'Dialog schließen' }).click()
+    answer()
+    await expect(page.getByRole('status').filter({ hasText: `Standardfahrt am ${longDay(0)}: Keine Verbindung zum Server.` })).toBeInViewport()
+    await expect(refused(page)).toHaveCount(0)
+  })
+
+  test('a ride that somebody else has deleted no longer stands in the calendar', { tag: ['@F09', '@F13'] }, async ({ page }) => {
+    await openForm(page)
+    await form(page).getByLabel('Datum der Fahrt').fill(dayFromToday(1))
+    await saveForm(page)
+    await expect(saved(page)).toContainText(standsOn(1))
+    // The days before do not have it, and neither say so.
+    await page.getByRole('button', { name: 'Vorheriger Zeitraum' }).click()
+    await expect(plan(page)).toContainText('An diesem Tag ist keine Fahrt geplant.')
+    await expect(saved(page)).toContainText(standsOn(1))
+
+    api.deleteRide(1)
+    await next(page)
+    await next(page)
+    await expect(plan(page)).toContainText('An diesem Tag ist keine Fahrt geplant.')
+    await expect(saved(page)).toHaveCount(0)
   })
 
   test('another initiative starts without the message about a ride of the one before', { tag: '@F09' }, async ({ page }) => {
@@ -1089,15 +1398,41 @@ test.describe('the own rides', () => {
     })
   }
 
-  // The name of the driver comes from this list: without it no ride is the own one.
-  test('say so if the entry of the driver could not be loaded', { tag: ['@F10', '@F20'] }, async ({ page }) => {
+  test('are not those of somebody with the same name', { tag: ['@F10', '@F18'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'disponent' })
+    api.drivers.push({ ...api.drivers[0], fahrerId: 8, benutzerId: 4 })
+    api.changeRide(3, { fahrerId: 8, fahrerEingetragen: true, status: 'Zugewiesen', nurUebersicht: false }, [])
+    await page.route(url => url.pathname === '/api/v1/users/me', route => route.fulfill({ json: { ...driver, roles: ['disponent', 'fahrer'], activeRole: 'disponent' } }))
+    await page.goto('/dashboard')
+    await show(page, 'Tag')
+    await expect(card(page, 'Fahrt zur Tagespflege')).toContainText('Erika Beispiel')
+    await card(page, 'Fahrt zur Tagespflege').getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    const day = page.getByRole('dialog')
+    await day.getByRole('button', { name: 'Fahrer', exact: true }).click()
+    const giveBackIn = (title: string) => day.getByRole('article').filter({ has: page.getByRole('heading', { name: title }) }).getByRole('button', { name: 'Abmelden' })
+    await expect(giveBackIn(OWN_RIDE)).toHaveCount(1)
+    await expect(giveBackIn('Fahrt zur Tagespflege')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await ownRides(page).click()
+    await expect(plan(page).getByRole('article')).toHaveCount(1)
+    await expect(card(page, OWN_RIDE)).toBeVisible()
+  })
+
+  // Only the name of the driver comes from this list, not whose ride it is.
+  test('are there without the names of the drivers, and it says that these could not be loaded', { tag: ['@F10', '@F18', '@F20'] }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
     await page.route(url => url.pathname === '/api/v1/drivers', route => route.fulfill({ status: 500, json: {} }))
     await page.goto('/dashboard')
 
     await expect(page.getByRole('alert')).toHaveText(
-      'Deine Angaben als Fahrer konnten nicht geladen werden. Deshalb fehlen deine Fahrten unter „Meine Fahrten“, und du kannst dich nicht abmelden. Bitte die Seite neu laden.')
+      'Die Angaben zu den Fahrern konnten nicht geladen werden. Deshalb fehlen im Kalender Namen und Abwesenheiten. Bitte die Seite neu laden.')
     await expectMobileLayout(page)
+    await ownRides(page).click()
+    await show(page, 'Tag')
+    await expect(plan(page).getByRole('article')).toHaveCount(1)
+    await card(page, OWN_RIDE).getByRole('button', { name: /^Fahrt öffnen/ }).click()
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Abmelden' })).toBeVisible()
   })
 })
 

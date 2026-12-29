@@ -1,27 +1,24 @@
 import type { CalendarRide } from "../../../types/DashboardRide";
-import { normalizeName } from "./nameUtils.ts";
 
-// Also of a ride that is over.
-export function isDriverOfRide(ride: CalendarRide, driverIdentity: string) {
-  return (
-    Boolean(driverIdentity.trim()) &&
-    normalizeName(ride.driverName) === normalizeName(driverIdentity)
-  );
+// Also of a ride that is over. Two drivers can have the same name, so the entry of the driver decides.
+export function isDriverOfRide(ride: CalendarRide, ownDriverId: number | null) {
+  return ownDriverId !== null && ride.fahrerId === ownDriverId;
 }
 
 export function isRideAssignedToDriver(
   ride: CalendarRide,
-  driverIdentity: string,
+  ownDriverId: number | null,
 ) {
   return (
     (ride.status === "assigned" || ride.status === "theme") &&
-    isDriverOfRide(ride, driverIdentity)
+    isDriverOfRide(ride, ownDriverId)
   );
 }
 
 export function canDriverSelfRegisterForRide(ride: CalendarRide) {
   return (
     !ride.hasDriver &&
+    !ride.hasInactiveDriver &&
     ride.status !== "completed" &&
     ride.status !== "saved" &&
     (ride.type === "theme" || ride.status === "open")
@@ -30,11 +27,11 @@ export function canDriverSelfRegisterForRide(ride: CalendarRide) {
 
 export function canToggleDriverAssignmentForRide(
   ride: CalendarRide,
-  driverIdentity: string,
+  ownDriverId: number | null,
 ) {
   return (
     canDriverSelfRegisterForRide(ride) ||
-    isRideAssignedToDriver(ride, driverIdentity)
+    isRideAssignedToDriver(ride, ownDriverId)
   );
 }
 

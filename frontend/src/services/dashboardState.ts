@@ -35,6 +35,8 @@ export type BackendFahrtDto = {
   belegung?: RideOccupancy | null
   anzahlFahrgaeste: number
   fahrerEingetragen: boolean
+  // Only for planning. Missing on servers before F18 marked these rides.
+  fahrerNichtMehrVerfuegbar?: boolean
   nurUebersicht: boolean
   // Missing on servers before F09.
   tour?: string | null
@@ -154,7 +156,8 @@ function mapBackendStatusToRideStatus(
   if (normalized.includes('gespeichert') || normalized.includes('saved')) return 'saved'
 
   if (type === 'theme') return hasDriver ? 'theme' : 'open'
-  // A ride can still be stored as assigned although its driver has been deleted. Then it is open again.
+  // A ride can still be stored as assigned although its driver has been deleted or cannot drive any more. Then it is
+  // open again.
   if (hasDriver && (normalized.includes('zugewiesen') || normalized.includes('assigned'))) return 'assigned'
   if (type === 'rental') return 'rental'
 
@@ -250,7 +253,9 @@ function toLocalDateString(date: Date) {
 
 export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: FahrerListItem[] = []): CalendarRide {
   const type = mapBackendTypeToRideType(dto.fahrttyp)
-  const status = mapBackendStatusToRideStatus(dto.status, type, dto.fahrerEingetragen)
+  const hasInactiveDriver = dto.fahrerNichtMehrVerfuegbar === true
+  const hasDriver = dto.fahrerEingetragen && !hasInactiveDriver
+  const status = mapBackendStatusToRideStatus(dto.status, type, hasDriver)
   const safeFahrerListe = Array.isArray(fahrerListe) ? fahrerListe : []
   const normalizedEndTime = extractHourMinute(dto.endzeit)
   const startTime = extractHourMinute(dto.startzeit)
@@ -300,7 +305,8 @@ export function mapBackendRideToCalendarRide(dto: BackendFahrtDto, fahrerListe: 
         }
       : null,
     passengerCount: dto.anzahlFahrgaeste,
-    hasDriver: dto.fahrerEingetragen,
+    hasDriver,
+    hasInactiveDriver,
     isOverview: dto.nurUebersicht,
     stored: {
       destination: dto.zielort,

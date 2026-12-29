@@ -106,10 +106,36 @@ public static partial class FahrtenEndpoints
             .Where(item => seriesIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id);
 
+        var withoutActiveDriver = await FindRidesWithInactiveDriverAsync(db, rides, defaultDurationMinutes);
+
         return rides.Select(ride => FahrtenMapper.ToDto(ride,
             names.GetValueOrDefault(ride.AngelegtVonUserId, string.Empty), defaultDurationMinutes,
             ride.Serie ?? (ride.SerieId is int seriesId ? series.GetValueOrDefault(seriesId) : null),
-            ride.GeaendertVonUserId is int userId ? names.GetValueOrDefault(userId) : null)).ToList();
+            ride.GeaendertVonUserId is int userId ? names.GetValueOrDefault(userId) : null)
+            with { FahrerNichtMehrVerfuegbar = withoutActiveDriver.Contains(ride.Id) }).ToList();
+    }
+
+    // Planned rides that keep a driver who cannot drive anymore, see docs/driver-role-coupling.md.
+    private static async Task<HashSet<int>> FindRidesWithInactiveDriverAsync(
+        AppDbContext db, IReadOnlyCollection<Fahrten> rides, int defaultDurationMinutes)
+    {
+        var localNow = RideTimes.LocalNow();
+        var planned = rides.Where(ride => ride.FahrerId.HasValue && !IsRentalRide(ride.Fahrttyp) && !IsCompleted(ride.Status)
+            && IsAhead(ride, defaultDurationMinutes, localNow)).ToList();
+        if (planned.Count == 0)
+        {
+            return [];
+        }
+
+        var driverIds = planned.Select(ride => ride.FahrerId!.Value).Distinct().ToList();
+        // Each with the initiative they drive for.
+        var active = (await FahrerEndpoints.ActiveDrivers(db).AcrossInitiatives()
+                .Where(driver => driverIds.Contains(driver.Id))
+                .Select(driver => new { driver.Id, driver.Benutzer!.InitiativeId })
+                .ToListAsync())
+            .Select(driver => (driver.Id, driver.InitiativeId))
+            .ToHashSet();
+        return [.. planned.Where(ride => !active.Contains((ride.FahrerId!.Value, ride.InitiativeId))).Select(ride => ride.Id)];
     }
 
     private static async Task<int?> ResolveFahrerIdAsync(AppDbContext db, int? userId)

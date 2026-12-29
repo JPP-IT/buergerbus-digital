@@ -263,7 +263,7 @@ public sealed class RideHistoryApiTests(SeededApiFixture fixture) : RideApiTests
 
         var admin = await api.ClientAsync(TestAccounts.AdminA);
         foreach (var path in new[] { $"users/{user}", $"vehicles/{vehicle}", $"passengers/{ride.Teilnehmer[0].FahrgastId}" })
-            using (var deleted = await admin.DeleteAsync($"/api/v1/{path}"))
+            using (var deleted = await admin.DeleteAsync($"/api/v1/{path}?confirmPlannedRides=true"))
                 Assert.True(deleted.IsSuccessStatusCode, path);
 
         Assert.Equal(

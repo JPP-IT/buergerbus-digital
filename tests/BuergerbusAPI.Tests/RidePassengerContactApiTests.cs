@@ -98,7 +98,7 @@ public sealed class RidePassengerContactApiTests(SeededApiFixture fixture) : Rid
         var regular = await AddRegularPassengerAsync();
         var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular, Festnetznummer = "040 5", Handynummer = "0171 5", Hinweise = "Pflegedienst" });
 
-        using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}");
+        using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}?confirmPlannedRides=true");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
 
         var stored = await api.WithDbAsync(db => db.FahrtTeilnehmer.AsNoTracking().SingleAsync(item => item.Id == ride.Teilnehmer[0].Id));

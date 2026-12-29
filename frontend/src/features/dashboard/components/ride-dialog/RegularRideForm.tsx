@@ -1,4 +1,4 @@
-import { Bus, CalendarOff, Check, Clock3, Route, UserRound } from "lucide-react";
+import { AlertTriangle, Bus, CalendarOff, Check, Clock3, Route, UserRound } from "lucide-react";
 
 import { SuggestionInput } from "../../../../components/SuggestionInput";
 import { FiveMinuteTimeField } from "../FiveMinuteTimeField";
@@ -103,7 +103,11 @@ export function RegularRideForm({
   removePassengerField,
   movePassenger,
 }: RegularRideFormProps) {
-  const isDriverAssigned = Boolean(activeRideForm?.fahrerId);
+  // They stay in the ride until somebody else is chosen, but they do not drive it.
+  const isDriverInactive = Boolean(
+    activeRideForm?.loadedRide?.hasInactiveDriver && activeRideForm.fahrerId === activeRideForm.loadedRide.fahrerId,
+  );
+  const isDriverAssigned = Boolean(activeRideForm?.fahrerId) && !isDriverInactive;
   const occupancyPreview = activeRideForm && selectedRideVehicle
     ? getRideOccupancyPreview(activeRideForm, selectedRideVehicle.kapazitaet, defaultRideDurationMinutes, rideType)
     : null;
@@ -195,7 +199,12 @@ export function RegularRideForm({
             <span className="inline-flex flex-wrap items-center gap-2">
               <UserRound className="h-4 w-4 text-[#0053a0]" aria-hidden="true" />
               Fahrer (max. 1)
-              {assignedDriverAbsences.length > 0 ? (
+              {isDriverInactive ? (
+                <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Fahrer nicht mehr aktiv
+                </span>
+              ) : assignedDriverAbsences.length > 0 ? (
                 <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
                   <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
                   Fahrer abwesend

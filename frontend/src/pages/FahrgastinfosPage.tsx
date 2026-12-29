@@ -23,7 +23,7 @@ import {
   getFahrgast,
   updateFahrgast,
 } from '../services/fahrgastApi'
-import { NotFoundError } from '../services/fahrtApi'
+import { NotFoundError, PlannedRidesError } from '../services/fahrtApi'
 import { getInitiativen } from '../services/initiativeApi'
 import { useAuth } from '../context/AuthContext'
 import { useRoleVisibility } from '../hooks/useRoleVisibility'
@@ -61,6 +61,8 @@ function FahrgastinfosPage() {
   const [initiativesError, setInitiativesError] = useState('')
   const [initiativeFilterId, setInitiativeFilterId] = useState<number | null>(null)
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
+  // The passenger of the question: until the answer of the server, another one may have been selected.
+  const [plannedQuestion, setPlannedQuestion] = useState<{ guest: Fahrgast; message: string } | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const openedGuest = useOpenedEntry(passengerFields(initiatives))
 
@@ -225,31 +227,35 @@ function FahrgastinfosPage() {
     }
   }
 
-  async function handleDeleteGuest() {
+  async function handleDeleteGuest(guest: Fahrgast | null, confirmPlannedRides = false) {
     if (isCrudRestricted) {
       return
     }
 
-    if (!selectedGuestId || !selectedGuest) {
+    if (!guest) {
       return
     }
 
     const remove = () => {
-      setGuests((prev) => prev.filter((entry) => entry.id !== selectedGuest.id))
-      setSelectedGuestId((current) => (current === selectedGuest.id ? null : current))
+      setGuests((prev) => prev.filter((entry) => entry.id !== guest.id))
+      setSelectedGuestId((current) => (current === guest.id ? null : current))
     }
     setDeleteError('')
 
     try {
-      console.info('Deleting passenger', { passengerId: selectedGuest.id, route: '/api/v1/passengers/:id' })
-      await deletePassenger(selectedGuest.id)
+      console.info('Deleting passenger', { passengerId: guest.id, route: '/api/v1/passengers/:id' })
+      await deletePassenger(guest.id, { confirmPlannedRides })
       remove()
-      setSuccess(`Die Angaben zu ${nameOf(selectedGuest)} wurden gelöscht.`)
+      setSuccess(`Die Angaben zu ${nameOf(guest)} wurden gelöscht.`)
     } catch (err) {
+      if (err instanceof PlannedRidesError) {
+        setPlannedQuestion({ guest, message: err.message })
+        return
+      }
       // Somebody else was faster.
       if (err instanceof NotFoundError) remove()
       console.error('Failed to delete passenger', {
-        passengerId: selectedGuest.id,
+        passengerId: guest.id,
         route: '/api/v1/passengers/:id',
         error: err,
       })
@@ -475,7 +481,15 @@ function FahrgastinfosPage() {
         description={`Möchtest du ${selectedGuest ? nameOf(selectedGuest) : 'diesen Fahrgast'} wirklich löschen?`}
         confirmLabel="Fahrgast löschen"
         onCancel={() => setIsDeleteConfirmationOpen(false)}
-        onConfirm={() => { setIsDeleteConfirmationOpen(false); void handleDeleteGuest() }}
+        onConfirm={() => { setIsDeleteConfirmationOpen(false); void handleDeleteGuest(selectedGuest) }}
+      />
+      <ConfirmationDialog
+        isOpen={plannedQuestion !== null}
+        title="Noch eingeplant"
+        description={plannedQuestion ? `${nameOf(plannedQuestion.guest)}: ${plannedQuestion.message}` : ''}
+        confirmLabel="Trotzdem löschen"
+        onCancel={() => setPlannedQuestion(null)}
+        onConfirm={() => { setPlannedQuestion(null); void handleDeleteGuest(plannedQuestion?.guest ?? null, true) }}
       />
     </main>
   )

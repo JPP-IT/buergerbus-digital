@@ -46,6 +46,7 @@ type UseDashboardDataResult = {
   initiativeListe: Initiative[];
   knownGuests: Fahrgast[];
   hasGuestsError: boolean;
+  reloadGuests: () => Promise<void>;
   // The rides of the days on the screen are still on their way. Until then the calendar shows those it already has.
   isLoadingRides: boolean;
   // When the server answered with the rides on the screen.
@@ -100,6 +101,12 @@ export function useDashboardData({
   const shownReload = useRef(0);
   const shownView = useRef(view);
   const runningReloads = useRef(0);
+  const guestsView = useMemo(
+    () => (canManagePassengers && !(canManageInitiatives && selectedInitiativeId == null) ? { initiativeId: selectedInitiativeId } : null),
+    [canManageInitiatives, canManagePassengers, selectedInitiativeId],
+  );
+  const shownGuestsView = useRef(guestsView);
+  const guestLoads = useRef(0);
 
   useEffect(() => {
     fahrerListeRef.current = fahrerListe;
@@ -219,41 +226,31 @@ export function useDashboardData({
     };
   }, [canManageInitiatives]);
 
-  useEffect(() => {
-    let isCancelled = false;
-
-    async function loadKnownGuests() {
-      setHasGuestsError(false);
-      if (!canManagePassengers) {
-        setKnownGuests([]);
-        return;
-      }
-
-      try {
-        setKnownGuests([]);
-        if (canManageInitiatives && selectedInitiativeId == null) {
-          return;
-        }
-
-        const guests = await getFahrgaeste(selectedInitiativeId);
-
-        if (!isCancelled) {
-          setKnownGuests(guests.filter((guest) => guest.aktiv));
-        }
-      } catch {
-        if (!isCancelled) {
-          setKnownGuests([]);
-          setHasGuestsError(true);
-        }
-      }
+  // Those of the initiative on the screen now, as with the rides. Meanwhile the ones known so far can be chosen.
+  const reloadGuests = useCallback(async () => {
+    const load = ++guestLoads.current;
+    const shown = shownGuestsView.current;
+    if (!shown) {
+      return;
     }
 
-    void loadKnownGuests();
+    const guests = await getFahrgaeste(shown.initiativeId).catch(() => null);
+    if (load !== guestLoads.current) {
+      return;
+    }
 
-    return () => {
-      isCancelled = true;
-    };
-  }, [canManageInitiatives, canManagePassengers, selectedInitiativeId]);
+    setHasGuestsError(guests === null);
+    if (guests) {
+      setKnownGuests(guests.filter((guest) => guest.aktiv));
+    }
+  }, []);
+
+  useEffect(() => {
+    shownGuestsView.current = guestsView;
+    setKnownGuests([]);
+    setHasGuestsError(false);
+    void reloadGuests();
+  }, [guestsView, reloadGuests]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -313,6 +310,7 @@ export function useDashboardData({
     initiativeListe,
     knownGuests,
     hasGuestsError,
+    reloadGuests,
     isLoadingRides: view !== null && !isLoaded && ridesError === null,
     ridesLoadedAt: isLoaded ? loaded.at : null,
     ridesError,

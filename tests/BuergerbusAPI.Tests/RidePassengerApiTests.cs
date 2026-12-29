@@ -688,7 +688,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular }, Passenger("Bert"));
         if (isDeleted)
         {
-            using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}");
+            using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}?confirmPlannedRides=true");
             await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
         }
         else
@@ -715,7 +715,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var regular = await AddRegularPassengerAsync();
         var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular });
         var request = Edit(ride);
-        using (var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}"))
+        using (var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}?confirmPlannedRides=true"))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
         var before = await ReadRideAsync(ride.Id);
 
@@ -739,7 +739,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
         var anna = isChosen ? request.Teilnehmer[0] with { FahrgastId = chosen } : request.Teilnehmer[0] with { AlsStammgastSpeichern = true };
         var regular = (await SaveAsync(request with { Teilnehmer = [anna, request.Teilnehmer[1]] }, ride.Id)).Teilnehmer[0].FahrgastId;
 
-        using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}");
+        using var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}?confirmPlannedRides=true");
         await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
 
         var after = (await ReadRideAsync(ride.Id)).Teilnehmer;
@@ -1467,7 +1467,7 @@ public sealed class RidePassengerApiTests(SeededApiFixture fixture) : RideApiTes
             await CreateRideAsync(chosen);
             var (first, second, third) = (await CreateRideAsync(Passenger("Bert")), await CreateRideAsync(Passenger("Bert")), await CreateRideAsync(Passenger("Bert")));
 
-            var deletion = client.DeleteAsync($"/api/v1/passengers/{regular}");
+            var deletion = client.DeleteAsync($"/api/v1/passengers/{regular}?confirmPlannedRides=true");
             Task<HttpResponseMessage>[] changes =
             [
                 PutAsync(Edit(first) with { Teilnehmer = [Edit(first.Teilnehmer[0]) with { FahrgastId = regular }] }, first.Id),

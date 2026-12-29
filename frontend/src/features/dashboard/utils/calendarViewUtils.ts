@@ -1,3 +1,4 @@
+import type { CalendarRideDraft } from "../../../types/DashboardRide";
 import { addDays, startOfWeek, toDateKey } from "./dateUtils.ts";
 
 export type CalendarView = "Monat" | "Woche" | "Tag";
@@ -87,6 +88,13 @@ export function formatMonthHeading(date: Date) {
 export function formatDialogHeading(date: Date) {
   const heading = dayDialogFormatter.format(date);
   return heading.charAt(0).toUpperCase() + heading.slice(1);
+}
+
+// A ride in a message that stands on its own. Several rides of a day can have the same title.
+export function nameRide({ title, date, time }: Pick<CalendarRideDraft, "title" | "date" | "time">) {
+  // A rental has its last time in there as well.
+  const start = time.split("-")[0];
+  return `${title} am ${formatDialogHeading(date)}${start ? `, ${start} Uhr` : ""}`;
 }
 
 // The name of a day in the calendar for a screen reader. The week also names each ride, as "09:00 – 10:00 Uhr

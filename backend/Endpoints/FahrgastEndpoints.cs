@@ -251,7 +251,7 @@ public static class FahrgastEndpoints
             }
 
             // An older form still has the data.
-            if (fahrgast is { Aktiv: false, Vorname: DeletedFirstName, Nachname: DeletedLastName, Adresse: "" })
+            if (IsDeleted(fahrgast))
             {
                 return Results.Conflict("Dieser Fahrgast wurde gelöscht und lässt sich nicht mehr ändern. Bitte lade die Seite neu.");
             }
@@ -319,7 +319,9 @@ public static class FahrgastEndpoints
             int id,
             HttpContext httpContext,
             AppDbContext db,
-            AuditService audit
+            AuditService audit,
+            SystemSettingsService settings,
+            bool? confirmPlannedRides
         ) =>
         {
             var principal = httpContext.User;
@@ -353,6 +355,18 @@ public static class FahrgastEndpoints
                 return Results.Forbid();
             }
 
+            // Another page can still list them. What was entered in their rides since then stays.
+            if (IsDeleted(fahrgast))
+            {
+                return Results.Ok("Fahrgast wurde deaktiviert und anonymisiert.");
+            }
+
+            if (await FahrtenEndpoints.AskAboutPlannedRidesAsync(db, settings, "Der Fahrgast", "Dort steht danach „Gelöschter Fahrgast“ ohne Adressen und Telefonnummern.",
+                ride => ride.Teilnehmer.Any(passenger => passenger.FahrgastId == id), confirmPlannedRides == true) is { } question)
+            {
+                return question;
+            }
+
             await SoftDeleteFahrgastAsync(id, fahrgast, db);
             // An older form still has the data that is deleted now.
             await FahrtenEndpoints.ChangeRidesAsync(db, audit, "PassengerDataDeleted", AuthUtils.GetUserId(principal),
@@ -367,6 +381,9 @@ public static class FahrgastEndpoints
 
         return app;
     }
+
+    private static bool IsDeleted(Fahrgast fahrgast)
+        => fahrgast is { Aktiv: false, Vorname: DeletedFirstName, Nachname: DeletedLastName, Adresse: "" };
 
     private static IResult? RefuseInput(CreateFahrgastDto request, Fahrgast? stored = null)
     {

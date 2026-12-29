@@ -23,6 +23,10 @@ function dayLabel(isoDate: string) {
     .format(new Date(year, month - 1, day))
 }
 
+// As a notice names a ride of today: several of a day can have the same title.
+const rideOfToday = (title: string, time: string) =>
+  `${title} am ${new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${today()}T12:00:00`))}, ${time} Uhr`
+
 async function openToday(page: Page) {
   await page.getByRole('button', { name: new RegExp(dayLabel(today())) }).first().click()
   return page.getByRole('dialog')
@@ -736,13 +740,15 @@ test.describe('F19 blocked vehicles', () => {
     await expect(chosen).toHaveText('XX-BB 101 – Bürgerbus 1 – 8 Plätze – gesperrt')
     await expect(hint).toBeVisible()
 
+    // The day stays the same.
     await form.getByRole('button', { name: 'Vermietung' }).click()
-    await expect(hint).toHaveCount(0)
-    await form.getByLabel('Datum von').fill(day)
-    await form.getByLabel('Datum bis').fill(day)
+    await expect(form.getByLabel('Datum von')).toHaveValue(day)
     await expect(form.getByLabel('Fahrzeug', { exact: true }).locator('option:checked')).toContainText('gesperrt')
     await expect(hint).toBeVisible()
     expect.soft(await findHorizontalOverflow(page)).toEqual([])
+    await form.getByLabel('Datum von').fill(dayFromToday(3))
+    await form.getByLabel('Datum bis').fill(dayFromToday(3))
+    await expect(hint).toHaveCount(0)
   })
 
   test('the disposition sees it before accepting a rental', { tag: '@F19' }, async ({ page }) => {
@@ -1137,14 +1143,80 @@ test.describe('F15 availability', () => {
 
     await takeAndClose()
     const notice = page.getByRole('status').filter({ hasText: OPEN_RIDE })
-    await expect(notice).toContainText(`Du bist noch nicht angemeldet: ${OPEN_RIDE}. Du bist in diesem Zeitraum bereits eingeplant.`)
+    await expect(notice).toContainText(`Du bist noch nicht angemeldet: ${rideOfToday(OPEN_RIDE, '09:00')}. Du bist in diesem Zeitraum bereits eingeplant.`)
     await expect(notice).toBeInViewport()
     await expectMobileLayout(page)
     await page.getByRole('button', { name: 'Hinweis schließen' }).click()
 
     // Any other refusal as well.
     await takeAndClose(() => api.changeRide(3, { titel: 'Neuer Titel' }, [{ feld: 'Titel', alt: null, neu: 'Neuer Titel', fahrgast: null }]))
-    await expect(notice).toContainText(`${OPEN_RIDE}: Diese Fahrt wurde inzwischen geändert.`)
+    await expect(notice).toContainText(`${rideOfToday(OPEN_RIDE, '09:00')}: Diese Fahrt wurde inzwischen geändert.`)
+  })
+
+  // Whoever ticks off the last passengers and puts the phone away would not know that a tick is missing.
+  test('ticks that are refused after the day was closed stand in the calendar, each on its own', { tag: ['@F15', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    let answer = () => {}
+    const isAnswered = new Promise<void>(resolve => { answer = resolve })
+    let isRefused = true
+    await page.route('**/participants/*/completion*', async route => {
+      if (!isRefused) return route.fallback()
+      await isAnswered
+      await route.abort('internetdisconnected')
+    })
+    await page.goto('/dashboard')
+    const dialog = page.getByRole('dialog')
+    const tick = async (...names: string[]) => {
+      await openToday(page)
+      await dialog.getByRole('button', { name: `Fahrgäste anzeigen: ${OWN_RIDE}` }).click()
+      for (const name of names) await dialog.getByRole('checkbox', { name }).click()
+    }
+
+    const names = ['Anna Testperson', 'Bernd Beispielmann-Mustermann']
+    const asked = names.map((_, index) => page.waitForRequest(`**/participants/${101 + index}/completion*`))
+    await tick(...names)
+    await Promise.all(asked)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    answer()
+    const notices = page.getByRole('status').filter({ hasText: OWN_RIDE }).locator('> div')
+    await expect(notices).toHaveCount(2)
+    for (const name of names) {
+      await expect(notices.filter({ hasText: `${rideOfToday(OWN_RIDE, '08:45')}, Haken bei ${name}: Keine Verbindung zum Server.` })).toBeInViewport()
+    }
+    await expectMobileLayout(page)
+
+    // Ticked in the second attempt, only the other one is still missing.
+    isRefused = false
+    await tick(names[0])
+    await expect(dialog.getByRole('checkbox', { name: names[0] })).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(notices).toHaveCount(1)
+    await expect(notices).toContainText(names[1])
+  })
+
+  test('a lost answer to a tick is no refusal', { tag: ['@F15', '@F13'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true })
+    let answer = () => {}
+    await page.route('**/participants/*/completion*', async route => {
+      await new Promise<void>(resolve => { answer = resolve })
+      const [own] = buildRides()
+      const teilnehmer = own.teilnehmer.map(item => ({ ...item, istAbgehakt: item.id === 101 }))
+      api.changeRide(1, { teilnehmer }, [])
+      await route.abort('connectionreset')
+    })
+    await page.goto('/dashboard')
+    const dialog = await openToday(page)
+    await dialog.getByRole('button', { name: `Fahrgäste anzeigen: ${OWN_RIDE}` }).click()
+    const asked = page.waitForRequest('**/participants/*/completion*')
+    await dialog.getByRole('checkbox', { name: 'Anna Testperson' }).click()
+    await asked
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    const reloaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/rides')
+    answer()
+    await settled(page, reloaded)
+    await expect(page.getByRole('status').filter({ hasText: OWN_RIDE })).toHaveCount(0)
   })
 
   // Taken in the second attempt: "Du bist noch nicht angemeldet" would now be wrong. Other messages stay.
@@ -1352,7 +1424,7 @@ test.describe('F15 availability', () => {
       api.changeRide(1, { bemerkung: 'Neu' }, [])
       return route.fallback()
     })
-    const notice = page.getByRole('status').filter({ hasText: `${OWN_RIDE}: Diese Fahrt wurde inzwischen geändert.` })
+    const notice = page.getByRole('status').filter({ hasText: `${rideOfToday(OWN_RIDE, '08:45')}: Diese Fahrt wurde inzwischen geändert.` })
     await expect(notice).toBeVisible()
 
     await (await openRideAs('Dispo', OWN_RIDE)).getByRole('button', { name: 'Bearbeiten' }).click()
@@ -1381,7 +1453,7 @@ test.describe('F15 availability', () => {
   test('a failed calendar file has a notice of its own until there is one', { tag: ['@F18', '@F11'] }, async ({ page }) => {
     const { dialog, openRideAs, clickAndClose, notice } = await refuseAfterClosing(page)
     const fileButton = async () => (await openRideAs('Dispo')).getByRole('button', { name: `In den Kalender: ${OPEN_RIDE}` })
-    const fileNotice = page.getByRole('status').filter({ hasText: `${OPEN_RIDE}: Die Kalenderdatei` })
+    const fileNotice = page.getByRole('status').filter({ hasText: `${rideOfToday(OPEN_RIDE, '09:00')}: Die Kalenderdatei` })
 
     await clickAndClose(await fileButton(), '**/rides/3/calendar', route => route.fulfill({ status: 500 }))
     await expect(fileNotice).toBeVisible()

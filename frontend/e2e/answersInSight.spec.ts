@@ -662,7 +662,7 @@ test('a screen reader tells what the calendar answers', { tag: ['@F18', '@F20'] 
   await takeRide(page)
   await closeDay(page)
   refuseLate()
-  await expectToBeTold(page.getByText(/^Fahrt zur Tagespflege: /))
+  await expectToBeTold(page.getByText(/^Fahrt zur Tagespflege am .*, \d\d:\d\d Uhr: /))
 
   await openToday(page)
   await takeRide(page)
@@ -679,7 +679,7 @@ test('closing the day moves nothing when the refused ride is taken by then', { t
   await closeDay(page)
   await openToday(page)
   refuseLate()
-  const refusal = page.getByText(/^Fahrt zur Tagespflege: /)
+  const refusal = page.getByText(/^Fahrt zur Tagespflege am .*, \d\d:\d\d Uhr: /)
   await expect(refusal).toHaveCount(1)
   await takeRide(page)
   await expect(page.getByRole('dialog').getByText(/^Du fährst am/)).toBeVisible()

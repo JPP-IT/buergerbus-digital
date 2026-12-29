@@ -46,6 +46,16 @@ test('what is missing is said', () => {
   assert.deepEqual([planOf({ driverName: '', fahrerId: null, isOverview: true }).driver, planOf({ driverName: '', fahrerId: null, isOverview: true }).isWithoutDriver], ['eingetragen', false])
 })
 
+// The ride keeps the driver, but somebody else has to be found for it.
+test('a ride whose driver is not active any more counts as one without a driver', () => {
+  const inactive = ride(2, { fahrerId: 8, driverName: '', hasDriver: false, hasInactiveDriver: true, status: 'open' })
+  const [plan] = buildDayPlan([inactive], vehicles, [], today)
+  assert.deepEqual([plan.driver, plan.isWithoutDriver], ['nicht mehr aktiv', true])
+  // What is known of an account is only for planning.
+  assert.equal(withoutPersonalData(plan).driver, 'noch keiner')
+  assert.deepEqual(outline(getPrintChoices([ride(1), inactive], true)).slice(1), [['driver-7', 'Fahrer: Erika Beispiel', [1]], ['without-driver', 'Ohne Fahrer', [2]]])
+})
+
 test('an end that is only planned or lies on the following day is marked', () => {
   assert.equal(planOf({ endTime: null }).timeNote, 'Ende geplant')
   assert.equal(planOf({ time: '23:30', endTime: '00:30' }).timeNote, 'Ende am Folgetag')
