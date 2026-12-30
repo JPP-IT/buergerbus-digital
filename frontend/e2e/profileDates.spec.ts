@@ -73,8 +73,9 @@ for (const own of [true, false]) {
       test('a year of two digits is not saved', { tag: '@F13' }, async ({ page }) => {
         const { sent, last, save } = await openForm(page, own)
         await last.focus()
-        await page.keyboard.type('150327')
-        await expect(last).toHaveValue('0027-03-15')
+        // The same number twice: the system decides whether the day or the month comes first.
+        await page.keyboard.type('030327')
+        await expect(last).toHaveValue('0027-03-03')
         await save()
 
         await expect(last).toBeFocused()
