@@ -223,7 +223,7 @@ test.describe('F01 several tabs and outages', () => {
   // Without signing out: the first tab is loaded again during an outage and asks for a new login.
   test('somebody else signing in ends the tabs of the person before', { tag: '@F01' }, async ({ page }) => {
     const other = await openTwoTabs(page)
-    const next = { ...driver, id: driver.id + 1, email: 'naechste@example.test' }
+    const next = { ...driver, id: driver.id + 1, email: 'naechste@example.invalid' }
     await page.route(url => url.pathname === '/api/v1/auth/refresh', route => route.fulfill({ status: 503 }))
     await page.route(url => url.pathname === '/api/v1/auth/login', route =>
       route.fulfill({ json: { success: true, message: '', user: next, token: 'next-token' } }))
@@ -486,7 +486,7 @@ test.describe('F15 calendar and day plan', () => {
   })
 
   test('a long link in a notice stays on the screen', { tag: '@F15' }, async ({ page }) => {
-    const link = 'https://example.test/hinweise/fahrplan/winter/eine-sehr-lange-adresse-ohne-leerzeichen-die-nicht-umbricht'
+    const link = 'https://example.invalid/hinweise/fahrplan/winter/eine-sehr-lange-adresse-ohne-leerzeichen-die-nicht-umbricht'
     api = await mockApi(page, { signedIn: true, notices: [{ id: '1', title: 'Neuer Fahrplan', message: `Alles unter ${link}`, priority: 'Info' }] })
     await page.goto('/dashboard')
 
@@ -2611,7 +2611,7 @@ test.describe('F15 slow network and details', () => {
   // Signed out while the profile is still loading: the late answer does not replace who signed in since.
   test('a late answer of an earlier session does not change who is signed in', { tag: '@F15' }, async ({ page }) => {
     api = await mockApi(page, { signedIn: true })
-    const earlier = { ...driver, id: 4, email: 'vorher@example.test' }
+    const earlier = { ...driver, id: 4, email: 'vorher@example.invalid' }
     const reloads: Array<() => void> = []
     let saved = false
     await page.route(url => url.pathname === '/api/v1/users/me', async route => {
@@ -2839,10 +2839,12 @@ test.describe('F04 absences', () => {
     await page.getByPlaceholder(/^Suche/).fill('')
     await expect(selection).toBeChecked()
     await expectMobileLayout(page)
+    const loaded = page.waitForResponse(`**/api/v1/users/${driver.id}`)
     await open.click()
 
     const dialog = page.getByRole('dialog', { name: 'Profil von Erika Beispiel bearbeiten' })
     await expect(dialog.getByLabel('Straße und Hausnummer')).toHaveValue(driver.strasse)
+    const { fahrer: { version } } = await (await loaded).json() as { fahrer: { version: string } }
     await expect(dialog.getByText(driver.email)).toBeVisible()
     await expectMobileLayout(page)
     const phone = dialog.getByLabel('Telefonnummer')
@@ -2862,7 +2864,7 @@ test.describe('F04 absences', () => {
     await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
     // Nothing else, so that the disposition cannot change the account by mistake.
     expect((await sent).postDataJSON()).toEqual({
-      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags', version: '',
+      telefonnummer: '0987 654321', strasse: driver.strasse, postleitzahl: driver.postleitzahl, ort: 'Neustadt', bemerkung: 'Nur dienstags', version,
     })
     await expect(dialog).toHaveCount(0)
     await expect(open).toBeFocused()

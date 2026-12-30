@@ -77,7 +77,7 @@ test.describe('the history of the mails', { tag: '@F12' }, () => {
   test.use({ timezoneId: 'America/New_York' })
 
   const mail = {
-    id: 'm1', emailType: 'TripDriverAssigned', recipient: 'e***@example.test', subject: 'Fahrt am Montag', status: 'Sent', attempts: 1,
+    id: 'm1', emailType: 'TripDriverAssigned', recipient: 'e***@example.invalid', subject: 'Fahrt am Montag', status: 'Sent', attempts: 1,
     createdAtUtc: '2027-01-15T23:05:00Z', sentAtUtc: '2027-01-15T23:06:00Z', nextAttemptUtc: null, lastError: null,
   }
 

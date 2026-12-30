@@ -558,7 +558,7 @@ test('the list tells what became of a broadcast and who got it', { tag: '@F17' }
   await page.getByRole('button', { name: 'Details zu Weihnachtsfeier' }).click()
   const details = page.getByRole('dialog', { name: 'Rundmail' })
   await expect(details).toContainText('Disposition Test')
-  await expect(details.getByRole('list', { name: 'Empfänger' }).getByRole('listitem')).toHaveText([/Erika Beispiel.*e\*\*\*@example\.test.*gesendet/, /Max Muster.*E-Mail konnte nicht versendet werden\./])
+  await expect(details.getByRole('list', { name: 'Empfänger' }).getByRole('listitem')).toHaveText([/Erika Beispiel.*e\*\*\*@example\.invalid.*gesendet/, /Max Muster.*E-Mail konnte nicht versendet werden\./])
   await details.getByRole('button', { name: 'Schließen', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Details zu Weihnachtsfeier' })).toBeFocused()
 })

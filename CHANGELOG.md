@@ -12,7 +12,14 @@ Was sich für Menschen ändert, die Bürgerbus Digital nutzen oder betreiben. Di
 - `SEED_ADMIN_PASSWORD` in `.env` braucht mindestens 8 Zeichen, sonst startet die Anwendung nicht.
 - Beispielwerte aus früheren Vorlagen werden abgelehnt. `./start.sh` sagt, welcher Wert zu ersetzen ist.
 - Nach dem Update laden alle die Seite neu und melden sich einmal neu an. Bestehende Passwörter gelten weiter, aber ohne Leerzeichen davor oder dahinter.
-- Ab dem ersten Start löscht die Anwendung täglich Änderungsprotokoll, Rundmails und Mitteilungen, die älter als 180 Tage sind. Die [Fristen](docs/data-retention.md) lassen sich in den Einstellungen ändern.
+- Die Anwendung löscht jetzt beim ersten Start und danach täglich:
+  - Änderungsprotokoll und Verlauf der Rundmails und Benachrichtigungen nach 180 Tagen
+  - Mitteilungen 180 Tage nach ihrem Ende, ausgeschaltete ohne Ende 180 Tage nach der letzten Änderung
+  - Anmeldungen und Links für Passwort und Einladung 30 Tage nach ihrem Ablauf
+
+  Die [Frist](docs/data-retention.md) von 180 Tagen lässt sich in den Einstellungen ändern, aber erst nach dem ersten Start. Was dabei gelöscht wurde, steht nur noch in der Sicherung.
+- Wie bisher löscht sie den E-Mail-Verlauf nach der eingestellten Frist, anonymisiert einmalige Fahrgäste und setzt Stammgäste nach 60 Tagen ohne Fahrt inaktiv. Neu lassen sich auch die 60 Tage einstellen.
+- Bitte Impressum, Datenschutz und Kontakt auf der Anmeldeseite einmal öffnen. Hat sie noch niemand ausgefüllt, steht dort öffentlich nur ein Platzhalter. Admins ändern das unter „Einstellungen“ › „Öffentliche Inhalte“ › „Seiten“.
 - Bitte die G25-Daten aller Konten einmal prüfen. Version 1.1.0 konnte sie bei jedem Speichern des Profils um einen Tag vorverlegen.
 - Bitte kommende Vermietungen einmal prüfen, bei denen nur eine Uhrzeit eingetragen war. Version 1.1.0 hat auch eine „Uhrzeit bis“ als Beginn gespeichert.
 - Wer die Mailvorlage „Account-Einladung“ angepasst hat, fügt dort `{{ExpirationDays}}` ein. Sonst nennt die Einladung nicht, wie lange der Link gilt.

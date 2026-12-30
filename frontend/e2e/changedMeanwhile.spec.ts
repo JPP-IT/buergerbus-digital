@@ -138,8 +138,7 @@ async function openPage(page: Page, kind: Kind, isLoading: () => boolean = () =>
       }
       Object.assign(stored, form, form.fahrer ? { fahrer: { ...person.fahrer, ...form.fahrer } } : {})
       count++
-      if (kind === driver) return route.fallback()
-      return route.fulfill({ json: withVersion() })
+      return route.fulfill({ json: kind === driver ? { ...api.drivers[0], telefonnummer: stored.telefonnummer, bemerkung: stored.bemerkung } : withVersion() })
     }
     // The drivers come from the mock. Their form loads the profile.
     if (kind === driver) return route.fallback()

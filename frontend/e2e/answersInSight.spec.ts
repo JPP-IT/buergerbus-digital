@@ -220,7 +220,7 @@ const answers: Answer[] = [
       await clickLast('Bearbeiten')(page)
     },
     press: async page => {
-      await page.getByLabel('Empfänger der Testmail').fill('test@example.test')
+      await page.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
       await click('Testmail senden')(page)
     },
     answer: text('Die Testmail wurde zur Versandwarteschlange hinzugefügt.'),
@@ -443,7 +443,7 @@ const answers: Answer[] = [
     title: 'a login that is refused',
     open: async page => {
       await openLogin(page)
-      await page.getByLabel('E-Mail-Adresse').fill('niemand@example.test')
+      await page.getByLabel('E-Mail-Adresse').fill('niemand@example.invalid')
     },
     press: click('Login'), answer: text(loginRejected),
   },
@@ -453,7 +453,7 @@ const answers: Answer[] = [
     open: async page => {
       await openGuestPage('/passwort-vergessen')(page)
       await page.route('**/api/v1/auth/forgot-password', route => route.fulfill({ json: { success: true, message: '' } }))
-      await page.getByLabel('E-Mail-Adresse').fill('niemand@example.test')
+      await page.getByLabel('E-Mail-Adresse').fill('niemand@example.invalid')
     },
     press: click('Link anfordern'), answer: page => page.getByText(/^Falls ein Konto mit dieser E-Mail existiert/),
   },
@@ -492,7 +492,7 @@ const answers: Answer[] = [
       await openAsAdmin(page, '/rollenverteilung', { '/api/v1/initiatives/options': initiatives, '/api/v1/roles': [{ id: 3, name: 'fahrer' }] })
       await page.getByRole('button', { name: '+ Benutzer anlegen' }).click()
       await page.getByRole('dialog').getByLabel('Name').fill('Max Mustermann')
-      await page.getByRole('dialog').getByLabel('E-Mail').fill('max@example.test')
+      await page.getByRole('dialog').getByLabel('E-Mail').fill('max@example.invalid')
     },
     press: page => press(page.getByRole('dialog').getByRole('button', { name: 'Benutzer anlegen' })), answer: text('Bitte eine Rolle auswählen.'),
   },
@@ -839,7 +839,7 @@ for (const { percent, width, height } of sizes.slice(0, 2)) {
       const dialog = page.getByRole('dialog')
       for (const status of [200, 500]) {
         await page.route('**/api/v1/admin/email/templates/T8/test-send', route => route.fulfill({ status, json: {} }))
-        await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+        await dialog.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
         await dialog.getByRole('button', { name: 'Testmail senden' }).click()
         await expect(status === 200 ? dialog.getByText('Die Testmail wurde zur Versandwarteschlange hinzugefügt.') : dialog.getByRole('alert')).toBeVisible()
         const before = await scrolledTo(page)
@@ -1017,7 +1017,7 @@ test.describe('the login on a phone with letters at 200 %', () => {
       await widenLetters(page)
       await openLogin(page)
       const address = page.getByLabel('E-Mail-Adresse')
-      await address.fill('niemand@example.test')
+      await address.fill('niemand@example.invalid')
       await click('Login')(page)
       await expect(page.getByText(loginRejected)).toBeVisible()
       await address.fill('niemand')
@@ -1030,7 +1030,7 @@ test.describe('the login on a phone with letters at 200 %', () => {
       expect(await isTold(hint)).toBe(true)
       await expect(page.getByText(loginRejected)).toHaveCount(0)
       // Nor does it come back with the next letter, only with the next refusal.
-      await address.fill('niemand@example.test')
+      await address.fill('niemand@example.invalid')
       await expect(hint).toHaveCount(0)
       await expect(page.getByText(loginRejected)).toHaveCount(0)
       await click('Login')(page)
@@ -1041,7 +1041,7 @@ test.describe('the login on a phone with letters at 200 %', () => {
   for (const { label, words } of [{ label: 'E-Mail-Adresse', words: 'Bitte eine gültige E-Mail-Adresse eingeben.' }, { label: 'Passwort', words: 'Bitte Passwort eingeben.' }]) {
     test(`the hint is in sight below the field at the lower edge: ${label}`, { tag: '@F20' }, async ({ page }) => {
       await openGuestPage('/')(page)
-      await page.getByLabel('E-Mail-Adresse').fill(label === 'Passwort' ? 'niemand@example.test' : 'niemand')
+      await page.getByLabel('E-Mail-Adresse').fill(label === 'Passwort' ? 'niemand@example.invalid' : 'niemand')
       const field = page.getByLabel(label, { exact: true })
       await field.focus()
       await field.evaluate(element => element.scrollIntoView({ block: 'end' }))

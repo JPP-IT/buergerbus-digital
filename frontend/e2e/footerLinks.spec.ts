@@ -190,8 +190,8 @@ test('changed links and pages are in the menu without loading the application ag
 })
 
 const external = [
-  { label: 'Trägerverein', url: 'https://verein.example.test/', isExternal: true, openInNewTab: false, sortOrder: 2 },
-  { label: 'Hilfe', url: 'https://hilfe.example.test/', isExternal: true, openInNewTab: true, sortOrder: 1 },
+  { label: 'Trägerverein', url: 'https://verein.example.invalid/', isExternal: true, openInNewTab: false, sortOrder: 2 },
+  { label: 'Hilfe', url: 'https://hilfe.example.invalid/', isExternal: true, openInNewTab: true, sortOrder: 1 },
 ]
 const serveExternal = (route: Route) => route.fulfill({ json: { links: external } })
 

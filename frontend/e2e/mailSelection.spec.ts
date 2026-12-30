@@ -112,7 +112,7 @@ test('after several failures the box shows what the server has', { tag: '@F12' }
 test('a waiting choice is not saved for somebody else', { tag: '@F12' }, async ({ page }) => {
   api = await mockApi(page, { signedIn: true })
   await page.addInitScript(id => localStorage.setItem('bb:account', id), String(driver.id))
-  const next = { ...driver, id: driver.id + 1, email: 'naechste@example.test' }
+  const next = { ...driver, id: driver.id + 1, email: 'naechste@example.invalid' }
   await page.route(url => url.pathname === '/api/v1/auth/login', route =>
     route.fulfill({ json: { success: true, message: '', user: next, token: 'next-token' } }))
   let release = () => {}
@@ -148,7 +148,7 @@ test('a waiting time is not saved for somebody else', { tag: '@F12' }, async ({ 
   await page.clock.install()
   api = await mockApi(page, { signedIn: true })
   await page.addInitScript(id => localStorage.setItem('bb:account', id), String(driver.id))
-  const next = { ...driver, id: driver.id + 1, email: 'naechste@example.test' }
+  const next = { ...driver, id: driver.id + 1, email: 'naechste@example.invalid' }
   await page.route(url => url.pathname === '/api/v1/auth/login', route =>
     route.fulfill({ json: { success: true, message: '', user: next, token: 'next-token' } }))
   let release = () => {}

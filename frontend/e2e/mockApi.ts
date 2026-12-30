@@ -6,7 +6,7 @@ import type { DutyTime, DutyTimeInput } from '../src/types/DutyTime'
 export const driver = {
   id: 3,
   username: 'fahrer.test',
-  email: 'fahrer@example.test',
+  email: 'fahrer@example.invalid',
   activeRole: 'fahrer',
   vorname: 'Erika',
   nachname: 'Beispiel',
@@ -257,7 +257,7 @@ export function rentalRequest(id: number, day: string, overrides: Record<string,
     mieter: 'Sportverein Musterstadt',
     ansprechperson: 'Erika Beispiel' as string | null,
     telefon: '0170 1234567',
-    email: 'gast@example.test' as string | null,
+    email: 'gast@example.invalid' as string | null,
     bemerkung: null as string | null,
     status: 'Offen',
     antwort: null as string | null,
@@ -291,7 +291,7 @@ export function broadcast(id: number, subject: string, statuses: string[], recip
     id: `00000000-0000-0000-0000-${String(id).padStart(12, '0')}`, type: 'GeneralInfo', subject, message: 'Ab Januar gelten neue Zeiten.', recipientGroup, status: 'Pending',
     createdByUserId: 3, createdByName: 'Disposition Test' as string | null, createdAt: '2026-12-01T08:00:00Z', sentAt: null,
     recipients: statuses.map((status, index) => ({
-      id: `r${index}`, userId: index, email: 'e***@example.test', displayName: broadcastRecipients[index].name, status,
+      id: `r${index}`, userId: index, email: 'e***@example.invalid', displayName: broadcastRecipients[index].name, status,
       errorMessage: status === 'Failed' ? 'E-Mail konnte nicht versendet werden.' : null, sentAt: null, createdAt: '2026-12-01T08:00:00Z',
     })),
   }
@@ -357,9 +357,15 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
   // F13: a change has to name the version it is based on. Here that is the entry itself.
   const versionOf = (entry: object) => JSON.stringify(entry)
   const withVersion = <T extends object>(entry: T) => ({ ...entry, version: versionOf(entry) })
-  const refuseOldVersion = (route: Route, version: unknown, entry: object) => typeof version !== 'string'
-    ? json(route, { title: 'Stand fehlt', detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }, 428)
-    : version === versionOf(entry) ? null : json(route, { detail: 'Diese Angaben wurden inzwischen geändert.', inzwischenGeaendert: true }, 409)
+  const refuseOldVersion = (route: Route, version: unknown, entry: object, changed = 'Diese Angaben wurden inzwischen geändert.') => typeof version !== 'string' || !version
+    ? json(route, { title: 'Stand der Angaben fehlt', detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }, 428)
+    : version === versionOf(entry) ? null : json(route, { title: 'Angaben inzwischen geändert', detail: changed, inzwischenGeaendert: true }, 409)
+  // The disposition changes only a part of the profile, which has a version of its own.
+  const driverPart = () => {
+    const { telefonnummer, strasse, postleitzahl, ort, bemerkung, fahrer } = profile
+    return { telefonnummer, strasse, postleitzahl, ort, bemerkung, remarkOfDriver: fahrer.bemerkung ?? bemerkung }
+  }
+  const currentProfile = () => ({ ...withVersion(profile), fahrer: { ...profile.fahrer, version: versionOf(driverPart()) } })
   // F12: the mails this role can choose. Guests have no profile.
   const mails = (role === 'fahrer' ? ['NeueFahrten', 'EigeneAnmeldungen', 'Aenderungen', 'KurzfristigeAenderungen', 'Absagen']
     : ['FahrerGesucht', 'UebernommeneFahrten', 'Mietanfragen']).map(art => ({ art, ausgewaehlt: true }))
@@ -426,7 +432,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
     if (!session) return json(route, { message: 'Nicht angemeldet.' }, 401)
 
-    if (key === 'GET /api/v1/users/me') return json(route, withVersion(profile))
+    if (key === 'GET /api/v1/users/me') return json(route, currentProfile())
     if (pathname === '/api/v1/users/me/mail-settings') {
       const { arten = {}, tagesuebersicht } = (request.postDataJSON() ?? {}) as { arten?: Record<string, boolean>; tagesuebersicht?: { um: string | null } }
       for (const mail of mails) mail.ausgewaehlt = arten[mail.art] ?? mail.ausgewaehlt
@@ -439,7 +445,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       if (refusal) return refusal
       Object.assign(profile, fields)
       if (fahrer) Object.assign(profile.fahrer, fahrer)
-      return json(route, withVersion(profile))
+      return json(route, currentProfile())
     }
     if (key === 'GET /api/v1/notifications/active') return json(route, notices)
     if (key === 'GET /api/v1/app-settings') return json(route, { defaultRideDurationMinutes: 60, showDashboardNotifications: true })
@@ -455,13 +461,18 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       if (!from || !to) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
       return json(route, rides.filter(entry => entry.datum.slice(0, 10) <= to && (entry.datumBis ?? entry.datum).slice(0, 10) >= from))
     }
-    if (key === 'GET /api/v1/drivers') {
-      const withInactive = role === 'disponent' && searchParams.get('includeInactive') === 'true'
-      return json(route, state.drivers.filter(({ aktiv }) => aktiv || withInactive))
+    const isAdmin = role === 'admin'
+    const isPlanning = isAdmin || role === 'disponent'
+    // Drivers see only themselves there, guests nobody.
+    if (key === 'GET /api/v1/drivers' && role !== 'gast') {
+      const withInactive = isPlanning && searchParams.get('includeInactive') === 'true'
+      return json(route, state.drivers.filter(({ aktiv, benutzerId }) => (isPlanning || benutzerId === driver.id) && (aktiv || withInactive)))
     }
-    if (key === `GET /api/v1/users/${driver.id}`) return json(route, profile)
-    if (key === 'PUT /api/v1/drivers/7' && role === 'disponent') {
-      const sent = request.postDataJSON() as { telefonnummer: string; bemerkung: string }
+    if (key === `GET /api/v1/users/${driver.id}`) return json(route, currentProfile())
+    if (key === 'PUT /api/v1/drivers/7' && isPlanning) {
+      const { version, ...sent } = request.postDataJSON() as { telefonnummer: string; bemerkung: string; version?: string }
+      const refusal = refuseOldVersion(route, version, driverPart())
+      if (refusal) return refusal
       if (/[^\d\s+()/-]/.test(sent.telefonnummer)) {
         return json(route, 'Die Telefonnummer darf nur Ziffern, Leerzeichen und die Zeichen + ( ) / - enthalten.', 400)
       }
@@ -471,7 +482,6 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       return json(route, state.drivers[0])
     }
     if (key === 'GET /api/v1/vehicles') return json(route, vehicles)
-    const isAdmin = role === 'admin'
     if (key === 'GET /api/v1/passengers' && (isAdmin || role === 'disponent')) return json(route, [])
     if (key === 'GET /api/v1/vehicles/occupancy') {
       if (!from) return json(route, 'Bitte einen Zeitraum mit from und to angeben (JJJJ-MM-TT).', 400)
@@ -521,6 +531,9 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (decision && method === 'POST' && role === 'disponent') {
       const target = state.rentalRequests.find(entry => entry.id === Number(decision[1]))
       if (!target) return json(route, 'Mietanfrage wurde nicht gefunden.', 404)
+      if (target.status !== 'Offen') {
+        return json(route, `Diese Mietanfrage wurde inzwischen schon ${target.status === 'Abgelehnt' ? 'abgelehnt' : 'angenommen'}.`, 409)
+      }
       const isAccepted = decision[2] === 'accept'
       const { antwort, ...plan } = request.postDataJSON() as { antwort: string; fahrzeugId?: number; von?: string; bis?: string }
       const planned = { ...target, ...plan }
@@ -532,7 +545,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
           ueberschneidungen: [{ art: 'Fahrzeug', hinweis: 'Das Fahrzeug fährt in dieser Zeit eine andere Fahrt.', fahrtId: 1, startzeit: taken.von, ende: taken.bis, termin: null }],
         }, 409)
       }
-      Object.assign(target, plan, {
+      Object.assign(target, isAccepted ? plan : {}, {
         status: isAccepted ? 'Angenommen' : 'Abgelehnt',
         antwort: antwort || null,
         bearbeitetAm: `${today()}T07:00:00Z`,
@@ -554,7 +567,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       if (single && method === 'PUT' || key === 'POST /api/v1/drivers/7/absences') {
         const { version, ...sent } = request.postDataJSON() as Omit<Absence, 'id' | 'fahrerId'> & { version?: string }
         const id = single ? Number(single[1]) : 900 + state.absences.length
-        const refusal = single && refuseOldVersion(route, version, state.absences.find(entry => entry.id === id)!)
+        const refusal = single && refuseOldVersion(route, version, state.absences.find(entry => entry.id === id)!, 'Diese Abwesenheit wurde inzwischen geändert.')
         if (refusal) return refusal
         if (state.absences.some(entry => entry.id !== id && entry.von < sent.bis && entry.bis > sent.von)) {
           return json(route, 'In dieser Zeit ist schon eine Abwesenheit eingetragen.', 409)
@@ -586,21 +599,25 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     if (key === 'GET /api/v1/admin/initiatives' && isAdmin) return json(route, initiatives)
     const addressId = pathname.match(/^\/api\/v1\/target-addresses(?:\/(\d+))?$/)?.[1]
     if (pathname.startsWith('/api/v1/target-addresses') && (isAdmin || role === 'disponent')) {
-      if (method === 'GET') return json(route, state.targetAddresses)
+      if (method === 'GET') return json(route, state.targetAddresses.map(withVersion))
       const target = state.targetAddresses.find(entry => entry.id === Number(addressId))
       if (addressId && !target) return json(route, 'Diese Zieladresse gibt es nicht mehr.', 404)
       if (method === 'DELETE') {
         state.targetAddresses = state.targetAddresses.filter(entry => entry !== target)
         return route.fulfill({ status: 204 })
       }
-      const sent = request.postDataJSON() as { bezeichnung: string; initiativeId?: number }
+      const { version, ...sent } = request.postDataJSON() as { bezeichnung?: string; adresse?: string; initiativeId?: number; version?: string }
+      if (!sent.bezeichnung?.trim()) return json(route, 'Bitte gib eine Bezeichnung an.', 400)
+      if (!sent.adresse?.trim()) return json(route, 'Bitte gib eine Adresse an.', 400)
       const initiative = initiatives.find(({ id }) => id === (isAdmin ? sent.initiativeId : 1))
       if (!initiative) return json(route, 'Bitte wähle eine Initiative aus.', 400)
+      const refusal = target && refuseOldVersion(route, version, target, 'Diese Zieladresse wurde inzwischen geändert.')
+      if (refusal) return refusal
       const saved = { ...sent, initiativeId: initiative.id, initiativeName: initiative.name }
-      if (target) return json(route, Object.assign(target, saved))
+      if (target) return json(route, withVersion(Object.assign(target, saved)))
       const added = targetAddress(600 + state.targetAddresses.length, sent.bezeichnung, saved)
       state.targetAddresses.push(added)
-      return json(route, added)
+      return json(route, withVersion(added))
     }
 
     if (pathname.startsWith('/api/v1/admin/broadcast-emails') && (isAdmin || role === 'disponent')) {
@@ -621,17 +638,11 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
 
     // F13: a change names the state of the ride it is based on, and is refused when there is a newer one.
-    const refuseOutdated = (target: Ride) => {
-      const version = searchParams.get('version')
-      if (!version) return json(route, { title: 'Stand der Fahrt fehlt', detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }, 428)
-      if (countOf(version) === countOf(target.version)) return null
-      return json(route, {
-        title: 'Fahrt inzwischen geändert',
-        detail: 'Diese Fahrt wurde inzwischen geändert. Bitte prüfe den aktuellen Stand und versuche es dann noch einmal.',
-        inzwischenGeaendert: true,
-        vonDir: false,
-      }, 409)
-    }
+    const refuseMissingVersion = () => searchParams.get('version') ? null
+      : json(route, { title: 'Stand der Fahrt fehlt', detail: 'Bitte lade die Seite neu und versuche es noch einmal.' }, 428)
+    const changedMeanwhile = (detail: string) => json(route, { title: 'Fahrt inzwischen geändert', detail, inzwischenGeaendert: true, vonDir: false }, 409)
+    const refuseOutdated = (target: Ride) => refuseMissingVersion() ?? (countOf(searchParams.get('version')!) === countOf(target.version) ? null
+      : changedMeanwhile('Diese Fahrt wurde inzwischen geändert. Bitte prüfe den aktuellen Stand und versuche es dann noch einmal.'))
 
     // "Bearbeiten" and "Löschen" load the ride again first. Drivers do so when a tick is refused.
     const single = pathname.match(/^\/api\/v1\/rides\/(\d+)$/)
@@ -667,7 +678,7 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       const exported = rides.filter(entry => calendarFile[1] === 'mine' ? entry.fahrerId === 7 : entry.id === Number(calendarFile[1]))
       if (exported.length === 0) return calendarFile[1] === 'mine' ? route.fulfill({ status: 204 }) : json(route, 'Fahrt wurde nicht gefunden.', 404)
       if (role === 'fahrer' && exported[0].fahrerId !== 7) return json(route, 'Du bist für diese Fahrt nicht als Fahrer eingetragen.', 403)
-      const events = exported.map(({ id }) => `BEGIN:VEVENT\r\nUID:fahrt-${id}@example.test\r\nEND:VEVENT\r\n`)
+      const events = exported.map(({ id }) => `BEGIN:VEVENT\r\nUID:fahrt-${id}@example.invalid\r\nEND:VEVENT\r\n`)
       return route.fulfill({ contentType: 'text/calendar; charset=utf-8', body: `BEGIN:VCALENDAR\r\n${events.join('')}END:VCALENDAR\r\n` })
     }
 
@@ -678,15 +689,22 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
     }
 
     const registration = pathname.match(/^\/api\/v1\/rides\/(\d+)\/self-registration$/)
-    if (registration) {
+    if (registration && role !== 'gast') {
       const target = rides.find(entry => entry.id === Number(registration[1]))
-      if (!target) return json(route, { message: 'Nicht gefunden.' }, 404)
+      if (!target) return json(route, 'Fahrt wurde nicht gefunden.', 404)
+      const answer = () => json(route, { id: target.id, fahrerId: target.fahrerId, status: target.status })
       const signUp = method === 'POST'
       if (!state.driversMayTakeRides) {
         return json(route, `In deiner Initiative teilt die Disposition die Fahrten ein. Bitte wende dich an sie, wenn du diese Fahrt ${signUp ? 'übernehmen möchtest' : 'nicht fahren kannst'}.`, 403)
       }
+      // Tapped twice the driver already has the ride. What somebody else has is taken, whatever the version says.
+      const missing = signUp && refuseMissingVersion()
+      if (missing) return missing
+      if (signUp && target.fahrerId === 7) return answer()
+      if (signUp && target.fahrerEingetragen) return changedMeanwhile('Diese Fahrt hat schon jemand anderes übernommen.')
       const refused = refuseOutdated(target)
       if (refused) return refused
+      if (!signUp && target.fahrerId !== 7) return route.fulfill({ status: 403 })
       // F18: another own ride or an absence at that time is a question, not a refusal.
       const overlaps = [
         ...rides.filter(({ id, fahrerId }) => id !== target.id && fahrerId === 7)
@@ -706,8 +724,8 @@ export async function mockApi(page: Page, { signedIn = false, notices = [], role
       countChange(target, driver.username, [{ feld: 'Fahrer', alt: signUp ? null : 'Erika Beispiel', neu: signUp ? 'Erika Beispiel' : null, fahrgast: null }])
       Object.assign(target, signUp
         ? { fahrerId: 7, fahrerEingetragen: true, status: 'Zugewiesen', nurUebersicht: false }
-        : { fahrerId: null, fahrerEingetragen: false, status: 'Offen', nurUebersicht: true })
-      return json(route, target)
+        : { fahrerId: null, fahrerEingetragen: false, status: target.fahrttyp === 'Themenfahrt' ? 'Themenfahrt' : 'Offen', nurUebersicht: true })
+      return answer()
     }
 
     const completion = pathname.match(/^\/api\/v1\/participants\/(\d+)\/completion$/)

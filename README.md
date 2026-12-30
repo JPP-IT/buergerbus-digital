@@ -102,8 +102,6 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 * Docker Compose
 * Caddy oder externer Reverse Proxy
 * Nginx für den statischen Frontend-Build
-* WireGuard VPN
-* Fail2Ban
 
 ---
 
@@ -191,8 +189,9 @@ Dadurch wird eine hohe Wartbarkeit und klare Trennung der Verantwortlichkeiten e
 ### Datenschutz
 
 * DSGVO-konforme Verarbeitung
-* Zugriffsschutz über VPN
-* Absicherung durch NGINX Reverse Proxy
+* Zugriff nur mit Anmeldung, Rechte je Rolle und Initiative ([Rollen und Rechte](docs/role-permissions.md))
+* HTTPS über Caddy oder einen eigenen Reverse Proxy
+* Einstellbare [Löschfristen](docs/data-retention.md)
 
 ---
 
@@ -209,6 +208,8 @@ cd buergerbus-digital
 ```
 
 Der Assistent richtet `.env` ein, startet die gewählte Umgebung und prüft Container und Anwendungsadressen. Neue Datenbank- und JWT-Secrets werden mit OpenSSL erzeugt. Ein erzeugtes Startpasswort findest du lokal unter `SEED_ADMIN_PASSWORD` in `.env`. `SEED_ADMIN_EMAIL` und `SEED_ADMIN_PASSWORD` wirken nur, solange es keinen aktiven Admin gibt ([Erster Admin](docs/role-permissions.md#erster-admin)). Ändere das Startpasswort nach der ersten Anmeldung in deinem Profil.
+
+**Impressum, Datenschutz und Kontakt ausfüllen, bevor andere die Adresse bekommen.** Nach der Einrichtung steht dort nur ein Platzhalter, und die drei Seiten sind ohne Anmeldung zu lesen. Trage deine Texte als Admin unter „Einstellungen“ › „Öffentliche Inhalte“ › „Seiten“ ein.
 
 ### Bestehende Installation verwalten
 
@@ -442,22 +443,31 @@ Compose erhält beim Stoppen die Datenbank- und Zertifikats-Volumes. Zum erneute
 
 # Lokaler Start ohne Docker
 
-Die folgenden Schritte sind nur erforderlich, wenn Frontend und Backend getrennt ohne Docker gestartet werden sollen.
+Der einfache Weg ist `./start.sh` mit [Development](#development). Die folgenden Schritte brauchst du nur, wenn Backend und Frontend ohne Container laufen sollen, zum Beispiel zum Debuggen. Nötig sind das .NET 10 SDK, Node.js 24 und die Container für MariaDB und Mailpit aus [Tests](#tests).
+
+## Backend lokal starten
+
+Ohne diese Werte startet das Backend nicht. Die Datenbank `buergerbus_lokal` legt es selbst an.
+
+```bash
+cd backend
+export ConnectionStrings__Default="Server=127.0.0.1;Port=3307;Database=buergerbus_lokal;User ID=root;Password=nur-lokal-test"
+export JWT_SECRET="$(openssl rand -base64 48)" JWT_ISSUER=BuergerbusAPI JWT_AUDIENCE=BuergerbusFrontend JWT_EXPIRES_MINUTES=20
+export EMAIL_SMTP_HOST=127.0.0.1 EMAIL_SMTP_PORT=1027 EMAIL_USE_SSL=false
+export EMAIL_FROM_ADDRESS=noreply@example.invalid EMAIL_FROM_NAME=Bürgerbus
+export FRONTEND_URL=http://localhost:5173 CORS_ALLOWED_ORIGINS=http://localhost:5173
+export SEED_ADMIN_EMAIL=admin@example.invalid SEED_ADMIN_PASSWORD=nur-lokal-test
+dotnet run
+```
+
+Das Backend läuft dann auf `http://localhost:5000`, die Mails liegen unter `http://localhost:8027`. Melde dich mit den beiden `SEED_…`-Werten an.
 
 ## Frontend lokal starten
 
 ```bash
 cd frontend
 npm ci
-npm run dev
-```
-
-## Backend lokal starten
-
-```bash
-cd backend
-dotnet restore
-dotnet run
+VITE_API_BASE_URL=http://localhost:5000 npm run dev
 ```
 
 ---
@@ -602,13 +612,14 @@ GET /api/v1/rides?from=2027-03-01&to=2027-03-31
 
 # Rollenmodell
 
-| Rolle     | Berechtigungen                                    |
-| --------- | ------------------------------------------------- |
-| Admin     | Vollzugriff                                       |
-| Disponent | Verwaltung von Fahrten, Fahrgästen und Fahrzeugen |
-| Fahrer    | Registrierung auf Fahrten                         |
-| Benutzer  | Eigene Daten verwalten                            |
+| Rolle     | Berechtigungen |
+| --------- | --- |
+| Admin     | Vollzugriff auf alle Initiativen |
+| Disponent | Verwaltet in der eigenen Initiative Fahrten, Fahrgäste, Fahrer, Fahrzeuge, Zieladressen, Mietanfragen und Rundmails, lädt Personen ein und vergibt Rollen außer Admin |
+| Fahrer    | Sieht die Fahrten der Initiative, vollständig nur die eigenen, und übernimmt offene Fahrten, wenn die Initiative das erlaubt |
 | Gast      | Sieht, wann Fahrzeuge belegt sind, stellt Mietanfragen |
+
+Das eigene Profil verwaltet jede Person selbst. Ein Konto kann zwei Rollen haben. Einzelheiten stehen unter [Rollen und Rechte](docs/role-permissions.md).
 
 ---
 
@@ -661,9 +672,7 @@ https://www.gnu.org/licenses/gpl-3.0.de.html
 
 Geplante Erweiterungen:
 
-* Mobile Optimierung
 * Erweiterte Statistiken
-* Wartungsverwaltung
 
 ---
 

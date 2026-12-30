@@ -20,7 +20,7 @@ const template = {
   subject: 'Einladung', heading: 'Willkommen', intro: 'Hallo', body: 'Bitte öffne den Link.', closing: 'Viele Grüße', signature: 'Testinitiative', footer: '', updatedAtUtc: '2026-12-01T00:00:00Z',
 }
 const mail = {
-  id: 'm1', emailType: 'UserCreated', recipient: 'eingeladen@example.test', subject: 'Einladung', status: 'Sent', attempts: 1,
+  id: 'm1', emailType: 'UserCreated', recipient: 'eingeladen@example.invalid', subject: 'Einladung', status: 'Sent', attempts: 1,
   createdAtUtc: '2026-12-01T00:00:00Z', sentAtUtc: '2026-12-01T00:01:00Z', nextAttemptUtc: null, lastError: null,
 }
 const settings = {
@@ -79,7 +79,7 @@ async function fillUser(page: Page, role: string) {
   await dialog.getByLabel('Rolle').selectOption({ label: role })
   await dialog.getByLabel('Initiative').selectOption({ label: 'Testinitiative' })
   await dialog.getByLabel('Name').fill('Neue Testperson')
-  await dialog.getByLabel('E-Mail').fill('neu@example.test')
+  await dialog.getByLabel('E-Mail').fill('neu@example.invalid')
   return dialog
 }
 
@@ -415,15 +415,15 @@ test('a new user needs an address that can receive the invitation', { tag: '@F20
   await button(page, '+ Benutzer anlegen').click()
   const dialog = await fillUser(page, 'Fahrer')
   const address = dialog.getByLabel('E-Mail')
-  await address.fill('jörg@example.test')
+  await address.fill('jörg@example.invalid')
   await address.press('Enter')
   await expect(address).toHaveAccessibleDescription(/Umlaute/)
   expect(sent).toEqual([])
 
-  await address.fill('joerg@example.test')
+  await address.fill('joerg@example.invalid')
   await address.press('Enter')
   await expect(dialog).toBeHidden()
-  expect(sent.map(request => request.body?.email)).toEqual(['joerg@example.test'])
+  expect(sent.map(request => request.body?.email)).toEqual(['joerg@example.invalid'])
 })
 
 // Trying again would only bring "this address is taken".
@@ -477,7 +477,7 @@ test('the form of a template says itself what happened', { tag: '@F20' }, async 
   await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
 
   status = 200
-  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
   await button(dialog, 'Testmail senden').dblclick()
   goOn()
   await expect(dialog.getByRole('status')).toHaveText('Die Testmail wurde zur Versandwarteschlange hinzugefügt.')
@@ -494,12 +494,12 @@ test('the preview and the test mail take what is in the form', { tag: '@F20' }, 
   await dialog.getByLabel('Betreff').fill('Neuer Betreff')
   await button(dialog, 'Vorschau').click()
   await button(page.getByRole('dialog', { name: 'Vorschau: Neuer Betreff' }), 'Schließen').click()
-  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
   await button(dialog, 'Testmail senden').click()
   await expect(dialog.getByRole('status')).toBeVisible()
   expect(sent.map(request => request.body)).toMatchObject([
     { subject: 'Neuer Betreff', heading: 'Willkommen' },
-    { email: 'test@example.test', template: { subject: 'Neuer Betreff', heading: 'Willkommen' } },
+    { email: 'test@example.invalid', template: { subject: 'Neuer Betreff', heading: 'Willkommen' } },
   ])
 })
 
@@ -508,7 +508,7 @@ test('a template can be saved while its test mail is on its way', { tag: '@F20' 
   const sent = await open(page, '/admin/email/templates', async route => { await allowed; return route.fulfill({ json: {} }) })
   await button(page, 'Bearbeiten').click()
   const dialog = page.getByRole('dialog', { name: 'Einladung bearbeiten' })
-  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
   await button(dialog, 'Testmail senden').dblclick()
   await dialog.getByLabel('Haupttext').fill('Hier ist dein {{Link}}.')
   await button(dialog, 'Speichern').dblclick()
@@ -566,7 +566,7 @@ test('a refused test mail is still told after the template was saved meanwhile',
   })
   await button(page, 'Bearbeiten').click()
   const dialog = page.getByRole('dialog', { name: 'Einladung bearbeiten' })
-  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.test')
+  await dialog.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
   await button(dialog, 'Testmail senden').click()
   await button(dialog, 'Speichern').click()
   await expect.poll(() => sent).toHaveLength(2)
@@ -620,7 +620,7 @@ test('on a very low screen a refusal comes into sight', { tag: '@F20' }, async (
 
   await page.goto('/admin/email/templates')
   await button(page, 'Bearbeiten').click()
-  await page.getByLabel('Empfänger der Testmail').fill('test@example.test')
+  await page.getByLabel('Empfänger der Testmail').fill('test@example.invalid')
   await button(page, 'Testmail senden').click()
   await expect(page.getByText('Der Platzhalter {{Link}} fehlt.')).toBeInViewport({ ratio: 1 })
 

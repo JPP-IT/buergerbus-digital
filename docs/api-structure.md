@@ -2,24 +2,27 @@
 
 ## Inventur und Zielbild
 
-Die Inventur umfasste 80 registrierte Minimal-API-Mappings in den Dateien unter `backend/Endpoints`. Es gibt keine Controller-Routen. Die produktiven Routen folgen jetzt durchgehend dem Präfix `/api/v1` und verwenden englische Ressourcenbezeichnungen. Der Entwicklungsendpunkt `/api/v1/test` wird ausschließlich in der Development-Umgebung registriert.
+Die Tabelle nennt alle Routen. Sie sind Minimal-API-Mappings in den Dateien unter `backend/Endpoints`, Controller-Routen gibt es nicht. Alle beginnen mit `/api/v1` und verwenden englische Ressourcenbezeichnungen. `/api/v1/test` gibt es nur in der Development-Umgebung. Dazu kommen `/health/live` und `/health/ready` für die [Überwachung](../README.md#überwachung).
+
+Welche Rolle welchen Aufruf benutzen darf, steht Zeile für Zeile in `EndpointRulesApiTests`, die Aufrufe ohne Anmeldung stehen in `AnonymousAccessApiTests`. Eine neue Route gehört in die Tabelle hier und in einen der beiden Tests. Fehlt sie dort, schlagen die Tests fehl.
 
 | Bereich | Kanonische Route(n) | Backend-Datei | Zugriff |
 | --- | --- | --- | --- |
-| Authentifizierung | `/api/v1/auth/*` | `AuthEndpoints.cs` | Login, Refresh, Abmelden und Passwort-Reset öffentlich; Passwortwechsel angemeldet |
-| Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/me/mail-settings`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/roles` | `UserEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
-| Initiativen | `/api/v1/admin/initiatives`, `/api/v1/initiatives/options`, `/api/v1/initiatives/{id}/settings` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent; Einstellungen lesen auch Fahrer, ändern nur Admin/Disponent, siehe [Offene Fahrten selbst übernehmen](#offene-fahrten-selbst-übernehmen) |
-| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
+| Authentifizierung | `/api/v1/auth/login`, `/api/v1/auth/refresh`, `/api/v1/auth/logout`, `/api/v1/auth/forgot-password`, `/api/v1/auth/reset-password`, `/api/v1/auth/change-password` | `AuthEndpoints.cs` | öffentlich, nur der Passwortwechsel angemeldet |
+| Benutzer und Rollen | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/users/me/mail-settings`, `/api/v1/users/{id}`, `/api/v1/users/{id}/invitation`, `/api/v1/users/{id}/roles`, `/api/v1/users/{id}/initiative`, `/api/v1/roles` | `UserEndpoints.cs`, `InitiativeEndpoints.cs`, `RoleEndpoints.cs` | abhängig von Eigentümer-, Disponenten- und Admin-Prüfung |
+| Initiativen | `/api/v1/admin/initiatives`, `/api/v1/admin/initiatives/{id}`, `/api/v1/admin/initiatives/{id}/delete-preview`, `/api/v1/initiatives/options`, `/api/v1/initiatives/{id}/settings` | `InitiativeEndpoints.cs` | Verwaltung AdminOnly; Optionsliste Admin/Disponent; Einstellungen lesen auch Fahrer, ändern nur Admin/Disponent, siehe [Offene Fahrten selbst übernehmen](#offene-fahrten-selbst-übernehmen) |
+| Fahrten und Teilnehmer | `/api/v1/rides`, `/api/v1/rides/{id}`, `/api/v1/rides/{id}/driver/{fahrerId}`, `/api/v1/rides/{id}/vehicle/{fahrzeugId}`, `/api/v1/rides/{fahrtId}/self-registration`, `/api/v1/rides/{id}/history`, `/api/v1/rides/{id}/calendar`, `/api/v1/rides/mine/calendar`, `/api/v1/ride-series`, `/api/v1/rides/{id}/series`, `/api/v1/rides/{fahrtId}/participants`, `/api/v1/participants/{id}`, `/api/v1/participants/{id}/completion`, `/api/v1/vehicles/occupancy` | `FahrtenEndpoints.cs` | Rollen- und Eigentümerprüfungen, siehe `role-permissions.md` |
 | Mietanfragen | `/api/v1/rental-requests`, `/api/v1/rental-requests/mine`, `/api/v1/rental-requests/{id}/accept`, `/api/v1/rental-requests/{id}/reject` | `FahrtenEndpoints.RentalRequests.cs` | stellen und eigene lesen alle angemeldeten; Liste und Entscheidung Admin/Disponent |
 | Abwesenheiten | `/api/v1/absences`, `/api/v1/absences/{id}`, `/api/v1/drivers/{driverId}/absences` | `AbwesenheitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Dienstzeiten | `/api/v1/drivers/{driverId}/duty-times`, `/api/v1/duty-times/{id}` | `DienstzeitEndpoints.cs` | Fahrer nur die eigenen, Admin/Disponent alle der Initiative |
 | Sperrzeiten | `/api/v1/blocked-periods`, `/api/v1/blocked-periods/{id}`, `/api/v1/vehicles/{fahrzeugId}/blocked-periods` | `FahrtenEndpoints.BlockedPeriods.cs` | lesen Admin/Disponent, Fahrer ohne Grund; eintragen, ändern und löschen Admin/Disponent |
-| Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/drivers/{driverId}`, `/api/v1/passengers` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
+| Fahrer und Fahrgäste | `/api/v1/drivers`, `/api/v1/drivers/{driverId}`, `/api/v1/passengers`, `/api/v1/passengers/{id}` | `FahrerEndpoints.cs`, `FahrgastEndpoints.cs` | Rollen- und Initiativenprüfungen, siehe `role-permissions.md` |
 | Zieladressen | `/api/v1/target-addresses`, `/api/v1/target-addresses/{id}` | `ZieladresseEndpoints.cs` | Admin/Disponent; die Initiative wählt nur ein Admin |
-| Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{vehicleId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{vehicleId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | bestehende Berechtigungsprüfungen |
-| Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
+| Fahrzeuge | `/api/v1/vehicles`, `/api/v1/vehicles/{id}`, `/api/v1/vehicles/{fahrzeugId}/maintenance`, `/api/v1/maintenance/{id}`, `/api/v1/vehicles/{fahrzeugId}/damages`, `/api/v1/damages/{id}` | `FahrzeugServiceEndpoints.cs` | Liste für alle angemeldeten, je Rolle mit weniger Angaben; alles andere Admin/Disponent |
+| Mitteilungen | `/api/v1/notifications/active`, `/api/v1/admin/notifications`, `/api/v1/admin/notifications/{id}`, `/api/v1/admin/notifications/{id}/{state}` | `NotificationEndpoints.cs`, `AdminNotificationEndpoints.cs` | aktive für alle angemeldeten, Verwaltung AdminOnly |
 | Rundmails (F17) | `/api/v1/admin/broadcast-emails`, `/api/v1/admin/broadcast-emails/{id}`, `/api/v1/admin/broadcast-emails/recipients` | `AdminNotificationEndpoints.cs` | Admin alle, Disponent nur die eigene Initiative |
-| Administration | `/api/v1/admin/audit-logs`, `/api/v1/admin/settings`, `/api/v1/admin/version`, `/api/v1/admin/pages`, `/api/v1/admin/footer-links`, `/api/v1/admin/cleanup/temporary-participants` | jeweilige `Admin*Endpoints.cs` | AdminOnly |
+| E-Mail | `/api/v1/admin/email/dashboard`, `/api/v1/admin/email/outbox`, `/api/v1/admin/email/outbox/{id}/retry`, `/api/v1/admin/email/templates`, `/api/v1/admin/email/templates/{type}`, `/api/v1/admin/email/templates/{type}/reset`, `/api/v1/admin/email/templates/{type}/preview`, `/api/v1/admin/email/templates/{type}/test-send` | `AdminNotificationEndpoints.cs`, `EmailTemplateEndpoints.cs` | AdminOnly |
+| Administration | `/api/v1/admin/audit-logs`, `/api/v1/admin/audit-logs/{id}`, `/api/v1/admin/settings`, `/api/v1/admin/version`, `/api/v1/admin/pages`, `/api/v1/admin/pages/{id}`, `/api/v1/admin/footer-links`, `/api/v1/admin/footer-links/{id}`, `/api/v1/admin/cleanup/temporary-participants` | jeweilige `Admin*Endpoints.cs` | AdminOnly |
 | Öffentliche Inhalte | `/api/v1/public/pages/{slug}`, `/api/v1/public/footer` | `Public*Endpoints.cs` | öffentlich |
 | Anzeigeeinstellungen | `/api/v1/app-settings` | `NotificationEndpoints.cs` | angemeldet |
 
@@ -467,7 +470,7 @@ In einer Sperrzeit steht ein Fahrzeug nicht zur Verfügung, zum Beispiel wegen d
 - Eine Sperrzeit wird mit ihrem Fahrzeug gelöscht und wechselt mit ihm die Initiative.
 - Im Änderungsprotokoll stehen Fahrzeug und Zeitraum (`BlockedPeriod`), nicht der Grund.
 
-## Bereinigungen
+## Umstellung der Routen für 1.1.0
 
 - Entfernt: die fünf unversionierten `/api/initiatives`-Aliasse. Die Verwaltungsoperationen liegen ausschließlich unter `/api/v1/admin/initiatives`.
 - Getrennt: Dashboard-Mitteilungen bleiben unter `/api/v1/admin/notifications`; SMTP-Rundmails liegen unter `/api/v1/admin/broadcast-emails`.
@@ -477,13 +480,4 @@ In einer Sperrzeit steht ein Fahrzeug nicht zur Verfügung, zum Beispiel wegen d
 
 Es wurden keine Legacy-Aliasse beibehalten, weil im Repository keine externen Clients, mobilen Apps oder Integrationen dokumentiert sind. Für externe Clients ist dies ein kontrollierter Breaking Change von v1; sie müssen auf die oben genannten Routen migrieren.
 
-## Nicht verändert
-
-Passwortregeln, Authentifizierungs- und Autorisierungslogik, CORS, Security Headers, Forwarded-Header-Verhalten, Datenbankschema und fachliche Handlerlogik bleiben unverändert.
-
-## Prüfschritte
-
-- projektweite Suche nach alten produktiven API-Pfaden
-- `dotnet build backend/BuergerbusAPI.sln --no-restore`
-- `npm.cmd run build` und `npm.cmd run lint` in `frontend`
-- `git diff --check`
+Die Umstellung änderte nur die Pfade. Was seitdem an Passwortregeln, Anmeldung, Rechten, Kopfzeilen und Datenbank dazukam, steht in den Abschnitten oben, in [security-implementation.md](security-implementation.md) und in [CHANGELOG.md](../CHANGELOG.md).

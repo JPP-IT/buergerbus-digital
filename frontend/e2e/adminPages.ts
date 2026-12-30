@@ -5,12 +5,12 @@ import { broadcast, dayFromToday, driver, initiatives, mockApi, targetAddress, t
 // The master data and administration pages with their dialogs, for every check that holds for all of them: the size
 // of the controls and the names of the fields (touchTargets.spec.ts), contrast and text size (admin.readability.spec.ts).
 
-const admin = { ...driver, id: 8, username: 'verwaltung.test', email: 'verwaltung@example.test', vorname: 'Vera', activeRole: 'admin', roles: ['admin', 'disponent'], fahrer: null }
-export const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'maximilian.mustermann@example.test', isActive: true, accountStatus: 'invited' }
-const inactive = { ...driver, id: 10, username: 'inaktiv.test', email: 'inaktiv@example.test', isActive: false, accountStatus: 'inactive' }
+const admin = { ...driver, id: 8, username: 'verwaltung.test', email: 'verwaltung@example.invalid', vorname: 'Vera', activeRole: 'admin', roles: ['admin', 'disponent'], fahrer: null }
+export const invited = { ...driver, id: 9, username: 'eingeladen.test', email: 'maximilian.mustermann@example.invalid', isActive: true, accountStatus: 'invited' }
+const inactive = { ...driver, id: 10, username: 'inaktiv.test', email: 'inaktiv@example.invalid', isActive: false, accountStatus: 'inactive' }
 export const passenger = {
   id: 1, vorname: 'Anna', nachname: 'Musterfrau', adresse: 'Testweg 1, 12345 Musterstadt', telefonnummer: '01234 567890', festnetznummer: '01234 567891',
-  handynummer: '0170 1234567', email: 'anna@example.test', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
+  handynummer: '0170 1234567', email: 'anna@example.invalid', aktiv: true, initiativeId: 1, initiativeName: 'Testinitiative',
 }
 export const settings = {
   temporaryParticipantRetentionDays: 30, inactivePassengerRetentionDays: 365, enableDriverAssignmentEmails: true, enableSelfRegistrationEmails: true,
@@ -22,7 +22,7 @@ export const notification = {
   validFromUtc: '2026-12-01T00:00:00Z', validUntilUtc: null, isActive: true, createdAtUtc: '2026-12-01T00:00:00Z', updatedAtUtc: null,
 }
 export const mail = {
-  id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', emailType: 'UserCreated', recipient: 'eingeladen@example.test', subject: 'Einladung', status: 'Sent', attempts: 1,
+  id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', emailType: 'UserCreated', recipient: 'eingeladen@example.invalid', subject: 'Einladung', status: 'Sent', attempts: 1,
   createdAtUtc: '2026-12-01T00:00:00Z', sentAtUtc: '2026-12-01T00:01:00Z', nextAttemptUtc: null, lastError: null,
 }
 export const template = {
