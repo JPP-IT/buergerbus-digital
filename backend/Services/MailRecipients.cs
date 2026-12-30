@@ -18,7 +18,8 @@ public sealed class MailRecipients(AppDbContext db, ILogger<MailRecipients> logg
 
     /// <summary>Who of these drivers can drive, each with the initiative they do it for.</summary>
     public async Task<HashSet<(int DriverId, int InitiativeId)>> ActiveDriversAsync(IReadOnlyCollection<int> driverIds, CancellationToken ct)
-        => [.. (await db.Benutzer.AcrossInitiatives().Where(user => user.Aktiv && user.Fahrer!.Aktiv && driverIds.Contains(user.Fahrer.Id))
+        => [.. (await db.Benutzer.AcrossInitiatives().Where(user => user.Aktiv && user.Fahrer!.Aktiv && driverIds.Contains(user.Fahrer.Id)
+                && user.BenutzerRollen.Any(role => role.Rolle!.Rollenname == AuthUtils.FahrerRole))
             .Select(user => new { user.Fahrer!.Id, user.InitiativeId }).ToListAsync(ct)).Select(driver => (driver.Id, driver.InitiativeId))];
 
     /// <summary>

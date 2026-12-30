@@ -123,8 +123,8 @@ public sealed class InitiativeMoveApiTests(SeededApiFixture fixture) : RideApiTe
         await MoveAsync(vehicle, passenger, api.Data.InitiativeB);
         var dispatcher = await api.ClientAsync(TestAccounts.DisponentB);
 
-        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await dispatcher.DeleteAsync($"/api/v1/vehicles/{vehicle}"));
-        await ApiAssert.StatusAsync(HttpStatusCode.OK, await dispatcher.DeleteAsync($"/api/v1/passengers/{passenger}"));
+        await ApiAssert.StatusAsync(HttpStatusCode.NoContent, await dispatcher.DeleteAsync($"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true"));
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, await dispatcher.DeleteAsync($"/api/v1/passengers/{passenger}?confirmPlannedRides=true"));
 
         Assert.Equal(["Test Disponent B: Fahrgastdaten gelöscht", "Test Disponent B: Fahrzeug"], await ReadHistoryAsync(ride.Id));
         Assert.Null((await ReadRideAsync(ride.Id)).FahrzeugId);

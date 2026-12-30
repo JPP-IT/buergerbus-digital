@@ -23,7 +23,6 @@ import { getBlocksOfDay } from "../features/vehicles/blockedPeriods";
 import { useRideDialogState } from "../features/dashboard/hooks/useRideDialogState";
 import { useRoleVisibility } from "../hooks/useRoleVisibility";
 import { useTargetAddresses } from "../features/targetAddresses/useTargetAddresses";
-import { useCurrentDriverIdentity } from "../features/dashboard/hooks/useCurrentDriverIdentity";
 import { useDriversMayTakeRides } from "../features/dashboard/hooks/useDriversMayTakeRides";
 import { normalizeErrorMessage, useDashboardRideActions, type DeleteScope } from "../features/dashboard/hooks/useDashboardRideActions";
 import { NotFoundError } from "../services/fahrtApi";
@@ -37,10 +36,10 @@ import {
 } from "../features/dashboard/utils/dateUtils";
 import { formatDialogHeading, getVisiblePeriod, type CalendarView } from "../features/dashboard/utils/calendarViewUtils";
 import { buildDayPlan, getRidesOfDay } from "../features/dashboard/utils/dayPlan";
-import { isDriverOfRide } from "../features/dashboard/utils/driverAssignmentUtils";
+import { buildDriverDisplayName } from "../features/dashboard/utils/rideDisplayUtils";
 import { isDeletedWith } from "../features/dashboard/utils/rideSeries";
 import { CalendarLoadingNotice } from "../features/dashboard/components/CalendarLoadingNotice";
-import { CalendarNotice } from "../features/dashboard/components/CalendarNotice";
+import { CalendarNotice, type RefusedAction } from "../features/dashboard/components/CalendarNotice";
 import { StatusLegend } from "../features/dashboard/components/StatusLegend";
 import { VehicleLegend } from "../features/dashboard/components/VehicleLegend";
 import ProtectedSideMenu from "../components/ProtectedSideMenu";
@@ -48,10 +47,16 @@ import { DashboardNotificationBanner } from "../features/dashboard/components/Da
 
 import type { CalendarRide } from "../types/DashboardRide";
 type DayRole = "dispo" | "fahrer";
-// Whether the person wanted to drive the ride, or not any more. Without either it was about its calendar file.
-type Refusal = { ride: CalendarRide; text: string; wantsToDrive: boolean | null; isDeleted?: boolean };
-const isAbout = (rideId: number, isFile: boolean) => ({ ride, wantsToDrive }: Refusal) =>
-  ride.id === rideId && (wantsToDrive === null) === isFile;
+// A new ride that was refused is not in the calendar.
+type Refusal = {
+  action: RefusedAction;
+  ride: CalendarRide | null;
+  text: string;
+  isDone?: (current: CalendarRide) => boolean;
+  isDeleted?: boolean;
+  // Of a form: what it wanted to save.
+  content?: string;
+};
 
 const calendarViews: CalendarView[] = ["Monat", "Woche", "Tag"];
 
@@ -115,11 +120,11 @@ function DashboardPage() {
   // Shown above the calendar after the ride dialog has closed, see useDashboardRideActions.
   const [shownNotice, setShownNotice] = useState<{
     text: string;
-    isAboutSavedRide: boolean;
+    savedRide: CalendarRide | null;
   } | null>(null);
   const rideNotice = shownNotice?.text ?? null;
   const setRideNotice = useCallback(
-    (text: string | null) => setShownNotice(text === null ? null : { text, isAboutSavedRide: false }),
+    (text: string | null) => setShownNotice(text === null ? null : { text, savedRide: null }),
     [],
   );
   const [isExportingOwnRides, setIsExportingOwnRides] = useState(false);
@@ -156,6 +161,7 @@ function DashboardPage() {
     initiativeListe,
     knownGuests,
     hasGuestsError,
+    reloadGuests,
     isLoadingRides,
     ridesLoadedAt,
     ridesError,
@@ -275,21 +281,27 @@ function DashboardPage() {
     return "Zusätzliche Informationen zur Fahrt...";
   }, [rideType]);
 
-  // Aktueller Benutzer als Fahrer/Ersteller, inklusive normalisierter Namen für Filter
-  const {
-    currentDriverNames,
-    currentDriverDisplayName,
-    currentDriverIdentity,
-    currentCreatorDisplayName,
-  } = useCurrentDriverIdentity(currentUser);
+  const ownDriverId = currentUser?.fahrer?.id ?? null;
+  const currentCreatorDisplayName = currentUser
+    ? buildDriverDisplayName(currentUser.username, currentUser.email, currentUser.vorname ?? undefined, currentUser.nachname ?? undefined)
+    : "";
   // The driver can also be changed in the form or by a colleague. Once the calendar shows the ride as the person wanted it,
   // the refusal is over for good, and so it is with the ride. Of a deleted series some dates can stay.
-  const isOver = ({ ride, wantsToDrive, isDeleted }: Refusal) => {
-    const current = calendarRides.find(({ id }) => id === ride.id);
-    return current ? wantsToDrive !== null && isDriverOfRide(current, currentDriverIdentity) === wantsToDrive : isDeleted;
+  const isOver = ({ ride, isDone, isDeleted }: Refusal) => {
+    const current = calendarRides.find(({ id }) => id === ride?.id);
+    return current ? isDone?.(current) : isDeleted;
   };
   if (refusals.some(isOver)) {
     setRefusals(refusals.filter((refusal) => !isOver(refusal)));
+  }
+  // The same with the ride that was just saved, once its day is loaded without it: somebody else has deleted or moved it.
+  const savedRide = shownNotice?.savedRide;
+  const savedRideDay = savedRide ? toDateKey(savedRide.date) : "";
+  if (
+    savedRide && ridesLoadedAt !== null && savedRideDay >= visiblePeriod.from && savedRideDay <= visiblePeriod.to
+    && !calendarRides.some(({ id, date }) => id === savedRide.id && toDateKey(date) === savedRideDay)
+  ) {
+    setShownNotice(null);
   }
   // Only admins see the rides of another initiative. The server lets nobody take them or give them back.
   const isOwnInitiative = !canManageInitiatives || selectedInitiativeId === currentUser?.initiative?.id;
@@ -301,22 +313,29 @@ function DashboardPage() {
     const isElsewhere = ride.type !== "rental" && toDateKey(ride.date) !== toDateKey(selectedDate);
     const parts = [
       isElsewhere ? `Die Fahrt steht am ${formatDialogHeading(ride.date)} im Kalender.` : null,
-      isShownByFilter(ride, selectedFilter, currentDriverNames)
+      isShownByFilter(ride, selectedFilter, ownDriverId)
         ? null
         : `Unter „${selectedFilter}“ ist ${isElsewhere ? "sie" : "die Fahrt"} nicht zu sehen.`,
     ].filter((part) => part !== null);
     if (parts.length > 0) {
-      setShownNotice({ text: `${seriesMessage ?? "Gespeichert:"} ${parts.join(" ")}`, isAboutSavedRide: seriesMessage === null });
+      setShownNotice({ text: `${seriesMessage ?? "Gespeichert:"} ${parts.join(" ")}`, savedRide: seriesMessage === null ? ride : null });
     }
-  }, [currentDriverNames, selectedDate, selectedFilter]);
+  }, [ownDriverId, selectedDate, selectedFilter]);
   const forgetDeletedRide = useCallback((deleted: CalendarRide, scope: DeleteScope) => {
-    setShownNotice((current) => (current?.isAboutSavedRide ? null : current));
-    setRefusals((shown) => shown.map((refusal) => (isDeletedWith(refusal.ride, deleted, scope) ? { ...refusal, isDeleted: true } : refusal)));
+    setShownNotice((current) => (current?.savedRide ? null : current));
+    setRefusals((shown) => shown.map((refusal) => (refusal.ride && isDeletedWith(refusal.ride, deleted, scope) ? { ...refusal, isDeleted: true } : refusal)));
   }, []);
   // Once it has worked, the calendar no longer says that it was refused before.
-  const forgetRefusal = useCallback((rideId: number, isFile = false) => {
-    const isOutdated = isAbout(rideId, isFile);
-    setRefusals((shown) => shown.filter((refusal) => !isOutdated(refusal)));
+  const forgetRefusal = useCallback((action: RefusedAction) => {
+    setRefusals((shown) => shown.filter((refusal) => refusal.action !== action));
+  }, []);
+  // An earlier attempt can have been refused behind the form. If it wanted something else, that is still not saved.
+  const forgetRefusalOfStored = useCallback((rideId: number, content: string) => {
+    setRefusals((shown) => shown.filter((refusal) => refusal.action !== `form ${rideId}` || refusal.content !== content));
+  }, []);
+  const addRefusal = useCallback((added: Refusal) => {
+    hasUnseenRefusal.current = true;
+    setRefusals((shown) => [...shown.filter((refusal) => refusal.action !== added.action), added]);
   }, []);
 
   const {
@@ -370,18 +389,21 @@ function DashboardPage() {
     setRideOverlapWarning,
     currentFormKey,
 
-    currentDriverIdentity,
+    ownDriverId,
     currentCreatorDisplayName,
 
     fahrerListe,
     reloadFahrten,
+    reloadGuests,
 
     canManageAsStaff: isAdmin || isDisponent,
     canSelfRegisterAsDriver: hasFahrerRole && isOwnInitiative && driversMayTakeRides,
     setRideNotice,
     onRideSaved: tellWhereSavedRideIs,
+    onRefusedAfterClosing: (action, ride, text, content) => addRefusal({ action, ride, text, content }),
+    onChangeStored: forgetRefusalOfStored,
     onRideDeleted: forgetDeletedRide,
-    onSelfAssignmentSaved: forgetRefusal,
+    onSelfAssignmentSaved: (rideId) => forgetRefusal(`drive ${rideId}`),
   });
 
   // Admins bekommen automatisch eine Initiative vorausgewählt, falls noch keine gesetzt ist oder es sie nicht mehr gibt
@@ -483,7 +505,7 @@ function DashboardPage() {
     }
 
     setRideNotice(null);
-    setSelectedDate(normalizeDate(ride.date));
+    forgetRefusal(`form ${ride.id}`);
     setIsDayDialogOpen(false);
     loadRideIntoDialog(current);
   }
@@ -508,7 +530,7 @@ function DashboardPage() {
   async function exportRide(ride: CalendarRide) {
     try {
       await downloadRideCalendar(ride.id);
-      forgetRefusal(ride.id, true);
+      forgetRefusal(`file ${ride.id}`);
     } catch (error) {
       if (error instanceof NotFoundError) {
         forgetDeletedRide(ride, "single");
@@ -592,7 +614,7 @@ function DashboardPage() {
   } = useDashboardCalendarModel({
     calendarRides: canViewRides ? calendarRides : occupiedTimes,
     selectedFilter,
-    currentDriverNames,
+    ownDriverId,
     currentMonth,
     selectedDate,
     selectedView,
@@ -701,8 +723,8 @@ function DashboardPage() {
           </div>
           {/* Only the new one is told, not all of them once more. */}
           <div ref={refusalsRef} role="status" aria-atomic="false">
-            {refusals.map(({ ride, text, wantsToDrive }) => (
-              <CalendarNotice key={`${ride.id} ${wantsToDrive === null}`} message={text} onClose={() => forgetRefusal(ride.id, wantsToDrive === null)} />
+            {refusals.map(({ action, text }) => (
+              <CalendarNotice key={action} message={text} onClose={() => forgetRefusal(action)} />
             ))}
           </div>
           {ridesError ? (
@@ -718,9 +740,9 @@ function DashboardPage() {
               role="alert"
               className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"
             >
-              Deine Angaben als Fahrer konnten nicht geladen werden. Deshalb
-              fehlen deine Fahrten unter „Meine Fahrten“, und du kannst dich
-              nicht abmelden. Bitte die Seite neu laden.
+              Die Angaben zu den Fahrern konnten nicht geladen werden. Deshalb
+              fehlen im Kalender Namen und Abwesenheiten. Bitte die Seite neu
+              laden.
             </p>
           ) : null}
           {blockedPeriodsError ? (
@@ -807,7 +829,7 @@ function DashboardPage() {
           ridePendingDelete={ridePendingDelete}
           expandedRideIds={expandedRideIds}
           collapsedDriverRideIds={collapsedDriverRideIds}
-          currentDriverDisplayName={currentDriverDisplayName}
+          ownDriverId={ownDriverId}
           fahrzeugListe={fahrzeugListe}
           absences={absences}
           absencesOfDay={absencesOfDay}
@@ -824,11 +846,7 @@ function DashboardPage() {
           toggleRideExpanded={toggleRideExpanded}
           toggleDriverRideCollapsed={toggleDriverRideCollapsed}
           toggleDriverSelfAssignment={toggleDriverSelfAssignment}
-          onRefusedAfterClosing={(text, ride, wantsToDrive) => {
-            hasUnseenRefusal.current = true;
-            forgetRefusal(ride.id, wantsToDrive === null);
-            setRefusals((shown) => [...shown, { ride, text, wantsToDrive }]);
-          }}
+          onRefusedAfterClosing={(action, ride, text, isDone) => addRefusal({ action, ride, text, isDone })}
           canToggleDriverAssignment={canToggleDriverAssignment}
           isAssignedByDisposition={isOwnInitiative && !driversMayTakeRides}
           canManagePassengerChecks={canManagePassengerChecks}

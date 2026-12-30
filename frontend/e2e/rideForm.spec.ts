@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { MIN_TARGET_PX } from './layout'
-import { mockApi, ride, today, type MockApi } from './mockApi'
+import { dayFromToday, mockApi, ride, today, type MockApi } from './mockApi'
 
 // Choosing a driver and a regular guest in the form of a ride (F09).
 
@@ -51,6 +51,86 @@ test('a regular guest is taken over once, and what is changed for today stays', 
   await expect(pickup).toHaveValue('Musterweg 2, Musterstadt')
 })
 
+// Whoever saves a ride with a new regular guest and goes on with the next one.
+async function saveWithNewGuest(page: Page) {
+  const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+  await form.getByPlaceholder(/^Name des Fahrgasts/).fill('Petra Neugast')
+  await form.getByPlaceholder('Abholadresse').fill('Musterweg 7, Musterstadt')
+  await form.getByRole('checkbox', { name: 'Als Stammgast speichern' }).check()
+  await form.getByRole('button', { name: 'Entwurf speichern' }).click()
+}
+const newGuest = { ...guest, id: 7, vorname: 'Petra', nachname: 'Neugast', adresse: 'Musterweg 7, Musterstadt' }
+
+test('a new regular guest is suggested in the next form', { tag: ['@F02', '@F09'] }, async ({ page }) => {
+  const form = await openForm(page)
+  const known = [...guests]
+  let answer!: () => void
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route(url => url.pathname === '/api/v1/passengers', async route => {
+    await held
+    await route.fulfill({ json: known })
+  })
+  await page.route(url => url.pathname === '/api/v1/rides', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    known.push(newGuest)
+    return route.fulfill({ status: 201, json: ride(90, today(), '09:00', { nurUebersicht: false }) })
+  })
+  await saveWithNewGuest(page)
+  await expect(form).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Fahrt', exact: true }).click()
+  const name = form.getByPlaceholder(/^Name des Fahrgasts/)
+  const choices = form.getByRole('listbox', { name: 'Stammgäste' }).getByRole('option')
+  // Those known before are there meanwhile.
+  await name.fill('Ann')
+  await expect(choices).toHaveCount(2)
+  answer()
+  await name.fill('Petra')
+  await choices.filter({ hasText: 'Petra Neugast' }).click()
+  await expect(form.getByPlaceholder('Abholadresse')).toHaveValue('Musterweg 7, Musterstadt')
+  await expect(form.getByRole('checkbox', { name: 'Als Stammgast speichern' })).toHaveCount(0)
+})
+
+for (const late of ['the saved ride', 'the list']) {
+  test(`${late} of the initiative before does not change the regular guests`, { tag: ['@F02', '@F09'] }, async ({ page }) => {
+    api = await mockApi(page, { signedIn: true, role: 'admin' })
+    let answer!: () => void
+    const held = new Promise<void>(resolve => { answer = resolve })
+    const known = [...guests]
+    await page.route(url => url.pathname === '/api/v1/passengers', async route => {
+      if (new URL(route.request().url()).searchParams.get('initiativeId') === '2') return route.fulfill({ json: [{ ...guest, id: 8, vorname: 'Bert' }] })
+      if (late === 'the list' && known.includes(newGuest)) await held
+      return route.fulfill({ json: known })
+    })
+    await page.route(url => url.pathname === '/api/v1/rides', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      known.push(newGuest)
+      if (late === 'the saved ride') await held
+      return route.fulfill({ status: 201, json: ride(90, today(), '09:00', { nurUebersicht: false }) })
+    })
+    await page.goto('/dashboard')
+    const form = page.getByRole('dialog', { name: 'Neue Fahrt erstellen' })
+    const open = () => page.getByRole('button', { name: 'Fahrt', exact: true }).click()
+    await open()
+    await saveWithNewGuest(page)
+    if (late === 'the saved ride') await form.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(form).toHaveCount(0)
+
+    const isLoaded = page.waitForResponse(response => response.url().includes('/api/v1/passengers') && response.url().endsWith('=2'))
+    await page.getByRole('combobox', { name: /^Initiative/ }).selectOption('2')
+    await isLoaded
+    const last = page.waitForResponse(response => response.url().includes('/api/v1/passengers'))
+    answer()
+    await (await last).finished()
+    await open()
+    const choices = form.getByRole('listbox', { name: 'Stammgäste' }).getByRole('option')
+    await form.getByPlaceholder(/^Name des Fahrgasts/).fill('Stammgast')
+    await expect(choices).toHaveText([/^Bert Stammgast/])
+    await form.getByPlaceholder(/^Name des Fahrgasts/).fill('Petra')
+    await expect(choices).toHaveCount(0)
+  })
+}
+
 test('a regular guest is chosen with the keyboard, and Enter alone keeps what was typed', { tag: ['@F09', '@F20'] }, async ({ page }) => {
   const form = await openForm(page)
   const name = form.getByRole('combobox', { name: 'Name Fahrgast 1' })
@@ -74,6 +154,50 @@ test('a chosen vehicle can be taken out again', { tag: '@F09' }, async ({ page }
     await expect(vehicle).toHaveValue('1')
     await vehicle.selectOption({ label: 'Fahrzeug auswählen' })
     await expect(vehicle).toHaveValue('')
+  }
+})
+
+test('another type of ride starts empty, but on the chosen day', { tag: '@F09' }, async ({ page }) => {
+  const form = await openForm(page)
+  const choose = (type: string) => form.getByRole('button', { name: type }).click()
+  const [date, from, to] = ['Datum der Fahrt', 'Datum von', 'Datum bis'].map(name => form.getByLabel(name))
+  await form.getByLabel('Bemerkungen').fill('Nur bei der Standardfahrt')
+  // Also back in time: a rental does not last until the day the form was opened for.
+  for (const day of [dayFromToday(7), dayFromToday(-3)]) {
+    await date.fill(day)
+    await choose('Themenfahrt')
+    await expect(date).toHaveValue(day)
+    await expect(form.getByLabel('Bemerkungen')).toHaveValue('')
+    await choose('Vermietung')
+    await expect(from).toHaveValue(day)
+    await expect(to).toHaveValue(day)
+    await choose('Standardfahrt')
+  }
+
+  // A rental keeps its length, and what was changed there goes along too.
+  await choose('Vermietung')
+  await from.fill(dayFromToday(10))
+  await to.fill(dayFromToday(12))
+  await choose('Standardfahrt')
+  await expect(date).toHaveValue(dayFromToday(10))
+  await expect(form.getByLabel('Bemerkungen')).toHaveValue('Nur bei der Standardfahrt')
+  await date.fill(dayFromToday(20))
+  await choose('Vermietung')
+  await expect(from).toHaveValue(dayFromToday(20))
+  await expect(to).toHaveValue(dayFromToday(22))
+
+  // A field without a date has nothing to take along.
+  await from.fill('')
+  await choose('Themenfahrt')
+  await expect(date).toHaveValue(dayFromToday(-3))
+})
+
+test('hours and minutes of a rental have a name', { tag: ['@F09', '@F20'] }, async ({ page }) => {
+  const form = await openForm(page)
+  await form.getByRole('button', { name: 'Vermietung' }).click()
+  for (const name of ['Uhrzeit von', 'Uhrzeit bis']) {
+    await form.getByRole('combobox', { name: `${name}: Stunde`, exact: true }).selectOption('10')
+    await form.getByRole('combobox', { name: `${name}: Minute`, exact: true }).selectOption('30')
   }
 })
 

@@ -115,6 +115,7 @@ export type Ride = {
   belegung: unknown
   anzahlFahrgaeste: number
   fahrerEingetragen: boolean
+  fahrerNichtMehrVerfuegbar: boolean
   nurUebersicht: boolean
   tour: string | null
   serieId: number | null
@@ -152,6 +153,7 @@ export function ride(id: number, date: string, start: string, overrides: Partial
     belegung: null,
     anzahlFahrgaeste: 0,
     fahrerEingetragen: false,
+    fahrerNichtMehrVerfuegbar: false,
     nurUebersicht: true,
     tour: null,
     serieId: null,

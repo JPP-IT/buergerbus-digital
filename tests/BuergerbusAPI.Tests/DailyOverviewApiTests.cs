@@ -182,22 +182,24 @@ public sealed class DailyOverviewApiTests(SeededApiFixture fixture) : MailApiTes
         var (planner, guest) = (await AddMemberAsync(initiative, AuthUtils.DisponentRole), await AddMemberAsync(initiative, AuthUtils.GastRole));
         var admin = await api.CreateExtraAccountAsync(AuthUtils.AdminRole);
         var drivers = new List<int>();
-        foreach (var _ in new int[3])
+        foreach (var _ in new int[4])
             drivers.Add(await DriverOfAsync((await AddMemberAsync(initiative, AuthUtils.FahrerRole)).Id));
         await AskAsync(await api.LoginAsync(guest.Email, SeededApiFixture.Password), vehicle, 3);
         foreach (var _ in new int[2])
             await AskAsync(await api.LoginAsync((await AddMemberAsync(other, AuthUtils.GastRole)).Email, SeededApiFixture.Password), otherVehicle, 3);
         var day = NextStart().Date;
         await AddRideAsync(initiative, day.AddHours(9), ride => { ride.FahrzeugId = vehicle; ride.FahrerId = drivers[0]; });
-        // Entered, but one of them is blocked and the other one drives for somebody else now.
+        // Entered, but one of them is blocked, one drives for somebody else now and one is no driver any more.
         await AddRideAsync(initiative, day.AddHours(10), ride => { ride.FahrzeugId = vehicle; ride.FahrerId = drivers[1]; });
         await AddRideAsync(initiative, day.AddHours(11), ride => { ride.FahrzeugId = vehicle; ride.FahrerId = drivers[2]; });
+        await AddRideAsync(initiative, day.AddHours(11.5), ride => { ride.FahrzeugId = vehicle; ride.FahrerId = drivers[3]; });
         await AddRideAsync(initiative, day.AddHours(12));
         // Began two days before.
         await AddRideAsync(initiative, day.AddDays(-2).AddHours(8), ride => { ride.Fahrttyp = "Vermietung"; ride.FahrzeugId = vehicle; ride.DatumBis = day; ride.Endzeit = day.AddHours(18); });
         await AddRideAsync(other, day.AddHours(13), ride => ride.FahrzeugId = otherVehicle);
         await api.WithDbAsync(db => db.Fahrer.Where(item => item.Id == drivers[1]).ExecuteUpdateAsync(set => set.SetProperty(item => item.Aktiv, false)));
         await api.WithDbAsync(db => db.Benutzer.Where(user => user.Fahrer!.Id == drivers[2]).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, other)));
+        await api.WithDbAsync(db => db.BenutzerRollen.Where(role => role.Benutzer!.Fahrer!.Id == drivers[3]).ExecuteDeleteAsync());
         await ForgetMailsAsync();
         await ChooseAsync(planner.Email, "07:00");
         await ChooseAsync(admin.Email, "07:00");
@@ -206,15 +208,15 @@ public sealed class DailyOverviewApiTests(SeededApiFixture fixture) : MailApiTes
 
         var plate = await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).Select(item => item.Kennzeichen).SingleAsync());
         var mail = Assert.Single(await MailsAsync(planner.Email));
-        AssertInOrder(mail.Text, "▸ Fahrten der Initiative: 5, davon 3 ohne Fahrer",
+        AssertInOrder(mail.Text, "▸ Fahrten der Initiative: 6, davon 4 ohne Fahrer",
             $"\nVermietung vom {day.AddDays(-2):dd.MM.yyyy}, 08:00 Uhr, bis {day:dd.MM.yyyy}, 18:00 Uhr: Testbus ({plate})",
-            $"\n09:00 Uhr: Testbus ({plate})\n", $"10:00 Uhr: Testbus ({plate}), Fahrer fehlt\n", $"11:00 Uhr: Testbus ({plate}), Fahrer fehlt\n", "12:00 Uhr: ohne Fahrzeug, Fahrer fehlt",
+            $"\n09:00 Uhr: Testbus ({plate})\n", $"10:00 Uhr: Testbus ({plate}), Fahrer fehlt\n", $"11:00 Uhr: Testbus ({plate}), Fahrer fehlt\n", $"11:30 Uhr: Testbus ({plate}), Fahrer fehlt\n", "12:00 Uhr: ohne Fahrzeug, Fahrer fehlt",
             "▸ Mietanfragen", "1 Anfrage wartet auf eine Antwort.");
         Assert.DoesNotMatch("13:00|Alle Initiativen|Vereinsausflug|Testverein", mail.Text);
 
         var names = await api.WithDbAsync(db => db.Initiativen.Where(item => item.Id == initiative || item.Id == other).ToDictionaryAsync(item => item.Id, item => item.Name));
         mail = Assert.Single(await MailsAsync(admin.Email));
-        Assert.Contains($"\n{names[initiative]}: 5 Fahrten, davon 3 ohne Fahrer, 1 offene Mietanfrage", mail.Text);
+        Assert.Contains($"\n{names[initiative]}: 6 Fahrten, davon 4 ohne Fahrer, 1 offene Mietanfrage", mail.Text);
         Assert.Contains($"\n{names[other]}: 1 Fahrt, davon 1 ohne Fahrer, 2 offene Mietanfragen", mail.Text);
         Assert.DoesNotContain("▸ Fahrten der Initiative", mail.Text);
         Assert.Equal([initiative, null], await api.WithDbAsync(async db => new[] { planner.Email, admin.Email }

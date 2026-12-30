@@ -47,6 +47,7 @@ Fahrer sehen alle Termine ihrer Initiative, aber Daten zu Personen nur bei eigen
 | Tour des Fahrzeugs | ja | ja | ja |
 | Serie und ihre Regel | ja | ja | nein |
 | Ist ein Fahrer eingetragen? | ja | ja | ja |
+| Kann der eingetragene Fahrer nicht mehr fahren? | ja | nein | nein |
 | Titel | ja | ja | nur bei Themenfahrten |
 | Ziel, Bemerkung, Fahrer, angelegt von | ja | ja | nein |
 | Wer die Fahrt zuletzt geändert hat und wann | ja | nein | nein |

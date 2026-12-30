@@ -144,21 +144,8 @@ public static partial class FahrtenEndpoints
     internal static async Task<IResult?> RefuseMoveAsync(
         AppDbContext db, SystemSettingsService settings, string who, int formerInitiativeId, Expression<Func<Fahrten, bool>> concerned)
     {
-        var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
-        // Ride times in the database are local clock times from the planning form.
-        var localNow = RideTimes.LocalNow();
-        // A ride without an end can last until the day after its date, see RideTimeValidationService.
-        var earliestOpenDate = localNow.Date.AddDays(-3);
-        var rides = await db.Fahrten.AsNoTracking()
-            .Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
-            .Where(concerned)
-            .Where(ride => ride.InitiativeId == formerInitiativeId
-                && (ride.Endzeit > localNow
-                    || ((ride.Endzeit == null || ride.Endzeit <= ride.Startzeit) && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate)))
-            .ToListAsync();
-
         // Completed rides count as well: as long as they are not over, ticking off can be taken back.
-        var planned = rides.Count(ride => !IsCancelledRideStatus(ride.Status) && EndOf(ride, defaultDuration) > localNow);
+        var planned = (await RidesAheadAsync(db.Fahrten.Where(ride => ride.InitiativeId == formerInitiativeId).Where(concerned), settings)).Count;
         return planned switch
         {
             0 => null,
@@ -166,6 +153,56 @@ public static partial class FahrtenEndpoints
             _ => Results.Conflict($"{who} ist noch für {planned} Fahrten der bisherigen Initiative eingeplant. Bitte ändere zuerst diese Fahrten, dann ist der Wechsel der Initiative möglich.")
         };
     }
+
+    /// <summary>
+    /// A vehicle or a passenger, locked by the caller, is only deleted without a question when no ride is planned with them
+    /// anymore. The rides stay without them, so until the planner confirms that, the answer says how many there are.
+    /// </summary>
+    internal static async Task<IResult?> AskAboutPlannedRidesAsync(
+        AppDbContext db, SystemSettingsService settings, string who, string consequence, Expression<Func<Fahrten, bool>> concerned, bool confirmed)
+    {
+        if (confirmed)
+            return null;
+
+        // Also those of another initiative: they lose the vehicle or the passenger as well.
+        var planned = (await RidesAheadAsync(db.Fahrten.AcrossInitiatives().Where(concerned), settings)).Where(ride => !IsCompleted(ride.Status)).ToList();
+        if (planned.Count == 0)
+            return null;
+
+        var rentals = planned.Count(ride => IsRentalRide(ride.Fahrttyp));
+        var rides = planned.Count - rentals;
+        var counted = string.Join(" und ", new[]
+        {
+            rides == 0 ? null : rides == 1 ? "1 Fahrt" : $"{rides} Fahrten",
+            rentals == 0 ? null : rentals == 1 ? "1 Vermietung" : $"{rentals} Vermietungen"
+        }.OfType<string>());
+        return Results.Problem(
+            detail: $"{who} ist noch für {counted} eingeplant. {consequence}{(rentals == 0 ? "" : " Mieter bekommen keine Mail, bitte gib ihnen Bescheid.")}",
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Noch eingeplant",
+            extensions: new Dictionary<string, object?> { [PlannedRidesKey] = planned.Count });
+    }
+
+    private const string PlannedRidesKey = "geplanteFahrten";
+
+    // Neither over nor cancelled.
+    private static async Task<List<Fahrten>> RidesAheadAsync(IQueryable<Fahrten> rides, SystemSettingsService settings)
+    {
+        var defaultDuration = (await settings.GetAsync()).DefaultRideDurationMinutes;
+        // Ride times in the database are local clock times from the planning form.
+        var localNow = RideTimes.LocalNow();
+        // A ride without an end can last until the day after its date, see RideTimeValidationService.
+        var earliestOpenDate = localNow.Date.AddDays(-3);
+        var candidates = await rides.AsNoTracking()
+            .Include(ride => ride.Teilnehmer).ThenInclude(passenger => passenger.Teilstrecken)
+            .Where(ride => ride.Endzeit > localNow
+                || ((ride.Endzeit == null || ride.Endzeit <= ride.Startzeit) && (ride.DatumBis ?? ride.Datum) >= earliestOpenDate))
+            .ToListAsync();
+        return [.. candidates.Where(ride => IsAhead(ride, defaultDuration, localNow))];
+    }
+
+    private static bool IsAhead(Fahrten ride, int defaultDurationMinutes, DateTime localNow)
+        => !IsCancelledRideStatus(ride.Status) && EndOf(ride, defaultDurationMinutes) > localNow;
 
     // From when on a stored ride is over.
     private static DateTime EndOf(Fahrten ride, int defaultDurationMinutes)

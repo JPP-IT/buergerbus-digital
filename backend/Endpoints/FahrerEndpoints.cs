@@ -140,7 +140,7 @@ public static class FahrerEndpoints
     }
 
     // Who may be assigned to rides, see docs/driver-role-coupling.md.
-    private static IQueryable<Fahrer> ActiveDrivers(AppDbContext db)
+    internal static IQueryable<Fahrer> ActiveDrivers(AppDbContext db)
         => db.Fahrer
             .Include(f => f.Benutzer)
             .Include(f => f.Dienstzeiten)

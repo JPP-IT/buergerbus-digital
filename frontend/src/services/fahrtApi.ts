@@ -49,7 +49,17 @@ export class NotFoundError extends Error {
   }
 }
 
+// Rides are still planned with the vehicle or the passenger that is to be deleted. The message says how many and what
+// becomes of them, and only a confirmed request deletes (F13).
+export class PlannedRidesError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PlannedRidesError'
+  }
+}
+
 export type WriteOptions = { confirmOverlaps?: boolean }
+export type DeleteOptions = { confirmPlannedRides?: boolean }
 
 export type BackendFahrtSerieDto = {
   id: number
@@ -77,7 +87,7 @@ export async function readError(res: Response, fallback: string): Promise<Error>
   if (typeof body === 'string' && body) return new Error(body)
 
   if (body && typeof body === 'object') {
-    const { detail, ueberschneidungen, inzwischenGeaendert, vonDir } = body as Record<string, unknown>
+    const { detail, ueberschneidungen, inzwischenGeaendert, vonDir, geplanteFahrten } = body as Record<string, unknown>
     const message = typeof detail === 'string' && detail ? detail : null
     if (res.status === 409 && inzwischenGeaendert === true) {
       return new RideChangedError(message ?? 'Diese Fahrt wurde inzwischen geändert.', vonDir === true)
@@ -85,6 +95,7 @@ export async function readError(res: Response, fallback: string): Promise<Error>
     if (res.status === 409 && Array.isArray(ueberschneidungen)) {
       return new RideOverlapError(message ?? 'Mögliche Überschneidung', ueberschneidungen as RideOverlap[])
     }
+    if (res.status === 409 && message && typeof geplanteFahrten === 'number') return new PlannedRidesError(message)
     if (message) return new Error(message)
   }
 
@@ -93,7 +104,7 @@ export async function readError(res: Response, fallback: string): Promise<Error>
 
 // What an address needs besides the ride: the version it is based on, and what the user has confirmed or chosen.
 // An empty version is sent too, so that the server refuses it.
-function withQuery(url: string, query: { version?: string; since?: string; confirmOverlaps?: boolean; all?: boolean }) {
+export function withQuery(url: string, query: { version?: string; since?: string; all?: boolean; userId?: number } & WriteOptions & DeleteOptions) {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(query)) {
     if (value !== undefined && value !== false) params.set(name, String(value))

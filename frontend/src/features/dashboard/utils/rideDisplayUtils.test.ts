@@ -61,6 +61,8 @@ const driven = { type: 'standard', status: 'assigned', driverName: 'Erika Beispi
 assertEqual(getRideDriver(driven), 'Erika Beispiel', 'the name of the driver')
 assertEqual(getRideDriver({ ...driven, driverName: '' }), 'eingetragen', 'the ride of another driver')
 assertEqual(getRideDriver({ ...driven, driverName: '', hasDriver: false }), 'noch keiner', 'a ride without a driver')
+// The list of the drivers can be older than the ride and still have the name.
+assertEqual(['', 'Erika Beispiel'].map(driverName => getRideDriver({ ...driven, status: 'open', driverName, hasDriver: false, hasInactiveDriver: true })).join(), 'nicht mehr aktiv,nicht mehr aktiv', 'a driver who cannot drive any more')
 assertEqual(getRideDriver({ ...driven, type: 'rental', driverName: '', hasDriver: false }), '', 'a rental needs no driver')
 assertEqual(getRideDriver({ ...driven, driverName: '', hasDriver: false, vehicleColor: 'bg-blue-600' }), '', 'guests do not learn whether there is one')
 assertEqual(getRideDriver({ ...driven, status: 'completed' }), 'Erika Beispiel', 'who drove a completed ride')

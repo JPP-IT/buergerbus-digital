@@ -332,7 +332,9 @@ public static partial class FahrzeugServiceEndpoints
             HttpContext httpContext,
             int? userId,
             AppDbContext db,
-            AuditService audit
+            AuditService audit,
+            SystemSettingsService settings,
+            bool? confirmPlannedRides
         ) =>
         {
             if (!AuthUtils.CanManageVehicles(httpContext.User))
@@ -358,6 +360,12 @@ public static partial class FahrzeugServiceEndpoints
             if (!await db.Fahrzeuge.AnyAsync(f => f.Id == id))
             {
                 return Results.NotFound("Fahrzeug wurde nicht gefunden.");
+            }
+
+            if (await FahrtenEndpoints.AskAboutPlannedRidesAsync(db, settings, "Das Fahrzeug", "Dort ist danach kein Fahrzeug mehr eingetragen.",
+                ride => ride.FahrzeugId == id, confirmPlannedRides == true) is { } question)
+            {
+                return question;
             }
 
             var changed = await FahrtenEndpoints.ChangeRidesAsync(db, audit, "VehicleRemoved", AuthUtils.GetUserId(httpContext.User), ride => ride.FahrzeugId == id,

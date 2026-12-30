@@ -93,8 +93,8 @@ function RideTimePill({ ride, day, title }: { ride: CalendarRide; day: Date; tit
 
 // A ride in a column of the week, always in two lines, so that a day with many rides stays short: when it starts and
 // what it is, below that who drives. What does not fit is in the title and in the day. Only "Ohne Fahrer" is never cut
-// off, it takes a third line instead. A rental and a vehicle in use, as guests see it, have no driver: there it says
-// how long they take.
+// off, it takes a third line instead, and so does a driver who is not active any more. A rental and a vehicle in use,
+// as guests see it, have no driver: there it says how long they take.
 function WeekRide({ ride, day }: { ride: CalendarRide; day: Date }) {
   const driver = getRideDriver(ride);
   const { end } = getTripTimeRange(ride, day);
@@ -108,7 +108,9 @@ function WeekRide({ ride, day }: { ride: CalendarRide; day: Date }) {
         <span className="block truncate" data-may-truncate>
           <span className="font-semibold">{getRideCalendarDisplayTime(ride, day) || "Ohne Zeit"}</span> {ride.title}
         </span>
-        {driver && !ride.hasDriver ? <span className="block font-semibold text-amber-800">Ohne Fahrer</span> : null}
+        {driver && !ride.hasDriver ? (
+          <span className="block font-semibold text-amber-800">{ride.hasInactiveDriver ? "Fahrer nicht mehr aktiv" : "Ohne Fahrer"}</span>
+        ) : null}
         {driver && ride.hasDriver ? (
           <span className="block truncate" data-may-truncate>{ride.driverName || "Mit Fahrer"}</span>
         ) : null}

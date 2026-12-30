@@ -4,7 +4,7 @@ import type { Fahrzeug } from '../../../types/Fahrzeug'
 import { hasBlockedVehicle } from '../../vehicles/blockedPeriods.ts'
 import { isSameDay, toDateKey } from './dateUtils.ts'
 import { getPassengerPhones, type PassengerPhone } from './passengerPhones.ts'
-import { compareRidesOnDay, formatTripTimeRange, getLastDay, getRideCalendarDisplayTime, getRideDriver, REGISTERED } from './rideDisplayUtils.ts'
+import { compareRidesOnDay, formatTripTimeRange, getLastDay, getRideCalendarDisplayTime, getRideDriver, NO_DRIVER, REGISTERED } from './rideDisplayUtils.ts'
 import { formatTimeLabels, getPassengerTimeLabels, getReturnTripSummary, RIDE_TIME_LABELS } from './rideTimeLabels.ts'
 import { dateOfTimestamp, isOnFollowingDay, isTimeValue } from './rideTimes.ts'
 import { getRentalEndTime, getRentalStartTime } from './timeUtils.ts'
@@ -168,7 +168,7 @@ export function getPrintChoices(dayRides: CalendarRide[], isPlanner: boolean): P
     return own.length > 0 ? [{ value: 'own', label: 'Meine Fahrten', rides: own }, all] : [all]
   }
 
-  const driverIds = [...new Set(rides.flatMap(ride => ride.fahrerId ?? []))]
+  const driverIds = [...new Set(rides.flatMap(ride => ride.hasInactiveDriver ? [] : ride.fahrerId ?? []))]
   const nameOf = (id: number) => rides.find(ride => ride.fahrerId === id)?.driverName || 'ohne Namen'
   const names = driverIds.map(nameOf)
   const drivers = driverIds.map(id => {
@@ -191,7 +191,7 @@ export function withoutPersonalData(ride: DayPlanRide): DayPlanRide {
   return {
     ...ride,
     title: ride.typeLabel === RIDE_TYPE_LABELS.theme ? ride.title : ride.typeLabel,
-    driver: ride.driver && !ride.isWithoutDriver ? REGISTERED : ride.driver,
+    driver: ride.driver && (ride.isWithoutDriver ? NO_DRIVER : REGISTERED),
     seats: '',
     passengers: [],
     remarks: '',

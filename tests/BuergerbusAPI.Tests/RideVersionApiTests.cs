@@ -339,7 +339,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
         await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrzeugId = vehicle } }, ride.Id);
         ride = await ReadRideAsync(ride.Id);
 
-        using (var deleted = await (await api.ClientAsync(TestAccounts.AdminA)).DeleteAsync($"/api/v1/vehicles/{vehicle}"))
+        using (var deleted = await (await api.ClientAsync(TestAccounts.AdminA)).DeleteAsync($"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true"))
             await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
 
         var after = await ReadRideAsync(ride.Id);
@@ -357,7 +357,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
 
         Assert.Equal([HttpStatusCode.NoContent], await DuringAsync(
             db => RideOccupancyService.LockRideAsync(db, ride.Id),
-            admin => [admin.DeleteAsync($"/api/v1/vehicles/{vehicle}")],
+            admin => [admin.DeleteAsync($"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true")],
             db => db.Fahrten.Where(item => item.Id == ride.Id).ExecuteUpdateAsync(setters => setters
                 .SetProperty(item => item.Bemerkung, "Neu").SetProperty(item => item.Version, item => item.Version + 1))));
 
@@ -394,7 +394,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
         ride = await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrzeugId = vehicle } }, ride.Id);
         await api.WithDbAsync(db => db.Fahrzeuge.Where(item => item.Id == vehicle).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.InitiativeId, api.Data.InitiativeB)));
 
-        using (var deleted = await (await api.ClientAsync(TestAccounts.DisponentB)).DeleteAsync($"/api/v1/vehicles/{vehicle}"))
+        using (var deleted = await (await api.ClientAsync(TestAccounts.DisponentB)).DeleteAsync($"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true"))
             await ApiAssert.StatusAsync(HttpStatusCode.NoContent, deleted);
 
         Assert.False(await ReadConflictAsync(await PutAsync(Edit(ride), ride.Id, version: ride.Version), "inzwischen geändert"));
@@ -477,7 +477,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
         var vehicle = await AddVehicleAsync(8);
         var ride = await CreateRideAsync(Passenger("Anna"));
         await SaveAsync(Edit(ride) with { Fahrt = Edit(ride).Fahrt with { FahrzeugId = vehicle, FahrerId = driver } }, ride.Id);
-        var path = $"/api/v1/{kind}/{(kind == "users" ? user : vehicle)}";
+        var path = kind == "users" ? $"/api/v1/users/{user}" : $"/api/v1/vehicles/{vehicle}?confirmPlannedRides=true";
 
         Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NotFound], await DuringAsync(
             db => RideOccupancyService.LockRideAsync(db, ride.Id), admin => [admin.DeleteAsync(path), admin.DeleteAsync(path)]));
@@ -491,7 +491,7 @@ public sealed class RideVersionApiTests(SeededApiFixture fixture) : RideApiTests
         var ride = await CreateRideAsync(Passenger("Anna") with { FahrgastId = regular });
         var edit = Edit(ride) with { Teilnehmer = [Edit(ride.Teilnehmer[0]) with { FahrgastId = null, Vorname = "Anne" }] };
 
-        using (var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}"))
+        using (var deleted = await (await DispatcherAsync()).DeleteAsync($"/api/v1/passengers/{regular}?confirmPlannedRides=true"))
             await ApiAssert.StatusAsync(HttpStatusCode.OK, deleted);
 
         Assert.True(await ReadConflictAsync(await PutAsync(edit, ride.Id, version: ride.Version), "Du hast diese Fahrt"));

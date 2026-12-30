@@ -32,4 +32,6 @@ public record FahrtenDto(
     string Version = "",
     // The last change in UTC and who made it, only for planning. Without a name the account has been deleted.
     DateTime? GeaendertAm = null,
-    string? GeaendertVon = null);
+    string? GeaendertVon = null,
+    // The driver of a planned ride cannot drive anymore, only for planning. The ride keeps them, see docs/driver-role-coupling.md.
+    bool FahrerNichtMehrVerfuegbar = false);

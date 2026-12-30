@@ -63,7 +63,9 @@ public static partial class FahrtenEndpoints
         Serie: null,
         Version: RideVersion.ForDrivers(ride.Version),
         GeaendertAm: null,
-        GeaendertVon: null);
+        GeaendertVon: null,
+        // Would tell something about the account of a colleague.
+        FahrerNichtMehrVerfuegbar: false);
 
     // The whole ride, but only those details of the passengers that are needed to pick them up. Who changed it last
     // is for planning.
@@ -72,7 +74,8 @@ public static partial class FahrtenEndpoints
         Teilnehmer = ride.Teilnehmer.Select(ToPassengerForDriver).ToList(),
         Version = RideVersion.ForDrivers(ride.Version),
         GeaendertAm = null,
-        GeaendertVon = null
+        GeaendertVon = null,
+        FahrerNichtMehrVerfuegbar = false
     };
 
     private static FahrtTeilnehmerDto ToPassengerForDriver(FahrtTeilnehmerDto passenger) => new(

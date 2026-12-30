@@ -33,6 +33,7 @@ import type { Fahrgast } from "../../../types/Fahrgast";
 import type { Fahrzeug } from "../../../types/Fahrzeug";
 import type { FahrerListItem } from "../../../types/FahrerListItem";
 import { toDateInputValue } from "../utils/dateUtils";
+import { isDateValue } from "../utils/rideTimes";
 import { moveDay, movePassenger as moveTo, renamePassenger, sortByPickupAgain } from "../utils/rideEditing";
 import { apiFetch } from "../../../services/httpClient";
 import type { RideOverlap } from "../../../services/fahrtApi";
@@ -82,7 +83,7 @@ type UseRideDialogStateResult = {
   rideChangeNotice: RideChangeNotice | null;
   setRideChangeNotice: Dispatch<SetStateAction<RideChangeNotice | null>>;
   rideType: RideType;
-  setRideType: Dispatch<SetStateAction<RideType>>;
+  setRideType: (rideType: RideType) => void;
   rideFormsByType: Record<RideFormType, RideFormState>;
   setRideFormsByType: Dispatch<
     SetStateAction<Record<RideFormType, RideFormState>>
@@ -301,6 +302,19 @@ export function useRideDialogState({
     },
     [rentalDateFrom],
   );
+
+  // Another type starts with an empty form, but on the day that was chosen. A rental keeps its length.
+  const changeRideType = (type: RideType) => {
+    const date = activeRideForm ? activeRideForm.date : rentalDateFrom;
+    if (type !== rideType && isDateValue(date)) {
+      if (type === "rental") {
+        fillRentalForm({ ...rentalForm, dateFrom: date, dateTo: moveDay(rentalDateTo, rentalDateFrom, date) });
+      } else {
+        setRideFormsByType((forms) => ({ ...forms, [type]: { ...forms[type], date } }));
+      }
+    }
+    setRideType(type);
+  };
 
   const openRideDialog = useCallback(
     (dateValue: string, initialVehicleId: number | null) => {
@@ -739,7 +753,7 @@ export function useRideDialogState({
     rideChangeNotice,
     setRideChangeNotice,
     rideType,
-    setRideType,
+    setRideType: changeRideType,
     rideFormsByType,
     setRideFormsByType,
     activeRideForm,

@@ -113,21 +113,23 @@ export function RentalRideForm({
           />
         </label>
 
-        <label className="text-sm font-semibold text-slate-700">
-          Uhrzeit von
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-semibold text-slate-700">Uhrzeit von</legend>
           <FiveMinuteTimeField
             value={rentalTimeFrom}
+            label="Uhrzeit von"
             onChange={setRentalTimeFrom}
           />
-        </label>
+        </fieldset>
 
-        <label className="text-sm font-semibold text-slate-700">
-          Uhrzeit bis
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-semibold text-slate-700">Uhrzeit bis</legend>
           <FiveMinuteTimeField
             value={rentalTimeTo}
+            label="Uhrzeit bis"
             onChange={setRentalTimeTo}
           />
-        </label>
+        </fieldset>
       </div>
     </div>
   );

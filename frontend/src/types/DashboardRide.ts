@@ -102,7 +102,10 @@ export type CalendarRide = {
   series?: RideSeriesInfo | null
   // Not known in the calendar of the guests.
   passengerCount: number | null
+  // Somebody who can drive.
   hasDriver: boolean
+  // The ride keeps a driver who cannot drive any more, so hasDriver is false. Only planners learn that.
+  hasInactiveDriver?: boolean
   // The server left out all personal data, because it is not the driver's own ride.
   isOverview: boolean
   // What the server has and the calendar does not show.
@@ -123,7 +126,7 @@ export type RideSeriesInfo = {
 }
 
 // A ride while it is edited, before the server has answered.
-export type CalendarRideDraft = Omit<CalendarRide, 'version' | 'changedAt' | 'changedByName' | 'passengerCount' | 'hasDriver' | 'isOverview' | 'stored' | 'series'> & {
+export type CalendarRideDraft = Omit<CalendarRide, 'version' | 'changedAt' | 'changedByName' | 'passengerCount' | 'hasDriver' | 'hasInactiveDriver' | 'isOverview' | 'stored' | 'series'> & {
   destination: string
   // Somebody was moved in the form: the order of the passengers is saved too.
   savesPassengerOrder?: boolean
