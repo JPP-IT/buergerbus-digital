@@ -58,6 +58,13 @@ public sealed class MailDeliveryTests : MailApiTests
     [MailServerFact]
     public async Task EveryKindOfMailArrivesAsItWasWritten()
     {
+        // The link of the example for a new password. Without it that mail would be kept back.
+        var (account, _) = await api.CreateExtraAccountAsync();
+        await api.WithDbAsync(db =>
+        {
+            db.PasswordResetTokens.Add(new PasswordResetToken { UserId = account, TokenHash = PasswordResetTokenHelper.HashToken("test-token"), CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddHours(1) });
+            return db.SaveChangesAsync();
+        });
         var expected = new Dictionary<string, RenderedEmail>();
         foreach (var type in EmailTemplateService.Types)
         {

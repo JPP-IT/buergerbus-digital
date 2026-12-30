@@ -239,9 +239,13 @@ public static partial class FahrtenEndpoints
     };
 
     // With the same entry as for somebody added under /api/v1/passengers. It names the id, so it is written with the next save.
-    private static async Task SaveWithNewRegularsAsync(AppDbContext db, AuditService audit, int? userId)
+    private static async Task SaveWithNewRegularsAsync(AppDbContext db, AuditService audit, int? userId, int? seriesId = null)
     {
         var added = db.ChangeTracker.Entries<Fahrgast>().Where(entry => entry.State == EntityState.Added).Select(entry => entry.Entity).ToList();
+        // A new regular passenger needs the initiative, which comes after the series, see MayDriversTakeRidesAsync.
+        if (added.Count > 0 && seriesId is not null)
+            await db.Database.ExecuteSqlAsync($"SELECT Id FROM FahrtSerien WHERE Id = {seriesId} FOR UPDATE");
+
         await db.SaveChangesAsync();
         foreach (var regular in added)
         {

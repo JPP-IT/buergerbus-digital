@@ -564,7 +564,7 @@ public sealed class EndpointRulesApiTests(SeededApiFixture api) : IClassFixture<
 
         public Task<string> FailedMailAsync() => AddAsync(new EmailOutbox
         {
-            Id = Guid.NewGuid(), EmailType = "Info", Recipient = "test@example.invalid", Subject = "Test", TemplateName = "Test",
+            Id = Guid.NewGuid(), EmailType = "Info", Recipient = "test@example.invalid", Subject = "Test", TemplateName = "Test", TemplateDataJson = "{}",
             Status = "Failed", CreatedAtUtc = DateTime.UtcNow
         }, mail => mail.Id);
 

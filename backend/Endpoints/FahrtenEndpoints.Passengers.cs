@@ -229,7 +229,7 @@ public static partial class FahrtenEndpoints
             }
 
             var userId = AuthUtils.GetUserId(httpContext.User);
-            await SaveWithNewRegularsAsync(db, audit, userId);
+            await SaveWithNewRegularsAsync(db, audit, userId, ride.SerieId);
             if (isNew)
             {
                 AddRideEntry(audit, action, userId, ride, details(ride));

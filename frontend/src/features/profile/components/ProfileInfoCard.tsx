@@ -3,7 +3,7 @@ import type { EntryChange } from '../../../components/dialogs/useOpenedEntry'
 import { NO_AUTOFILL } from '../../../utils/autofill'
 import type { ProfileFormData } from '../types'
 import { INPUT_LIMITS } from '../../../config/inputLimits'
-import { formatRoleLabel } from '../utils'
+import { formatRoleLabel, type G25Errors } from '../utils'
 import { DriverInfoSection } from './DriverInfoSection'
 
 type ProfileInfoCardProps = {
@@ -16,6 +16,7 @@ type ProfileInfoCardProps = {
   formData: ProfileFormData
   changedMeanwhile: EntryChange | null
   phoneError: string
+  g25Errors: G25Errors
   onInputChange: (field: keyof ProfileFormData, value: string) => void
 }
 
@@ -29,6 +30,7 @@ export function ProfileInfoCard({
   formData,
   changedMeanwhile,
   phoneError,
+  g25Errors,
   onInputChange,
 }: ProfileInfoCardProps) {
   return (
@@ -171,7 +173,7 @@ export function ProfileInfoCard({
           {phoneError && <p className="mt-1 text-xs text-red-600">{phoneError}</p>}
         </div>
 
-        <DriverInfoSection formData={formData} onInputChange={onInputChange} />
+        <DriverInfoSection formData={formData} g25Errors={g25Errors} onInputChange={onInputChange} />
       </div>
 
       <div className="mt-4">

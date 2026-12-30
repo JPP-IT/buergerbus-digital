@@ -140,6 +140,7 @@ function AdminFooterLinksPage() {
       } else {
         const created = await createFooterLink(payload)
         setLinks((current) => [...current, created].sort((left, right) => left.sortOrder - right.sortOrder))
+        setForm(emptyForm())
         setMessage('Footer-Link wurde erstellt.')
       }
 
@@ -197,6 +198,7 @@ function AdminFooterLinksPage() {
                 </Link>
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => {
                     setSelectedLinkId(null)
                     setForm(emptyForm())
@@ -213,7 +215,7 @@ function AdminFooterLinksPage() {
           <div className="grid grid-cols-1 gap-6 px-6 py-6 narrow:px-3 lg:grid-cols-[1.05fr_0.95fr] lg:px-8">
             <section className="rounded-3xl border border-slate-200 bg-slate-50 p-5 narrow:p-3">
               <h2 className="text-xl font-semibold text-slate-900">Footer-Liste</h2>
-              <p className="mt-1 text-sm text-slate-500">Nur aktive Links werden öffentlich angezeigt.</p>
+              <p className="mt-1 text-sm text-slate-500">Öffentlich erscheinen nur aktive Links, und nur solange ihre Seite veröffentlicht ist.</p>
 
               {isLoading ? <p className="mt-6 text-sm text-slate-500">Lade Footer-Links...</p> : null}
               {error ? <AnswerInSight role="alert" className="mt-6 text-sm text-rose-600">{error}</AnswerInSight> : null}
@@ -242,6 +244,7 @@ function AdminFooterLinksPage() {
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button
                         type="button"
+                        disabled={isSaving}
                         onClick={() => setSelectedLinkId(link.id)}
                         className="min-h-11 rounded-full border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                       >
@@ -278,7 +281,8 @@ function AdminFooterLinksPage() {
                 </div>
               </div>
 
-              <div className="mt-6 space-y-4">
+              {/* What is typed until the answer is there would be gone with it. */}
+              <fieldset disabled={isSaving} className="mt-6 min-w-0 space-y-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-slate-700" htmlFor="footer-label">Label</label>
                   <input
@@ -371,7 +375,6 @@ function AdminFooterLinksPage() {
                   <button
                     type="button"
                     onClick={handleSave}
-                    disabled={isSaving}
                     className="inline-flex items-center gap-2 rounded-full bg-[#0053a0] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-105 disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" aria-hidden="true" />
@@ -388,7 +391,7 @@ function AdminFooterLinksPage() {
                     Formular leeren
                   </button>
                 </div>
-              </div>
+              </fieldset>
             </section>
           </div>
         </section>

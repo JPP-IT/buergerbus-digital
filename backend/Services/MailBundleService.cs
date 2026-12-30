@@ -264,14 +264,8 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
         return [.. news.OrderBy(item => Array.IndexOf(Order, item.Type)).ThenBy(item => item.Begins)];
     }
 
-    // Whoever is no longer in a ride has to hear it, also if they are not a driver or not in this initiative any more: they
-    // may only leave after they have been taken out of their rides. That mail names nothing but the date.
-    private static bool MayKnow(Benutzer user, RideEvent item) => item.Type switch
-    {
-        RideEvents.Reopened or RideEvents.Taken => MailRecipients.PlansFor(user, item.Ride.InitiativeId),
-        RideEvents.Cancelled or RideEvents.DriverRemoved => user.Aktiv,
-        _ => user.Aktiv && user.InitiativeId == item.Ride.InitiativeId && user.Fahrer is { Aktiv: true } driver && driver.Id == item.DriverId
-    };
+    private static bool MayKnow(Benutzer user, RideEvent item) => MailRecipients.MayKnow(user, item.Type, item.Ride.InitiativeId)
+        && (item.Type is RideEvents.Reopened or RideEvents.Taken or RideEvents.Cancelled or RideEvents.DriverRemoved || user.Fahrer!.Id == item.DriverId);
 
     private static object ContextOf(Benutzer user, IReadOnlyList<RideEvent> group, string initiativeName, Dictionary<int, string> drivers)
     {
@@ -314,6 +308,6 @@ public sealed class MailBundleService(IServiceScopeFactory scopes, ILogger<MailB
 
         var bundle = new NewsBundleTemplateContext(user.Nutzername ?? user.Vorname ?? "", others.Count.ToString(), string.Join("\n\n", parts));
         await outbox.EnqueueAsync(EmailTemplateService.NewsBundle, await templates.RenderAsync(EmailTemplateService.NewsBundle, bundle, ct), user,
-            initiatives.Count == 1 ? initiatives[0] : null, isUrgent: false, ct);
+            initiatives.Count == 1 ? initiatives[0] : null, isUrgent: false, ct, [.. others.Select(item => new MailPart(item.Type, item.InitiativeId))]);
     }
 }

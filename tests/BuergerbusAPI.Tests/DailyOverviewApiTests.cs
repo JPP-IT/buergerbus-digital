@@ -250,6 +250,7 @@ public sealed class DailyOverviewApiTests(SeededApiFixture fixture) : MailApiTes
     [InlineData("not a driver")]
     [InlineData("moved")]
     [InlineData("guest")]
+    [InlineData("without the role")]
     public async Task WhoIsNotResponsibleAnyMoreGetsNoData(string what)
     {
         var driver = await AddDriverWithMailAsync();
@@ -258,6 +259,8 @@ public sealed class DailyOverviewApiTests(SeededApiFixture fixture) : MailApiTes
         await AddRideAsync(api.Data.InitiativeA, day.AddHours(9), ride => ride.FahrerId = driver.Driver);
         await api.WithDbAsync(db => what switch
         {
+            // Older data: today the profile is switched off together with the role.
+            "without the role" => db.BenutzerRollen.Where(role => role.BenutzerId == driver.User).ExecuteDeleteAsync(),
             "blocked" => db.Benutzer.Where(user => user.Id == driver.User).ExecuteUpdateAsync(set => set.SetProperty(user => user.Aktiv, false)),
             "moved" => db.Benutzer.Where(user => user.Id == driver.User).ExecuteUpdateAsync(set => set.SetProperty(user => user.InitiativeId, api.Data.InitiativeB)),
             _ => db.Fahrer.Where(item => item.Id == driver.Driver).ExecuteUpdateAsync(set => set.SetProperty(item => item.Aktiv, false))

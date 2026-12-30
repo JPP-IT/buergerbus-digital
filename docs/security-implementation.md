@@ -139,7 +139,9 @@ niemand vergibt Passwörter für andere.
 Jeder Link gilt einmal. Sobald ein Passwort gesetzt ist, sind alle offenen Links des Kontos
 verbraucht. Zum Prüfen speichert die Datenbank nur den SHA-256-Hash des Links. Der Link selbst
 steht im Mail-Ausgang (`EmailOutbox`), bis die Mail verschickt ist, bei Einladungen höchstens bis
-zum letzten fehlgeschlagenen Versuch. Die Fristen stehen in `PasswordResetTokenHelper`.
+zum letzten fehlgeschlagenen Versuch. Die Fristen stehen in `PasswordResetTokenHelper`. Ist ein Link für
+ein neues Passwort abgelaufen, bevor die Mail hinausging, wird sie nicht mehr verschickt, auch nicht mit
+„Erneut senden“ (siehe [api-structure.md](api-structure.md#zuverlässiger-versand)).
 
 Der Token steht im Link hinter `#`. Diesen Teil schickt der Browser an keinen Server, er taucht also in
 keinem Zugriffsprotokoll auf. Links aus älteren Mails mit `?token=` öffnen dieselbe Seite. Impressum,

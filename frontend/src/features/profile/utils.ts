@@ -54,6 +54,23 @@ export function formatDateInput(value?: string | null) {
   return parsed.toISOString().slice(0, 10)
 }
 
+export const g25Fields = ['lastG25', 'nextG25'] as const
+export type G25Field = (typeof g25Fields)[number]
+export type G25Errors = Partial<Record<G25Field, string>>
+
+// What the browser cannot read as a date has an empty value, too, and would be saved as no date. The years are those of
+// the server (InputRules), and a former date far away may stay there as well.
+export function findG25Errors(form: ProfileFormData, saved: ProfileFormData, isIncomplete: (field: G25Field) => boolean): G25Errors {
+  const errors: G25Errors = {}
+  for (const field of g25Fields) {
+    const value = form[field]
+    const year = parseInt(value, 10)
+    if (isIncomplete(field)) errors[field] = 'Bitte gib das Datum vollständig ein oder lass das Feld ganz leer.'
+    else if (value !== saved[field] && (year < 2020 || year > 2100)) errors[field] = 'Das Datum muss zwischen 2020 und 2100 liegen.'
+  }
+  return errors
+}
+
 export function formatRoleLabel(role: string) {
   const normalized = role.toLowerCase()
   if (normalized === 'admin') {

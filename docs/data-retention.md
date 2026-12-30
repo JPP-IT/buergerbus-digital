@@ -63,6 +63,10 @@ Datenbank. Eine kürzere Frist braucht keine Rückfrage. Jeder Stammgast, der so
   Link meldet „ungültig“ und verweist auf „Passwort vergessen“. Anmeldung verlängern, abmelden, neue Passwörter
   und neue Links ändern nur Sitzungen und Links, die noch nicht abgelaufen sind, und kommen dem Lauf so nicht
   in die Quere. Eine abgelaufene Einladung eines schon aktiven Kontos meldet „Passwort schon gesetzt“.
+- **Mails an ein gelöschtes Konto:** Mit dem Konto verschwinden Text und volle Adresse aller Mails, die noch warten oder
+  gescheitert sind. Sie werden nicht mehr versendet und stehen bis zum Ende der Frist mit gekürzter Adresse als gescheitert
+  im Mailverlauf. Bei einer Mail, die genau während des Löschens entsteht, geschieht das spätestens, wenn sie an der Reihe ist. Den Text einer gesendeten Mail löscht schon der Versand. Unberührt bleibt das Versandprotokoll der
+  Benachrichtigungen mit seiner eigenen Frist.
 - **Verlauf einer Fahrt (F13):** Er kommt aus dem Änderungsprotokoll und endet mit dessen Frist. Weil das Protokoll
   länger bleibt als die Fahrgastdaten, enthalten seine Einträge zu Fahrten keine Namen, Adressen, Telefonnummern,
   Titel oder Bemerkungen. Einträge von vor F13 können noch den Titel einer Fahrt enthalten und laufen mit der Frist aus.

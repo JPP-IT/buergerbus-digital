@@ -116,11 +116,11 @@ public sealed class LargeBroadcastApiTests(SeededApiFixture api) : IClassFixture
             // As if the history was deleted before the administration has sent this mail once more. Then only the log can tell that it left.
             return await db.NotificationRecipients.Where(recipient => recipient.Email == deleted).ExecuteDeleteAsync();
         });
-        // Not a part of the broadcast.
+        // Not a part of the broadcast, and also for somebody who does not drive.
         await api.WithScopeAsync(async services =>
         {
             var person = await services.GetRequiredService<AppDbContext>().Benutzer.SingleAsync(user => user.Email == addresses[3]);
-            await services.GetRequiredService<EmailOutboxService>().EnqueueAsync("TripUpdated", new RenderedEmail("Test", "Test", "Test"), person, initiative, isUrgent: false);
+            await services.GetRequiredService<EmailOutboxService>().EnqueueAsync("TripCancelled", new RenderedEmail("Test", "Test", "Test"), person, initiative, isUrgent: false);
             return person.Id;
         });
         var number = await api.WithDbAsync(db => db.EmailOutbox.ToDictionaryAsync(mail => mail.Id.ToString(), mail => $"{mail.EmailType} {Array.IndexOf(addresses, mail.Recipient)}"));
@@ -134,7 +134,7 @@ public sealed class LargeBroadcastApiTests(SeededApiFixture api) : IClassFixture
         }
 
         var log = await api.WithDbAsync(db => db.AuditLogs.Where(entry => entry.EntityType == "EmailOutbox").ToListAsync());
-        Assert.Equal(["EMAIL_FAILED GeneralInfo 1", "EMAIL_QUEUED TripUpdated 3", "EMAIL_RETRY GeneralInfo 0", "EMAIL_SENT GeneralInfo 2", "EMAIL_SENT TripUpdated 3"],
+        Assert.Equal(["EMAIL_FAILED GeneralInfo 1", "EMAIL_QUEUED TripCancelled 3", "EMAIL_RETRY GeneralInfo 0", "EMAIL_SENT GeneralInfo 2", "EMAIL_SENT TripCancelled 3"],
             log.Where(entry => number.ContainsKey(entry.EntityId!)).Select(entry => $"{entry.Action} {number[entry.EntityId!]}").Order(StringComparer.Ordinal));
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("notificationId").GetString();
         Assert.Equal("BroadcastEmailQueued", await api.WithDbAsync(db => db.AuditLogs.Where(entry => entry.EntityId == id).Select(entry => entry.Action).SingleAsync()));

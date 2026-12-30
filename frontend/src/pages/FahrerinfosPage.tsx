@@ -24,6 +24,7 @@ import {
   type DriverOrder,
 } from '../features/drivers/utils'
 import { toDateKey } from '../features/dashboard/utils/dateUtils'
+import { toTelHref } from '../features/dashboard/utils/phoneLink'
 import { formatDay } from '../features/rentals/utils'
 import { AnswerInSight } from '../components/AnswerInSight'
 import { DialogFrame } from '../components/dialogs/DialogFrame'
@@ -142,25 +143,14 @@ function FahrerinfosPage() {
   }
 
   function renderPhoneLink(phoneNumber?: string | null): ReactNode {
-    if (!phoneNumber) {
-      return '-'
+    const href = toTelHref(phoneNumber)
+    if (!href) {
+      return phoneNumber || '-'
     }
 
     return (
-      <a className="inline-flex min-h-11 items-center break-words font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`tel:${phoneNumber}`}>
+      <a className="inline-flex min-h-11 items-center break-words font-medium text-[#0053a0] underline-offset-2 hover:underline" href={href}>
         {phoneNumber}
-      </a>
-    )
-  }
-
-  function renderEmailLink(email?: string | null): ReactNode {
-    if (!email) {
-      return null
-    }
-
-    return (
-      <a className="inline-flex min-h-11 items-center break-all font-medium text-[#0053a0] underline-offset-2 hover:underline" href={`mailto:${email}`}>
-        {email}
       </a>
     )
   }
@@ -311,18 +301,6 @@ function FahrerinfosPage() {
                         <div>
                           <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Telefon</dt>
                           <dd className="mt-1 break-words text-slate-800">{renderPhoneLink(driver.telefonnummer)}</dd>
-                        </div>
-
-                        {driver.email ? (
-                          <div>
-                            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">E-Mail</dt>
-                            <dd className="mt-1 text-slate-800">{renderEmailLink(driver.email)}</dd>
-                          </div>
-                        ) : null}
-
-                        <div>
-                          <dt className="text-xs font-semibold uppercase tracking-wide text-slate-600">Fahrzeug</dt>
-                          <dd className="mt-1 break-words text-slate-800">{driver.fahrzeug || '-'}</dd>
                         </div>
 
                         <div>

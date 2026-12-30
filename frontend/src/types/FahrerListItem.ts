@@ -5,9 +5,7 @@ export interface FahrerListItem {
   benutzerId: number
   name: string
   nachname: string | null
-  email?: string | null
   telefonnummer?: string | null
-  fahrzeug?: string | null
   status: string
   aktiv: boolean
   bemerkung?: string | null

@@ -768,6 +768,7 @@ function FahrzeuginfosPage() {
       {isModalOpen ? (
         <VehicleFormDialog
           activeTab={activeTab}
+          begunTabs={begunEntries.map(({ tab }) => tab)}
           change={openedVehicle.change}
           detailsError={detailsError}
           detailsLoading={detailsLoading}

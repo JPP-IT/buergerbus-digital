@@ -85,7 +85,7 @@ public sealed class DailyOverviewService(IServiceScopeFactory scopes, ILogger<Da
         var db = services.GetRequiredService<AppDbContext>();
         var isAdmin = MailRecipients.Has(user, AuthUtils.AdminRole);
         var isPlanner = MailRecipients.Has(user, AuthUtils.DisponentRole);
-        int? driverId = user.Fahrer is { Aktiv: true } driver ? driver.Id : null;
+        int? driverId = MailRecipients.Drives(user) ? user.Fahrer!.Id : null;
 
         var end = day.AddDays(1);
         var ofTheDay = db.Fahrten.AcrossInitiatives().Where(ride => ride.Datum < end && (ride.Datum >= day || ride.DatumBis >= day));

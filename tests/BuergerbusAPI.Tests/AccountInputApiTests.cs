@@ -68,6 +68,49 @@ public sealed class AccountInputApiTests(SeededApiFixture api) : IClassFixture<S
         await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, changed);
     }
 
+    // A year that was not typed to the end, and one far ahead.
+    [MariaDbTheory]
+    [InlineData("letzteG25", "Letzte G25", "0027-03-15")]
+    [InlineData("letzteG25", "Letzte G25", "2101-01-01")]
+    [InlineData("naechsteG25", "Nächste G25", "0027-03-15")]
+    [InlineData("naechsteG25", "Nächste G25", "2101-01-01")]
+    public async Task ADateOfTheG25FarAwayIsRefused(string field, string label, string date)
+    {
+        var (id, email) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+
+        foreach (var client in new[] { await api.LoginAsync(email, SeededApiFixture.Password), await api.ClientAsync(TestAccounts.AdminA) })
+        {
+            using var refused = await SaveAsync(client, id, field, date);
+            await ApiAssert.StatusAsync(HttpStatusCode.BadRequest, refused);
+            Assert.Equal($"Das Datum im Feld „{label}“ muss zwischen 2020 und 2100 liegen.", await refused.Content.ReadFromJsonAsync<string>());
+        }
+
+        Assert.True(await api.WithDbAsync(db => db.Benutzer.AnyAsync(user => user.Id == id && user.LetzteG25 == null && user.NaechsteG25 == null)));
+    }
+
+    // Dates from before this limit can stay until somebody corrects them.
+    [MariaDbFact]
+    public async Task FormerDatesOfTheG25CanStillBeSaved()
+    {
+        var (id, _) = await api.CreateExtraAccountAsync(AuthUtils.FahrerRole);
+        var former = new DateTime(27, 3, 15);
+        await api.WithDbAsync(db => db.Benutzer.Where(user => user.Id == id).ExecuteUpdateAsync(setters => setters
+            .SetProperty(user => user.LetzteG25, former).SetProperty(user => user.NaechsteG25, former)));
+        var admin = await api.ClientAsync(TestAccounts.AdminA);
+        var profile = new Dictionary<string, object?>
+        {
+            ["username"] = $"Test {Guid.NewGuid():N}", ["letzteG25"] = "0027-03-15", ["naechsteG25"] = "0027-03-15", ["ort"] = "Musterstadt"
+        };
+
+        using var unchanged = await admin.PutAsJsonAsync($"/api/v1/users/{id}", profile);
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, unchanged);
+        using var corrected = await admin.PutAsJsonAsync($"/api/v1/users/{id}", new Dictionary<string, object?>(profile) { ["letzteG25"] = "2026-03-15" });
+        await ApiAssert.StatusAsync(HttpStatusCode.OK, corrected);
+
+        var saved = (await corrected.Content.ReadFromJsonAsync<UserProfileDto>())!;
+        Assert.Equal((new DateTime(2026, 3, 15), former, "Musterstadt"), (saved.LetzteG25, saved.NaechsteG25, saved.Ort));
+    }
+
     // The same words with many blanks behind them are longer than what was saved.
     [MariaDbTheory]
     [InlineData("vorname")]
